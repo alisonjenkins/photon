@@ -55,6 +55,7 @@ use crate::forward::ForwardArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::jump_date::JumpDateArea;
 use crate::leave::LeaveArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -104,6 +105,7 @@ pub struct IcedFrontend {
     pub(crate) explore: ExploreArea,
     pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
+    pub(crate) jump_date: JumpDateArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
     pub(crate) members: MembersArea,
@@ -156,6 +158,7 @@ impl IcedFrontend {
             explore: ExploreArea::default(),
             forward: ForwardArea::default(),
             join: JoinArea::default(),
+            jump_date: JumpDateArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
             members: MembersArea::default(),
@@ -356,6 +359,9 @@ impl IcedFrontend {
             return Some(card);
         }
         // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.jump_date.card() {
+            return Some(card);
+        }
         if let Some(card) = self.explore.card(&self.pictures) {
             return Some(card);
         }
@@ -761,6 +767,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The button after the last row of an older part of the room, and the pill over it.
         UserAction::LoadNewer => control("timeline.load_newer"),
         UserAction::ShowLatest => control("timeline.latest"),
+        // A day heading in the timeline, then a day on the card.
+        UserAction::JumpToDate => control("timeline.day"),
         // Its shortcut, or the Search button above the timeline.
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.

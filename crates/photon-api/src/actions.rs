@@ -140,6 +140,8 @@ user_actions! {
     LoadNewer,
     /// Go back from an older message to the newest ones.
     ShowLatest,
+    /// Go to a day in the open room.
+    JumpToDate,
     /// Search the messages of a room or of every room.
     SearchMessages,
     /// List the messages that mention the user, from every room.

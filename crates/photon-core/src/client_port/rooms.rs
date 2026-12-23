@@ -62,6 +62,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// The id of the first event of `room_id` at `unix_ms` or after it, or else the last before it.
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let _ = (room_id, unix_ms);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Finding a day",
+            })
+        })
+    }
+
     /// Load newer events into `room_id`'s timeline, opened with [`Self::open_room_at`]. The
     /// items arrive through [`Self::poll_timeline`]; this resolves `true` once the newest event
     /// of the room is reached.
@@ -409,6 +423,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         event_id: String,
     ) -> BoxFuture<'static, Result<OpenedAt, ClientPortError>> {
         (**self).open_room_at(room_id, event_id)
+    }
+
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).event_near(room_id, unix_ms)
     }
 
     fn paginate_forward(

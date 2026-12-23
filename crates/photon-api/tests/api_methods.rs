@@ -108,6 +108,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("JumpApi", "notified_message", User(&[ShowMessage])),
     ("JumpApi", "show_latest", User(&[ShowLatest])),
     ("JumpApi", "show_message", User(&[ShowMessage, OpenLink])),
+    ("JumpDateApi", "find_day", User(&[JumpToDate])),
     ("KeymapApi", "keymap", Gui(SHOWN)),
     ("KeymapApi", "rebind", User(&[EditSetting])),
     ("LeaveApi", "ask_leave", User(&[LeaveRoom])),

@@ -31,6 +31,7 @@ pub mod inert;
 pub mod invite;
 pub mod join;
 pub mod jump;
+pub mod jump_date;
 pub mod launch;
 pub mod layout;
 pub mod leave;

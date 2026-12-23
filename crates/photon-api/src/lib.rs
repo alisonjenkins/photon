@@ -26,6 +26,7 @@ pub mod ids;
 pub mod invite;
 pub mod join;
 pub mod jump;
+pub mod jump_date;
 pub mod keymap;
 pub mod leave;
 pub mod links;

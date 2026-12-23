@@ -79,6 +79,7 @@ use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
+use crate::jump_date::JumpDateMsg;
 use crate::leave::LeaveMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
@@ -127,6 +128,7 @@ mod idle;
 use idle::IdleNews;
 mod join;
 mod jump;
+mod jump_date;
 mod leave;
 mod links;
 mod members;
@@ -238,6 +240,8 @@ pub enum Message {
     Join(JoinMsg),
     /// Something about going to one message, or back to the newest.
     Jump(JumpMsg),
+    /// Something about going to a day in the open room.
+    JumpDate(JumpDateMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -666,6 +670,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
+            Message::JumpDate(message) => self.jump_date(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -1147,6 +1152,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.forward(ForwardMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
+        } else if self.gui.jump_date.is_open() {
+            return self.jump_date(JumpDateMsg::Close);
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
         } else if self.gui.dialogs().is_open() {
