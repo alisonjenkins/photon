@@ -41,6 +41,7 @@ pub mod passphrase;
 pub mod paths;
 mod people;
 pub mod picture;
+pub mod polls;
 mod presence;
 pub mod present;
 mod reactors;

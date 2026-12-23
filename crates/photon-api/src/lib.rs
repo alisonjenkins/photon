@@ -34,6 +34,7 @@ pub mod observable;
 pub mod parity;
 pub mod parts;
 pub mod people;
+pub mod polls;
 pub mod profiles;
 pub mod ringing;
 pub mod room_info;

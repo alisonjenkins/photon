@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::client_port::MessagesPort;
+use photon_client::NewPoll;
 
 impl MessagesPort for FakePort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
@@ -185,6 +186,76 @@ impl MessagesPort for FakePort {
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             port.report_again(&room_id, OPERATION).await
+        })
+    }
+
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Voting in a poll";
+        self.log_request("vote_poll");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .vote(&room_id, &event_id, &answers)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_changed_event(&timeline, &room_id, items, &event_id);
+            Ok(())
+        })
+    }
+
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Ending a poll";
+        self.log_request("end_poll");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .end_poll(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_changed_event(&timeline, &room_id, items, &event_id);
+            Ok(())
+        })
+    }
+
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Starting a poll";
+        self.log_request("create_poll");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .create_poll(&room_id, &poll)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_own_echo(&timeline, &room_id, items.last().cloned());
+            Ok(())
         })
     }
 

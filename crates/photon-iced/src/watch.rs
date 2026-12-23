@@ -437,6 +437,7 @@ mod tests {
             edit: None,
             redact: None,
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

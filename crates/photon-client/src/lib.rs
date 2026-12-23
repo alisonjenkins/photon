@@ -38,6 +38,7 @@ mod join;
 mod mentions;
 mod people;
 mod permalink;
+mod polls;
 mod presence;
 mod profile;
 mod public_rooms;
@@ -88,6 +89,11 @@ pub use mentions::{
 };
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use polls::NewPoll;
+pub use polls::Poll;
+pub use polls::PollAnswer;
+pub use polls::map_poll;
+pub use polls::poll_content;
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
     presence_to_send, set_own_presence,

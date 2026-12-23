@@ -28,6 +28,10 @@ use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::polls::END_NOW;
+use photon_iced::polls::END_POLL;
+use photon_iced::polls::PollsMsg;
+use photon_iced::polls::START;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::search::SearchMsg;
@@ -255,6 +259,30 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
             }
+            UserAction::VotePoll | UserAction::EndPoll => {
+                let poll = support::own_poll("poll", "Lunch?", &["Noodles", "Soup"]);
+                drop(self.port.client().clone().with_history(ROOM, vec![poll]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+                if action == UserAction::EndPoll {
+                    support::click(shell, END_POLL);
+                }
+            }
+            UserAction::CreatePoll => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                for message in [
+                    PollsMsg::Open,
+                    PollsMsg::Question("Lunch?".to_owned()),
+                    PollsMsg::Answer(0, "Noodles".to_owned()),
+                    PollsMsg::Answer(1, "Soup".to_owned()),
+                ] {
+                    support::send(shell, Message::Polls(message));
+                }
+            }
             UserAction::JoinRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -353,6 +381,9 @@ impl GuiHarness for Iced {
                 let space = RoomId::new(SPACE);
                 self.send(Message::Explore(ExploreMsg::Space(space)))?;
             }
+            UserAction::VotePoll => self.click("Noodles")?,
+            UserAction::EndPoll => self.click(END_NOW)?,
+            UserAction::CreatePoll => self.click(START)?,
             UserAction::JoinRoom => self.click("Join anyway")?,
             UserAction::ShowMessage => {
                 support::click(self.shell()?, OLD_QUOTE);
@@ -455,6 +486,9 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "JoinRoom",
         "RetrySend",
         "DeleteUnsent",
+        "VotePoll",
+        "EndPoll",
+        "CreatePoll",
         "ShowMessage",
         "LoadNewer",
         "ShowLatest",

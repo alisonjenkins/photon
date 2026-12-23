@@ -15,6 +15,7 @@ use photon_api::{EventId, UnsentId, UserId};
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::formatted::FormattedBody;
 use photon_api::links::LinkSpan;
+use photon_api::polls::PollRow;
 use photon_api::timeline::{
     Attachment, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink,
     TimelineRow, TrustIssue, Unsent,
@@ -76,6 +77,7 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
         ItemContent::Emote { body } => format!("* {sender} {body}"),
         ItemContent::Image { body, .. } => format!("Image: {body}"),
         ItemContent::File { name, .. } => format!("File: {name}"),
+        ItemContent::Poll(poll) => crate::polls::poll_text(poll),
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
             "Message deleted.".to_owned()
         }
@@ -101,7 +103,6 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
 fn unsupported_text(event_type: &str, sender: &str) -> String {
     match event_type {
         "m.sticker" => format!("{sender} sent a sticker"),
-        "m.poll.start" => format!("{sender} started a poll"),
         "m.beacon_info" => format!("{sender} shared their live location"),
         "m.call.invite" => format!("{sender} called"),
         _ => format!("{sender} sent something Photon can't show yet"),
@@ -347,6 +348,14 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
         }),
         _ => None,
     }
+}
+
+fn poll(event: &EventItem) -> Option<PollRow> {
+    let ItemContent::Poll(poll) = &event.content else {
+        return None;
+    };
+    let own = event.send_state.is_some();
+    Some(crate::polls::poll_row(poll, remote_id(event).is_some(), own))
 }
 
 fn chip(reaction: &Reaction) -> ReactionChip {
@@ -623,6 +632,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
             .then(CanRedact::granted),
         attachment: attachment(event),
+        poll: poll(event),
         sender_id: UserId::new(event.sender.user_id.as_str()),
         avatar: event.sender.avatar.as_ref().map(|media| media.key().into()),
         day: None,

@@ -406,7 +406,6 @@ fn a_deleted_message_says_so_and_is_a_message_row() {
 fn an_event_this_client_cannot_show_is_a_quiet_state_line() {
     let cases = [
         ("m.sticker", "alice sent a sticker"),
-        ("m.poll.start", "alice started a poll"),
         ("m.beacon_info", "alice shared their live location"),
         ("m.call.invite", "alice called"),
         (

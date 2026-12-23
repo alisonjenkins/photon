@@ -37,6 +37,7 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
+use photon_api::polls::PollRow;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
@@ -55,6 +56,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
@@ -1220,7 +1222,7 @@ fn who_reacted<'a>(pill: Element<'a, Message>, chip: &ReactionChip) -> Element<'
 }
 
 /// A reaction chip: a rounded frost pill, edged in the accent when it is this account's.
-fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let frost = match status {
             button::Status::Hovered | button::Status::Pressed => photon_api::style::BADGE,
@@ -1588,6 +1590,13 @@ impl RowParts for RowLines<'_> {
         );
     }
 
+    fn poll(&mut self, poll: &PollRow, body: &str) {
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+        }
+        self.push(polls::poll(poll, self.event));
+    }
+
     fn reactions(&mut self, chips: &[ReactionChip]) {
         let Some(event) = self.event else {
             // Nothing can act on a local echo yet: its chips are words.
@@ -1799,6 +1808,7 @@ pub(crate) mod tests {
             edit: None,
             redact: None,
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

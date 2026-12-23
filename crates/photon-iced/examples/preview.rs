@@ -6,6 +6,7 @@
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -16,6 +17,8 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_client::Poll;
+use photon_client::PollAnswer;
 use photon_client::Reactor;
 use photon_client::fake::FakeClient;
 use photon_client::{
@@ -295,13 +298,43 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let poll = std::env::var_os("PREVIEW_POLL").map(|_| {
+        let mut item = message(32, "Ada", "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.send_state = Some(SendState::Sent);
+            event.content = ItemContent::Poll(lunch_poll());
+        }
+        item
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
+        .chain(poll)
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(unsent)
         .collect()
+}
+
+fn lunch_poll() -> Poll {
+    let answers = [("Noodles", 3, true), ("Soup", 1, false), ("Out somewhere", 0, false)];
+    Poll {
+        question: "Where shall we have lunch on Friday?".to_owned(),
+        answers: answers
+            .into_iter()
+            .zip(1_u32..)
+            .map(|((text, votes, mine), id)| PollAnswer {
+                id: id.to_string(),
+                text: text.to_owned(),
+                votes,
+                mine,
+            })
+            .collect(),
+        max_choices: 1,
+        disclosed: true,
+        voters: 4,
+        ended: false,
+    }
 }
 
 /// Formatting of every kind the timeline draws.

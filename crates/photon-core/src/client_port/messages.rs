@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::NewPoll;
 use photon_platform::BoxFuture;
 
 use super::*;
@@ -123,6 +124,50 @@ pub trait MessagesPort {
         })
     }
 
+    /// Vote for `answers`, by id, in the poll `event_id` of the open room `room_id`, in place of
+    /// any earlier vote. The change arrives through [`Self::poll_timeline`].
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id, answers);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Voting in a poll",
+            })
+        })
+    }
+
+    /// End the poll `event_id` of the open room `room_id`.
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Ending a poll",
+            })
+        })
+    }
+
+    /// Start `poll` in the open room `room_id`.
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, poll);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Starting a poll",
+            })
+        })
+    }
+
     /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
     /// arrives through [`Self::poll_timeline`].
     fn delete_message(
@@ -218,6 +263,31 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         transaction_id: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).delete_unsent(room_id, transaction_id)
+    }
+
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).vote_poll(room_id, event_id, answers)
+    }
+
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).end_poll(room_id, event_id)
+    }
+
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).create_poll(room_id, poll)
     }
 
     fn delete_message(
