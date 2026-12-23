@@ -678,12 +678,17 @@ impl TimelineArea {
             .any(|open| **open == *row)
     }
 
-    /// The animated picture of `row`, while its actions are open.
+    /// The animated picture or sticker of `row`, while its actions are open.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
         match &row.attachment {
-            Some(Attachment::Image {
-                key, moves: true, ..
-            }) if self.bar_open(&row.id) => Some(key),
+            Some(
+                Attachment::Image {
+                    key, moves: true, ..
+                }
+                | Attachment::Sticker {
+                    key, moves: true, ..
+                },
+            ) if self.bar_open(&row.id) => Some(key),
             _ => None,
         }
     }
@@ -1684,7 +1689,7 @@ impl RowParts for RowLines<'_> {
 
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
-        | Attachment::Sticker { name, key }
+        | Attachment::Sticker { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
@@ -2454,6 +2459,7 @@ pub(crate) mod tests {
         sticker.attachment = Some(Attachment::Sticker {
             name: Arc::from("wave"),
             key: Arc::from("mxc://example.org/wave"),
+            moves: false,
         });
         let area = area_with(vec![sticker]);
         assert_eq!(

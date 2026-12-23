@@ -919,6 +919,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
         UserAction::SetPresence => control("profile.presence"),
+        UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),
         // Its shortcut, or Save on the settings' telemetry page.

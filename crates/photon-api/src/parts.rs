@@ -188,6 +188,8 @@ impl RoomRow {
             call_kind: _,
             missed_call,
             order_key: _,
+            // Lists leave such a room out, so no row is drawn for it.
+            replaced: _,
             moderate,
             edit_room,
         } = self;

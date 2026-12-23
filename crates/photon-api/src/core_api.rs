@@ -49,6 +49,7 @@ use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::source::SourceApi;
+use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
@@ -83,6 +84,7 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + SourceApi
+    + StreamerApi
     + StringsApi
     + ForwardApi
     + JoinApi
@@ -137,6 +139,7 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + SourceApi
+        + StreamerApi
         + StringsApi
         + ForwardApi
         + JoinApi
