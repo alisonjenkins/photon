@@ -11,11 +11,11 @@ use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId, UserId};
-use matrix_sdk::{Client, Room, RoomState};
+use matrix_sdk::{CallIntentConsensus, Client, Room, RoomState};
 use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::{mpsc, watch};
 
-use crate::{CorrelationId, ListDiff, ListUpdates, Media, RoomMarks, SyncError};
+use crate::{CallIntent, CorrelationId, ListDiff, ListUpdates, Media, RoomMarks, SyncError};
 
 /// Wakes when the sync status changes; named so callers need no tokio of their own.
 pub type SyncStatusReceiver = watch::Receiver<SyncStatus>;
@@ -155,6 +155,8 @@ pub struct RoomSummary {
     /// The people in the room's call, once each however many devices they joined with, this
     /// account included. Empty when no call is going.
     pub call: Vec<CallMember>,
+    /// What the call is for, when the people in it who say so agree.
+    pub call_intent: CallIntent,
     pub powers: RoomPowers,
     /// What the account has set about the room for itself.
     pub marks: RoomMarks,
@@ -188,6 +190,7 @@ impl RoomSummary {
             kind: RoomKind::Room,
             avatar: None,
             call: Vec::new(),
+            call_intent: CallIntent::Unspecified,
             powers: RoomPowers::default(),
             marks: RoomMarks::default(),
         }
@@ -232,6 +235,7 @@ impl RoomSummary {
             kind,
             avatar,
             call: call_members(room).await,
+            call_intent: call_intent(&room.active_room_call_consensus_intent()),
             powers: room_powers(room).await,
             marks: RoomMarks::of(room),
             ..summary
@@ -252,6 +256,16 @@ fn powers_from(levels: &RoomPowerLevels, me: &UserId) -> RoomPowers {
             && levels.user_can_send_state(me, StateEventType::RoomTopic),
         redact_others: levels.user_can_redact_event_of_other(me),
         notify_room: levels.user_can_trigger_room_notification(me),
+    }
+}
+
+/// What a call is for, by what the people in it advertise.
+const fn call_intent(consensus: &CallIntentConsensus) -> CallIntent {
+    match consensus {
+        CallIntentConsensus::Full(intent) | CallIntentConsensus::Partial { intent, .. } => {
+            crate::timeline::map_call_intent(Some(intent))
+        }
+        CallIntentConsensus::None => CallIntent::Unspecified,
     }
 }
 

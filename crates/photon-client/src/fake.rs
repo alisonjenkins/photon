@@ -1793,6 +1793,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             call: Vec::new(),
+            call_intent: crate::CallIntent::Unspecified,
             avatar: None,
             display_name: if name.is_empty() {
                 room_id.clone()
@@ -1900,6 +1901,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             call: Vec::new(),
+            call_intent: crate::CallIntent::Unspecified,
             avatar: None,
             room_id: found.room_id.clone(),
             display_name: found.name.clone().unwrap_or_else(|| address.to_owned()),
@@ -1987,6 +1989,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             call: Vec::new(),
+            call_intent: crate::CallIntent::Unspecified,
             avatar: None,
             room_id: room_id.clone(),
             display_name: target.clone(),

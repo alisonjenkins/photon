@@ -415,7 +415,7 @@ pub fn map_profile_change(name: Option<&Change<Option<String>>>, avatar: bool) -
 /// The legacy call notification types, which the SDK passes on as other events.
 const LEGACY_CALL_NOTIFY: [&str; 2] = ["m.call.notify", "org.matrix.msc4075.call.notify"];
 
-const fn map_call_intent(
+pub const fn map_call_intent(
     intent: Option<&matrix_sdk::ruma::events::rtc::notification::CallIntent>,
 ) -> CallIntent {
     use matrix_sdk::ruma::events::rtc::notification::CallIntent as Sdk;

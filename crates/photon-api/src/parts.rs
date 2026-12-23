@@ -176,6 +176,8 @@ impl RoomRow {
             tag,
             avatar,
             call,
+            // Joining goes by it; the row looks the same.
+            call_kind: _,
             missed_call,
             order_key: _,
             moderate,
