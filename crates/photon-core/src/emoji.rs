@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use emojis::{Emoji, Group};
+use photon_api::emoji::QUICK_REACTIONS;
+use photon_api::emoji::QuickReactions;
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
 
 use crate::recent_emoji;
@@ -121,6 +123,39 @@ pub fn listed(query: &str, recent: &[&'static Emoji]) -> EmojiVm {
     }
 }
 
+/// The reactions to offer at one press, with `recent` the emoji used last, newest first.
+///
+/// The newest are in it, then the usual ones while there is room. A usual one keeps its own
+/// place, and the others fill the places left in Unicode's order, so using one that is there
+/// already moves none of them under the pointer.
+#[must_use]
+pub fn quick(recent: &[&'static Emoji]) -> QuickReactions {
+    let mut chosen: Vec<&'static str> = Vec::with_capacity(QUICK_REACTIONS.len());
+    for glyph in recent
+        .iter()
+        .map(|emoji| emoji.as_str())
+        .chain(QUICK_REACTIONS)
+    {
+        if chosen.len() < QUICK_REACTIONS.len() && !chosen.contains(&glyph) {
+            chosen.push(glyph);
+        }
+    }
+    let mut others: Vec<&'static Emoji> = chosen
+        .iter()
+        .filter(|glyph| !QUICK_REACTIONS.contains(glyph))
+        .filter_map(|glyph| emojis::get(glyph))
+        .collect();
+    others.sort_unstable();
+    let mut others = others.into_iter().map(Emoji::as_str);
+    QUICK_REACTIONS.map(|usual| {
+        if chosen.contains(&usual) {
+            usual
+        } else {
+            others.next().unwrap_or(usual)
+        }
+    })
+}
+
 /// The recent emoji, and the file they are kept in.
 #[derive(Debug, Default)]
 pub struct EmojiShared {
@@ -161,6 +196,12 @@ impl EmojiShared {
     #[must_use]
     pub fn listed(&self, query: &str) -> EmojiVm {
         listed(query, &self.recent())
+    }
+
+    /// The reactions to offer at one press.
+    #[must_use]
+    pub fn quick(&self) -> QuickReactions {
+        quick(&self.recent())
     }
 
     /// `glyph` was reacted with: first among the recent, and saved.
@@ -307,6 +348,42 @@ mod tests {
         let vm = shared.listed("");
         assert_eq!(vm.runs[0].len, 2);
         assert_eq!(glyphs_of(&vm)[..2], ["👍", "🚀"]);
+    }
+
+    #[test]
+    fn the_quick_reactions_are_the_usual_ones_until_others_are_used() {
+        let shared = EmojiShared::default();
+        assert_eq!(shared.quick(), QUICK_REACTIONS);
+        shared.used("😂");
+        assert_eq!(shared.quick(), QUICK_REACTIONS, "using one of them moved it");
+    }
+
+    #[test]
+    fn a_used_emoji_takes_the_place_of_a_usual_one_that_was_not_used() {
+        let shared = EmojiShared::default();
+        shared.used("🎉");
+        shared.used("🚀");
+        assert_eq!(shared.quick(), ["👍", "❤️", "😂", "😮", "🚀", "🎉"]);
+        shared.used("👀");
+        let both = shared.quick();
+        assert_eq!(both, ["👍", "❤️", "😂", "👀", "🚀", "🎉"]);
+        // Using either again changes which is newest, and moves neither.
+        shared.used("🚀");
+        assert_eq!(shared.quick(), both);
+    }
+
+    #[test]
+    fn six_newer_ones_take_every_place() {
+        let shared = EmojiShared::default();
+        shared.used("🦑");
+        for glyph in ["🚀", "👀", "🙏", "🔥", "✅", "💯"] {
+            shared.used(glyph);
+        }
+        let quick = shared.quick();
+        assert!(!quick.contains(&"🦑"), "the oldest stayed: {quick:?}");
+        for glyph in ["🚀", "👀", "🙏", "🔥", "✅", "💯"] {
+            assert!(quick.contains(&glyph), "{glyph} is missing: {quick:?}");
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

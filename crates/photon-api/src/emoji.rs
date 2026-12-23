@@ -155,15 +155,25 @@ pub struct EmojiPick {
     pub text: String,
 }
 
+/// The reactions offered at one press.
+pub type QuickReactions = [&'static str; 6];
+
+/// The reactions offered before any others were used.
+pub const QUICK_REACTIONS: QuickReactions = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+
 /// The emoji picker's data, and emoji typed by name.
 pub trait EmojiApi: Sized {
     /// What `query` finds, by name or shortcode, best first, as one [`EmojiSection::Matches`]
     /// run. With a blank query: the recent emoji, then every emoji by category.
     fn emoji(&self, query: &str) -> EmojiVm;
 
-    /// `glyph` was reacted with from the picker: it comes first among the recent emoji, which
-    /// the core keeps between launches. Not an emoji: nothing changes.
+    /// `glyph` was reacted with: it comes first among the recent emoji, which the core keeps
+    /// between launches. Not an emoji: nothing changes.
     fn emoji_used(&self, glyph: &str);
+
+    /// The reactions a message's action bar offers at one press: those used last, filled up
+    /// with [`QUICK_REACTIONS`]. One that stays among them stays in its place.
+    fn quick_reactions(&self) -> QuickReactions;
 
     /// The `:` just typed before byte `caret` of `text` may close a name, as in `:arrow_up:`:
     /// the emoji to put over it, if so.

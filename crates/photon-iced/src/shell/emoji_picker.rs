@@ -22,6 +22,11 @@ impl<C: PhotonCore> Shell<C> {
         iced::widget::operation::focus(emoji_picker::SEARCH_ID)
     }
 
+    /// Offer the reactions the core says are used most lately in the messages' action bars.
+    pub(super) fn offer_quick_reactions(&mut self) {
+        self.gui.timeline_area().quick = Some(self.core.quick_reactions());
+    }
+
     /// Act on the emoji picker card: list what a search finds, or react with the pick.
     pub(super) fn pick_emoji(&mut self, message: EmojiPickerMsg) -> Task<Message> {
         match self.gui.emoji.update(message) {
@@ -32,7 +37,6 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Some(PickerRequest::React { event, glyph }) => {
-                self.core.emoji_used(glyph);
                 self.timeline_message(TimelineMsg::React {
                     event,
                     key: Arc::from(glyph),
