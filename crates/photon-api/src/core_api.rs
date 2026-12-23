@@ -21,6 +21,7 @@ use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
 use crate::leave::LeaveApi;
+use crate::link_previews::LinkPreviewsApi;
 use crate::links::LinksApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
@@ -94,6 +95,7 @@ pub trait PhotonCore:
     + VoiceApi
     + JumpApi
     + LeaveApi
+    + LinkPreviewsApi
     + LinksApi
     + EmojiApi
     + SyncApi
@@ -139,6 +141,7 @@ impl<T> PhotonCore for T where
     + VoiceApi
         + JumpApi
         + LeaveApi
+        + LinkPreviewsApi
         + LinksApi
         + EmojiApi
         + SyncApi

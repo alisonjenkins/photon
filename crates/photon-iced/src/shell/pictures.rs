@@ -4,6 +4,7 @@
 use iced::Task;
 use photon_api::PhotonCore;
 
+use super::Held;
 use super::Message;
 use super::Shell;
 use crate::image_viewer::ViewerMsg;
@@ -31,6 +32,17 @@ impl<C: PhotonCore> Shell<C> {
         let loads = self.gui.pictures().want(&*self.core, wanted);
         self.gui.pictures().settle();
         Task::batch(loads.into_iter().map(|load| Task::future(load).discard()))
+    }
+
+    /// Look up the links shown that have no preview yet. What is found is published, which
+    /// wakes the shell to draw it and to ask for more.
+    pub(super) fn load_link_previews(&self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        self.core
+            .load_link_previews(session)
+            .map_or_else(Task::none, |load| Task::future(load).discard())
     }
 
     /// Save a message's file, and say how it went.

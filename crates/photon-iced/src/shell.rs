@@ -896,6 +896,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
+        tasks.push(self.load_link_previews());
         tasks.push(self.load_pictures());
         tasks.push(self.place_line());
         tasks.push(self.land());

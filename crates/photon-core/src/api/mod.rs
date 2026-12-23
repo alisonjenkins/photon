@@ -19,6 +19,7 @@ mod join;
 mod jump;
 mod keymap;
 mod leave;
+mod link_previews;
 mod links;
 mod members;
 mod moderation;

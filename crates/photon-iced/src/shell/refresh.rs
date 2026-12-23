@@ -47,6 +47,7 @@ pub(super) struct Shown {
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
     leave: Seen,
+    link_previews: Seen,
     members: Seen,
     mentions: Seen,
     moderation: Seen,
@@ -119,6 +120,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_join();
         self.show_keymap();
         self.show_leave();
+        self.show_link_previews();
         self.show_members();
         self.show_mentions();
         self.show_moderation();
@@ -312,6 +314,13 @@ impl<C: PhotonCore> Shell<C> {
             let people = people.snapshot();
             self.gui.dialogs.show_people(&people);
             self.gui.room_info.show_people(&people);
+        }
+    }
+
+    fn show_link_previews(&mut self) {
+        let previews = self.core.link_previews();
+        if self.shown.link_previews.moved(previews.version()) {
+            self.gui.timeline_area().previews = previews.snapshot().as_ref().clone();
         }
     }
 

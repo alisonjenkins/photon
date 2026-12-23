@@ -29,6 +29,7 @@ mod join;
 mod keep_awake;
 pub mod keymap;
 mod leave;
+mod link_previews;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -171,6 +172,7 @@ pub struct Core<P> {
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
+    link_previews: Arc<link_previews::LinkPreviewsShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
@@ -267,6 +269,7 @@ impl<P> Core<P> {
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
+            link_previews: Arc::new(link_previews::LinkPreviewsShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]

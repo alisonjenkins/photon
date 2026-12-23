@@ -7,6 +7,7 @@
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_LINK=1` ends General with a link and what it leads to.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -299,6 +300,8 @@ fn conversation() -> Vec<TimelineItem> {
             mark(34, "Grace", "This one was not encrypted.", Decryption::SentInClear),
         ]
     });
+    let linked = std::env::var_os("PREVIEW_LINK")
+        .map(|_| message(35, "Linus", &format!("This is the one I meant: {LINK}")));
     let unsent = std::env::var_os("PREVIEW_UNSENT").map(|_| {
         let mut item = message(30, "Ada", "Here is the recording.");
         if let ItemBody::Event(event) = &mut item.body {
@@ -316,9 +319,13 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(replies)
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
+        .chain(linked)
         .chain(unsent)
         .collect()
 }
+
+/// The page `PREVIEW_LINK` links to.
+const LINK: &str = "https://films.example.org/the-long-way-round";
 
 /// Formatting of every kind the timeline draws.
 const FORMATTED: &str = "<h2>Release notes</h2>\
@@ -391,12 +398,17 @@ fn client() -> FakeClient {
     } else {
         &[]
     };
+    let general = RoomSummary {
+        // An encrypted room's links get no previews.
+        encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
+        ..room("!general:example.org", "General", 0)
+    };
     client
         .with_pinned("!general:example.org", pinned)
         .with_account(USER, PASSWORD)
         .with_devices(devices())
         .with_directory(directory())
-        .with_room(room("!general:example.org", "General", 0), conversation())
+        .with_room(general, conversation())
         .with_members("!general:example.org", general_members())
         .with_profile("@ada:example.org", ada_profile())
         .with_room(
@@ -546,6 +558,19 @@ fn main() -> iced::Result {
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
     }
+    client.set_page(
+        LINK,
+        photon_client::LinkedPage {
+            title: "The Long Way Round (1987)".to_owned(),
+            site: Some("Example Films".to_owned()),
+            description: Some(
+                "Two people, a small boat, and a year of weather. Restored from the first print, \
+                 with the ending the director wanted."
+                    .to_owned(),
+            ),
+            picture: Some(AVATARS[1].0.to_owned()),
+        },
+    );
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
         .ok()

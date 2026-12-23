@@ -28,6 +28,7 @@ pub mod join;
 pub mod jump;
 pub mod keymap;
 pub mod leave;
+pub mod link_previews;
 pub mod links;
 pub mod media;
 pub mod members;

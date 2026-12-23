@@ -114,6 +114,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("LeaveApi", "confirm_leave", User(&[LeaveRoom])),
     ("LeaveApi", "keep_room", Gui(CLOSES)),
     ("LeaveApi", "leaving", Gui(SHOWN)),
+    ("LinkPreviewsApi", "link_previews", Gui(SHOWN)),
+    ("LinkPreviewsApi", "load_link_previews", Gui(LOOP)),
     ("LinksApi", "classify_link", User(&[OpenLink])),
     ("LinksApi", "copy_permalink", User(&[CopyPermalink])),
     ("MediaApi", "open_saved", User(&[SaveFile])),
