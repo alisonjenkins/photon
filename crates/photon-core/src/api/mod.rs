@@ -13,6 +13,7 @@ mod edit_room;
 mod emoji;
 mod events;
 mod explore;
+mod export;
 mod invite;
 mod forward;
 mod join;

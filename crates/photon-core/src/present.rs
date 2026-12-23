@@ -77,7 +77,9 @@ fn body_text(event: &EventItem, sender: &str) -> String {
     content_text(&event.content, sender)
 }
 
-fn content_text(content: &ItemContent, sender: &str) -> String {
+/// What `content`, which `sender` sent, says in words.
+#[must_use]
+pub fn content_text(content: &ItemContent, sender: &str) -> String {
     match content {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),

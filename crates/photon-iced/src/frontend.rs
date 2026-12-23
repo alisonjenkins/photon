@@ -50,6 +50,7 @@ use crate::emoji_suggestions::EmojiSuggester;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
+use crate::export::ExportArea;
 use crate::image_viewer::ViewerArea;
 use crate::forward::ForwardArea;
 use crate::join::JoinArea;
@@ -102,6 +103,7 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
+    pub(crate) export: ExportArea,
     pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
@@ -154,6 +156,7 @@ impl IcedFrontend {
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
+            export: ExportArea::default(),
             forward: ForwardArea::default(),
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
@@ -357,6 +360,9 @@ impl IcedFrontend {
             return Some(card);
         }
         // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.export.card() {
+            return Some(card);
+        }
         if let Some(card) = self.explore.card(&self.pictures) {
             return Some(card);
         }
@@ -694,6 +700,7 @@ const fn control(name: &'static str) -> WayIn {
 /// the core gains does not build until it is reached from here, and the check below refuses a
 /// decline. That makes the build errors the list of what is left to build.
 #[deny(clippy::wildcard_enum_match_arm)]
+#[allow(clippy::too_many_lines, reason = "one line for each action")]
 const fn way_in_for(action: UserAction) -> WayIn {
     match action {
         UserAction::UnlockStore => control("vault.unlock"),
@@ -820,6 +827,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        UserAction::ExportChat => control("room_info.export"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),

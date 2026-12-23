@@ -21,6 +21,8 @@ use photon_client::look_up_room;
 use photon_client::EditRoomError;
 use photon_client::InviteUserError;
 use photon_client::Invited;
+use photon_client::ChatHistoryError;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::PinsError;
 use photon_client::RoomDetails;
@@ -30,6 +32,7 @@ use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
+use photon_client::chat_history;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
@@ -365,6 +368,28 @@ impl RoomsPort for RealPort {
                             source: cause(&error),
                         }
                     }
+                })
+        })
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            chat_history(&signed_in, &room_id, from)
+                .await
+                .map_err(|error| match error {
+                    ChatHistoryError::UnknownRoom { room_id } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    ChatHistoryError::Read { .. } => ClientPortError::Failed {
+                        operation: "Reading the chat",
+                        source: cause(&error),
+                    },
                 })
         })
     }

@@ -9,6 +9,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
@@ -151,6 +152,21 @@ impl RoomsPort for FakePort {
                 .invite_user(&room_id, &user_id)
                 .await
                 .map_err(|error| map_error("Inviting someone", error))
+        })
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        self.log_request("chat_history");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .chat_history(&room_id, from)
+                .await
+                .map_err(|error| map_error("Reading the chat", error))
         })
     }
 

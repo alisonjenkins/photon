@@ -79,6 +79,14 @@ impl Default for MediaShared {
     }
 }
 
+impl MediaShared {
+    /// Where saved files go, on a platform that has such a folder.
+    pub(crate) fn downloads(&self) -> Option<PathBuf> {
+        let files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        files.dir.clone()
+    }
+}
+
 /// How one picture size is fetched and decoded.
 struct Limits {
     fetch: MediaSize,
@@ -127,7 +135,7 @@ static OFF_THREAD: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(OF
         reason = "the page has no threads to move work to"
     )
 )]
-async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         if tokio::runtime::Handle::try_current().is_ok() {

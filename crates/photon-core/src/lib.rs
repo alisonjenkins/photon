@@ -22,6 +22,8 @@ pub mod emoji;
 mod encryption;
 mod events;
 mod explore;
+mod export;
+pub mod export_file;
 pub mod file_uri;
 pub mod formatted;
 mod forward;
@@ -166,6 +168,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     explore: Arc<explore::ExploreShared>,
+    export: Arc<export::ExportShared>,
     forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
@@ -263,6 +266,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            export: Arc::new(export::ExportShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,

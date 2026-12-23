@@ -23,6 +23,7 @@ use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 
 use crate::attach::Chosen;
+use crate::export::ExportArea;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
 use crate::look;
@@ -312,6 +313,7 @@ impl RoomInfoArea {
         }
         lines = lines.extend(self.invite_lines(panel, pictures));
         lines = lines.extend(notify_lines(panel));
+        lines = lines.push(ExportArea::opener(panel.room.clone()));
         lines = lines.push(LeaveArea::opener(panel.room.clone()));
         Some(side::page(
             "Room info".to_owned(),

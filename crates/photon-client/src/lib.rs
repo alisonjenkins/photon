@@ -19,6 +19,7 @@ mod attachment;
 pub mod auth;
 mod call_alerts;
 mod call_members;
+mod chat_history;
 mod create_room;
 mod devices;
 mod diff;
@@ -76,6 +77,7 @@ pub use call_alerts::{
     decline_call,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
+pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
 pub use devices::{
     AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,

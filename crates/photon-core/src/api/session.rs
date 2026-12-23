@@ -102,6 +102,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.account_notify.clear();
         self.room_menu.close();
         self.explore.close();
+        self.export.close();
         self.search.clear();
         self.sessions.close();
         self.forget_presence();
@@ -140,6 +141,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.account_notify.clear();
                 self.room_menu.close();
                 self.explore.close();
+                self.export.close();
                 self.search.clear();
                 self.sessions.close();
                 self.calls.follow_room(None);

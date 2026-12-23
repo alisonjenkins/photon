@@ -289,6 +289,15 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
+            UserAction::ExportChat => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                let folder = std::env::temp_dir().join("photon-export-coverage");
+                shell.core().use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
+                support::click(shell, "Export chat");
+            }
             UserAction::PinMessage | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
@@ -414,6 +423,7 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::ExportChat => support::click(self.shell()?, "Export"),
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
@@ -535,6 +545,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "PinMessage",
         "ToggleRoomInfo",
+        "ExportChat",
         "EditRoom",
         "SetRoomNotify",
         "InvitePerson",
