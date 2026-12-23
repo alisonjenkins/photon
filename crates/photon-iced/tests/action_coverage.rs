@@ -300,6 +300,7 @@ impl GuiHarness for Iced {
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]
+    #[allow(clippy::too_many_lines, reason = "one arm for each action")]
     fn perform(&mut self, action: UserAction, _: WayIn) -> Result<Drive, String> {
         match action {
             UserAction::SignInPassword => {
