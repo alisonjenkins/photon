@@ -86,7 +86,7 @@ async fn a_watched_download_says_how_much_has_arrived_until_all_of_it_has() {
     let heard = heard.lock().expect("heard").clone();
     assert!(!heard.is_empty(), "nothing was said while it arrived");
     assert!(
-        heard.windows(2).all(|pair| pair[0].0 <= pair[1].0),
+        heard.is_sorted_by_key(|(read, _)| *read),
         "the count went back: {heard:?}"
     );
     assert!(

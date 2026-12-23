@@ -1283,7 +1283,7 @@ async fn a_large_file_is_shown_going_up_once_for_each_percent() {
     let steps = upload_steps(&diffs);
     assert!(!steps.is_empty(), "the upload never showed how far it was");
     assert!(
-        steps.windows(2).all(|pair| pair[0] < pair[1]),
+        steps.is_sorted_by(|step, next| step < next),
         "a step was repeated: {steps:?}"
     );
 }
