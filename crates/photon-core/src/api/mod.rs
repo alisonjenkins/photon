@@ -18,6 +18,7 @@ mod jump;
 mod keymap;
 mod leave;
 mod links;
+mod mark_all_read;
 mod members;
 mod people;
 mod profiles;

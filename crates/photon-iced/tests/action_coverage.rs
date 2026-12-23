@@ -29,6 +29,7 @@ use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
@@ -251,7 +252,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
             }
-            UserAction::MarkRoomRead => {
+            UserAction::MarkAllRead | UserAction::MarkRoomRead => {
                 self.signed_in_shell()?;
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
             }
@@ -323,6 +324,11 @@ impl GuiHarness for Iced {
                 let shell = self.shell()?;
                 support::click(shell, "Leave room");
                 support::click(shell, "Leave");
+            }
+            UserAction::MarkAllRead => {
+                let shell = self.shell()?;
+                support::send(shell, Message::RoomFilter(FilterMsg::Open));
+                support::click(shell, photon_iced::room_filter::MARK_ALL_READ);
             }
             UserAction::MarkRoomRead => {
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_READ)?;
@@ -447,6 +453,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SignInSso",
         "OpenRoom",
         "LeaveRoom",
+        "MarkAllRead",
         "MarkRoomRead",
         "MarkRoomUnread",
         "TagRoom",

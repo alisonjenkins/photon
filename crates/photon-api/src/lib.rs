@@ -27,6 +27,7 @@ pub mod jump;
 pub mod keymap;
 pub mod leave;
 pub mod links;
+pub mod mark_all_read;
 pub mod media;
 pub mod members;
 pub mod navigation;

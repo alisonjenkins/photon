@@ -20,6 +20,7 @@ use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
+use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::navigation::NavigationApi;
@@ -79,6 +80,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + RoomInfoApi
+    + MarkAllReadApi
     + RoomMenuApi
     + RoomNotifyApi
     + VaultApi
@@ -119,6 +121,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + RoomInfoApi
+        + MarkAllReadApi
         + RoomMenuApi
         + RoomNotifyApi
         + VaultApi
