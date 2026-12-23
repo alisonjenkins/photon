@@ -301,6 +301,15 @@ impl ProfilesPort for WebClientPort {
         })
     }
 
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing your picture", move |port| {
+            port.set_own_picture(picture)
+        })
+    }
+
     fn set_presence(
         &self,
         presence: photon_client::OwnPresence,
