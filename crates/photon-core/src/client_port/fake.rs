@@ -22,6 +22,7 @@ mod open_gate;
 mod profiles;
 pub use open_gate::OpenGate;
 mod devices;
+mod drafts;
 mod encryption;
 mod messages;
 mod receipts;

@@ -40,6 +40,7 @@ pub(super) struct Shown {
     call_prefs: Seen,
     camera_effects: Seen,
     device_check: Seen,
+    drafted_rooms: Seen,
     encryption: Seen,
     explore: Seen,
     forward: Seen,
@@ -115,6 +116,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_prefs();
         self.show_camera_effects();
         self.show_device_check();
+        self.show_drafted_rooms();
         self.show_encryption();
         self.show_explore();
         self.show_forward();
@@ -208,6 +210,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui
                 .device_check()
                 .show_device_check(check.snapshot().as_ref().as_ref());
+        }
+    }
+
+    fn show_drafted_rooms(&mut self) {
+        let drafted = self.core.drafted_rooms();
+        if self.shown.drafted_rooms.moved(drafted.version()) {
+            self.gui.room_list.show_drafted(drafted.snapshot());
         }
     }
 

@@ -17,6 +17,7 @@ mod invite;
 mod forward;
 mod join;
 mod jump;
+mod kept_drafts;
 mod keymap;
 mod keys;
 mod leave;

@@ -149,6 +149,7 @@ impl EncryptionPort for HeldOpens {
 }
 
 impl photon_core::client_port::DevicesPort for HeldOpens {}
+impl photon_core::client_port::DraftsPort for HeldOpens {}
 impl photon_core::client_port::SearchPort for HeldOpens {}
 impl TypingPort for HeldOpens {}
 impl ProfilesPort for HeldOpens {}

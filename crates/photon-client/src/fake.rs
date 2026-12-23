@@ -76,6 +76,7 @@ pub enum Operation {
     SpaceRooms,
     LookUpRoom,
     JoinRoom,
+    KeepDrafts,
     DeclineInvite,
     StartDm,
     EncryptionStatus,
@@ -181,6 +182,8 @@ struct State {
     oauth_user: String,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
+    /// What was last kept of the drafts; it goes with the session.
+    kept_drafts: Option<String>,
     rooms: Vec<RoomSummary>,
     timelines: HashMap<String, Vec<TimelineItem>>,
     /// Items older than each room's timeline, oldest first, that paging back reveals.
@@ -308,6 +311,7 @@ impl FakeClient {
                 oauth_user: "@oauth:example.org".to_owned(),
                 session: None,
                 saved: None,
+                kept_drafts: None,
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
                 history: HashMap::new(),
@@ -685,7 +689,32 @@ impl FakeClient {
         let scripted = Self::check(&mut state, Operation::SignOut);
         state.session = None;
         state.saved = None;
+        state.kept_drafts = None;
         scripted
+    }
+
+    /// What [`Self::keep_drafts`] last kept.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    pub fn kept_drafts(&self) -> Result<Option<String>, FakeError> {
+        let state = self.state();
+        Self::signed_in(&state, Operation::KeepDrafts)?;
+        Ok(state.kept_drafts.clone())
+    }
+
+    /// Keep `drafts` until the account signs out.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in, and the failure set with
+    /// [`Self::fail_next`].
+    pub fn keep_drafts(&self, drafts: Option<String>) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::KeepDrafts)?;
+        Self::signed_in(&state, Operation::KeepDrafts)?;
+        state.kept_drafts = drafts;
+        drop(state);
+        Ok(())
     }
 
     /// # Errors

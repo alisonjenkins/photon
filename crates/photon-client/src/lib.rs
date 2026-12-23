@@ -40,6 +40,7 @@ mod markdown;
 mod media;
 mod mention_names;
 mod join;
+mod kept_drafts;
 mod mentions;
 mod moderation;
 mod notified;
@@ -105,6 +106,7 @@ pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use forward::forwarded_content;
+pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,

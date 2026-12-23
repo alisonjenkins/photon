@@ -164,6 +164,18 @@ impl MentionsShared {
             .unwrap_or_default()
     }
 
+    /// The names picked into draft `id`, and whom they mean.
+    pub fn picks(&self, id: &DraftId) -> Vec<MentionCandidate> {
+        self.state().picks.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Draft `id` came back from an earlier launch with these names picked into it.
+    pub fn bring_back(&self, id: &DraftId, picked: Vec<MentionCandidate>) {
+        if !picked.is_empty() {
+            self.state().picks.insert(id.clone(), picked);
+        }
+    }
+
     /// Draft `id` was emptied: no name is left in it to mean anyone.
     pub fn forget_picks(&self, id: &DraftId) {
         self.state().picks.remove(id);

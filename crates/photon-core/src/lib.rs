@@ -27,6 +27,7 @@ pub mod formatted;
 mod forward;
 mod join;
 mod keep_awake;
+mod kept_drafts;
 pub mod keymap;
 mod keys;
 mod leave;
@@ -150,9 +151,9 @@ pub struct Core<P> {
     ringing: Arc<ringing::RingingShared>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
-    drafts: DraftStore,
+    drafts: Arc<DraftStore>,
     emoji: emoji::EmojiShared,
-    replies: replies::ReplyStore,
+    replies: Arc<replies::ReplyStore>,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
@@ -173,6 +174,7 @@ pub struct Core<P> {
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
+    kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
@@ -181,6 +183,17 @@ pub struct Core<P> {
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
+}
+
+/// What tries out and picks the devices a call uses.
+fn call_devices(
+    page: &Arc<CallsPage>,
+    calls: &Arc<CallShared>,
+) -> (Arc<speakers::Speakers>, Arc<device_check::DeviceCheck>) {
+    (
+        Arc::new(speakers::Speakers::new(Arc::clone(page), Arc::clone(calls))),
+        Arc::new(device_check::DeviceCheck::new(Arc::clone(page), Arc::clone(calls))),
+    )
 }
 
 impl<P> Core<P> {
@@ -214,14 +227,7 @@ impl<P> Core<P> {
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let rooms = Arc::new(RoomsShared::new());
-        let speakers = Arc::new(speakers::Speakers::new(
-            Arc::clone(&calls_page),
-            Arc::clone(&calls),
-        ));
-        let device_check = Arc::new(device_check::DeviceCheck::new(
-            Arc::clone(&calls_page),
-            Arc::clone(&calls),
-        ));
+        let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
@@ -253,9 +259,9 @@ impl<P> Core<P> {
             )),
             rooms,
             sync: Arc::new(sync::SyncShared::new()),
-            drafts: DraftStore::default(),
+            drafts: Arc::default(),
             emoji: emoji::EmojiShared::default(),
-            replies: replies::ReplyStore::default(),
+            replies: Arc::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
@@ -274,6 +280,7 @@ impl<P> Core<P> {
             explore: Arc::new(explore::ExploreShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             join: Arc::new(join::JoinShared::new()),
+            kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),

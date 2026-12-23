@@ -32,6 +32,7 @@ use crate::store_lock::StoreLock;
 use crate::store_lock::StoreLockError;
 mod calls;
 mod devices;
+mod drafts;
 mod encryption;
 mod messages;
 mod profiles;

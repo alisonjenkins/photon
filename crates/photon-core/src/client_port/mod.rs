@@ -23,6 +23,7 @@ mod real;
 
 mod calls;
 mod devices;
+mod drafts;
 mod encryption;
 mod messages;
 mod profiles;
@@ -35,6 +36,7 @@ mod typing;
 
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
+pub use drafts::DraftsPort;
 pub use encryption::EncryptionPort;
 pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
@@ -256,6 +258,7 @@ pub struct OutgoingText {
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
 /// [`MessagesPort`], [`SearchPort`], [`TypingPort`], [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
+/// [`DraftsPort`],
 /// [`EncryptionPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
 /// every method.
@@ -275,6 +278,7 @@ pub trait ClientPort:
     + ReceiptsPort
     + ThreadsPort
     + DevicesPort
+    + DraftsPort
     + EncryptionPort
     + CallsPort
 {
@@ -292,6 +296,7 @@ impl<T> ClientPort for T where
         + ReceiptsPort
         + ThreadsPort
         + DevicesPort
+        + DraftsPort
         + EncryptionPort
         + CallsPort
 {

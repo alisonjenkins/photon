@@ -64,6 +64,11 @@ impl ReplyStore {
         self.lock().remove(id);
     }
 
+    /// No draft answers anything now.
+    pub fn clear(&self) {
+        self.lock().clear();
+    }
+
     /// Draft `id` was sent answering `answered`; it is done unless another took its place.
     pub fn sent(&self, id: &DraftId, answered: &EventId) {
         let mut replies = self.lock();

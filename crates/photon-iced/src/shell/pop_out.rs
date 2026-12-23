@@ -31,7 +31,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui
             .call_area()
             .close_requested(id)
-            .unwrap_or_else(iced::exit)
+            .unwrap_or_else(|| self.quit())
     }
 
     pub(super) fn window_closed(&mut self, id: window::Id) -> Task<Message> {

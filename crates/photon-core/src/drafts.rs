@@ -1,7 +1,8 @@
 //! Draft text per field, served through `DraftsApi`.
 //!
-//! Drafts live in memory for the run of the app, as the Bevy composer kept them: a draft
-//! survives switching rooms and threads, and a form's draft is cleared when its form closes.
+//! A draft survives switching rooms and threads, and a form's draft is cleared when its form
+//! closes. The text of a message's draft is also kept between launches
+//! ([`crate::kept_drafts`]).
 //! A draft's text is the user's message, so nothing here logs it. A draft's attachment waits
 //! with it, so a picture pasted in one room stays with that room's draft.
 
@@ -10,7 +11,9 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::DraftId;
+use photon_api::RoomId;
 use photon_api::drafts::{DraftAttachment, DraftEdit, DraftError, DraftVm, MentionSpan};
+use photon_api::kept_drafts::DraftedRooms;
 use photon_api::timeline::{FileToSend, OutgoingMessage};
 
 /// Every draft the core holds.
@@ -78,6 +81,51 @@ pub fn outgoing_file(id: &DraftId, attachment: &DraftAttachment) -> FileToSend {
 }
 
 impl DraftStore {
+    /// The drafts of messages with something written in them, in no order.
+    pub fn messages(&self) -> Vec<(DraftId, Arc<str>)> {
+        self.drafts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(id, draft)| room_of(id).is_some() && !draft.text.trim().is_empty())
+            .map(|(id, draft)| (id.clone(), Arc::clone(&draft.text)))
+            .collect()
+    }
+
+    /// The rooms with a message written, or a file attached, and not sent.
+    pub fn rooms(&self) -> DraftedRooms {
+        self.drafts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(_, draft)| draft.attachment.is_some() || !draft.text.trim().is_empty())
+            .filter_map(|(id, _)| room_of(id).cloned())
+            .collect()
+    }
+
+    /// Forget the draft of every message, and say which there were.
+    pub fn clear_messages(&self) -> Vec<DraftId> {
+        self.drafts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extract_if(|id, _| room_of(id).is_some())
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Put `text` in draft `id`, unless the user has written something there already. Whether
+    /// it went in.
+    pub fn bring_back(&self, id: &DraftId, text: &str) -> bool {
+        let mut drafts = self.drafts.lock().unwrap_or_else(PoisonError::into_inner);
+        let draft = drafts.entry(id.clone()).or_default();
+        let empty = draft.text.is_empty();
+        if empty {
+            draft.text = text.into();
+        }
+        drop(drafts);
+        empty
+    }
+
     pub fn get(&self, id: &DraftId) -> DraftVm {
         self.drafts
             .lock()
@@ -112,6 +160,14 @@ impl DraftStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
+    }
+}
+
+/// The room a draft of a message is in; `None` for any other field.
+const fn room_of(id: &DraftId) -> Option<&RoomId> {
+    match id {
+        DraftId::Composer(room) | DraftId::Thread { room, .. } => Some(room),
+        _ => None,
     }
 }
 

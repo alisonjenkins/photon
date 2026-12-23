@@ -19,6 +19,7 @@ use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
+use crate::kept_drafts::KeptDraftsApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
@@ -97,6 +98,7 @@ pub trait PhotonCore:
     + VaultApi
     + VoiceApi
     + JumpApi
+    + KeptDraftsApi
     + LeaveApi
     + LinksApi
     + EmojiApi
@@ -144,6 +146,7 @@ impl<T> PhotonCore for T where
         + VaultApi
     + VoiceApi
         + JumpApi
+        + KeptDraftsApi
         + LeaveApi
         + LinksApi
         + EmojiApi
