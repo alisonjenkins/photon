@@ -1,5 +1,5 @@
 #![recursion_limit = "256"]
-#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::unwrap_used)]
 #![cfg(not(target_arch = "wasm32"))]
 //! Favourite, low priority, and read or unread marks: what this account sends for each, and
 //! how the room list reads them back.

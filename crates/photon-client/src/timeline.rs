@@ -1439,7 +1439,7 @@ impl TimelineSender {
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-pub(crate) async fn read_to_end(timeline: &Timeline) -> matrix_sdk::Result<bool> {
+pub async fn read_to_end(timeline: &Timeline) -> matrix_sdk::Result<bool> {
     let latest = timeline.latest_event_id().await;
     if let Some(latest) = latest.clone() {
         // The timeline drops either part that would not move its marker forward.
