@@ -8,9 +8,9 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::operation::{Focusable, Operation};
-use iced::advanced::widget::{Meta, Tree, tree};
+use iced::advanced::widget::{Id, Meta, Tree, tree};
 use iced::advanced::{Shell, Widget, overlay};
-use iced::keyboard::{self, Key, key::Named};
+use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::widget::{Button, button};
 use iced::{
     Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
@@ -38,6 +38,8 @@ pub fn focusable_button<'a, Message: Clone + 'a>(
     Ring {
         content: button,
         message,
+        id: None,
+        menu: None,
     }
 }
 
@@ -58,6 +60,21 @@ impl<'a, Message> FocusableButton<'a, Message> {
         self
     }
 
+    /// Let [`focus`](iced::widget::operation::focus) move the keyboard to the button by `id`.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// Send `message` on the Menu key or Shift+F10 while the button holds focus: what a right
+    /// click does with the pointer.
+    #[must_use]
+    pub fn on_menu(mut self, message: Message) -> Self {
+        self.menu = Some(message);
+        self
+    }
+
     /// Draw the button with `style`, one of iced's button styles such as `button::primary`.
     #[must_use]
     pub fn style(mut self, style: impl Fn(&Theme, button::Status) -> button::Style + 'a) -> Self {
@@ -72,7 +89,13 @@ pub(crate) fn ring<'a, Message: Clone + 'a>(
     content: impl Widget<Message, Theme, Renderer> + 'a,
     message: Message,
 ) -> Element<'a, Message> {
-    Ring { content, message }._boxed()
+    Ring {
+        content,
+        message,
+        id: None,
+        menu: None,
+    }
+    ._boxed()
 }
 
 /// Whether the button holds keyboard focus.
@@ -99,6 +122,19 @@ impl Focusable for FocusState {
 pub struct Ring<W, Message> {
     content: W,
     message: Message,
+    /// The name an operation focuses the control by.
+    id: Option<Id>,
+    /// Sent on the Menu key or Shift+F10 while the control holds focus.
+    menu: Option<Message>,
+}
+
+/// Whether `key` is one that opens the menu of what holds the focus.
+fn opens_menu(key: &Key, modifiers: Modifiers) -> bool {
+    match key {
+        Key::Named(Named::ContextMenu) => true,
+        Key::Named(Named::F10) => modifiers.shift(),
+        _ => false,
+    }
 }
 
 impl<W, Message> Meta for Ring<W, Message> {}
@@ -140,7 +176,7 @@ where
         operation: &mut dyn Operation,
     ) {
         let state = tree.state.downcast_mut::<FocusState>();
-        operation.focusable(None, layout.bounds(), state);
+        operation.focusable(self.id.as_ref(), layout.bounds(), state);
         if let Some(inner) = tree.children.first_mut() {
             operation.traverse(&mut |operation| {
                 self.content
@@ -179,6 +215,14 @@ where
             }) if *focused && !shell.is_event_captured() => {
                 shell.publish(self.message.clone());
                 shell.capture_event();
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
+                if *focused && !shell.is_event_captured() && opens_menu(key, *modifiers) =>
+            {
+                if let Some(menu) = &self.menu {
+                    shell.publish(menu.clone());
+                    shell.capture_event();
+                }
             }
             _ => {}
         }
