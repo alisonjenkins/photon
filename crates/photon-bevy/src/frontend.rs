@@ -397,6 +397,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
+            | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
             | UserAction::ShowSavedFile

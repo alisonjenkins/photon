@@ -504,3 +504,29 @@ fn an_animated_picture_plays_only_while_it_is_pointed_at_or_viewed() {
     send(&mut shell, Message::Viewer(ViewerMsg::Close));
     assert!(!held(&mut shell), "it plays on after the viewer closed");
 }
+
+#[test]
+fn an_animated_sticker_plays_while_it_is_pointed_at() {
+    const DANCE: &str = "mxc://example.org/dance";
+    let sticker = ItemContent::Sticker {
+        body: "dance".to_owned(),
+        media: photon_client::Media::plain(DANCE),
+        moves: true,
+    };
+    let client = client().with_room(room(GENERAL, "General"), vec![from_bob("s1", sticker)]);
+    client.set_media(DANCE, gif(32, 32));
+    let mut shell = support::shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
+
+    let row: Arc<str> = Arc::from("s1");
+    send(&mut shell, Message::Timeline(TimelineMsg::Hover(Arc::clone(&row))));
+    send(&mut shell, Message::CoreChanged);
+    let playing = shown(&mut shell, DANCE, PictureSize::Moving);
+    assert!(matches!(playing, Some(Shown::Moving { .. })), "{playing:?}");
+    send(&mut shell, Message::Timeline(TimelineMsg::Unhover(row)));
+    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
+}
