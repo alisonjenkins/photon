@@ -50,6 +50,7 @@ fn client() -> FakeClient {
         room_id: ROOM.to_owned(),
         display_name: "General".to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: 0,

@@ -37,6 +37,7 @@ fn room() -> RoomSummary {
         room_id: "!a:example.org".to_owned(),
         display_name: "General".to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Joined,
         kind: RoomKind::Room,

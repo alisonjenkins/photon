@@ -7,6 +7,7 @@ use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk_ui::timeline::Timeline;
+use matrix_sdk_ui::timeline::TimelineItemContent;
 
 use crate::TimelineError;
 
@@ -17,6 +18,17 @@ use crate::TimelineError;
 #[must_use]
 pub fn forwarded_content(message: MessageType) -> RoomMessageEventContent {
     RoomMessageEventContent::new(message).add_mentions(Mentions::new())
+}
+
+/// What to send so that `content` shows in another room; `None` for what is no message.
+fn again(content: &TimelineItemContent) -> Option<AnyMessageLikeEventContent> {
+    if let Some(message) = content.as_message() {
+        let message = forwarded_content(message.msgtype().clone());
+        return Some(AnyMessageLikeEventContent::RoomMessage(message));
+    }
+    let mut sticker = content.as_sticker()?.content().clone();
+    sticker.relates_to = None;
+    Some(AnyMessageLikeEventContent::Sticker(sticker))
 }
 
 /// Queue the message `event_id` of `timeline` to be sent to the room `to`.
@@ -38,17 +50,16 @@ pub async fn forward(timeline: &Timeline, event_id: &str, to: &str) -> Result<()
         })?;
     // The timeline's item is the message as it reads now, with its edits applied.
     let item = timeline.item_by_event_id(&event).await;
-    let message = item
+    let content = item
         .as_ref()
-        .and_then(|item| item.content().as_message())
+        .and_then(|item| again(item.content()))
         .ok_or_else(|| TimelineError::NotAMessage {
             room_id: from.room_id().to_string(),
             event_id: event_id.to_owned(),
         })?;
-    let content = forwarded_content(message.msgtype().clone());
     target
         .send_queue()
-        .send(AnyMessageLikeEventContent::RoomMessage(content))
+        .send(content)
         .await
         .map(|_handle| ())
         .map_err(|source| TimelineError::Forward {

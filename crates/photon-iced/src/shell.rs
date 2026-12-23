@@ -42,6 +42,8 @@ use photon_api::links::PermalinkFailed;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RoomStep;
 use photon_api::profiles::PresenceChoice;
+use photon_api::ringing::CallKind;
+use photon_api::rooms::RoomRow;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
 use photon_api::session::SessionSlot;
@@ -88,6 +90,7 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
+use crate::own_picture::OwnPictureMsg;
 use crate::pins::PinsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
@@ -95,6 +98,7 @@ use crate::room_info::RoomInfoMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
+use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
@@ -104,6 +108,7 @@ use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
+use crate::source::SourceMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
@@ -116,6 +121,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod asked;
 mod attach;
 mod camera_effects;
 mod device_check;
@@ -133,6 +139,7 @@ mod leave;
 mod links;
 mod members;
 mod moderation;
+mod own_picture;
 mod people;
 mod pictures;
 mod pins;
@@ -145,10 +152,12 @@ mod room_filter;
 mod room_info;
 mod room_menu;
 mod search;
+mod send_files;
 mod sessions;
 mod shortcuts;
 mod side;
 mod sign_out;
+mod source;
 mod suggestions;
 mod switcher;
 mod unsent;
@@ -178,7 +187,7 @@ use zoom::zoom_key_pressed;
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub enum Message {
     /// Join the call that rings in a room.
-    AnswerCall(RoomId),
+    AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
     /// Something in the call bar.
@@ -259,6 +268,8 @@ pub enum Message {
     OpenProfile(UserId),
     /// The user picked a room.
     OpenRoom(RoomId),
+    /// Something about one's own picture, on one's own profile card.
+    OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
@@ -293,6 +304,8 @@ pub enum Message {
     SaveDiagnostics,
     /// Something in the message search.
     Search(SearchMsg),
+    /// Something about files to send.
+    SendFiles(SendFilesMsg),
     /// Something on the list of the account's sessions.
     Sessions(SessionsMsg),
     /// Pick one's own presence from one's own card.
@@ -313,6 +326,8 @@ pub enum Message {
     SignOut(SignOutMsg),
     /// A sign-out ended, and the signed-out session is back.
     SignedOut(Handoff<SignedOutAgain>),
+    /// Something about a message's source.
+    Source(SourceMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Open the room a step away from the open one, among the rooms the rail shows.
@@ -428,7 +443,7 @@ pub struct Shell<C> {
     /// The call this window is in; `None` while not in one.
     joined: Option<Call<Joined>>,
     /// The room whose ringing call the user picked while another call was still in the way.
-    answering: Option<RoomId>,
+    answering: Option<(RoomId, CallKind)>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
     /// The passphrase prompt in front of the restore.
@@ -458,6 +473,8 @@ pub struct Shell<C> {
     diagnostics: Diagnostics,
     /// Opens a link outside Photon; tests swap in one that only records.
     open_link: Arc<OpenExternal>,
+    /// What was asked from outside the window; see [`Shell::with_asks`].
+    outside: asked::Outside,
     /// Where pasted pictures and chosen files come from.
     attachments: Attachments,
 }
@@ -580,6 +597,7 @@ impl<C: PhotonCore> Shell<C> {
             file_notice: None,
             diagnostics: Diagnostics::default(),
             open_link: Arc::new(photon_native::links::open_external),
+            outside: asked::Outside::default(),
             attachments: Attachments::default(),
         };
         shell.refresh();
@@ -642,7 +660,7 @@ impl<C: PhotonCore> Shell<C> {
     /// under `shell/`.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::AnswerCall(room) => self.answer_call(room),
+            Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -683,6 +701,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
+            Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::Pins(message) => self.pins(message),
@@ -700,6 +719,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
+            Message::SendFiles(message) => self.send_files(message),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
@@ -710,6 +730,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignInFinished(result) => self.sign_in_finished(&result),
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
+            Message::Source(message) => self.source(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
@@ -886,11 +907,12 @@ impl<C: PhotonCore> Shell<C> {
             .alerts
             .take_clicked()
             .into_iter()
-            .map(|clicked| self.open_notified(&clicked))
+            .map(|clicked| self.notice_pressed(&clicked))
             .collect();
         tasks.push(ringing);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
+        tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
         tasks.push(self.gui.call_area().close_dead_windows());
@@ -943,7 +965,8 @@ impl<C: PhotonCore> Shell<C> {
     /// Do what a press in the call bar asks of the core.
     fn call_bar(&mut self, message: CallBarMsg) -> Task<Message> {
         match message {
-            CallBarMsg::Join => return self.join_call(),
+            CallBarMsg::Join => return self.join_call(None),
+            CallBarMsg::Start(kind) => return self.join_call(Some(kind)),
             CallBarMsg::Leave => return self.leave_call(),
             CallBarMsg::Background(pick) => {
                 self.gui.call_area().close_bar_menu();
@@ -1011,7 +1034,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::Profile(_)
-            | CallBarMsg::PushToTalk(_) => {}
+            | CallBarMsg::PushToTalk(_)
+            | CallBarMsg::Start(_) => {}
         }
         Task::none()
     }
@@ -1054,24 +1078,30 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.device_picker_area().set_open(true);
     }
 
-    /// Join the call of the room on screen, if nobody is signed out and no call is held. The
-    /// devices are checked first, unless the user skips that.
-    fn join_call(&mut self) -> Task<Message> {
+    /// Join the call of the room on screen, if nobody is signed out and no call is held: as
+    /// `kind`, else as what the call going on there is for. The devices are checked first,
+    /// unless the user skips that.
+    fn join_call(&mut self, kind: Option<CallKind>) -> Task<Message> {
         let (Held::SignedIn(_), Some(room)) = (&self.session, self.gui.open_room_id()) else {
             tracing::debug!("join ignored: nobody is signed in or no room is open");
             return Task::none();
         };
         let room = room.clone();
-        if self.idle.is_some() && self.core.open_device_check(&room) {
+        let kind = kind.unwrap_or_else(|| {
+            self.gui
+                .call_room()
+                .map_or(CallKind::Video, RoomRow::joins_as)
+        });
+        if self.idle.is_some() && self.core.open_device_check(&room, kind) {
             tracing::info!(%room, "checking the devices before joining the call");
             self.refresh();
             return Task::none();
         }
-        self.join_call_in(room)
+        self.join_call_in(room, kind)
     }
 
     /// Join the call of `room` with the devices as they are.
-    fn join_call_in(&mut self, room: RoomId) -> Task<Message> {
+    fn join_call_in(&mut self, room: RoomId, kind: CallKind) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("join ignored: nobody is signed in");
             return Task::none();
@@ -1080,8 +1110,8 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(%room, "join ignored: a call is held or busy");
             return Task::none();
         };
-        tracing::info!(%room, "joining the call");
-        let joined = Task::perform(self.core.join(session, call, room), |result| {
+        tracing::info!(%room, ?kind, "joining the call");
+        let joined = Task::perform(self.core.join(session, call, room, kind), |result| {
             Message::CallJoined(Handoff::new(result))
         });
         self.refresh();
@@ -1152,10 +1182,14 @@ impl<C: PhotonCore> Shell<C> {
             return self.device_check(DeviceCheckMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
+        } else if self.gui.send_files.is_open() {
+            return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
+        } else if self.gui.source.is_open() {
+            return self.source(SourceMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.explore.is_open() {
@@ -1266,8 +1300,6 @@ impl<C: PhotonCore> Shell<C> {
                 self.typing()
             }
             ComposerMsg::Attach => self.choose_file(),
-            ComposerMsg::Chosen(chosen) => self.chosen(chosen),
-            ComposerMsg::FileSent(result) => self.file_sent(result),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
@@ -1433,7 +1465,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
-        let (event, key) = match self.gui.timeline_area().update(message) {
+        let played = self.gui.timeline_area().playing();
+        let request = self.gui.timeline_area().update(message);
+        let (event, key) = match request {
+            // The pointer came to an animated picture, or left it: nothing else asks for its
+            // frames or drops them.
+            None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
@@ -1629,6 +1666,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             EncryptionRequest::Verify(with) => {
                 Task::perform(core.start_verification(session, with), finished)
+            }
+            EncryptionRequest::AcceptIdentity(user) => {
+                Task::perform(core.accept_identity(session, &user), finished)
             }
             EncryptionRequest::Step(command) => {
                 Task::perform(core.verification_step(session, command), finished)
@@ -1920,6 +1960,7 @@ impl<C: PhotonCore> Shell<C> {
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
             iced::event::listen_with(receipts::window_focus),
+            iced::event::listen_with(crate::send_files::dropped),
             self.receipt_retry(),
             self.talk_subscription(),
         ])

@@ -6,6 +6,7 @@ mod support;
 use std::time::Duration;
 
 use photon_api::RoomId;
+use photon_api::ringing::CallKind;
 use photon_client::{CallAlert, CallIntent, CallMember, CallNotification};
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
@@ -29,6 +30,10 @@ fn signed_in() -> (Shell<FakeCore>, FakePort) {
 /// Bob starts to call in [`DM`]. The ringing itself, which lasts as long as the call does, is
 /// not run: only what the window shows is tested here.
 fn bob_calls(shell: &mut Shell<FakeCore>, port: &FakePort) {
+    bob_calls_with(shell, port, CallIntent::Video);
+}
+
+fn bob_calls_with(shell: &mut Shell<FakeCore>, port: &FakePort, intent: CallIntent) {
     port.deliver_call_alert(CallAlert::Started(CallNotification {
         room_id: DM.to_owned(),
         room_name: "Bob Smith".to_owned(),
@@ -40,7 +45,7 @@ fn bob_calls(shell: &mut Shell<FakeCore>, port: &FakePort) {
         },
         ring: true,
         direct: true,
-        intent: CallIntent::Video,
+        intent,
         rings_for: Duration::from_mins(10),
     }));
     drop(shell.update(Message::CoreChanged));
@@ -87,10 +92,23 @@ fn join_opens_the_room_and_joins_its_call() {
 }
 
 #[test]
+fn a_voice_call_is_answered_with_the_camera_off() {
+    let (mut shell, port) = signed_in();
+    bob_calls_with(&mut shell, &port, CallIntent::Audio);
+    assert!(shows(&shell, "Incoming voice call"));
+    click(&mut shell, "Join");
+    settle_until(&mut shell, "the call is joined", |_| {
+        joins(&port) == [join(DM)]
+    });
+    let start = shell.core().calls().call_start();
+    assert_eq!((start.kind, start.camera_on), (CallKind::Voice, false));
+}
+
+#[test]
 fn join_during_another_call_leaves_that_one_first() {
     let (mut shell, port) = signed_in();
     click(&mut shell, "Team");
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     settle_until(&mut shell, "the first call is joined", |_| {
         joins(&port) == [join(TEAM)]
     });
@@ -123,7 +141,7 @@ fn the_keyboard_reaches_both_answers() {
     let _ = keys.press(shell.view(), Key::ShiftTab);
     let join = keys.press(shell.view(), Key::Space);
     assert_eq!(decline, [Message::DeclineCall(RoomId::new(DM))]);
-    assert_eq!(join, [Message::AnswerCall(RoomId::new(DM))]);
+    assert_eq!(join, [Message::AnswerCall(RoomId::new(DM), CallKind::Video)]);
 }
 
 #[test]

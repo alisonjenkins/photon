@@ -132,6 +132,8 @@ pub struct FileToSend {
     pub filename: String,
     /// The file's content, moved into the send and not copied.
     pub bytes: Vec<u8>,
+    /// What to write with it; a blank one is left out.
+    pub caption: Option<String>,
     /// The root of the open thread to send it in, or `None` for the room itself.
     pub thread_root: Option<EventId>,
 }
@@ -142,6 +144,7 @@ impl fmt::Debug for FileToSend {
         f.debug_struct("FileToSend")
             .field("filename", &self.filename)
             .field("bytes", &self.bytes.len())
+            .field("has_caption", &self.caption.is_some())
             .field("thread_root", &self.thread_root)
             .finish()
     }
@@ -500,6 +503,8 @@ pub enum Attachment {
         key: Arc<str>,
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it.
+        moves: bool,
     },
     /// A sticker: a small picture that is the whole message, so a row with one has no body to
     /// draw.
@@ -513,6 +518,8 @@ pub enum Attachment {
         name: Arc<str>,
         size: Option<u64>,
         key: Arc<str>,
+        /// What was written with it.
+        caption: Option<Arc<str>>,
     },
 }
 

@@ -88,6 +88,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::JoinRoom => Ok("join_room"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::ViewSource => Ok("message_source"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::InvitePerson => Ok("invite_user"),
@@ -96,6 +97,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RenameSession => Ok("rename_device"),
         UserAction::EndSession => Ok("sign_out_device"),
         UserAction::VerifySession => Ok("start_device_verification"),
+        UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
         | UserAction::OpenSettings
@@ -351,6 +353,7 @@ mod tests {
                 UserAction::DeclineCall,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
+                UserAction::ViewSource,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
                 UserAction::InvitePerson,
@@ -358,7 +361,8 @@ mod tests {
                 UserAction::ManageSessions,
                 UserAction::RenameSession,
                 UserAction::EndSession,
-                UserAction::VerifySession
+                UserAction::VerifySession,
+                UserAction::AcceptIdentity
             ]
         );
         assert!(
