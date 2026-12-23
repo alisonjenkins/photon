@@ -25,7 +25,7 @@ use crate::client_bridge::{BridgeSet, RoomOpenState, ThreadState, TimelineState}
 use crate::frontend::ShownRooms;
 
 pub use photon_api::timeline::RowKind;
-pub use photon_core::present::{format_day, format_time, preview, quote_text, replies_label};
+pub use photon_core::present::{preview, quote_text, replies_label};
 pub use view::{
     LINK_TEXT, MENTION_ROW, MentionTint, MessageLink, MessageRow, OpenFolds, ReplyQuoteText,
     TimelineViewPlugin, UnreadLine, UnreadPill, UnreadPillText,

@@ -35,6 +35,7 @@ use crate::client_port::{
     ClientPortError, MessagesPort, OutgoingText, ReceiptsPort, ThreadsPort, TimelineUpdate,
     TypingPort, TypingUpdate,
 };
+use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
 use crate::unread::{self, Anchor};
 use crate::{Core, present, request_ui_wake};
@@ -136,6 +137,8 @@ struct State {
     outgoing: OutgoingStatus,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
+    /// How the rows tell the time.
+    time: TimePrefs,
     /// The open room is a chat between two people, where a call rings and can be missed.
     direct: bool,
     /// The event the timeline shown is around; `None` for the live one.
@@ -193,7 +196,18 @@ impl TimelineShared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Tell times as `prefs` say from now on, in the rows shown already too.
+    pub fn use_time(&self, prefs: &TimePrefs) {
+        let mut state = self.lock();
+        if state.time != *prefs {
+            state.time = prefs.clone();
+            self.publish(&mut state);
+        }
+    }
+
     fn publish(&self, state: &mut State) {
+        let clock = state.time.clock();
+        state.rows.set_clock(clock);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct);
         // An older part of the room says nothing about what is new.
@@ -269,6 +283,7 @@ impl TimelineShared {
             unread_at_open,
             outgoing: std::mem::take(&mut state.outgoing),
             asked: state.asked.saturating_add(1),
+            time: std::mem::take(&mut state.time),
             ..State::default()
         };
         self.publish(&mut state);

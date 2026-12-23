@@ -102,6 +102,7 @@ use vault::VaultShared;
 fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
+    settings.register::<settings::sections::time::TimePrefs>();
     settings.show(telemetry_page::page(None));
 }
 
@@ -268,7 +269,21 @@ impl<P> Core<P> {
         self.voice_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
-        Self { settings, ..self }
+        let core = Self { settings, ..self };
+        core.show_time_as_chosen();
+        core
+    }
+
+    /// Tell times as the date and time page says from now on, in what is shown already too.
+    pub(crate) fn show_time_as_chosen(&self) {
+        let prefs = self
+            .settings
+            .value::<settings::sections::time::TimePrefs>()
+            .unwrap_or_default();
+        self.timeline.use_time(&prefs);
+        self.thread.use_time(&prefs);
+        self.search.use_time(&prefs);
+        self.profiles.use_time(&prefs);
     }
 
     /// The core with the passphrase gate of the browser's secret store in front of session

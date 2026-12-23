@@ -7,6 +7,7 @@ use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::telemetry as telemetry_page;
+use crate::settings::sections::time as time_page;
 use crate::settings::sections::voice as voice_page;
 use photon_api::Observable;
 use photon_api::calls::CallPrefs;
@@ -82,7 +83,12 @@ impl<P> SettingsApi for Core<P> {
             }
             return Ok(());
         }
-        self.settings.edit(page, row, &edit)
+        let edited = self.settings.edit(page, row, &edit);
+        if page == time_page::PAGE.id {
+            // Also when the choice could not be kept: it holds until the next start.
+            self.show_time_as_chosen();
+        }
+        edited
     }
 
     fn call_prefs(&self) -> &Observable<CallPrefs> {
