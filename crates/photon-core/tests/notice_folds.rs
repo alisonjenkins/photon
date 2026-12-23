@@ -167,7 +167,7 @@ fn call_notices_are_not_folded_with_membership_changes() {
 #[test]
 fn a_room_created_and_configured_by_one_person_folds_into_one_line() {
     let rows = rows(&[
-        room("1", "Alison", RoomChange::Created),
+        room("1", "Alison", RoomChange::Created { from: None }),
         member("2", "Alison", "Alison", MemberChange::Joined),
         room("3", "Alison", RoomChange::PowerLevels),
         room("4", "Alison", RoomChange::Encryption),
@@ -187,7 +187,7 @@ fn a_room_created_and_configured_by_one_person_folds_into_one_line() {
 #[test]
 fn a_room_created_with_others_joining_is_summed_up_change_by_change() {
     let rows = rows(&[
-        room("1", "Alison", RoomChange::Created),
+        room("1", "Alison", RoomChange::Created { from: None }),
         member("2", "Lace", "Lace", MemberChange::Joined),
         member("3", "Jana", "Jana", MemberChange::Joined),
     ]);
@@ -267,6 +267,25 @@ fn an_upgraded_rooms_notice_links_to_the_new_room_and_stands_out_of_a_run() {
     let new = photon_core::links::RoomRef::Id("!new:example.org".to_owned());
     assert!(
         matches!(to, Some(photon_core::links::LinkTarget::Room { room, .. }) if room == new),
+        "the link goes elsewhere"
+    );
+}
+
+#[test]
+fn a_room_that_replaced_another_starts_with_a_link_to_the_older_messages() {
+    let from = Some("!old:example.org".to_owned());
+    let rows = rows(&[room("made", "Alison", RoomChange::Created { from })]);
+    let notice = &rows[0];
+    assert_eq!(&*notice.body, "Alison created the room. See older messages");
+    let link = &notice.links[0];
+    assert_eq!(
+        notice.body.get(link.start..link.end),
+        Some("See older messages")
+    );
+    let to = photon_core::links::classify(&link.href);
+    let old = photon_core::links::RoomRef::Id("!old:example.org".to_owned());
+    assert!(
+        matches!(to, Some(photon_core::links::LinkTarget::Room { room, .. }) if room == old),
         "the link goes elsewhere"
     );
 }
