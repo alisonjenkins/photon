@@ -70,7 +70,7 @@ pub fn strip(bytes: &mut [u8]) -> Result<(), Unreadable> {
 }
 
 /// Whether the box tells about the video rather than being part of it.
-fn tells(part: &Part) -> bool {
+const fn tells(part: &Part) -> bool {
     matches!(&part.kind, b"meta" | b"udta" | b"uuid")
 }
 

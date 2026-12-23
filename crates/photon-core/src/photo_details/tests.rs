@@ -1,4 +1,8 @@
-#![allow(clippy::expect_used)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::trivially_copy_pass_by_ref
+)]
 
 use std::io::Cursor;
 
