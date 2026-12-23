@@ -43,6 +43,7 @@ mod profile;
 mod public_rooms;
 pub mod recovery;
 mod room_info;
+mod room_marks;
 mod room_notify;
 mod rooms;
 mod search;
@@ -101,6 +102,7 @@ pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, set_room_tag};
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
@@ -117,6 +119,7 @@ pub use send_queue::SendQueueWatch;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::Reactor;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,

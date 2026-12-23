@@ -202,6 +202,7 @@ mod linux {
     fn room(index: u32, call: Vec<CallMember>) -> RoomSummary {
         RoomSummary {
             powers: RoomPowers::default(),
+            marks: photon_client::RoomMarks::default(),
             call,
             avatar: Some(Media::plain(&avatar_uri(&format!("room{index}")))),
             room_id: format!("!room{index}:example.org"),
@@ -238,6 +239,7 @@ mod linux {
                 key: "👍".to_owned(),
                 count: 2,
                 mine: false,
+                others: Vec::new(),
             }]
         } else {
             Vec::new()

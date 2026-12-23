@@ -222,9 +222,33 @@ pub trait SettingsApi: Sized {
     /// whether it decodes camera video on the GPU.
     fn call_prefs(&self) -> &Observable<crate::calls::CallPrefs>;
 
+    /// How the window looks, as chosen on the appearance page, for a GUI to apply itself.
+    fn appearance(&self) -> &Observable<Appearance>;
+
     /// Show on the telemetry page that this run sends telemetry to `endpoint`, or, for
     /// `None`, how to turn sending on (with [`TELEMETRY_ENDPOINT_VARIABLE`]).
     fn show_telemetry(&self, endpoint: Option<&str>);
+}
+
+/// How the window looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Appearance {
+    /// The size of text, and of everything laid out around it, in percent of the usual.
+    pub text_size: u16,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self { text_size: 100 }
+    }
+}
+
+impl Appearance {
+    /// The text size as a factor, 1.0 for the usual.
+    #[must_use]
+    pub fn scale(self) -> f32 {
+        f32::from(self.text_size) / 100.0
+    }
 }
 
 /// Every settings page, in the order the screen lists them.

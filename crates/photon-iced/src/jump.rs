@@ -30,7 +30,7 @@ pub const LOADING_NEWER: &str = "Loading newer messages…";
 pub const NEWER_FAILED: &str = "Newer messages could not be loaded.";
 /// The label of the button that asks for them again.
 pub const RETRY_NEWER: &str = "Try again";
-/// The pill over an older part of the room.
+/// The pill while the newest messages are out of view.
 pub const SHOW_LATEST: &str = "↓  Jump to latest";
 /// The pill while a message is being looked for.
 pub const FINDING: &str = "Looking for the message…";
@@ -211,16 +211,18 @@ pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
     container(line).center_x(Length::Fill).boxed()
 }
 
-/// The pill over the foot of the timeline: back to the newest messages, or that a message is
-/// being looked for. `None` when neither holds.
+/// The pill over the foot of the timeline, `None` when there is nothing to say.
+///
+/// It goes back to the newest messages, or says that a message is being looked for. `away` is
+/// whether the view is scrolled up from the newest row shown.
 #[must_use]
-pub fn pill<'a>(vm: &TimelineVm) -> Option<iced::Element<'a, Message>> {
+pub fn pill<'a>(vm: &TimelineVm, away: bool) -> Option<iced::Element<'a, Message>> {
     let pill = if vm.finding {
         container(text(FINDING).size(look::size::SMALL).color(look::TEXT))
             .padding([4, 10])
             .style(finding_style)
             .boxed()
-    } else if vm.past.is_some() {
+    } else if away || vm.past.is_some() {
         focusable_button(
             text(SHOW_LATEST).size(look::size::SMALL),
             Message::Jump(JumpMsg::ShowLatest),

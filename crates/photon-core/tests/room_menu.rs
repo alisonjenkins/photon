@@ -1,0 +1,147 @@
+//! The room menu over the fake client: what each line does to the room list (parity row R5).
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use photon_api::RoomId;
+use photon_api::room_menu::RoomMenuApi;
+use photon_api::room_menu::RoomMenuVm;
+use photon_api::room_menu::RoomTag;
+use photon_api::rooms::RoomsApi;
+use photon_api::rooms::RoomsFailure;
+use photon_api::rooms::UnreadBadge;
+use photon_api::session::Session;
+use photon_api::session::SessionApi;
+use photon_api::session::SignedIn;
+use photon_client::Membership;
+use photon_client::RoomSummary;
+use photon_client::fake::FakeClient;
+use photon_client::fake::Operation;
+use photon_core::FakeCore;
+use support::{block_on, fake_client, room_summary, signed_in_core};
+
+const GAMES: &str = "!games:example.org";
+const PLANS: &str = "!plans:example.org";
+const TEAM: &str = "!team:example.org";
+const INVITE: &str = "!invite:example.org";
+
+fn listed() -> (FakeCore, Session<SignedIn>, FakeClient) {
+    let client = fake_client()
+        .with_room(room_summary(GAMES), Vec::new())
+        .with_room(room_summary(PLANS), Vec::new())
+        .with_room(room_summary(TEAM), Vec::new())
+        .with_room(
+            RoomSummary {
+                membership: Membership::Invited,
+                ..room_summary(INVITE)
+            },
+            Vec::new(),
+        );
+    let (core, session) = signed_in_core(&client);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    (core, session, client)
+}
+
+fn order(core: &FakeCore) -> Vec<String> {
+    let rows = core.room_list().snapshot();
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(usize::try_from(row.order_key), Ok(index));
+    }
+    rows.iter()
+        .map(|row| row.id.to_string())
+        .filter(|id| id != INVITE)
+        .collect()
+}
+
+fn menu(core: &FakeCore) -> Option<RoomMenuVm> {
+    core.room_menu().snapshot().as_ref().clone()
+}
+
+fn tag(core: &FakeCore, session: &Session<SignedIn>, room: &str, tag: RoomTag) {
+    core.open_room_menu(&RoomId::new(room));
+    block_on(core.tag_room(session, tag).expect("it asks"));
+}
+
+fn badge(core: &FakeCore, room: &str) -> UnreadBadge {
+    core.room_list()
+        .snapshot()
+        .iter()
+        .find(|row| row.id.as_str() == room)
+        .expect("the room is listed")
+        .unread
+}
+
+#[test]
+fn favourites_come_first_and_low_priority_last_before_a_sync_says_so() {
+    let (core, session, _) = listed();
+    assert_eq!(order(&core), [GAMES, PLANS, TEAM]);
+    tag(&core, &session, TEAM, RoomTag::Favourite);
+    tag(&core, &session, GAMES, RoomTag::LowPriority);
+    assert_eq!(order(&core), [TEAM, PLANS, GAMES]);
+    core.poll_room_list(&session);
+    assert_eq!(order(&core), [TEAM, PLANS, GAMES], "after the sync");
+    assert_eq!(
+        menu(&core),
+        None,
+        "a request that worked left the menu open"
+    );
+
+    core.open_room_menu(&RoomId::new(TEAM));
+    assert_eq!(menu(&core).map(|menu| menu.tag), Some(RoomTag::Favourite));
+    tag(&core, &session, TEAM, RoomTag::None);
+    tag(&core, &session, GAMES, RoomTag::None);
+    assert_eq!(order(&core), [GAMES, PLANS, TEAM]);
+}
+
+#[test]
+fn a_room_marked_unread_reads_as_unread_until_it_is_marked_read() {
+    let (core, session, client) = listed();
+    let plans = RoomId::new(PLANS);
+    core.open_room_menu(&plans);
+    assert_eq!(menu(&core).map(|menu| menu.unread), Some(false));
+    block_on(core.mark_room_unread(&session).expect("it asks"));
+    assert_eq!(badge(&core, PLANS), UnreadBadge::Dot);
+    core.poll_room_list(&session);
+    assert_eq!(badge(&core, PLANS), UnreadBadge::Dot);
+
+    core.open_room_menu(&plans);
+    assert_eq!(menu(&core).map(|menu| menu.unread), Some(true));
+    block_on(core.mark_room_read(&session).expect("it asks"));
+    assert_eq!(badge(&core, PLANS), UnreadBadge::None);
+    assert_eq!(client.receipts_sent(PLANS), 1);
+}
+
+#[test]
+fn a_refused_mark_leaves_the_list_alone_and_says_so_on_the_menu() {
+    let (core, session, client) = listed();
+    client.fail_next(Operation::TagRoom, "down");
+    tag(&core, &session, TEAM, RoomTag::Favourite);
+    assert_eq!(order(&core), [GAMES, PLANS, TEAM]);
+    let shown = menu(&core).expect("the menu stays");
+    assert!(!shown.busy);
+    assert_eq!(
+        shown.failure,
+        Some(RoomsFailure::Failed {
+            operation: "Moving the room in the list"
+        })
+    );
+}
+
+#[test]
+fn only_a_joined_room_has_a_menu() {
+    let (core, session, _) = listed();
+    core.open_room_menu(&RoomId::new(INVITE));
+    core.open_room_menu(&RoomId::new("!nowhere:example.org"));
+    assert_eq!(menu(&core), None);
+    assert!(core.mark_room_unread(&session).is_none());
+}
+
+#[test]
+fn signing_out_closes_the_menu() {
+    let (core, session, _) = listed();
+    core.open_room_menu(&RoomId::new(TEAM));
+    drop(core.sign_out(session));
+    assert_eq!(menu(&core), None);
+}

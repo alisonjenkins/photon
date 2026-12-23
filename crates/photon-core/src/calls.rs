@@ -35,6 +35,7 @@ use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
+use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
 use crate::sounds::call_change;
 use crate::voice::VoiceControl;
@@ -361,6 +362,7 @@ impl CallShared {
         if let Some(page) = &self.page {
             page.call(&vm);
         }
+        self.events.set_call(own_call(&vm));
         self.vm.publish(vm);
         drop(obs);
         drop(publishing);
@@ -635,6 +637,20 @@ fn devices_of(controls: &ControlsStatus) -> DevicesVm {
         // Chosen for the whole app, not by the call's controls; the service adds them.
         speakers: Arc::default(),
         speaker: None,
+    }
+}
+
+/// What this device does in the call `vm` shows.
+const fn own_call(vm: &CallVm) -> OwnCall {
+    // Not a full match on the status: only the front ends must answer for each one.
+    let joined = matches!(
+        vm.status,
+        CallStatus::Connected | CallStatus::Reconnecting { .. }
+    );
+    match (joined, vm.local_share.is_some()) {
+        (true, true) => OwnCall::Sharing,
+        (true, false) => OwnCall::Joined,
+        (false, _) => OwnCall::None,
     }
 }
 

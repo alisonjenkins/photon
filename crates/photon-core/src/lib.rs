@@ -24,6 +24,7 @@ mod explore;
 pub mod file_uri;
 pub mod formatted;
 mod join;
+mod keep_awake;
 pub mod keymap;
 mod leave;
 pub mod links;
@@ -42,6 +43,7 @@ mod people;
 pub mod picture;
 mod presence;
 pub mod present;
+mod reactors;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
@@ -50,6 +52,7 @@ pub mod recent_emoji;
 pub mod replies;
 mod room_info;
 pub mod room_label;
+mod room_menu;
 pub mod room_panel;
 mod room_search;
 pub mod room_step;
@@ -86,21 +89,25 @@ use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
 use mentions::MentionsShared;
+use photon_api::Observable;
 use photon_api::sealed::Sealed;
 use photon_api::session::Session;
 use photon_api::session::SignedOut;
+use photon_api::settings::Appearance;
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
 pub use rooms::row_of;
 use session::SessionShared;
 use settings::SettingsService;
 use settings::sections::account::AccountPage;
+use settings::sections::appearance as appearance_page;
 use settings::sections::calls::CallsPage;
 use settings::sections::telemetry as telemetry_page;
 use vault::VaultShared;
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
+    settings.register::<settings::sections::appearance::AppearancePrefs>();
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
@@ -117,6 +124,7 @@ pub fn request_ui_wake() {
 #[derive(Debug)]
 pub struct Core<P> {
     port: P,
+    appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
@@ -141,6 +149,7 @@ pub struct Core<P> {
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
+    room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -195,6 +204,7 @@ impl<P> Core<P> {
         ));
         let core = Self {
             port,
+            appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
             session: Arc::new(SessionShared::new(
@@ -230,6 +240,7 @@ impl<P> Core<P> {
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
+            room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
@@ -263,6 +274,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
+        self.appearance.publish(appearance_page::chosen(&settings));
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
@@ -333,6 +345,11 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
         &self.speakers
+    }
+
+    /// Keep the screen on through calls with `desktop`, and offer the switch for it.
+    pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
+        self.calls_page.use_stay_awake(desktop);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

@@ -56,6 +56,7 @@ fn main() {
         Shell::view,
     )
     .title("Photon")
+    .scale_factor(Shell::scale_factor)
     .theme(photon_iced::look::theme())
     .style(|_, theme| photon_iced::look::window(theme))
     .subscription(Shell::subscription)
