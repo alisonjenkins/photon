@@ -37,6 +37,8 @@ pub const ALL_ROOMS: &str = "All rooms";
 pub const MORE: &str = "Search older messages";
 /// The button that closes the page.
 pub const CLOSE: &str = "Close search";
+/// The button at the top of the room list that lists what mentions the user.
+pub const MENTIONS: &str = "Mentions";
 
 /// Something on the search page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +48,8 @@ pub enum SearchMsg {
     Close,
     /// A search ended; the core has published what it found.
     Found,
+    /// List what mentions the user, in every room.
+    Mentions,
     /// Get the results after the last one shown.
     More,
     /// Open the search, or put the cursor in its field when it is open.

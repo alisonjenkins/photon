@@ -16,6 +16,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::invite::InviteApi;
+use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
@@ -26,6 +27,7 @@ use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
+use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
 use crate::room_info::RoomInfoApi;
@@ -34,6 +36,7 @@ use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
 use crate::search::SearchApi;
 use crate::session::SessionApi;
+use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
@@ -71,13 +74,16 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + StringsApi
+    + ForwardApi
     + JoinApi
     + KeymapApi
     + MediaApi
     + EventsApi
     + PeopleApi
+    + PinsApi
     + ExploreApi
     + SearchApi
+    + SessionsApi
     + ProfilesApi
     + MembersApi
     + ModerationApi
@@ -113,13 +119,16 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + StringsApi
+        + ForwardApi
         + JoinApi
         + KeymapApi
         + MediaApi
         + EventsApi
         + PeopleApi
+        + PinsApi
         + ExploreApi
         + SearchApi
+        + SessionsApi
         + ProfilesApi
         + MembersApi
         + ModerationApi

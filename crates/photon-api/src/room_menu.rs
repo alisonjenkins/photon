@@ -1,5 +1,5 @@
-//! What the user does to a room from the list: favourite or low priority, and marking it read
-//! or unread (spec 015 US8 and US16, parity row R5).
+//! What the user does to a room from the list: favourite or low priority, muting it, and
+//! marking it read or unread (spec 015 US8 and US16, parity rows R5 and R7).
 //!
 //! [`RoomMenuApi::open_room_menu`] opens one room's menu; every other call acts on the room it
 //! is open for. A request that goes through closes the menu, and one that fails says so on it.
@@ -30,6 +30,9 @@ pub struct RoomMenuVm {
     /// Something in the room is unread, or the user marked it so: offer to mark it read, and
     /// otherwise unread.
     pub unread: bool,
+    /// Nothing in the room notifies: offer to unmute it, and otherwise to mute it. `false`
+    /// until [`RoomMenuApi::read_room_menu`] has looked.
+    pub muted: bool,
     /// The homeserver is being asked.
     pub busy: bool,
     /// Why the last request did not go through.
@@ -45,11 +48,19 @@ pub trait RoomMenuApi: Sized {
     /// an invite is answered on its card.
     fn open_room_menu(&self, room: &RoomId);
 
+    /// Look up what the list does not say about the menu's room: whether it is muted. `None`
+    /// when no menu is open.
+    fn read_room_menu(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
+
     /// Close the menu. A request still running goes on.
     fn close_room_menu(&self);
 
     /// Keep the menu's room under `tag`. `None` when no menu is open or a request is running.
     fn tag_room(&self, session: &Session<SignedIn>, tag: RoomTag) -> Option<BoxFuture<()>>;
+
+    /// Mute the menu's room, or let it notify as the account's default again. `None` as for
+    /// [`Self::tag_room`].
+    fn mute_room(&self, session: &Session<SignedIn>, muted: bool) -> Option<BoxFuture<()>>;
 
     /// Mark the menu's room read to its end, without opening it. `None` as for
     /// [`Self::tag_room`].

@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod devices;
+pub use devices::SignOutBy;
 mod search;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -24,10 +26,10 @@ use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
-    Membership, Moderation, NewRoom, OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
-    RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
-    SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
-    VerificationState, dm_target,
+    Membership, Moderation, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, QuotedEvent,
+    Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers, RoomEntry,
+    RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary, SendFailure, SendState, Sender,
+    Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState, dm_target,
 };
 
 /// The two of `rooms` that the page `since` names, or the first two.
@@ -60,6 +62,7 @@ pub enum Operation {
     SendFile,
     RetrySend,
     DeleteUnsent,
+    Forward,
     React,
     Edit,
     Redact,
@@ -82,7 +85,12 @@ pub enum Operation {
     RestartSync,
     Members,
     RoomDetails,
+    Pins,
+    SetPinned,
     EditRoom,
+    AccountDevices,
+    RenameDevice,
+    SignOutDevice,
     SetRoomNotify,
     ChangeAccountNotify,
     InviteUser,
@@ -211,8 +219,14 @@ struct State {
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
+    /// The ids of each room's pinned messages, oldest pin first.
+    pinned: HashMap<String, Vec<String>>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// The account's sessions.
+    devices: Vec<crate::AccountDevice>,
+    /// How the homeserver has sessions signed out.
+    device_sign_out: devices::SignOutBy,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -224,6 +238,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// The newest message each room notified about, and its newest mention, by whether it is one.
+    notified: HashMap<(String, bool), String>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -319,8 +335,10 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
+                pinned: HashMap::new(),
                 topics: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
@@ -331,6 +349,8 @@ impl FakeClient {
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
+                devices: Vec::new(),
+                device_sign_out: devices::SignOutBy::default(),
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),
@@ -418,6 +438,22 @@ impl FakeClient {
     pub fn with_room_elsewhere(self, address: &str, room: FoundRoom) -> Self {
         self.state().elsewhere.insert(address.to_owned(), room);
         self
+    }
+
+    /// Make `event_id` the newest message `room_id` notified about, or its newest mention.
+    pub fn set_notified(&self, room_id: &str, mention: bool, event_id: &str) {
+        self.state()
+            .notified
+            .insert((room_id.to_owned(), mention), event_id.to_owned());
+    }
+
+    /// The message put there with [`Self::set_notified`].
+    #[must_use]
+    pub fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.state()
+            .notified
+            .get(&(room_id.to_owned(), mention))
+            .cloned()
     }
 
     /// Set `room_id`'s topic, as someone in the room would.
@@ -733,6 +769,84 @@ impl FakeClient {
             Some(mode) => state.room_notify.insert(room_id.to_owned(), mode),
             None => state.room_notify.remove(room_id),
         };
+        Ok(())
+    }
+
+    /// Pin `events` in `room_id`, the oldest pin first.
+    #[must_use]
+    pub fn with_pinned(self, room_id: &str, events: &[&str]) -> Self {
+        let events = events.iter().map(|event| (*event).to_owned()).collect();
+        self.state().pinned.insert(room_id.to_owned(), events);
+        self
+    }
+
+    /// The messages pinned in `room_id`, newest pin first. One that is not in its timeline or
+    /// its history cannot be read. The account may pin where it may edit the room.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn pins(&self, room_id: &str) -> Result<Pins, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Pins)?;
+        Self::signed_in(&state, Operation::Pins)?;
+        let room = state
+            .rooms
+            .iter()
+            .find(|room| room.room_id == room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        let known = [&state.history, &state.timelines]
+            .into_iter()
+            .filter_map(|items| items.get(room_id))
+            .flatten();
+        let events: Vec<&EventItem> = known
+            .filter_map(|item| match &item.body {
+                ItemBody::Event(event) => Some(event.as_ref()),
+                _ => None,
+            })
+            .collect();
+        let pinned = state.pinned.get(room_id).into_iter().flatten().rev();
+        let messages = pinned.map(|event_id| PinnedMessage {
+            event_id: event_id.clone(),
+            said: events
+                .iter()
+                .find(|event| remote_id(event) == Some(event_id))
+                .and_then(|event| match &event.content {
+                    ItemContent::Text { body } => Some(PinnedWords {
+                        sender: event.sender.clone(),
+                        text: body.clone(),
+                    }),
+                    _ => None,
+                }),
+        });
+        Ok(Pins {
+            messages: messages.collect(),
+            may_pin: room.powers.edit_room,
+        })
+    }
+
+    /// Pin `event_id` in `room_id`, or unpin it.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::SetPinned`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_pinned(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        pinned: bool,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetPinned)?;
+        Self::signed_in(&state, Operation::SetPinned)?;
+        let pins = state.pinned.entry(room_id.to_owned()).or_default();
+        pins.retain(|pin| pin != event_id);
+        if pinned {
+            pins.push(event_id.to_owned());
+        }
+        drop(state);
         Ok(())
     }
 
@@ -1450,6 +1564,32 @@ impl FakeClient {
                 event.send_state = Some(SendState::Sent);
             }
         })
+    }
+
+    /// Send the message `event_id` of `room_id` on to the room `to`, as this account's own.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added;
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such message.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn forward(&self, room_id: &str, event_id: &str, to: &str) -> Result<(), FakeError> {
+        let content = self
+            .state()
+            .timelines
+            .get(room_id)
+            .into_iter()
+            .flatten()
+            .find_map(|item| match &item.body {
+                ItemBody::Event(event) if remote_id(event) == Some(event_id) => {
+                    Some(event.content.clone())
+                }
+                _ => None,
+            })
+            .ok_or_else(|| FakeError::UnknownEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            })?;
+        self.append_own(to, Operation::Forward, content, None, None)
     }
 
     /// Drop the unsent message queued as `transaction_id`.

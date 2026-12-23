@@ -502,6 +502,13 @@ pub enum Attachment {
         width: Option<u32>,
         height: Option<u32>,
     },
+    /// A sticker: a small picture that is the whole message, so a row with one has no body to
+    /// draw.
+    Sticker {
+        /// What it shows, in words.
+        name: Arc<str>,
+        key: Arc<str>,
+    },
     /// A file to name. Video and audio show as files until they can play.
     File {
         name: Arc<str>,
@@ -528,6 +535,13 @@ pub struct ThreadLink {
     pub root: EventId,
     /// Such as "2 replies".
     pub label: Arc<str>,
+}
+
+/// What a user may do to a message besides answering, changing or deleting it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MessageActs {
+    /// Send it on to other rooms ([`crate::forward`]).
+    pub forward: bool,
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -570,6 +584,8 @@ pub struct TimelineRow {
     pub edit: Option<CanEdit>,
     /// Present when the user may delete the message.
     pub redact: Option<CanRedact>,
+    /// What else the user may do to the message.
+    pub acts: MessageActs,
     pub attachment: Option<Attachment>,
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
@@ -889,6 +905,7 @@ mod tests {
             edited: false,
             edit: None,
             redact: None,
+            acts: MessageActs::default(),
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,

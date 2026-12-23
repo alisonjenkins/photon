@@ -11,6 +11,7 @@ use photon_api::RoomId;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
+use photon_api::room_notify::NotifyMode;
 use photon_api::rooms::Membership;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
@@ -38,9 +39,29 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             room: room.clone(),
             tag: row.tag,
             unread: is_unread(row),
+            muted: false,
             busy: false,
             failure: None,
         });
+    }
+
+    fn read_room_menu(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        let (generation, room) = self.room_menu.asked()?;
+        let span = tracing::info_span!("room_menu.read", %room);
+        let read = self.port.room_details(room.to_string(), None);
+        let menu = Arc::clone(&self.room_menu);
+        Some(Box::pin(
+            async move {
+                match read.await {
+                    Ok(details) => {
+                        menu.read(generation, details.notify.mode() == NotifyMode::Mute);
+                    }
+                    // The menu then offers to mute, which does no harm to a muted room.
+                    Err(error) => tracing::warn!(%error, "room notifications not read"),
+                }
+            }
+            .instrument(span),
+        ))
     }
 
     fn close_room_menu(&self) {
@@ -53,6 +74,16 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Moving the room in the list",
             |port, room| port.set_room_tag(room, tag),
             move |marks| marks.tag = tag,
+        )
+    }
+
+    fn mute_room(&self, _: &Session<SignedIn>, muted: bool) -> Option<BoxFuture<()>> {
+        let choice = muted.then_some(NotifyMode::Mute);
+        self.mark_room(
+            "Changing the room's notifications",
+            |port, room| port.set_room_notify(room, choice),
+            // The list does not say which rooms are muted.
+            |_| {},
         )
     }
 
