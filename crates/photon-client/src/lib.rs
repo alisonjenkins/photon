@@ -43,6 +43,7 @@ mod profile;
 mod public_rooms;
 pub mod recovery;
 mod room_info;
+mod room_notify;
 mod rooms;
 mod search;
 mod send_queue;
@@ -99,6 +100,7 @@ pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
+pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
     ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
