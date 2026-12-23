@@ -1531,7 +1531,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::PlaceLine) => return self.place_line(),
-            Some(TimelineRequest::JumpToLine) => return receipts::jump_to_line(),
+            Some(TimelineRequest::JumpToLine) => {
+                return receipts::jump_to_line(self.gui.timeline_area().scroll_id());
+            }
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();

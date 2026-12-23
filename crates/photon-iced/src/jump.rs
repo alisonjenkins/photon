@@ -20,7 +20,6 @@ use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
 use crate::timeline::LineSpot;
-use crate::timeline::scroll_id;
 
 /// The button after the last row of an older part of the room.
 pub const LOAD_NEWER: &str = "Show newer messages";
@@ -153,15 +152,16 @@ impl Landing {
         target.as_ref().map(|target| &target.event)
     }
 
-    /// The scroll that is due in the open thread, or else in the room.
+    /// The scroll that is due in the open thread, or else in the room, whose timeline
+    /// `room_scroll` scrolls.
     #[must_use]
-    pub fn due(&self, in_thread: bool) -> Option<Land> {
+    pub fn due(&self, in_thread: bool, room_scroll: Id) -> Option<Land> {
         let target = if in_thread { &self.thread } else { &self.room };
         target.as_ref().map(|target| Land {
             scroll: if in_thread {
                 thread_scroll_id()
             } else {
-                scroll_id()
+                room_scroll
             },
             in_thread,
             place: target.place,
@@ -374,7 +374,7 @@ mod tests {
 
     fn offset(in_thread: bool, place: Place, from_top: f32) -> f32 {
         let land = Land {
-            scroll: scroll_id(),
+            scroll: thread_scroll_id(),
             in_thread,
             place,
         };

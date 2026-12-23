@@ -18,7 +18,6 @@ use crate::alerts::Clicked;
 use crate::alerts::Pressed;
 use crate::jump::JumpMsg;
 use crate::timeline::marked_spot;
-use crate::timeline::scroll_id;
 
 /// What the shell says when the message to go to is not there.
 pub const MESSAGE_NOT_FOUND: &str = "That message could not be loaded.";
@@ -126,7 +125,9 @@ impl<C: PhotonCore> Shell<C> {
         // `None` while the newest messages are loaded, though the view may be scrolled up.
         let going = self.core.show_latest(session);
         tracing::info!(loading = going.is_some(), "going back to the newest messages");
-        self.gui.timeline_area().going_to_newest();
+        let area = self.gui.timeline_area();
+        area.going_to_newest();
+        let scroll = area.scroll_id();
         self.refresh();
         // The timeline is anchored at its foot, so this holds when the newest rows come in.
         let foot = AbsoluteOffset {
@@ -135,7 +136,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         Task::batch([
             going.map_or_else(Task::none, |going| Task::future(going).discard()),
-            scrollable::scroll_to(scroll_id(), foot, Animation::Instant),
+            scrollable::scroll_to(scroll, foot, Animation::Instant),
         ])
     }
 
