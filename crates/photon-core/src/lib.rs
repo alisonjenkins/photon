@@ -45,6 +45,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
@@ -86,6 +87,7 @@ mod source;
 pub mod speakers;
 mod spelling;
 pub mod store_lock;
+mod streamer;
 pub mod strings;
 pub mod sync;
 pub mod thread;
@@ -125,6 +127,7 @@ fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::appearance::AppearancePrefs>();
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
+    settings.register::<settings::sections::streamer::StreamerPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
     settings.show(telemetry_page::page(None));
 }
@@ -301,6 +304,11 @@ impl<P> Core<P> {
             #[cfg(target_os = "linux")]
             obs_page,
         };
+        let (account, sessions) = (Arc::clone(&core.account), Arc::clone(&core.sessions));
+        core.events.streamer().tell(Box::new(move |hidden| {
+            account.hide(hidden);
+            sessions.hide(hidden);
+        }));
         (core, Session::signed_out())
     }
 
