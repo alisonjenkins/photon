@@ -512,8 +512,7 @@ impl<C: PhotonCore> Shell<C> {
                         if let Some(session) = self.guarded.take() {
                             tracing::info!("passphrase gate open; restoring the saved session");
                             Task::perform(self.core.opened(open, session), |slot| {
-                                Message::Report(message) => self.report(message),
-            Message::Restored(Handoff::new(slot))
+                                Message::Restored(Handoff::new(slot))
                             })
                         } else {
                             tracing::warn!("the gate opened with no session to restore");
@@ -687,6 +686,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
+            Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
