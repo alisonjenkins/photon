@@ -28,7 +28,6 @@ impl<C: PhotonCore> Shell<C> {
             SearchMsg::More => self.run_search(C::more_results),
             SearchMsg::Open => {
                 self.close_other_pages();
-                self.core.close_thread_list();
                 Task::batch([
                     self.follow_search(),
                     iced::widget::operation::focus(FIELD_ID),
@@ -57,6 +56,7 @@ impl<C: PhotonCore> Shell<C> {
     fn close_other_pages(&self) {
         self.core.close_members();
         self.core.close_room_info();
+        self.core.close_thread_list();
     }
 
     /// List the user's mentions on the search page, with the text that asks for them in its
