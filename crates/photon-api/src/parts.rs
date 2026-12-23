@@ -15,7 +15,7 @@ use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
-use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow};
+use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +39,9 @@ pub trait RowParts {
     fn avatar(&mut self, key: &str);
     /// The sender's name, and who they are so their card can be opened from it.
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str);
+    /// Why the message may not be from its sender, or was not private; after the header. Not
+    /// called when nothing is known to be wrong.
+    fn trust(&mut self, issue: TrustIssue);
     /// The message this one answers, and which it is, to go to on a press.
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>);
     /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
@@ -90,6 +93,7 @@ impl TimelineRow {
             mentions,
             links,
             formatted,
+            trust,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -99,6 +103,9 @@ impl TimelineRow {
             parts.avatar(avatar);
         }
         parts.header(sender, sender_id, time);
+        if let Some(issue) = trust {
+            parts.trust(*issue);
+        }
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
         }
@@ -290,6 +297,9 @@ mod tests {
         fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
             self.0.push(format!("header {sender} {sender_id} {time}"));
         }
+        fn trust(&mut self, issue: TrustIssue) {
+            self.0.push(format!("trust {}", issue.label()));
+        }
         fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
             self.0.push(format!("quote {quote} {quoted:?}"));
         }
@@ -374,6 +384,7 @@ mod tests {
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
+            trust: None,
         }
     }
 
@@ -433,6 +444,7 @@ mod tests {
                 end: 9,
                 href: Arc::from("https://a.b"),
             }]),
+            trust: Some(TrustIssue::UnsignedDevice),
             ..plain()
         };
         assert_eq!(
@@ -442,6 +454,7 @@ mod tests {
                 "day Tuesday",
                 "avatar mxc://example.org/alice",
                 "header Alice @alice:example.org 09:30",
+                "trust Unverified device",
                 "quote Bob: lunch? Some(EventId($asked))",
                 "body hello [0..5] <6..9> true",
                 "attachment a.txt",

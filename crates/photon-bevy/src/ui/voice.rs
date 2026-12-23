@@ -92,6 +92,7 @@ mod tests {
             level: None,
             failed_stage: None,
             testing: true,
+            talking: false,
         };
         voice.show_voice(&vm);
         assert_eq!(voice.shown(), Some(&vm));

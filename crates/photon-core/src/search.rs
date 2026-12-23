@@ -30,10 +30,10 @@ use photon_client::SearchPage;
 use photon_client::SearchQuery;
 
 use crate::client_port::ClientPortError;
-use crate::present::format_day;
-use crate::present::format_time;
+use crate::local_time::Clock;
 use crate::recent_emoji;
 use crate::request_ui_wake;
+use crate::settings::sections::time::TimePrefs;
 
 mod asked;
 mod found;
@@ -114,6 +114,8 @@ struct State {
     /// Newest first.
     recent: Vec<Arc<str>>,
     pause: Duration,
+    /// How the results tell the time, and where a day typed starts.
+    time: TimePrefs,
 }
 
 impl SearchShared {
@@ -128,6 +130,7 @@ impl SearchShared {
                 last: None,
                 recent: Vec::new(),
                 pause: PAUSE,
+                time: TimePrefs::default(),
             }),
         }
     }
@@ -138,6 +141,11 @@ impl SearchShared {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tell times as `prefs` say from the next search on.
+    pub fn use_time(&self, prefs: &TimePrefs) {
+        self.state().time = prefs.clone();
     }
 
     /// Open the search on `room`, the open one, or move it there. The text stays, and its
@@ -241,10 +249,14 @@ impl SearchShared {
             return None;
         }
         let State {
-            open, people, last, ..
+            open,
+            people,
+            last,
+            time,
+            ..
         } = &mut *state;
         let vm = open.as_mut()?;
-        let asked = Asked::read(&vm.text, now_ms);
+        let asked = Asked::read(&vm.text, now_ms, time.clock().zone());
         let nothing = asked.is_empty();
         let mut problem = asked.unclear.first().map(|typed| unclear(typed));
         let query = match resolve(asked, vm, people, own, rooms) {
@@ -297,7 +309,11 @@ impl SearchShared {
             return;
         }
         let State {
-            open, people, last, ..
+            open,
+            people,
+            last,
+            time,
+            ..
         } = &mut *state;
         let Some(vm) = open.as_mut() else {
             return;
@@ -315,10 +331,11 @@ impl SearchShared {
                 } else {
                     vm.hits.to_vec()
                 };
+                let clock = time.clock();
                 for hit in &page.hits {
                     // A message that arrived since moves the rest down by one.
                     if !hits.iter().any(|row| row.event.as_str() == hit.event_id) {
-                        hits.push(row(hit, &ask.query, rooms));
+                        hits.push(row(hit, &ask.query, rooms, &clock));
                     }
                 }
                 vm.hits = hits.into();
@@ -507,7 +524,12 @@ fn rooms_called(name: &str, rooms: &[RoomRow], direct: bool) -> Result<Vec<Strin
     Ok(found)
 }
 
-fn row(hit: &SearchHit, query: &SearchQuery, rooms: &[RoomRow]) -> HitRow {
+fn row(
+    hit: &SearchHit,
+    query: &SearchQuery,
+    rooms: &[RoomRow],
+    clock: &Clock,
+) -> HitRow {
     let room_name = rooms
         .iter()
         .find(|room| room.id.as_str() == hit.room_id)
@@ -524,8 +546,8 @@ fn row(hit: &SearchHit, query: &SearchQuery, rooms: &[RoomRow]) -> HitRow {
         ),
         sent: Arc::from(format!(
             "{} {}",
-            format_day(hit.sent_ms),
-            format_time(hit.sent_ms)
+            clock.day(hit.sent_ms),
+            clock.time(hit.sent_ms)
         )),
         in_thread: hit.thread_root.is_some(),
         text: found::excerpt(&hit.text, &query.words),

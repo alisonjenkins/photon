@@ -44,6 +44,9 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            notify: None,
+            notify_saving: false,
+            notify_failed: false,
             room,
         });
         let shared = Arc::clone(&self.room_info);

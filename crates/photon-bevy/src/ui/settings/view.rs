@@ -443,7 +443,7 @@ fn spawn_row(
             ..default()
         })
         .with_children(|controls| {
-            if row.control.is_interactive() {
+            if super::takes_keys(&row.control) {
                 let index = *next;
                 *next = next.saturating_add(1);
                 spawn_control(
@@ -453,7 +453,7 @@ fn spawn_row(
                     focused == Some(Part::Control),
                     screen,
                 );
-            } else if let Control::Value(value) = &row.control {
+            } else if let Control::Value(value) | Control::Text { value, .. } = &row.control {
                 controls.spawn((
                     Text::new(value.clone()),
                     text_font(size::BODY, FontWeight::NORMAL),
@@ -613,7 +613,7 @@ fn spawn_control(
                     option: None,
                 }));
         }
-        Control::None | Control::Value(_) => {}
+        Control::None | Control::Value(_) | Control::Text { .. } => {}
     }
 }
 

@@ -155,6 +155,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ),
     ("RoomMenuApi", "room_menu", Gui(SHOWN)),
     ("RoomMenuApi", "tag_room", User(&[TagRoom])),
+    ("RoomNotifyApi", "set_room_notify", User(&[SetRoomNotify])),
     ("RoomsApi", "answer_invite", User(&[AcceptInvite, DeclineInvite])),
     ("RoomsApi", "create_room", User(&[CreateRoom])),
     ("RoomsApi", "forget_dialog_results", Gui(CLOSES)),
@@ -232,6 +233,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VaultApi", "submit", User(&[UnlockStore])),
     ("VaultApi", "vault", Gui(SHOWN)),
     ("VoiceApi", "edit_voice", User(&[EditSetting])),
+    ("VoiceApi", "push_to_talk", User(&[PushToTalk])),
     ("VoiceApi", "set_mic_test", User(&[EditSetting])),
     ("VoiceApi", "voice", Gui(SHOWN)),
 ];

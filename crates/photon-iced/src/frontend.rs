@@ -769,6 +769,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
+        // The key the Voice page names, held; the microphone's menu turns the mode on.
+        UserAction::PushToTalk => control("call_bar.push_to_talk"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
@@ -795,6 +797,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
+        UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
         UserAction::SetPresence => control("profile.presence"),
         // The pill at the top right of a watched screen.

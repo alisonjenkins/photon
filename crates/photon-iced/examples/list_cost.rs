@@ -53,6 +53,7 @@ fn message(at: usize) -> TimelineRow {
         mentions_me: false,
         mentions: Arc::from([]),
         formatted: None,
+        trust: None,
         links: Arc::from([]),
     }
 }

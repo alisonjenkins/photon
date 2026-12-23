@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::RoomDetails;
@@ -43,6 +44,21 @@ impl RoomsPort for FakePort {
                 .await
                 .map_err(|error| map_error("Changing the room", error))?;
             report_room_list(&client, &diffs, "Changing the room").await
+        })
+    }
+
+    fn set_room_notify(
+        &self,
+        room_id: String,
+        choice: Option<NotifyMode>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_room_notify");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_room_notify(&room_id, choice)
+                .await
+                .map_err(|error| map_error("Changing the room's notifications", error))
         })
     }
 

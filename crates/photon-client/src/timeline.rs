@@ -23,7 +23,8 @@ use matrix_sdk_ui::timeline::{
     AnyOtherStateEventContentChange, AttachmentConfig, AttachmentSource, EncryptedMessage,
     EventSendState, EventTimelineItem, InReplyToDetails, MembershipChange, MsgLikeKind,
     RoomExt as _, Timeline, TimelineDetails, TimelineEventFocusThreadMode, TimelineEventItemId,
-    TimelineEventShieldState, TimelineFocus, TimelineItemContent, TimelineItemKind, VirtualTimelineItem,
+    TimelineEventShieldState, TimelineEventShieldStateCode, TimelineFocus, TimelineItemContent,
+    TimelineItemKind, VirtualTimelineItem,
 };
 use tokio::sync::mpsc;
 
@@ -403,6 +404,8 @@ const fn map_call_intent(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decryption {
     Plain,
+    /// Sent without encryption in a room that is encrypted.
+    SentInClear,
     Decrypted { trust: Trust },
     UnableToDecrypt { reason: UtdReason },
 }
@@ -411,10 +414,24 @@ pub enum Decryption {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trust {
     Trusted,
-    /// Authenticity cannot be shown (unknown or unsigned device, unverified sender).
-    Unverified,
-    /// The sender's identity changed or the event does not match its device.
-    Warning,
+    Doubted(TrustDoubt),
+}
+
+/// Why a decrypted event may not be from who it says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrustDoubt {
+    /// Its key came from somewhere that does not show who made it, such as an old backup.
+    KeySource,
+    /// The device it came from is not known, or was deleted since.
+    UnknownDevice,
+    /// The sender has not verified the device it came from.
+    UnsignedDevice,
+    /// This account has not verified the sender.
+    UnverifiedSender,
+    /// The sender's identity changed since this account verified them.
+    IdentityChanged,
+    /// The device it came from belongs to someone other than the sender.
+    WrongSender,
 }
 
 /// Why an event could not be decrypted, as far as the SDK can tell.
@@ -459,10 +476,38 @@ pub fn map_send_state(state: &EventSendState) -> SendState {
 /// Map the SDK's shield state to a trust level.
 #[must_use]
 pub const fn map_trust(shield: TimelineEventShieldState) -> Trust {
-    match shield {
-        TimelineEventShieldState::None => Trust::Trusted,
-        TimelineEventShieldState::Grey { .. } => Trust::Unverified,
-        TimelineEventShieldState::Red { .. } => Trust::Warning,
+    use TimelineEventShieldStateCode as Code;
+    let (TimelineEventShieldState::Grey { code } | TimelineEventShieldState::Red { code }) = shield
+    else {
+        return Trust::Trusted;
+    };
+    Trust::Doubted(match code {
+        Code::AuthenticityNotGuaranteed => TrustDoubt::KeySource,
+        Code::UnknownDevice => TrustDoubt::UnknownDevice,
+        Code::UnsignedDevice => TrustDoubt::UnsignedDevice,
+        Code::UnverifiedIdentity => TrustDoubt::UnverifiedSender,
+        Code::VerificationViolation => TrustDoubt::IdentityChanged,
+        Code::MismatchedSender => TrustDoubt::WrongSender,
+        // Said of an event that was not decrypted, which is `Decryption::SentInClear`.
+        Code::SentInClear => return Trust::Trusted,
+    })
+}
+
+/// `decryption`, or [`Decryption::SentInClear`] when the SDK's shield says a plain event was
+/// sent in an encrypted room.
+#[must_use]
+pub const fn map_sent_in_clear(
+    decryption: Decryption,
+    shield: TimelineEventShieldState,
+) -> Decryption {
+    match (&decryption, shield) {
+        (
+            Decryption::Plain,
+            TimelineEventShieldState::Red {
+                code: TimelineEventShieldStateCode::SentInClear,
+            },
+        ) => Decryption::SentInClear,
+        _ => decryption,
     }
 }
 
@@ -697,10 +742,10 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
         ),
         _ => (None, None),
     };
-    let trust = item
-        .encryption_info()
-        .map(|_| map_trust(item.get_shield(false)));
+    let shield = item.get_shield(false);
+    let trust = item.encryption_info().map(|_| map_trust(shield));
     let (mut content, decryption) = map_content(item.content(), trust);
+    let decryption = map_sent_in_clear(decryption, shield);
     if let (
         ItemContent::CallNotice { declined_by_me, .. },
         TimelineItemContent::RtcNotification { declined_by, .. },
@@ -1439,7 +1484,7 @@ impl TimelineSender {
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-pub(crate) async fn read_to_end(timeline: &Timeline) -> matrix_sdk::Result<bool> {
+pub async fn read_to_end(timeline: &Timeline) -> matrix_sdk::Result<bool> {
     let latest = timeline.latest_event_id().await;
     if let Some(latest) = latest.clone() {
         // The timeline drops either part that would not move its marker forward.
