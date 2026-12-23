@@ -84,6 +84,7 @@ use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
 use crate::media::FilesMsg;
@@ -94,6 +95,7 @@ use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::own_picture::OwnPictureMsg;
 use crate::pins::PinsMsg;
+use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
@@ -137,6 +139,7 @@ mod forward;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
+mod ignore;
 mod join;
 mod jump;
 mod keys;
@@ -148,10 +151,12 @@ mod own_picture;
 mod people;
 mod pictures;
 mod pins;
+mod polls;
 mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
+mod call_reactions;
 mod ringing;
 mod room_filter;
 mod room_info;
@@ -252,6 +257,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Something about who is ignored.
+    Ignore(IgnoreMsg),
     /// The mouse or a key moved in a window, at this time: its hidden controls come back.
     Input(window::Id, Instant),
     /// An invite answer ended, or could not.
@@ -286,6 +293,8 @@ pub enum Message {
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Something about pinned messages.
     Pins(PinsMsg),
+    /// Something about polls.
+    Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -702,6 +711,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Forward(message) => self.forward(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
@@ -719,6 +729,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::Pins(message) => self.pins(message),
+            Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
@@ -921,6 +932,7 @@ impl<C: PhotonCore> Shell<C> {
     fn copy_core(&mut self) -> Task<Message> {
         self.drain();
         let ringing = self.poll_ringing();
+        let reactions = self.poll_call_reactions();
         self.refresh();
         let mut tasks: Vec<_> = self
             .alerts
@@ -929,6 +941,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|clicked| self.notice_pressed(&clicked))
             .collect();
         tasks.push(ringing);
+        tasks.push(reactions);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_asks());
@@ -1003,6 +1016,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_profile(profile);
             }
+            CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::React(emoji) => {
+                self.gui.call_area().close_bar_menu();
+                return self.react_in_call(emoji);
+            }
             CallBarMsg::PushToTalk(on) => {
                 self.gui.call_area().close_bar_menu();
                 return self.set_push_to_talk(on);
@@ -1052,6 +1070,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Leave
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
+            | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::React(_)
             | CallBarMsg::Profile(_)
             | CallBarMsg::PushToTalk(_)
             | CallBarMsg::Start(_) => {}
@@ -1162,6 +1182,10 @@ impl<C: PhotonCore> Shell<C> {
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
                 }
+                Event::Open(Surface::IgnoredPeople) => {
+                    tracing::info!("opening the card of ignored people");
+                    tasks.push(self.ignore(IgnoreMsg::Open));
+                }
                 Event::Open(Surface::DevicePicker) => {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
@@ -1205,6 +1229,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.polls.is_open() {
+            self.gui.polls.close();
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
         } else if self.gui.source.is_open() {
@@ -1223,6 +1249,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.encryption(EncryptionMsg::Toggle);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
+        } else if self.gui.profile_area().ignore.is_open() {
+            return self.ignore(IgnoreMsg::Close);
         } else if self.gui.profile_area().is_editing() {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().moderation.is_asking() {
@@ -1660,6 +1688,7 @@ impl<C: PhotonCore> Shell<C> {
             Task::perform(start, Message::RoomListStarted),
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
+            self.read_ignored(),
         ])
     }
 
@@ -1779,7 +1808,7 @@ impl<C: PhotonCore> Shell<C> {
         let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         });
-        Task::batch([fetch, place, self.presence_refresh()])
+        Task::batch([fetch, place, self.read_ignored(), self.presence_refresh()])
     }
 
     /// Fetch the open card's presence again after a while, so it stays fresh while the card

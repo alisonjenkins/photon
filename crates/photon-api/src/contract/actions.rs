@@ -64,6 +64,7 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 ///
 /// The reason there is no request to look for.
 #[deny(clippy::wildcard_enum_match_arm)]
+#[allow(clippy::too_many_lines, reason = "one line for each action")]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
         UserAction::SignInPassword => Ok("sign_in_password"),
@@ -80,9 +81,14 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SearchMessages | UserAction::ShowMentions => Ok("search_messages"),
         UserAction::AnswerCall => Ok("join_call"),
         UserAction::DeclineCall => Ok("decline_call"),
+        UserAction::RaiseHand => Ok("raise_hand"),
+        UserAction::ReactInCall => Ok("send_call_reaction"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
+        UserAction::VotePoll => Ok("vote_poll"),
+        UserAction::EndPoll => Ok("end_poll"),
+        UserAction::CreatePoll => Ok("create_poll"),
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
         UserAction::JoinRoom => Ok("join_room"),
@@ -93,6 +99,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
+        UserAction::IgnorePerson => Ok("set_ignored"),
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::RenameSession => Ok("rename_device"),
         UserAction::EndSession => Ok("sign_out_device"),
@@ -348,6 +355,9 @@ mod tests {
                 UserAction::JoinRoom,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
+                UserAction::VotePoll,
+                UserAction::EndPoll,
+                UserAction::CreatePoll,
                 UserAction::ShowMessage,
                 UserAction::LoadNewer,
                 UserAction::ShowLatest,
@@ -355,6 +365,8 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::RaiseHand,
+                UserAction::ReactInCall,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
                 UserAction::ViewSource,
@@ -362,6 +374,7 @@ mod tests {
                 UserAction::SetRoomNotify,
                 UserAction::InvitePerson,
                 UserAction::ModeratePerson,
+                UserAction::IgnorePerson,
                 UserAction::ManageSessions,
                 UserAction::RenameSession,
                 UserAction::EndSession,
