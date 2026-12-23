@@ -932,9 +932,10 @@ let look = Look {
         let mut words = Column::<Element<'_, Message>>::new()
             .spacing(2)
             .width(iced::Length::Fill);
-        let mut beside = None;
+        let (mut beside, mut over) = (None, None);
         if look.compact {
-            beside = head.map(|head| (head, bar));
+            beside = head;
+            over = bar;
         } else if let Some(head) = head {
             // The bar takes the empty end of the name line, where the "⋯" sits while it is
             // closed; the line is always the bar's height, so opening it moves nothing and
@@ -949,7 +950,9 @@ let look = Look {
         }
         let words = words.extend(lines);
         let drawn: Element<'_, Message> = match (kind, face) {
-            (RowKind::Message, _) if look.compact => compact_line(beside, words.boxed()),
+            (RowKind::Message, _) if look.compact => {
+                compact_line(beside.unwrap_or_default(), words.boxed(), over)
+            },
             (RowKind::Message, Some(face)) => row![face, words]
                 .spacing(10)
                 .align_y(iced::Alignment::Start)
@@ -982,12 +985,10 @@ let look = Look {
 
 /// A message on one line with its time and sender, and its bar over the end of that line.
 fn compact_line<'a>(
-    beside: Option<(Vec<Element<'a, Message>>, Option<Element<'a, Message>>)>,
+    head: Vec<Element<'a, Message>>,
     words: Element<'a, Message>,
+    bar: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let Some((head, bar)) = beside else {
-        return words;
-    };
     let line = iced::widget::Row::with_children(head)
         .push(words)
         .push(iced::widget::Space::new().width(COMPACT_END).boxed())
@@ -2628,6 +2629,7 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[allow(clippy::expect_used, reason = "a message not drawn is a failing test")]
     fn a_compact_message_is_one_line_with_no_picture() {
         let mut area = area_with(vec![reacted("e1", &[]), row_with("", false)]);
         let pictures = Pictures::default();
@@ -2637,10 +2639,8 @@ pub(crate) mod tests {
         area.show_compact(true);
         assert!(!shows(&area, "A"), "the picture still shows");
         assert!(height(&area) < roomy);
-        let (name, words) = (bounds_of(&area, "Alice"), bounds_of(&area, "hello"));
-        let (Some(name), Some(words)) = (name, words) else {
-            panic!("the message is not drawn");
-        };
+        let name = bounds_of(&area, "Alice").expect("the name");
+        let words = bounds_of(&area, "hello").expect("the words");
         assert!(words.x > name.x + name.width, "the words are not beside the name");
         assert!((words.y - name.y).abs() < 4.0, "{words:?} is not level with {name:?}");
         area.show_compact(false);
