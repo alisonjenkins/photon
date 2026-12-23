@@ -18,8 +18,8 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 mod devices;
 pub use devices::SignOutBy;
-mod find_server;
 mod search;
+mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
