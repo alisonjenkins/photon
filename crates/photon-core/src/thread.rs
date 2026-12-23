@@ -12,6 +12,7 @@ use photon_api::timeline::{ThreadFailed, ThreadVm};
 use photon_api::{EventId, Observable, RoomId};
 
 use crate::client_port::{ClientPortError, ThreadsPort};
+use crate::settings::sections::time::TimePrefs;
 use crate::{present, request_ui_wake};
 
 /// A thread: the room it is in and the event id of its root.
@@ -32,6 +33,8 @@ struct State {
     failure: Option<ThreadFailed>,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
+    /// How the rows tell the time.
+    time: TimePrefs,
 }
 
 /// A ticket for an open that is running: which opening of which thread it is for.
@@ -75,7 +78,18 @@ impl ThreadShared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Tell times as `prefs` say from now on, in the rows shown already too.
+    pub fn use_time(&self, prefs: &TimePrefs) {
+        let mut state = self.lock();
+        if state.time != *prefs {
+            state.time = prefs.clone();
+            self.publish(&mut state);
+        }
+    }
+
     fn publish(&self, state: &mut State) {
+        let clock = state.time.clock();
+        state.rows.set_clock(clock);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         // Every row is in the thread already.
         for row in &mut rows {
@@ -119,6 +133,7 @@ impl ThreadShared {
             generation,
             open: Some(thread.clone()),
             loading: true,
+            time: std::mem::take(&mut state.time),
             ..State::default()
         };
         state.rows.set_redact_others(redact_others);
@@ -163,6 +178,7 @@ impl ThreadShared {
         let redact_others = state.rows.redact_others();
         *state = State {
             generation,
+            time: std::mem::take(&mut state.time),
             ..State::default()
         };
         state.rows.set_redact_others(redact_others);

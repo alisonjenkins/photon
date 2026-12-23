@@ -18,6 +18,7 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 mod search;
 
+use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
@@ -81,6 +82,7 @@ pub enum Operation {
     Members,
     RoomDetails,
     EditRoom,
+    SetRoomNotify,
     InviteUser,
     Profile,
     MutualRooms,
@@ -198,6 +200,8 @@ struct State {
     no_invites: Vec<String>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// What was chosen for a room's notifications; every room's default is all messages.
+    room_notify: HashMap<String, NotifyMode>,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
     /// Each space's rooms, by the space's id.
@@ -301,6 +305,7 @@ impl FakeClient {
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 topics: HashMap::new(),
+                room_notify: HashMap::new(),
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
@@ -671,6 +676,10 @@ impl FakeClient {
             encrypted: Some(room.encrypted),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
+            notify: RoomNotify {
+                chosen: state.room_notify.get(room_id).copied(),
+                usual: NotifyMode::All,
+            },
             may_invite: !state.no_invites.iter().any(|id| id == room_id),
             may: RoomEditPowers {
                 name: room.powers.edit_room,
@@ -678,6 +687,31 @@ impl FakeClient {
                 picture: room.powers.edit_room,
             },
         })
+    }
+
+    /// Make `room_id` notify as `choice`, or as the default for `None`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_room_notify(
+        &self,
+        room_id: &str,
+        choice: Option<NotifyMode>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetRoomNotify)?;
+        Self::signed_in(&state, Operation::SetRoomNotify)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        match choice {
+            Some(mode) => state.room_notify.insert(room_id.to_owned(), mode),
+            None => state.room_notify.remove(room_id),
+        };
+        Ok(())
     }
 
     /// Take the power to invite people to `room_id` from the account.

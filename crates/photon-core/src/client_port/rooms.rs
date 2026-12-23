@@ -7,6 +7,7 @@
 
 use photon_platform::BoxFuture;
 
+use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::RoomDetails;
@@ -196,6 +197,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// Make the room `room_id` notify as `choice`, or as the account's default for `None`.
+    fn set_room_notify(
+        &self,
+        room_id: String,
+        choice: Option<NotifyMode>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, choice));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the room's notifications",
+            })
+        })
+    }
+
     /// What the room `room_id` is: its name, topic, picture, encryption and size. With `known`,
     /// wait until it is no longer that.
     fn room_details(
@@ -355,6 +370,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         known: Option<RoomDetails>,
     ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
         (**self).room_details(room_id, known)
+    }
+
+    fn set_room_notify(
+        &self,
+        room_id: String,
+        choice: Option<NotifyMode>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_room_notify(room_id, choice)
     }
 
     fn edit_room(

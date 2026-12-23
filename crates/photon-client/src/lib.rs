@@ -44,6 +44,7 @@ mod profile;
 mod public_rooms;
 pub mod recovery;
 mod room_info;
+mod room_notify;
 mod rooms;
 mod search;
 mod send_queue;
@@ -101,6 +102,7 @@ pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
+pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
     ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
@@ -119,9 +121,9 @@ pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
-    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, UtdReason,
+    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason,
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
-    map_timeline_item, map_trust, map_utd_reason,
+    map_sent_in_clear, map_timeline_item, map_trust, map_utd_reason,
 };
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
