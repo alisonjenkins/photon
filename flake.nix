@@ -321,6 +321,8 @@
           # The telemetry exporter's HTTP client is not built without root certificates, though
           # the tests reach no server. The sandbox has none of its own.
           SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+          # Someone's local time comes from the system's zones, which the sandbox lacks too.
+          TZDIR = "${pkgs.tzdata}/share/zoneinfo";
           doInstallCargoArtifacts = false;
         });
         # `just smoke`: every photon-bevy test, app_assembly (start the app once, headless)
