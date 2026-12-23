@@ -470,6 +470,11 @@ impl PanelsArea {
         self.drag.is_some()
     }
 
+    /// The window holds `room` times as much as before, at the same size on screen.
+    pub fn rescaled(&mut self, room: f32) {
+        self.size = self.size * room;
+    }
+
     /// Apply one message; `in_call` says whether a call is held.
     pub fn update(&mut self, message: PanelMsg, in_call: bool) {
         self.update_folded(message, in_call, false);

@@ -1,0 +1,127 @@
+//! The appearance page: how large text is.
+
+use photon_api::settings::{Appearance, Edit, PageInfo, Row};
+use serde::{Deserialize, Serialize};
+
+use crate::settings::{Applied, Setting, SettingsPage, SettingsService};
+
+/// The page's place in the list.
+pub const PAGE: PageInfo = PageInfo {
+    id: "appearance",
+    title: "Appearance",
+    order: 20,
+};
+
+const TEXT_SIZE: &str = "text-size";
+
+/// The sizes offered, in percent, with their names.
+const SIZES: [(u16, &str); 6] = [
+    (80, "80%"),
+    (90, "90%"),
+    (100, "100%"),
+    (110, "110%"),
+    (125, "125%"),
+    (150, "150%"),
+];
+
+/// What the appearance page keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppearancePrefs {
+    /// In percent of the usual.
+    pub text_size: u16,
+}
+
+impl Default for AppearancePrefs {
+    fn default() -> Self {
+        Self {
+            text_size: Appearance::default().text_size,
+        }
+    }
+}
+
+impl AppearancePrefs {
+    /// Which of [`SIZES`] is used: the nearest, for a file that names another.
+    fn size(self) -> usize {
+        SIZES
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, (size, _))| size.abs_diff(self.text_size))
+            .map_or(0, |(index, _)| index)
+    }
+}
+
+/// How `settings` say the window looks.
+pub fn chosen(settings: &SettingsService) -> Appearance {
+    let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
+    SIZES
+        .get(prefs.size())
+        .map_or_else(Appearance::default, |(text_size, _)| Appearance {
+            text_size: *text_size,
+        })
+}
+
+impl Setting for AppearancePrefs {
+    const KEY: &'static str = "appearance";
+}
+
+impl SettingsPage for AppearancePrefs {
+    const PAGE: PageInfo = PAGE;
+
+    fn rows(&self) -> Vec<Row> {
+        vec![
+            Row::choice(
+                TEXT_SIZE,
+                "Text size",
+                SIZES.map(|(_, label)| label),
+                self.size(),
+            )
+            .hint("Buttons, pictures and spacing grow with the text."),
+        ]
+    }
+
+    fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
+        match (row, edit) {
+            (TEXT_SIZE, Edit::Choose(index)) => SIZES
+                .get(*index)
+                .map_or(Applied::NotMine, |(size, _)| {
+                    Applied::of(&mut self.text_size, *size)
+                }),
+            _ => Applied::NotMine,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use photon_api::settings::Control;
+
+    fn selected(text_size: u16) -> Option<usize> {
+        let prefs = AppearancePrefs { text_size };
+        prefs.rows().into_iter().find_map(|row| match row.control {
+            Control::Choice { selected, .. } => Some(selected),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_size_kept_is_lit_and_another_lights_the_nearest() {
+        assert_eq!(selected(100), Some(2));
+        assert_eq!(selected(150), Some(5));
+        assert_eq!(selected(0), Some(0));
+        assert_eq!(selected(140), Some(5));
+        assert_eq!(selected(u16::MAX), Some(5));
+    }
+
+    #[test]
+    fn only_a_size_offered_is_taken() {
+        let mut prefs = AppearancePrefs::default();
+        assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(4)), Applied::Changed);
+        assert_eq!(prefs.text_size, 125);
+        assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(4)), Applied::Unchanged);
+        assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(6)), Applied::NotMine);
+        assert_eq!(prefs.apply("other", &Edit::Choose(0)), Applied::NotMine);
+        assert_eq!(prefs.text_size, 125);
+    }
+}

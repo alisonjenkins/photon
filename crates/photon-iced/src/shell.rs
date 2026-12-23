@@ -1779,6 +1779,12 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
+    /// How large everything is drawn, on top of the display's own scale.
+    #[must_use]
+    pub fn scale_factor(&self) -> f32 {
+        self.core.appearance().snapshot().scale()
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
