@@ -249,6 +249,7 @@ impl GuiHarness for Iced {
         IcedFrontend::way_in(action)
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each action")]
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
         match action {
             UserAction::OpenRoom

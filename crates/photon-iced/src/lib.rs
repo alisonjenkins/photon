@@ -44,6 +44,7 @@ pub mod members;
 pub mod mentions;
 pub mod moderation;
 pub mod near_rows;
+pub mod own_picture;
 pub mod panels;
 pub mod people;
 pub mod pins;

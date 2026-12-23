@@ -119,8 +119,8 @@ pub use presence::{
     presence_to_send, set_own_presence,
 };
 pub use profile::{
-    MutualRoomsError, ProfileError, RoomNameError, SaveProfileError, fetch_profile, mutual_rooms,
-    room_name_of, save_own_profile_field,
+    MutualRoomsError, OwnPictureError, ProfileError, RoomNameError, SaveProfileError,
+    fetch_profile, mutual_rooms, room_name_of, save_own_profile_field, set_own_picture,
 };
 pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{

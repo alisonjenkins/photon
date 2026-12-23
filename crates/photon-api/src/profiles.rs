@@ -4,6 +4,7 @@
 //! once with whatever the core holds and fills in as their server answers, so a GUI simply
 //! redraws [`ProfilesApi::profile_card`] whenever it changes. One card is open at a time.
 
+use std::fmt;
 use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -129,7 +130,7 @@ impl ProfileCardVm {
 
 /// A change to the signed-in user's own profile. `None`, or text that is only spaces,
 /// removes the field.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ProfileEdit {
     DisplayName(Option<String>),
     /// An IANA zone name such as `Europe/London`.
@@ -142,6 +143,24 @@ pub enum ProfileEdit {
         emoji: Option<String>,
         text: Option<String>,
     },
+    /// The bytes of a PNG, JPEG, GIF or WebP file.
+    Picture(Vec<u8>),
+    NoPicture,
+}
+
+// What someone writes about themselves, and their picture, stay out of logs.
+impl fmt::Debug for ProfileEdit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::DisplayName(_) => "DisplayName",
+            Self::TimeZone(_) => "TimeZone",
+            Self::About(_) => "About",
+            Self::Pronouns(_) => "Pronouns",
+            Self::Status { .. } => "Status",
+            Self::Picture(_) => "Picture",
+            Self::NoPicture => "NoPicture",
+        })
+    }
 }
 
 /// A field of the profile editor.
@@ -286,6 +305,8 @@ pub enum ProfileSaveFailure {
     },
     /// The time zone is not a zone name. Never sent.
     NotATimeZone,
+    /// The file is not a picture other clients show. Never sent.
+    NotAPicture,
     NotSignedIn,
     /// This build cannot save profiles.
     Unsupported,
@@ -300,6 +321,7 @@ impl std::fmt::Display for ProfileSaveFailure {
         match self {
             Self::TooLong { field, max } => write!(f, "{field} is longer than {max} allows"),
             Self::NotATimeZone => f.write_str("That is not a time zone, such as Europe/London"),
+            Self::NotAPicture => f.write_str("Choose a PNG, JPEG, GIF or WebP picture."),
             Self::NotSignedIn => f.write_str("Sign in to change your profile"),
             Self::Unsupported => f.write_str("This version cannot change your profile"),
             Self::Failed { reason } => write!(f, "Your profile was not saved: {reason}"),
@@ -514,6 +536,15 @@ mod draft_tests {
                 ProfileEdit::TimeZone(Some(String::new())),
             ]
         );
+    }
+
+    #[test]
+    fn an_edit_never_prints_what_it_holds() {
+        let edits = [
+            ProfileEdit::About(Some("secret".to_owned())),
+            ProfileEdit::Picture(b"secret".to_vec()),
+        ];
+        assert_eq!(format!("{edits:?}"), "[About, Picture]");
     }
 
     #[test]
