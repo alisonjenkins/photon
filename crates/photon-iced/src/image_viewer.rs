@@ -2,9 +2,9 @@
 //!
 //! A press on a picture in the timeline opens the viewer on it. It shows the timeline's
 //! thumbnail until the full-size picture is decoded, then that. `+`, `−` and `0` zoom (and
-//! the bar's buttons), Left and Right step through the timeline's pictures, Ctrl+C copies the
-//! one shown, Ctrl+S saves its file, and Escape or a click outside closes it. Moving to another room, or the picture
-//! leaving the timeline, closes it too.
+//! the bar's buttons), Left and Right step through the timeline's pictures, Ctrl+S saves the
+//! file, and Escape or a click outside closes it. Moving to another room, or the picture
+//! leaving the timeline, closes it too. Ctrl+C copies the picture shown.
 
 use iced::Widget as _;
 use std::sync::Arc;
