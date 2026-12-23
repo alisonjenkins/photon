@@ -51,7 +51,7 @@ pub fn rows_read_sender_time_and_body_and_skip_markers() {
     );
     assert_eq!(rows[0].status, None);
     assert_eq!(rows[1].sender, "@bob:example.org");
-    assert_eq!(rows[1].status, Some("sending"));
+    assert_eq!(rows[1].status.as_deref(), Some("sending"));
 }
 
 #[test]
