@@ -349,6 +349,14 @@ impl<P> Core<P> {
         &self.device_check
     }
 
+    /// Offer the switch that starts Photon at login, which `desktop` keeps.
+    pub fn use_start_at_login(
+        &self,
+        desktop: Arc<dyn photon_platform::start_at_login::StartAtLogin>,
+    ) {
+        self.startup.use_desktop(desktop, &self.settings);
+    }
+
     /// The speaker choice. A frontend hands it the platform's output, or none is offered.
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
@@ -358,14 +366,6 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
-    }
-
-    /// Offer the switch that starts Photon at login, which `desktop` keeps.
-    pub fn use_start_at_login(
-        &self,
-        desktop: Arc<dyn photon_platform::start_at_login::StartAtLogin>,
-    ) {
-        self.startup.use_desktop(desktop, &self.settings);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
