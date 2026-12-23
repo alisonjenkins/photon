@@ -259,6 +259,30 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn forward_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        to: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Forwarding a message";
+        self.log_request("forward_message");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .forward(&room_id, &event_id, &to)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&to)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_own_echo(&timeline, &to, items.last().cloned());
+            Ok(())
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,

@@ -1,0 +1,361 @@
+//! The list of the account's sessions, served through `SessionsApi`.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use photon_api::sessions::{EndSession, SessionRow, SessionTrust, SessionsNotice, SessionsVm};
+use photon_api::{DeviceId, Observable};
+use photon_client::{AccountDevice, DeviceSignOut, DeviceTrust};
+
+use crate::client_port::ClientPortError;
+use crate::links::{LinkTarget, classify};
+use crate::request_ui_wake;
+
+const MINUTE_MS: u64 = 60_000;
+const HOUR_MS: u64 = 60 * MINUTE_MS;
+const DAY_MS: u64 = 24 * HOUR_MS;
+
+/// The open list of sessions.
+#[derive(Debug)]
+pub struct SessionsShared {
+    vm: Observable<Option<SessionsVm>>,
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    /// Bumped by each open and close, so what a closed list asked for is dropped.
+    opened: u64,
+    /// Bumped by each read, so an older answer is dropped.
+    read: u64,
+    list: Option<SessionsVm>,
+}
+
+/// Which opening of the list a request belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opened(u64);
+
+impl SessionsShared {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            vm: Observable::new(None, request_ui_wake),
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    pub const fn vm(&self) -> &Observable<Option<SessionsVm>> {
+        &self.vm
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn publish(&self, state: MutexGuard<'_, State>) {
+        let shown = state.list.clone();
+        drop(state);
+        self.vm.publish(shown);
+    }
+
+    /// Open the list, or keep it open, reading. Returns the read's number.
+    pub fn open(&self) -> u64 {
+        let mut state = self.state();
+        state.read = state.read.wrapping_add(1);
+        let read = state.read;
+        if state.list.is_none() {
+            state.opened = state.opened.wrapping_add(1);
+        }
+        let list = state.list.get_or_insert_default();
+        list.reading = true;
+        list.notice = None;
+        self.publish(state);
+        read
+    }
+
+    /// The read numbered `read` ended, at `now_ms`.
+    pub fn listed(
+        &self,
+        read: u64,
+        answer: Result<Vec<AccountDevice>, ClientPortError>,
+        now_ms: u64,
+    ) {
+        let mut state = self.state();
+        if state.read != read {
+            return;
+        }
+        let Some(list) = state.list.as_mut() else {
+            return;
+        };
+        list.reading = false;
+        match answer {
+            Ok(devices) => {
+                list.rows = rows(devices, now_ms);
+                let gone =
+                    |ending: &EndSession| !list.rows.iter().any(|row| row.device == ending.device);
+                if !list.busy && list.ending.as_ref().is_some_and(gone) {
+                    list.ending = None;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "sessions not read");
+                list.notice = Some(SessionsNotice::ReadFailed);
+            }
+        }
+        self.publish(state);
+    }
+
+    /// Close the list.
+    pub fn close(&self) {
+        let mut state = self.state();
+        if state.list.take().is_some() {
+            state.opened = state.opened.wrapping_add(1);
+            self.publish(state);
+        }
+    }
+
+    /// Start renaming `device`: the new name, trimmed. `None` when there is nothing to do.
+    pub fn start_rename(&self, device: &DeviceId, name: &str) -> Option<(Opened, String)> {
+        let name = name.trim();
+        let mut state = self.state();
+        let opened = Opened(state.opened);
+        let list = state.list.as_mut().filter(|list| !list.busy)?;
+        let row = list.rows.iter().find(|row| row.device == *device)?;
+        if name.is_empty() || *row.name == *name {
+            return None;
+        }
+        list.busy = true;
+        list.notice = None;
+        let shown = state.list.clone();
+        drop(state);
+        self.vm.publish(shown);
+        Some((opened, name.to_owned()))
+    }
+
+    /// The rename of `device` to `name` ended.
+    pub fn renamed(
+        &self,
+        opened: Opened,
+        device: &DeviceId,
+        name: &str,
+        answer: Result<(), ClientPortError>,
+    ) {
+        self.finish(opened, |list| match answer {
+            Ok(()) => {
+                list.rows = list
+                    .rows
+                    .iter()
+                    .cloned()
+                    .map(|row| {
+                        if row.device == *device {
+                            SessionRow {
+                                name: Arc::from(name),
+                                ..row
+                            }
+                        } else {
+                            row
+                        }
+                    })
+                    .collect();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "session not renamed");
+                list.notice = Some(SessionsNotice::RenameFailed);
+            }
+        });
+    }
+
+    /// Ask about signing `device` out, unless it is this app's own session.
+    pub fn ask_end(&self, device: &DeviceId) {
+        let mut state = self.state();
+        let Some(list) = state.list.as_mut().filter(|list| !list.busy) else {
+            return;
+        };
+        let other = |row: &SessionRow| row.device == *device && !row.current;
+        if !list.rows.iter().any(other) {
+            return;
+        }
+        list.ending = Some(EndSession {
+            device: device.clone(),
+            needs_password: false,
+        });
+        list.notice = None;
+        self.publish(state);
+    }
+
+    /// Stop asking.
+    pub fn keep(&self) {
+        let mut state = self.state();
+        let Some(list) = state.list.as_mut().filter(|list| !list.busy) else {
+            return;
+        };
+        if list.ending.take().is_some() {
+            list.notice = None;
+            self.publish(state);
+        }
+    }
+
+    /// The user said yes, with a password or not: the session to sign out.
+    pub fn confirm_end(&self, has_password: bool) -> Option<(Opened, DeviceId)> {
+        let mut state = self.state();
+        let opened = Opened(state.opened);
+        let list = state.list.as_mut().filter(|list| !list.busy)?;
+        let ending = list
+            .ending
+            .as_ref()
+            .filter(|ending| has_password || !ending.needs_password)?;
+        let device = ending.device.clone();
+        list.busy = true;
+        list.notice = None;
+        let shown = state.list.clone();
+        drop(state);
+        self.vm.publish(shown);
+        Some((opened, device))
+    }
+
+    /// The sign-out of `device` ended. Returns the web page to go on at, if there is one.
+    pub fn ended(
+        &self,
+        opened: Opened,
+        device: &DeviceId,
+        answer: Result<DeviceSignOut, ClientPortError>,
+    ) -> Option<Arc<str>> {
+        let mut page = None;
+        self.finish(opened, |list| {
+            let ask_password = Some(EndSession {
+                device: device.clone(),
+                needs_password: true,
+            });
+            (list.ending, list.notice) = match answer {
+                Ok(DeviceSignOut::Done) => {
+                    list.rows = list
+                        .rows
+                        .iter()
+                        .filter(|row| row.device != *device)
+                        .cloned()
+                        .collect();
+                    (None, None)
+                }
+                Ok(DeviceSignOut::NeedsPassword) => (ask_password, None),
+                Ok(DeviceSignOut::WrongPassword) => {
+                    (ask_password, Some(SessionsNotice::WrongPassword))
+                }
+                Ok(DeviceSignOut::OnWebsite(url)) if is_web_page(&url) => {
+                    page = Some(Arc::from(url));
+                    (None, Some(SessionsNotice::OnWebsite))
+                }
+                Ok(DeviceSignOut::OnWebsite(_)) => {
+                    tracing::warn!("the homeserver's account page is not a web address");
+                    (None, Some(SessionsNotice::SignOutNotOffered))
+                }
+                Ok(DeviceSignOut::NotOffered) => (None, Some(SessionsNotice::SignOutNotOffered)),
+                Err(error) => {
+                    tracing::warn!(%error, "session not signed out");
+                    (list.ending.take(), Some(SessionsNotice::SignOutFailed))
+                }
+            };
+        });
+        page
+    }
+
+    /// A rename or sign-out asked for by the list as it was `opened` ended.
+    fn finish(&self, opened: Opened, change: impl FnOnce(&mut SessionsVm)) {
+        let mut state = self.state();
+        if state.opened != opened.0 {
+            return;
+        }
+        let Some(list) = state.list.as_mut() else {
+            return;
+        };
+        list.busy = false;
+        change(list);
+        self.publish(state);
+    }
+}
+
+/// Whether the browser can open `url`. The homeserver chose it, so it is checked here.
+fn is_web_page(url: &str) -> bool {
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    web && matches!(classify(url), Some(LinkTarget::Web(_)))
+}
+
+/// This app's session first, then the one heard from last.
+fn rows(mut devices: Vec<AccountDevice>, now_ms: u64) -> Arc<[SessionRow]> {
+    devices.sort_by_key(|device| {
+        (
+            !device.current,
+            std::cmp::Reverse(device.last_seen_ms),
+            device.device_id.clone(),
+        )
+    });
+    devices
+        .into_iter()
+        .map(|device| SessionRow {
+            last_seen: last_seen(&device, now_ms).map(Arc::from),
+            name: Arc::from(device.name.unwrap_or_else(|| device.device_id.clone())),
+            device: DeviceId::new(device.device_id),
+            trust: match device.trust {
+                DeviceTrust::Verified => SessionTrust::Verified,
+                DeviceTrust::Unverified => SessionTrust::Unverified,
+                DeviceTrust::Unknown => SessionTrust::Unknown,
+                DeviceTrust::NoKeys => SessionTrust::NoKeys,
+            },
+            current: device.current,
+        })
+        .collect()
+}
+
+fn last_seen(device: &AccountDevice, now_ms: u64) -> Option<String> {
+    let ago = ago(now_ms.saturating_sub(device.last_seen_ms?));
+    Some(device.last_seen_ip.as_ref().map_or_else(
+        || format!("Last active {ago}"),
+        |ip| format!("Last active {ago} from {ip}"),
+    ))
+}
+
+fn ago(ms: u64) -> String {
+    let (count, unit) = match ms {
+        ms if ms < 5 * MINUTE_MS => return "just now".to_owned(),
+        ms if ms < HOUR_MS => (ms / MINUTE_MS, "minute"),
+        ms if ms < DAY_MS => (ms / HOUR_MS, "hour"),
+        ms => (ms / DAY_MS, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_since_is_told_in_its_largest_unit() {
+        for (ms, words) in [
+            (0, "just now"),
+            (5 * MINUTE_MS - 1, "just now"),
+            (5 * MINUTE_MS, "5 minutes ago"),
+            (HOUR_MS - 1, "59 minutes ago"),
+            (HOUR_MS, "1 hour ago"),
+            (DAY_MS - 1, "23 hours ago"),
+            (DAY_MS, "1 day ago"),
+            (400 * DAY_MS, "400 days ago"),
+        ] {
+            assert_eq!(ago(ms), words);
+        }
+    }
+
+    #[test]
+    fn only_a_web_address_is_a_page_to_open() {
+        assert!(is_web_page(
+            "https://account.example.org/?action=x&device_id=A"
+        ));
+        assert!(is_web_page("http://localhost:8080/account"));
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "mailto:a@b.org",
+            "",
+        ] {
+            assert!(!is_web_page(url), "{url}");
+        }
+    }
+}

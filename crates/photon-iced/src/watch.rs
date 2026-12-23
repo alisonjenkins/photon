@@ -436,6 +436,7 @@ mod tests {
             edited: false,
             edit: None,
             redact: None,
+            acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
             poll: None,
             kind: RowKind::Message,

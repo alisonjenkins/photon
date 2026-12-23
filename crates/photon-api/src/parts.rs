@@ -16,7 +16,7 @@ use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
 use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
-use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
+use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
 #[derive(Debug, Clone, Copy)]
@@ -27,6 +27,8 @@ pub struct RowActions<'a> {
     pub edit: Option<&'a CanEdit>,
     /// Present when the message can be deleted.
     pub redact: Option<&'a CanRedact>,
+    /// What else can be done to it.
+    pub acts: MessageActs,
 }
 
 /// Every piece of a [`TimelineRow`]. No method has a default: a GUI draws each or says why not.
@@ -90,6 +92,7 @@ impl TimelineRow {
             edited,
             edit,
             redact,
+            acts,
             attachment,
             poll,
             kind,
@@ -137,6 +140,7 @@ impl TimelineRow {
             event_id: event_id.as_ref(),
             edit: edit.as_ref(),
             redact: redact.as_ref(),
+            acts: *acts,
         });
     }
 }
@@ -360,10 +364,11 @@ mod tests {
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
-                "actions event={} edit={} redact={}",
+                "actions event={} edit={} redact={} forward={}",
                 actions.event_id.is_some(),
                 actions.edit.is_some(),
-                actions.redact.is_some()
+                actions.redact.is_some(),
+                actions.acts.forward
             ));
         }
     }
@@ -386,6 +391,7 @@ mod tests {
             edited: false,
             edit: None,
             redact: None,
+            acts: MessageActs::default(),
             attachment: None,
             poll: None,
             kind: RowKind::Message,
@@ -411,7 +417,7 @@ mod tests {
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
                 "body hello [] <> false",
-                "actions event=false edit=false redact=false",
+                "actions event=false edit=false redact=false forward=false",
             ]
         );
     }
@@ -438,6 +444,7 @@ mod tests {
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
+            acts: MessageActs { forward: true },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
                 size: None,
@@ -473,7 +480,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending",
                 "edited",
-                "actions event=true edit=true redact=true",
+                "actions event=true edit=true redact=true forward=true",
             ]
         );
     }

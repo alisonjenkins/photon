@@ -31,6 +31,8 @@ pub use devices::CheckDevices;
 /// What a call starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallStart {
+    /// User id -> volume percent, for the people not at full volume.
+    pub volumes: Vec<(String, u16)>,
     /// `None` is the system default.
     pub microphone: Option<String>,
     pub microphone_on: bool,
@@ -42,6 +44,7 @@ pub struct CallStart {
 impl Default for CallStart {
     fn default() -> Self {
         Self {
+            volumes: Vec::new(),
             microphone: None,
             microphone_on: true,
             camera: None,

@@ -31,6 +31,7 @@ use crate::session_meta::SessionMetaFile;
 use crate::store_lock::StoreLock;
 use crate::store_lock::StoreLockError;
 mod calls;
+mod devices;
 mod encryption;
 mod messages;
 mod profiles;
@@ -103,6 +104,8 @@ struct Live {
     call_keys: photon_client::CallKeyInbox,
     /// Calls started and declined in any room, from the first sync on.
     call_alerts: photon_client::CallAlerts,
+    /// The newest message each room notified about, from the first sync on.
+    notified: photon_client::Notified,
     /// Older messages are being read into the search index.
     #[cfg(not(target_arch = "wasm32"))]
     indexing: Option<search::StopsIndexing>,
@@ -209,6 +212,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_keys: _,
         call_alerts,
+        notified: _,
         #[cfg(not(target_arch = "wasm32"))]
         indexing,
         #[cfg(not(target_arch = "wasm32"))]
@@ -325,6 +329,7 @@ impl Inner {
         // Before the first sync: a peer can send its key in that sync, before any call is open.
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
+        let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
             .map_err(|source| ClientPortError::Failed {
@@ -355,6 +360,7 @@ impl Inner {
             thread: None,
             call_keys,
             call_alerts,
+            notified,
             #[cfg(not(target_arch = "wasm32"))]
             indexing: None,
             #[cfg(not(target_arch = "wasm32"))]
