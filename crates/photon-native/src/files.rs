@@ -237,6 +237,76 @@ pub fn open_with_desktop(path: &std::path::Path) -> std::io::Result<()> {
     open::that_detached(path)
 }
 
+/// Show the file at `path` in the desktop's file manager, without waiting for it.
+///
+/// # Errors
+/// The error when nothing could be started to do so; always an error in a browser.
+#[cfg(target_os = "linux")]
+pub fn show_in_folder(path: &Path) -> std::io::Result<()> {
+    let path = path.to_owned();
+    // Asking may start the file manager first, which takes a moment.
+    std::thread::Builder::new()
+        .name("show-in-folder".to_owned())
+        .spawn(move || {
+            let Err(error) = select_in_file_manager(&path) else {
+                return;
+            };
+            tracing::info!(%error, "no file manager to select the file in; opening its folder");
+            if let Some(folder) = path.parent()
+                && let Err(error) = open_with_desktop(folder)
+            {
+                tracing::warn!(%error, "the folder of a saved file was not opened");
+            }
+        })
+        .map(drop)
+}
+
+/// Ask the desktop's file manager to open the folder of `path` with the file selected
+/// (freedesktop's file manager D-Bus interface).
+#[cfg(target_os = "linux")]
+fn select_in_file_manager(path: &Path) -> zbus::Result<()> {
+    let uri = photon_core::file_uri::uri_from_path(path)
+        .ok_or_else(|| zbus::Error::Failure("the file has no whole path".to_owned()))?;
+    zbus::block_on(async {
+        let desktop = zbus::Connection::session().await?;
+        desktop
+            .call_method(
+                Some("org.freedesktop.FileManager1"),
+                "/org/freedesktop/FileManager1",
+                Some("org.freedesktop.FileManager1"),
+                "ShowItems",
+                &([uri.as_str()].as_slice(), ""),
+            )
+            .await
+            .map(drop)
+    })
+}
+
+/// Show the file at `path` in the Finder, without waiting for it.
+///
+/// # Errors
+/// The error when the Finder could not be asked.
+#[cfg(target_os = "macos")]
+pub fn show_in_folder(path: &Path) -> std::io::Result<()> {
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .spawn()
+        .map(drop)
+}
+
+/// Open the folder of the file at `path`, without waiting for it.
+///
+/// # Errors
+/// The desktop's error when it could not open the folder; always an error in a browser.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn show_in_folder(path: &std::path::Path) -> std::io::Result<()> {
+    path.parent().map_or_else(
+        || Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+        open_with_desktop,
+    )
+}
+
 /// A browser cannot open a saved file.
 ///
 /// # Errors

@@ -137,6 +137,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("MediaApi", "picture", User(&[ViewPicture])),
     ("MediaApi", "save_file", User(&[SaveFile])),
     ("MediaApi", "saving_line", Gui(SHOWN)),
+    ("MediaApi", "show_saved", User(&[ShowSavedFile])),
     ("MembersApi", "close_members", User(&[ToggleMemberList])),
     ("MembersApi", "members", Gui(SHOWN)),
     ("MembersApi", "members_presence_refresh", Gui(LOOP)),

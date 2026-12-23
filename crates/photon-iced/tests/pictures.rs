@@ -18,6 +18,9 @@ use photon_iced::image_viewer::{
     CLOSE, FIT, NEXT, PREVIOUS, Step, ViewerMsg, ZOOM_IN, ZOOM_OUT, viewer_key,
 };
 use photon_iced::media::Shown;
+use photon_iced::saved_line::DISMISS;
+use photon_iced::saved_line::OPEN;
+use photon_iced::saved_line::SHOW;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::timeline::{DELETE_TITLE, TimelineMsg};
 use support::keyboard::{self, Keyboard};
@@ -387,6 +390,51 @@ fn the_action_bar_saves_and_opens_a_messages_file() {
         opened.lock().expect("opened lock").as_slice(),
         [folder.path().join("notes (1).txt")]
     );
+}
+
+#[test]
+fn a_saved_file_can_be_opened_or_shown_in_its_folder_from_the_line_that_says_so() {
+    let mut shell = opened();
+    let (folder, opened) = downloads(&shell);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&shown);
+    shell.core().use_file_shower(Arc::new(move |path| {
+        record.lock().expect("shown lock").push(path.to_owned());
+        Ok(())
+    }));
+    assert!(!shows(&shell, SHOW), "there is nothing to show yet");
+    click(&mut shell, "cat.png");
+    click(&mut shell, "Save");
+    send(&mut shell, Message::Viewer(ViewerMsg::Close));
+
+    let cat = folder.path().join("cat.png");
+    click(&mut shell, SHOW);
+    assert_eq!(*shown.lock().expect("shown lock"), std::slice::from_ref(&cat));
+    assert!(shows(&shell, "Saved cat.png to Downloads."), "the line went away");
+    click(&mut shell, OPEN);
+    assert_eq!(*opened.lock().expect("opened lock"), [cat]);
+    assert!(shows(&shell, "Opened cat.png."), "it does not say it opened");
+    click(&mut shell, DISMISS);
+    assert!(!shows(&shell, "Opened cat.png."), "the line stayed");
+}
+
+#[test]
+fn a_folder_that_does_not_open_says_so_and_a_failed_save_offers_no_file() {
+    let mut shell = opened();
+    let (_folder, _opened) = downloads(&shell);
+    shell
+        .core()
+        .use_file_shower(Arc::new(|_| Err(std::io::Error::other("no file manager"))));
+    click(&mut shell, "cat.png");
+    click(&mut shell, "Save");
+    click(&mut shell, SHOW);
+    let line = "cat.png is in Downloads, but the folder couldn't be opened: no file manager";
+    assert!(shows(&shell, line), "a folder that does not open says nothing");
+    // The dog is not on the server.
+    click(&mut shell, NEXT);
+    click(&mut shell, "Save");
+    assert!(!shows(&shell, SHOW), "a failed save offers the file before it");
+    assert!(shows(&shell, DISMISS), "a failed save cannot be put away");
 }
 
 #[test]

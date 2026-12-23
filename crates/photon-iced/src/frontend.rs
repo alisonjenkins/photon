@@ -845,6 +845,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
+        // Show in folder, on the line that says a file was saved.
+        UserAction::ShowSavedFile => control("files.show_saved"),
         // A message's picture, which opens the picture viewer.
         UserAction::ViewPicture => control("timeline.picture"),
         // A link in a message, or its Open button in the message's action bar.

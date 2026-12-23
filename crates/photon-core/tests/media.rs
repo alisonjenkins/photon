@@ -58,6 +58,10 @@ impl MediaApi for Fake {
     fn open_saved(&self, file: &SavedFile) -> Result<(), MediaFailed> {
         self.core.open_saved(file)
     }
+
+    fn show_saved(&self, file: &SavedFile) -> Result<(), MediaFailed> {
+        self.core.show_saved(file)
+    }
 }
 
 impl MediaSubject for Fake {

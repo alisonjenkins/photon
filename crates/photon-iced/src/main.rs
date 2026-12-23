@@ -172,6 +172,7 @@ fn use_downloads<P>(core: &photon_core::Core<P>) {
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),
     );
+    core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
 }
 
 /// Builds the first shell, and the task it starts with, from the signed-out session.

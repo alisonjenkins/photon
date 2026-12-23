@@ -65,6 +65,7 @@ pub mod room_filter;
 pub mod room_info;
 pub mod room_list;
 pub mod room_menu;
+pub mod saved_line;
 pub mod search;
 pub mod send_files;
 pub mod sessions;
