@@ -15,7 +15,7 @@ use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::message::{
-    FormattedBody, MessageFormat, MessageType, RoomMessageEventContent,
+    FormattedBody, MessageFormat, MessageType, RoomMessageEventContent, TextMessageEventContent,
 };
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, RoomId, UserId};
@@ -145,6 +145,8 @@ pub enum ItemContent {
         /// In bytes, if the sender gave it.
         size: Option<u64>,
         media: Media,
+        /// What was written with it.
+        caption: Option<String>,
     },
     /// A `MatrixRTC` call notification (`m.rtc.notification`, MSC4075, or the legacy
     /// `m.call.notify` some clients still send beside it): the sender started a call and
@@ -575,6 +577,9 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
             let info = file.info.as_deref();
             ItemContent::File {
                 name: file.filename().to_owned(),
+                caption: file
+                    .caption()
+                    .map(|caption| shown_text(caption, file.formatted_caption())),
                 size: info.and_then(|info| info.size).map(u64::from),
                 media: Media::new(
                     file.source.clone(),
@@ -586,6 +591,9 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
             let info = video.info.as_deref();
             ItemContent::File {
                 name: video.filename().to_owned(),
+                caption: video
+                    .caption()
+                    .map(|caption| shown_text(caption, video.formatted_caption())),
                 size: info.and_then(|info| info.size).map(u64::from),
                 media: Media::new(
                     video.source.clone(),
@@ -595,6 +603,9 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
         }
         MessageType::Audio(audio) => ItemContent::File {
             name: audio.filename().to_owned(),
+            caption: audio
+                .caption()
+                .map(|caption| shown_text(caption, audio.formatted_caption())),
             size: audio
                 .info
                 .as_deref()
@@ -1281,13 +1292,18 @@ impl TimelineSender {
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it
-    /// is one, a file card otherwise. It shows up at once as a local echo like
+    /// is one, a file card otherwise, with `caption` under it. It shows up at once as a local echo like
     /// [`Self::send_text`] while the upload runs.
     ///
     /// # Errors
     /// Returns [`TimelineError::SendFile`] when the file cannot even be queued.
     #[tracing::instrument(name = "timeline.send_file", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, bytes = bytes.len()))]
-    pub async fn send_file(&self, filename: &str, bytes: Vec<u8>) -> Result<(), TimelineError> {
+    pub async fn send_file(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        caption: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let mime_type = crate::content_type(filename)
             .parse()
             .unwrap_or(mime::APPLICATION_OCTET_STREAM);
@@ -1295,8 +1311,12 @@ impl TimelineSender {
             bytes,
             filename: filename.to_owned(),
         };
+        let config = AttachmentConfig {
+            caption: caption.map(TextMessageEventContent::plain),
+            ..AttachmentConfig::default()
+        };
         self.timeline
-            .send_attachment(source, mime_type, AttachmentConfig::default())
+            .send_attachment(source, mime_type, config)
             .use_send_queue()
             .await
             .map_err(|source| TimelineError::SendFile {

@@ -423,6 +423,7 @@ mod tests {
             redact: Some(CanRedact::granted()),
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
+                caption: None,
                 size: None,
                 key: Arc::from("k"),
             }),

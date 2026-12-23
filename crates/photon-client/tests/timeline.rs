@@ -1140,7 +1140,7 @@ async fn an_unsent_file_can_be_retried_and_deleted() {
     let mut mirror = ListMirror::default();
     handle
         .sender()
-        .send_file("notes.txt", b"hello".to_vec())
+        .send_file("notes.txt", b"hello".to_vec(), Some("From today"))
         .await
         .expect("queued");
 
