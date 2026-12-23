@@ -27,7 +27,7 @@ impl<C: PhotonCore> Shell<C> {
                 let finding = self.core.find_day(session, &room, &day);
                 self.gui.jump_date.finding();
                 return Task::perform(finding, move |found| {
-                    Message::JumpDate(JumpDateMsg::Found(room.clone(), found))
+                    Message::JumpDate(JumpDateMsg::Found(room, found))
                 });
             }
             JumpDateMsg::Found(room, found) => {
