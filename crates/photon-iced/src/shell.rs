@@ -365,10 +365,10 @@ pub enum Message {
     Switcher(SwitcherMsg),
     /// A key that can be the push-to-talk key went down or up.
     TalkKey(TalkKeyMsg),
-    /// Something about the list of the open room's threads.
-    ThreadList(ThreadListMsg),
     /// Wait for a person to come online and be told, or stop waiting.
     TellWhenOnline { user: UserId, on: bool },
+    /// Something about the list of the open room's threads.
+    ThreadList(ThreadListMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
