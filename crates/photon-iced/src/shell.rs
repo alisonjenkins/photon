@@ -88,8 +88,8 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
-use crate::polls::PollsMsg;
 use crate::pins::PinsMsg;
+use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
@@ -136,8 +136,8 @@ mod members;
 mod moderation;
 mod people;
 mod pictures;
-mod polls;
 mod pins;
+mod polls;
 mod pop_out;
 mod presence;
 mod receipts;
@@ -265,10 +265,10 @@ pub enum Message {
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
-    /// Something about polls.
-    Polls(PollsMsg),
     /// Something about pinned messages.
     Pins(PinsMsg),
+    /// Something about polls.
+    Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -689,8 +689,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
-            Message::Polls(message) => self.polls(message),
             Message::Pins(message) => self.pins(message),
+            Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
