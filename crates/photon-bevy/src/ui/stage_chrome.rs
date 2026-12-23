@@ -128,6 +128,8 @@ fn tile_vm<S: BuildHasher>(
         music: false,
         connection: LinkQuality::Fine,
         unsupported: None,
+        hand: None,
+        reaction: None,
     }
 }
 
@@ -170,6 +172,11 @@ impl TileParts for TilePieces {
 
     // Nothing hands Bevy an unsupported-media notice yet; it still draws the picture or card.
     fn unsupported(&mut self, _notice: &str) {}
+
+    // Hands and emoji are iced's: Bevy declines them with `VrOnly`.
+    fn raised_hand(&mut self, _place: usize) {}
+
+    fn reaction(&mut self, _emoji: &str) {}
 }
 
 /// The name a pill shows for `user`: their name in the room when known, else their id's local
