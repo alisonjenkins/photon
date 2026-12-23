@@ -14,7 +14,6 @@ use std::fmt::Write as _;
 use matrix_sdk::RoomMemberships;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
-use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::html::{ElementData, Html, NodeRef};
 use matrix_sdk::ruma::matrix_uri::MatrixId;
 use matrix_sdk::ruma::{MatrixToUri, MatrixUri, OwnedUserId, RoomId, UserId};
@@ -51,6 +50,17 @@ pub struct RoomMember {
     /// Their power level in this room; a room creator, who outranks every level, is
     /// [`i64::MAX`].
     pub power_level: i64,
+}
+
+impl RoomMember {
+    pub(crate) fn from_sdk(member: &matrix_sdk::room::RoomMember) -> Self {
+        Self {
+            power_level: crate::moderation::number(member.power_level()),
+            user_id: member.user_id().to_string(),
+            display_name: member.display_name().map(ToOwned::to_owned),
+            avatar: member.avatar_url().map(ToString::to_string),
+        }
+    }
 }
 
 /// Why a room's members were not read.
@@ -92,16 +102,7 @@ pub async fn room_members(
     tracing::debug!(count = members.len(), "room members read");
     Ok(members
         .iter()
-        .map(|member| RoomMember {
-            power_level: match member.power_level() {
-                UserPowerLevel::Int(level) => i64::from(level),
-                // Infinite: a room creator. The enum is non-exhaustive.
-                _ => i64::MAX,
-            },
-            user_id: member.user_id().to_string(),
-            display_name: member.display_name().map(ToOwned::to_owned),
-            avatar: member.avatar_url().map(ToString::to_string),
-        })
+        .map(RoomMember::from_sdk)
         .collect())
 }
 

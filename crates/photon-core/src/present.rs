@@ -251,6 +251,29 @@ const fn says_nothing(event: &EventItem) -> bool {
     )
 }
 
+/// The changes in a room that the user chose not to see.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HiddenNotices {
+    /// People joining and leaving by themselves. Invites, removals and bans still show: they
+    /// are someone's doing.
+    pub joins: bool,
+    /// People changing their name or picture.
+    pub profiles: bool,
+}
+
+impl HiddenNotices {
+    const fn hides(self, event: &EventItem) -> bool {
+        let ItemContent::Member { change, .. } = &event.content else {
+            return false;
+        };
+        match change {
+            MemberChange::Joined | MemberChange::InviteAccepted | MemberChange::Left => self.joins,
+            MemberChange::Profile { .. } => self.profiles,
+            _ => false,
+        }
+    }
+}
+
 /// How much of a quoted message a reply shows, in characters.
 const QUOTE_CHARS: usize = 80;
 
@@ -506,6 +529,8 @@ pub struct RowCache {
     redact_others: bool,
     /// UTC, until [`Self::set_clock`].
     clock: Clock,
+    /// None, until [`Self::hide`].
+    hidden: HiddenNotices,
 }
 
 impl RowCache {
@@ -527,6 +552,11 @@ impl RowCache {
         }
     }
 
+    /// Leave these changes out of the rows from now on.
+    pub const fn hide(&mut self, hidden: HiddenNotices) {
+        self.hidden = hidden;
+    }
+
     #[must_use]
     pub const fn redact_others(&self) -> bool {
         self.redact_others
@@ -546,7 +576,8 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
             ItemBody::Event(event)
                 if is_call_membership(event)
                     || is_unknown_room_state(event)
-                    || says_nothing(event) => {}
+                    || says_nothing(event)
+                    || cache.hidden.hides(event) => {}
             ItemBody::Event(event) => {
                 let (kept, mut row) = match previous.remove_entry(&item.id) {
                     Some((id, (old, row))) if *old == **event => (Some((id, old)), row),

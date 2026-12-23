@@ -192,6 +192,8 @@ user_actions! {
     SetRoomNotify,
     /// Invite someone to the open room.
     InvitePerson,
+    /// Remove, ban or unban someone, or change their role in the open room.
+    ModeratePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     // Encryption.
