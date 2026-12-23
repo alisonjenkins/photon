@@ -56,17 +56,15 @@ use futures_channel::mpsc::UnboundedReceiver;
 
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::keys::KeyExchange;
-use photon_core::call::media_pipeline::MediaPipeline;
+use photon_core::call::media_pipeline::{CallChoices, MediaPipeline};
 use photon_core::call::multi_sfu::{HttpRemoteSfus, MultiSfu};
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::delayed_leave::HeldLeave;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use photon_core::call::state::{CallError, ReconnectPolicy};
-use photon_core::camera_effect::CameraEffectControl;
 use photon_core::client_port::ClientPort;
 use photon_core::device_check::CallStart;
-use photon_core::voice::VoiceControl;
 use photon_core::CallShared;
 
 use crate::devices::{CallAudio, CallCamera, synthetic_requested};
@@ -170,8 +168,11 @@ impl CallBuilder for RealCallBuilder {
                 &room_id,
                 &service_url.livekit_service_url,
                 streams,
-                voice,
-                Arc::clone(status.camera_effects()),
+                CallChoices {
+                    voice,
+                    camera_effects: Arc::clone(status.camera_effects()),
+                    quality: status.video_quality(),
+                },
                 start,
             );
             let Some(parts) = parts else {
@@ -227,8 +228,7 @@ fn assemble(
     room_id: &str,
     livekit_service_url: &str,
     streams: Option<Arc<dyn EncodedShareProvider>>,
-    voice: Arc<VoiceControl>,
-    camera_effects: Arc<CameraEffectControl>,
+    choices: CallChoices,
     start: CallStart,
 ) -> Option<Parts> {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
@@ -299,7 +299,7 @@ fn assemble(
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
         held: HeldLeave::default(),
-        voice: Arc::clone(&voice),
+        voice: Arc::clone(&choices.voice),
     };
     let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {
@@ -319,12 +319,11 @@ fn assemble(
     // once converted rather than copying it on the way in.
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
-    let pipeline = match MediaPipeline::start_with_effects(
+    let pipeline = match MediaPipeline::start_following(
         Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
         Some(screen_preview.clone()),
-        voice,
-        camera_effects,
+        choices,
     ) {
         Ok(pipeline) => Arc::new(pipeline),
         Err(error) => {

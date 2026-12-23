@@ -15,8 +15,10 @@ use photon_api::events::{Event, EventSink, EventsApi, Surface};
 use photon_api::settings::{Control, Edit, Row, SettingsApi, SettingsEditError};
 use photon_core::call::state::CallState;
 use photon_core::call::status::{CallDetail, CallStatus};
+use photon_core::call::video_quality::VideoQuality;
 use photon_core::settings::{FsStorage, SettingsService};
 use photon_core::{Core, FakeCore, FakePort};
+use photon_platform::call_media::TrackKind;
 use support::{fake_client, fake_core};
 
 fn rows(core: &FakeCore) -> Vec<Row> {
@@ -130,6 +132,34 @@ fn files_written_before_the_page_moved_load_unchanged() {
             gpu_jpeg_decode: true,
         }
     );
+}
+
+#[test]
+fn the_camera_and_share_quality_are_picked_apart_followed_by_calls_and_kept() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let core = core_in(dir.path());
+    let quality = core.calls().video_quality();
+    assert_eq!(
+        quality.limits(TrackKind::Screen),
+        VideoQuality::Standard.screen(),
+        "sent as before until something is picked"
+    );
+    core.edit_setting("calls", "camera-quality", Edit::Choose(0))
+        .expect("the quality is the core's");
+    core.edit_setting("calls", "share-quality", Edit::Choose(2))
+        .expect("the quality is the core's");
+    let picked = |core: &FakeCore| {
+        let quality = core.calls().video_quality();
+        (
+            quality.limits(TrackKind::Camera),
+            quality.limits(TrackKind::Screen),
+        )
+    };
+    let wanted = (VideoQuality::SaveData.camera(), VideoQuality::Sharper.screen());
+    assert_eq!(quality.limits(TrackKind::Camera), wanted.0, "a running call follows");
+    assert_eq!(picked(&core), wanted);
+    drop(core);
+    assert_eq!(picked(&core_in(dir.path())), wanted, "kept for the next start");
 }
 
 #[test]
