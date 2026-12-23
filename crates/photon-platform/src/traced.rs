@@ -354,6 +354,15 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         self.inner.active_speakers()
     }
 
+    fn weak_links(
+        &self,
+    ) -> Vec<(
+        crate::call_media::ParticipantId,
+        crate::call_media::LinkQuality,
+    )> {
+        self.inner.weak_links()
+    }
+
     fn screen_sharers(&self) -> Vec<crate::call_media::ParticipantId> {
         self.inner.screen_sharers()
     }
