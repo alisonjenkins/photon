@@ -29,6 +29,7 @@ pub mod ignore;
 pub mod invite;
 pub mod join;
 pub mod jump;
+pub mod jump_date;
 pub mod keymap;
 pub mod keys;
 pub mod leave;

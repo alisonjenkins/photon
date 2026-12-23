@@ -27,6 +27,7 @@ mod diff;
 mod dm;
 mod edit_room;
 mod error;
+mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
@@ -110,6 +111,7 @@ pub use identity_changes::{
 pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
+pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use forward::forwarded_content;
