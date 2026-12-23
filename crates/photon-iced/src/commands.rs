@@ -148,7 +148,8 @@ impl CommandArea {
             text(SEND_ANYWAY).size(look::size::SMALL),
             CommandMsg::SendAnyway,
         )
-        .style(look::ghost);
+        .padding([4, 8])
+        .style(look::secondary);
         Some(
             row![line, send]
                 .spacing(8)
