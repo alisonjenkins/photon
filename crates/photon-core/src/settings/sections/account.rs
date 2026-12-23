@@ -22,6 +22,8 @@ pub const PAGE: PageInfo = PageInfo {
 
 /// The button that opens the recovery panel.
 pub const OPEN_RECOVERY: &str = "open-recovery";
+/// The button that opens the list of sessions.
+pub const OPEN_SESSIONS: &str = "open-sessions";
 /// The button that opens the sign-out card.
 pub const SIGN_OUT: &str = "sign-out";
 
@@ -30,6 +32,7 @@ pub const SIGN_OUT: &str = "sign-out";
 pub fn surface_of(action: &str) -> Option<Surface> {
     match action {
         OPEN_RECOVERY => Some(Surface::Recovery),
+        OPEN_SESSIONS => Some(Surface::Sessions),
         SIGN_OUT => Some(Surface::SignOut),
         _ => None,
     }
@@ -52,6 +55,9 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>) -> Ve
         Row::value("recovery", "Recovery key", recovery)
             .hint("Keeps your encrypted history if this device is lost. Ctrl+Alt+Shift+R.")
             .action(OPEN_RECOVERY, "Manage…"),
+        Row::note("sessions", "Your sessions")
+            .hint("Everywhere you are signed in: rename, verify or sign them out.")
+            .action(OPEN_SESSIONS, "Manage…"),
         Row::note("sign-out", "Sign out of this device")
             .hint("Leaves any call first. Ctrl+Alt+Shift+O.")
             .action(SIGN_OUT, "Sign out…"),

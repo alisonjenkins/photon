@@ -54,7 +54,7 @@ fn the_button_opens_a_menu_and_a_pick_filters_the_list_and_closes_it() {
     send(&mut shell, Message::RoomFilter(FilterMsg::Open));
     click(&mut shell, "Unread");
     assert_eq!(listed_names(&shell), [false, true, false]);
-    assert!(!shows(&shell, "Mentions"), "the menu stayed open");
+    assert!(!shows(&shell, "Favourites"), "the menu stayed open");
     assert!(shows(&shell, "Unread"), "the button does not say the filter");
 }
 
