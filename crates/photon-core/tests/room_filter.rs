@@ -142,3 +142,54 @@ fn the_filter_is_kept_for_the_next_launch() {
         RoomFilter::Favourites
     );
 }
+
+#[test]
+fn without_the_rail_the_list_shows_every_chat_until_it_is_back() {
+    let (core, _) = started(&rooms());
+    core.show_rail_entry(RailEntry::Space(RoomId::new(CLUB)));
+    core.hide_rail(true);
+    let nav = core.navigation().snapshot();
+    assert!(nav.rail_hidden && nav.rail.is_empty());
+    assert_eq!(listed(&core), [CLUB_ROOM, PLAIN, UNREAD, BOB, INVITE]);
+
+    core.show_rail_entry(RailEntry::People);
+    core.move_rail(true);
+    assert_eq!(listed(&core).len(), 5, "a hidden rail does not move");
+    core.filter_rooms(RoomFilter::People);
+    assert_eq!(listed(&core), [BOB]);
+    core.filter_rooms(RoomFilter::All);
+
+    core.hide_rail(false);
+    let nav = core.navigation().snapshot();
+    assert_eq!((nav.rail_hidden, &nav.shown), (false, &RailEntry::Home));
+    assert_eq!(listed(&core), [PLAIN, UNREAD, INVITE]);
+}
+
+#[test]
+fn without_the_rail_the_open_room_stays_under_unread_once_read() {
+    let client = rooms();
+    let (core, session) = started(&client);
+    core.hide_rail(true);
+    core.filter_rooms(RoomFilter::Unread);
+    block_on(core.open_room(&session, RoomId::new(UNREAD))).expect("it opens");
+    block_on(client.mark_read(UNREAD)).expect("it is read");
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    assert_eq!(listed(&core), [CLUB_ROOM, UNREAD, INVITE]);
+}
+
+#[test]
+fn the_hidden_rail_and_the_filter_are_both_kept_for_the_next_launch() {
+    let kept: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let launch = || {
+        let storage: Arc<dyn SettingsStorage> = Arc::clone(&kept);
+        let settings = SettingsService::new(storage, Some("/kept".into()), || {});
+        let (core, _) = photon_core::Core::new(photon_core::FakePort::new(fake_client()));
+        core.with_settings(settings)
+    };
+    let core = launch();
+    core.hide_rail(true);
+    core.filter_rooms(RoomFilter::Unread);
+    let nav = launch().navigation().snapshot();
+    assert_eq!((nav.rail_hidden, nav.filter), (true, RoomFilter::Unread));
+}

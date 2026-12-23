@@ -1,4 +1,5 @@
-//! The room list's filter: a button at the end of the list's heading, and the menu it opens.
+//! The room list's filter: a button at the end of the list's heading, and the menu it opens,
+//! which also hides the spaces rail and brings it back.
 
 use iced::Center;
 use iced::Element;
@@ -24,13 +25,20 @@ pub enum FilterMsg {
     Open,
     Close,
     Pick(RoomFilter),
+    /// Hide the spaces rail, or show it again.
+    HideSpaces(bool),
 }
 
 /// The button's id, for the keyboard to come back to it as its menu closes.
 pub const BUTTON: &str = "room-filter";
 
+/// What the menu's last line reads while the rail is shown.
+pub const HIDE_SPACES: &str = "Hide the spaces bar";
+/// What it reads while the rail is hidden.
+pub const SHOW_SPACES: &str = "Show the spaces bar";
+
 /// The button, which says the filter while there is one, and under it the menu while `open`.
-pub fn view<'a>(filter: RoomFilter, open: bool) -> Element<'a, Message> {
+pub fn view<'a>(filter: RoomFilter, rail_hidden: bool, open: bool) -> Element<'a, Message> {
     let filters = filter != RoomFilter::All;
     let colour = if filters { look::ACCENT } else { look::TEXT_3 };
     let mut label = row![icons::icon(Icon::Sliders, 14.0, colour)]
@@ -55,14 +63,14 @@ pub fn view<'a>(filter: RoomFilter, open: bool) -> Element<'a, Message> {
         .id(BUTTON)
         .padding([4, 8])
         .style(look::ghost);
-    popover(button, open.then(|| menu(filter)))
+    popover(button, open.then(|| menu(filter, rail_hidden)))
         .position(Position::Bottom)
         .gap(2)
         .on_close(Message::RoomFilter(FilterMsg::Close))
         .boxed()
 }
 
-fn menu<'a>(shown: RoomFilter) -> Element<'a, Message> {
+fn menu<'a>(shown: RoomFilter, rail_hidden: bool) -> Element<'a, Message> {
     let lines = RoomFilter::ALL.into_iter().map(|filter| {
         focusable_button(
             text(filter.label()).size(look::size::SMALL),
@@ -77,8 +85,15 @@ fn menu<'a>(shown: RoomFilter) -> Element<'a, Message> {
         })
         .boxed()
     });
-    container(column(lines).spacing(2))
-        .width(150)
+    let spaces = focusable_button(
+        text(if rail_hidden { SHOW_SPACES } else { HIDE_SPACES }).size(look::size::SMALL),
+        Message::RoomFilter(FilterMsg::HideSpaces(!rail_hidden)),
+    )
+    .width(Fill)
+    .padding([5, 10])
+    .style(look::plain_row);
+    container(column![column(lines).spacing(2), spaces].spacing(8))
+        .width(180)
         .padding(4)
         .style(look::raised)
         .boxed()

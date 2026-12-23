@@ -12,10 +12,11 @@ use crate::room_filter::FilterMsg;
 impl<C: PhotonCore> Shell<C> {
     pub(super) fn room_filter(&mut self, message: FilterMsg) -> Task<Message> {
         self.gui.room_list.set_picking_filter(message == FilterMsg::Open);
-        let FilterMsg::Pick(filter) = message else {
-            return Task::none();
-        };
-        self.core.filter_rooms(filter);
+        match message {
+            FilterMsg::Open | FilterMsg::Close => return Task::none(),
+            FilterMsg::Pick(filter) => self.core.filter_rooms(filter),
+            FilterMsg::HideSpaces(hidden) => self.core.hide_rail(hidden),
+        }
         self.refresh();
         focus(BUTTON)
     }

@@ -88,7 +88,11 @@ impl RoomFilter {
 pub struct NavVm {
     /// Every entry, in the order to draw them.
     pub rail: Arc<[RailItem]>,
-    /// The entry whose rooms the list shows: one of `rail` once the core has published it.
+    /// The user hid the rail: the GUI leaves it out, `rail` is empty and the list shows every
+    /// chat, those in a space and People too.
+    pub rail_hidden: bool,
+    /// The entry whose rooms the list shows: one of `rail` once the core has published it,
+    /// or Home while the rail is hidden.
     pub shown: RailEntry,
     /// The list's heading for `shown`.
     pub title: Arc<str>,
@@ -107,6 +111,7 @@ impl Default for NavVm {
     fn default() -> Self {
         Self {
             rail: Arc::from([]),
+            rail_hidden: false,
             shown: RailEntry::Home,
             title: Arc::from(""),
             filter: RoomFilter::All,
@@ -169,6 +174,9 @@ pub trait NavigationApi: Sized {
     /// Show only the rooms `filter` lets through, under whichever entry is shown. Kept between
     /// launches.
     fn filter_rooms(&self, filter: RoomFilter);
+
+    /// Hide the rail, or show it again on Home. Kept between launches.
+    fn hide_rail(&self, hidden: bool);
 
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);

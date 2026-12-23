@@ -357,6 +357,7 @@ impl Frontend for BevyFrontend {
             UserAction::AcceptIdentity
             | UserAction::LeaveRoom
             | UserAction::FilterRooms
+            | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom

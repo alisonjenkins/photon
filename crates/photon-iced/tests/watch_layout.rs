@@ -19,7 +19,7 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
         let areas = Areas {
             banner: label(""),
             sign_in: None,
-            rail: label("the spaces rail"),
+            rail: Some(label("the spaces rail")),
             rooms: label("the room list"),
             timeline: label("the chat"),
             composer: label("the composer"),

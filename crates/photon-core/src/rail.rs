@@ -123,12 +123,26 @@ pub fn filtered_rooms<'a>(
 ) -> Vec<&'a RoomRow> {
     let mut rows = match (entry, filter) {
         (RailEntry::Home, filter) if filter != RoomFilter::All => {
-            rooms.iter().filter(|room| !is_space(room)).collect()
+            return every_chat(rooms, filter, kept);
         }
         _ => visible_rooms(rooms, entry),
     };
     rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
     rows
+}
+
+/// Every chat `filter` lets through, whichever spaces it is in, and the `kept` one.
+#[must_use]
+pub fn every_chat<'a>(
+    rooms: &'a [RoomRow],
+    filter: RoomFilter,
+    kept: Option<&RoomId>,
+) -> Vec<&'a RoomRow> {
+    rooms
+        .iter()
+        .filter(|room| !is_space(room))
+        .filter(|room| kept == Some(&room.id) || lets_through(filter, room))
+        .collect()
 }
 
 fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {

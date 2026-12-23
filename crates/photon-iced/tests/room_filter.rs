@@ -9,7 +9,7 @@ use photon_api::navigation::RoomFilter;
 use photon_client::{RoomKind, RoomSummary, UnreadCounts};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
-use photon_iced::room_filter::{BUTTON, FilterMsg};
+use photon_iced::room_filter::{BUTTON, FilterMsg, HIDE_SPACES, SHOW_SPACES};
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, room, send, shell, shows};
 
@@ -77,4 +77,19 @@ fn escape_closes_the_menu_and_keeps_the_filter() {
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, "Favourites"), "Escape left the menu open");
     assert_eq!(listed_names(&shell), [false, false, true]);
+}
+
+#[test]
+fn the_menu_hides_the_spaces_bar_and_brings_it_back() {
+    let mut shell = listed();
+    assert!(shows(&shell, "@"), "the People entry is on the bar");
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, HIDE_SPACES);
+    assert!(!shows(&shell, "@"), "the bar is still there");
+    assert_eq!(listed_names(&shell), [true; 3], "every chat is listed");
+
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, SHOW_SPACES);
+    assert!(shows(&shell, "@"), "the bar did not come back");
+    assert_eq!(listed_names(&shell), [true, true, false]);
 }

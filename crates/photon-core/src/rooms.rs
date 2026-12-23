@@ -48,6 +48,8 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// The user hid the rail, so the list shows every chat.
+    rail_hidden: bool,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -132,7 +134,7 @@ impl RoomsShared {
     pub fn show_rail_entry(&self, entry: RailEntry) {
         let mut state = self.lock();
         let rows = self.list.snapshot();
-        if navigation::on_rail(&rows, &entry) && state.shown != entry {
+        if !state.rail_hidden && navigation::on_rail(&rows, &entry) && state.shown != entry {
             state.shown = entry;
             self.publish_nav(&rows, &mut state);
         }
@@ -144,9 +146,20 @@ impl RoomsShared {
         let mut state = self.lock();
         let rows = self.list.snapshot();
         let next = navigation::moved(&rows, &state.shown, down);
-        if state.shown != next {
+        if !state.rail_hidden && state.shown != next {
             state.shown = next;
             self.publish_nav(&rows, &mut state);
+        }
+        drop(state);
+    }
+
+    /// Hide the rail and list every chat, or show the rail again on Home.
+    pub fn hide_rail(&self, hidden: bool) {
+        let mut state = self.lock();
+        if state.rail_hidden != hidden {
+            state.rail_hidden = hidden;
+            state.shown = RailEntry::Home;
+            self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
     }
@@ -209,13 +222,12 @@ impl RoomsShared {
                 && before.shown == state.shown
                 && before.visible.contains(open)
         });
-        let nav = navigation::nav_of(
-            rows,
-            &mut state.shown,
-            state.filter,
-            kept,
-            state.vm.loaded,
-        );
+        let loaded = state.vm.loaded;
+        let nav = if state.rail_hidden {
+            navigation::nav_without_rail(rows, state.filter, kept, loaded)
+        } else {
+            navigation::nav_of(rows, &mut state.shown, state.filter, kept, loaded)
+        };
         if *before != nav {
             self.nav.publish(nav);
         }
@@ -281,6 +293,7 @@ impl RoomsShared {
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
             filter: state.filter,
+            rail_hidden: state.rail_hidden,
             ..State::default()
         };
         self.publish_rooms(&mut state);

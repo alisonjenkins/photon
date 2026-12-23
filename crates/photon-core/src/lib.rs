@@ -303,6 +303,7 @@ impl<P> Core<P> {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
         self.rooms.filter(room_filter::kept_in(&settings));
+        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));

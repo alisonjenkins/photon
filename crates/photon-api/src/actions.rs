@@ -67,6 +67,8 @@ user_actions! {
     PickSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
+    /// Hide the bar of spaces, or show it again.
+    HideSpaces,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
