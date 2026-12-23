@@ -721,7 +721,6 @@ const fn control(name: &'static str) -> WayIn {
 /// decline. That makes the build errors the list of what is left to build.
 #[deny(clippy::wildcard_enum_match_arm)]
 #[allow(clippy::too_many_lines, reason = "one line for each action")]
-#[allow(clippy::too_many_lines, reason = "one line for each action")]
 const fn way_in_for(action: UserAction) -> WayIn {
     match action {
         UserAction::UnlockStore => control("vault.unlock"),
