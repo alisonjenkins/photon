@@ -12,9 +12,9 @@ use photon_client::{
     AccountSession, AuthKind, CallIntent, CorrelationId, Decryption, EventRef, HistoryVisibility,
     ItemBody, ItemContent, JoinRule, ListDiff, ListDiffError, ListMirror, MemberChange, Mention,
     MentionTarget, NameChange, RoomChange, SendFailure, SendQueueWatch, SendState, SessionMeta, SessionSecrets,
-    SignedIn, SyncStatus, TimelineError, TimelineHandle, TimelineItem, Trust, apply_diffs,
+    SignedIn, SyncStatus, TimelineError, TimelineHandle, TimelineItem, Trust, TrustDoubt, apply_diffs,
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
-    map_trust,
+    map_sent_in_clear, map_trust,
 };
 use matrix_sdk::ThreadingSupport;
 use matrix_sdk::ruma::events::Mentions;
@@ -53,19 +53,46 @@ fn send_state_maps_each_sdk_state() {
 
 #[test]
 fn shield_states_map_to_trust() {
+    use matrix_sdk_ui::timeline::TimelineEventShieldStateCode as Code;
     assert_eq!(map_trust(TimelineEventShieldState::None), Trust::Trusted);
     assert_eq!(
         map_trust(TimelineEventShieldState::Grey {
-            code: matrix_sdk_ui::timeline::TimelineEventShieldStateCode::UnknownDevice
+            code: Code::AuthenticityNotGuaranteed
         }),
-        Trust::Unverified
+        Trust::Doubted(TrustDoubt::KeySource)
+    );
+    for (code, doubt) in [
+        (Code::UnknownDevice, TrustDoubt::UnknownDevice),
+        (Code::UnsignedDevice, TrustDoubt::UnsignedDevice),
+        (Code::UnverifiedIdentity, TrustDoubt::UnverifiedSender),
+        (Code::VerificationViolation, TrustDoubt::IdentityChanged),
+        (Code::MismatchedSender, TrustDoubt::WrongSender),
+    ] {
+        assert_eq!(
+            map_trust(TimelineEventShieldState::Red { code }),
+            Trust::Doubted(doubt)
+        );
+    }
+}
+
+#[test]
+fn a_plain_event_in_an_encrypted_room_was_sent_in_clear() {
+    use matrix_sdk_ui::timeline::TimelineEventShieldStateCode as Code;
+    let clear = TimelineEventShieldState::Red {
+        code: Code::SentInClear,
+    };
+    assert_eq!(
+        map_sent_in_clear(Decryption::Plain, clear),
+        Decryption::SentInClear
     );
     assert_eq!(
-        map_trust(TimelineEventShieldState::Red {
-            code: matrix_sdk_ui::timeline::TimelineEventShieldStateCode::VerificationViolation
-        }),
-        Trust::Warning
+        map_sent_in_clear(Decryption::Plain, TimelineEventShieldState::None),
+        Decryption::Plain
     );
+    let decrypted = Decryption::Decrypted {
+        trust: Trust::Trusted,
+    };
+    assert_eq!(map_sent_in_clear(decrypted.clone(), clear), decrypted);
 }
 
 #[test]

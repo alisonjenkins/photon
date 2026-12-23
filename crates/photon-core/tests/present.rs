@@ -5,12 +5,12 @@
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
     Mention, NameChange, Reaction, ReplyQuote, RoomChange, SendFailure, SendState, Sender,
-    TimelineItem,
+    TimelineItem, Trust, TrustDoubt,
 };
 use photon_api::{UnsentId, UserId};
 use photon_api::drafts::MentionSpan;
 use photon_api::timeline::{
-    Attachment, NotSentReason, ReactionChip, RowKind, SendStatus, Unsent,
+    Attachment, NotSentReason, ReactionChip, RowKind, SendStatus, TrustIssue, Unsent,
 };
 use photon_core::present::{
     RowCache, format_day, format_time, preview, rows, rows_for, rows_reusing,
@@ -759,4 +759,63 @@ fn a_formatted_message_keeps_its_plain_body_beside_the_formatting() {
 fn html_that_adds_nothing_leaves_the_plain_row() {
     let rows = rows(&[html("a", "hello", "hello")]);
     assert_eq!(rows[0].formatted, None);
+}
+
+/// What the row of `event` says about where it came from.
+fn trust_of(event: EventItem) -> Option<TrustIssue> {
+    rows(&[item("a", event)])[0].trust
+}
+
+fn doubted(doubt: TrustDoubt) -> EventItem {
+    EventItem {
+        decryption: Decryption::Decrypted {
+            trust: Trust::Doubted(doubt),
+        },
+        ..text("a", "alice", "hello")
+    }
+}
+
+#[test]
+fn a_message_from_a_device_in_doubt_says_which_doubt() {
+    for (doubt, issue) in [
+        (TrustDoubt::KeySource, TrustIssue::KeySource),
+        (TrustDoubt::UnknownDevice, TrustIssue::UnknownDevice),
+        (TrustDoubt::UnsignedDevice, TrustIssue::UnsignedDevice),
+        (TrustDoubt::UnverifiedSender, TrustIssue::UnverifiedSender),
+        (TrustDoubt::IdentityChanged, TrustIssue::IdentityChanged),
+        (TrustDoubt::WrongSender, TrustIssue::WrongSender),
+    ] {
+        assert_eq!(trust_of(doubted(doubt)), Some(issue));
+    }
+}
+
+#[test]
+fn a_message_sent_in_clear_says_so_and_a_trusted_or_plain_one_says_nothing() {
+    let with = |decryption| EventItem {
+        decryption,
+        ..text("a", "alice", "hello")
+    };
+    assert_eq!(
+        trust_of(with(Decryption::SentInClear)),
+        Some(TrustIssue::NotEncrypted)
+    );
+    assert_eq!(trust_of(with(Decryption::Plain)), None);
+    let trust = Trust::Trusted;
+    assert_eq!(trust_of(with(Decryption::Decrypted { trust })), None);
+}
+
+#[test]
+fn a_notice_and_a_deleted_message_carry_no_doubt() {
+    let content = |content| EventItem {
+        decryption: Decryption::SentInClear,
+        ..event("a", "alice", content)
+    };
+    let renamed = ItemContent::Room {
+        change: RoomChange::Name(Some("Tea".to_owned())),
+    };
+    let deleted = ItemContent::Unsupported {
+        event_type: "redacted".to_owned(),
+    };
+    assert_eq!(trust_of(content(renamed)), None);
+    assert_eq!(trust_of(content(deleted)), None);
 }
