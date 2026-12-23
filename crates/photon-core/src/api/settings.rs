@@ -6,9 +6,11 @@ use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::notifications as notifications_page;
+use crate::settings::sections::privacy as privacy_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::startup as startup_page;
+use crate::settings::sections::streamer as streamer_page;
 use crate::settings::sections::telemetry as telemetry_page;
 use crate::settings::sections::time as time_page;
 use crate::settings::sections::voice as voice_page;
@@ -74,6 +76,13 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(Event::Open(surface));
             return Ok(());
         }
+        if page == privacy_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(surface) = privacy_page::surface_of(action)
+        {
+            self.events.push(Event::Open(surface));
+            return Ok(());
+        }
         if page == appearance_page::PAGE.id {
             let edited = self.settings.edit(page, row, &edit);
             // Also when the choice could not be kept: it holds until the next start.
@@ -111,6 +120,10 @@ impl<P> SettingsApi for Core<P> {
             return self.account_notify.edit(row, &edit);
         }
         let edited = self.settings.edit(page, row, &edit);
+        if page == streamer_page::PAGE.id {
+            // Also when the choice could not be kept: it holds until the next start.
+            self.events.streamer().refresh();
+        }
         if page == time_page::PAGE.id {
             // Also when the choice could not be kept: it holds until the next start.
             self.show_time_as_chosen();

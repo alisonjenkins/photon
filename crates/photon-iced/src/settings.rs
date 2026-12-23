@@ -13,6 +13,7 @@ use iced::widget::{
 use iced::{Center, Element, Fill};
 use photon_api::frontend::SettingsView;
 use photon_api::settings::{Control, Edit, Page, Row, SettingsVm};
+use photon_api::settings_search::find_settings;
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::{focusable_radio, focusable_toggler};
@@ -28,6 +29,8 @@ pub enum SettingsMsg {
     Toggle,
     /// Show the page with this id.
     Page(&'static str),
+    /// Text typed into the search field.
+    Search(String),
     /// Text typed into a number or text row, not yet sent.
     Draft {
         page: &'static str,
@@ -57,6 +60,8 @@ pub struct SettingsArea {
     open: bool,
     /// The page the user picked; the first page when `None` or gone.
     page: Option<&'static str>,
+    /// What is typed in the search field.
+    search: String,
     /// Text typed into number and text rows and not sent yet, by page and row id.
     drafts: HashMap<(&'static str, &'static str), String>,
     /// Why the last edit was not applied.
@@ -78,12 +83,18 @@ impl SettingsArea {
         match message {
             SettingsMsg::Toggle => {
                 self.open = !self.open;
+                self.search.clear();
                 self.failure = None;
                 None
             }
             SettingsMsg::Page(page) => {
                 self.page = Some(page);
+                self.search.clear();
                 self.failure = None;
+                None
+            }
+            SettingsMsg::Search(typed) => {
+                self.search = typed;
                 None
             }
             SettingsMsg::Draft { page, row, text } => {
@@ -180,7 +191,8 @@ impl SettingsArea {
         if !self.open {
             return self.opener();
         }
-        let shown = self.shown_page();
+        let found = find_settings(&self.pages, &self.search);
+        let shown = self.shown_page().filter(|_| found.is_none());
         let shown_id = shown.map(|page| page.info.id);
         let nav = self.pages.iter().fold(
             Column::new().spacing(2).width(NAV_WIDTH),
@@ -232,11 +244,21 @@ impl SettingsArea {
                 rows = rows.push(self.row(page.info.id, line));
             }
         }
+        if let Some(found) = found {
+            rows = self.found(rows, &found);
+        }
+        let search = text_input("Search settings", self.search.clone())
+            .id(SEARCH_FIELD)
+            .size(look::size::BODY)
+            .on_input(|typed| settings(SettingsMsg::Search(typed)))
+            .style(look::field);
         // The close button comes first in the tree, so Tab reaches it before the pages.
         column![
             header,
             row![
-                nav,
+                column![search, scrollable(nav).height(Fill)]
+                    .spacing(8)
+                    .width(NAV_WIDTH),
                 container(Space::new().width(1).height(Fill)).style(look::hairline),
                 scrollable(container(rows).padding([0, 16])).height(Fill),
             ]
@@ -247,6 +269,37 @@ impl SettingsArea {
         .width(CARD_WIDTH)
         .height(CARD_HEIGHT)
         .boxed()
+    }
+
+    /// `list` with the rows a search found below it, under the name of each one's page.
+    fn found<'a>(
+        &'a self,
+        mut list: Column<Element<'a, Message>>,
+        found: &[(&'a Page, Vec<&'a Row>)],
+    ) -> Column<Element<'a, Message>> {
+        if found.is_empty() {
+            return list.push(
+                text(NOTHING_FOUND)
+                    .size(look::size::BODY)
+                    .color(look::TEXT_2)
+                    .boxed(),
+            );
+        }
+        for (page, rows) in found {
+            list = list.push(
+                container(
+                    text(page.info.title)
+                        .size(look::size::SMALL)
+                        .color(look::TEXT_2),
+                )
+                .padding([8, 0])
+                .boxed(),
+            );
+            for line in rows {
+                list = list.push(rule()).push(self.row(page.info.id, line));
+            }
+        }
+        list
     }
 
     /// The field of row `id`, showing `value` until something is typed, sent with Enter.
@@ -355,6 +408,11 @@ impl SettingsArea {
             .boxed()
     }
 }
+
+/// The id iced knows the search field by.
+pub const SEARCH_FIELD: &str = "settings.search";
+/// Shown when no setting has the words typed.
+pub const NOTHING_FOUND: &str = "No setting has those words.";
 
 /// A hairline between two rows.
 fn rule<'a>() -> Element<'a, Message> {
