@@ -16,6 +16,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry};
 use photon_api::parts::RoomRowParts;
+use photon_api::mark_all_read::MarkAllReadVm;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
@@ -61,6 +62,8 @@ pub struct RoomListArea {
     menu: Option<RoomMenuVm>,
     /// The menu of the filter is open.
     picking_filter: bool,
+    /// How marking every listed room read goes.
+    marking: MarkAllReadVm,
     /// The shortcuts in force, for the tips of the buttons that have one.
     keys: KeymapVm,
     /// The core's on-screen text.
@@ -101,6 +104,7 @@ impl RoomListArea {
             counter: Versions::default(),
             menu: None,
             picking_filter: false,
+            marking: MarkAllReadVm::default(),
             keys: KeymapVm::default(),
             text,
         }
@@ -114,6 +118,11 @@ impl RoomListArea {
     /// Open or close the menu of the filter.
     pub const fn set_picking_filter(&mut self, open: bool) {
         self.picking_filter = open;
+    }
+
+    /// Take how marking every listed room read goes.
+    pub fn show_marking(&mut self, marking: MarkAllReadVm) {
+        self.marking = marking;
     }
 
     /// Whether the menu of the filter is open.
@@ -227,7 +236,12 @@ impl RoomListArea {
         .padding([6, 8]);
         let heading = row![
             heading,
-            room_filter::view(self.nav.filter, self.picking_filter)
+            room_filter::view(
+                self.nav.filter,
+                self.picking_filter,
+                self.nav.unread,
+                &self.marking,
+            )
         ]
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
