@@ -50,6 +50,7 @@ fn moved() -> impl Iterator<Item = Moved> {
         Moved::whole::<sections::appearance::AppearancePrefs>(),
         Moved::whole::<sections::notifications::NotificationPrefs>(),
         Moved::whole::<sections::sounds::SoundPrefs>(),
+        Moved::whole::<sections::streamer::StreamerPrefs>(),
         Moved::whole::<sections::time::TimePrefs>(),
         crate::room_filter::moved(),
         sections::voice::moved(),
