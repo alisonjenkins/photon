@@ -42,6 +42,7 @@ pub mod obs;
 pub mod passphrase;
 pub mod paths;
 mod people;
+pub mod photo_details;
 pub mod picture;
 mod presence;
 pub mod present;
