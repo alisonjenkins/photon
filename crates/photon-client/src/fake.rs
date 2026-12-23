@@ -9,7 +9,7 @@
     reason = "each method holds the one state lock for its whole body, on purpose"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -114,6 +114,8 @@ pub enum Operation {
     TagRoom,
     MarkUnread,
     FindPeople,
+    Ignored,
+    SetIgnored,
     EventContext,
     PaginateForward,
     SearchMessages,
@@ -220,6 +222,8 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// The ids of the people the account ignores, sorted.
+    ignored: BTreeSet<String>,
     /// Who is banned from each room, by room id.
     banned: HashMap<String, Vec<RoomMember>>,
     /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
@@ -340,6 +344,7 @@ impl FakeClient {
                 unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                ignored: BTreeSet::new(),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),
@@ -427,6 +432,46 @@ impl FakeClient {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .cloned()
             .collect())
+    }
+
+    /// Ignore `user_id` already.
+    #[must_use]
+    pub fn with_ignored(self, user_id: &str) -> Self {
+        self.state().ignored.insert(user_id.to_owned());
+        self
+    }
+
+    /// The people the account ignores.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn ignored_people(&self) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Ignored)?;
+        Self::signed_in(&state, Operation::Ignored)?;
+        Ok(state.ignored.iter().cloned().collect())
+    }
+
+    /// Ignore `user_id`, or stop ignoring them, and return who is then ignored.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_ignored(
+        &self,
+        user_id: &str,
+        ignored: bool,
+    ) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetIgnored)?;
+        Self::signed_in(&state, Operation::SetIgnored)?;
+        if ignored {
+            state.ignored.insert(user_id.to_owned());
+        } else {
+            state.ignored.remove(user_id);
+        }
+        Ok(state.ignored.iter().cloned().collect())
     }
 
     /// Give the space `space_id` these rooms, as its server lists them.

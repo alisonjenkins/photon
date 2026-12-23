@@ -415,6 +415,9 @@ impl IcedFrontend {
         if let Some(card) = self.sessions.card() {
             return Some(card);
         }
+        if let Some(card) = self.profile.ignore.card() {
+            return Some(card);
+        }
         self.profile
             .view(&self.pictures)
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
@@ -895,6 +898,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::InvitePerson => control("room_info.invite"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
+        // On someone's profile card, and on the card the privacy settings open.
+        UserAction::IgnorePerson => control("profile.ignore"),
         UserAction::SetPresence => control("profile.presence"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),

@@ -26,6 +26,7 @@ mod explore;
 pub mod file_uri;
 pub mod formatted;
 mod forward;
+mod ignore;
 mod join;
 mod keep_awake;
 pub mod keymap;
@@ -176,6 +177,7 @@ pub struct Core<P> {
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
+    ignore: Arc<ignore::IgnoreShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
@@ -282,6 +284,7 @@ impl<P> Core<P> {
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
+            ignore: Arc::new(ignore::IgnoreShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),

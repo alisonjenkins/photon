@@ -17,6 +17,7 @@ use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
+use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
 use crate::join::JoinApi;
@@ -94,6 +95,7 @@ pub trait PhotonCore:
     + SessionsApi
     + ProfilesApi
     + MembersApi
+    + IgnoreApi
     + ModerationApi
     + RoomInfoApi
     + RoomMenuApi
@@ -144,6 +146,7 @@ impl<T> PhotonCore for T where
         + SessionsApi
         + ProfilesApi
         + MembersApi
+        + IgnoreApi
         + ModerationApi
         + RoomInfoApi
         + RoomMenuApi

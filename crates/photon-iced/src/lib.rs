@@ -30,6 +30,7 @@ pub mod frontend;
 pub mod gpu;
 pub mod icons;
 pub mod identity;
+pub mod ignore;
 pub mod image_viewer;
 pub mod inert;
 pub mod invite;
