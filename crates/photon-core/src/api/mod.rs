@@ -24,6 +24,7 @@ mod members;
 mod moderation;
 mod people;
 mod profiles;
+mod report;
 mod ringing;
 mod room_info;
 mod room_menu;

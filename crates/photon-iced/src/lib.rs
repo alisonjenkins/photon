@@ -49,6 +49,7 @@ pub mod platform;
 pub mod profile;
 pub mod push_to_talk;
 pub mod rail;
+pub mod report;
 pub mod ringing;
 pub mod room_info;
 pub mod room_list;

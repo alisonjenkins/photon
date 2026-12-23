@@ -356,11 +356,12 @@ mod tests {
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
-                "actions event={} edit={} redact={} forward={}",
+                "actions event={} edit={} redact={} forward={} report={}",
                 actions.event_id.is_some(),
                 actions.edit.is_some(),
                 actions.redact.is_some(),
-                actions.acts.forward
+                actions.acts.forward,
+                actions.acts.report
             ));
         }
     }
@@ -408,7 +409,7 @@ mod tests {
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
                 "body hello [] <> false",
-                "actions event=false edit=false redact=false forward=false",
+                "actions event=false edit=false redact=false forward=false report=false",
             ]
         );
     }
@@ -435,7 +436,10 @@ mod tests {
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
-            acts: MessageActs { forward: true },
+            acts: MessageActs {
+                forward: true,
+                report: true,
+            },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
                 size: None,
@@ -470,7 +474,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending",
                 "edited",
-                "actions event=true edit=true redact=true forward=true",
+                "actions event=true edit=true redact=true forward=true report=true",
             ]
         );
     }

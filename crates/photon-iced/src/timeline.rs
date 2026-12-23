@@ -43,6 +43,7 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
+use crate::report::ReportMsg;
 use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
@@ -1316,6 +1317,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The menu line that reports a message to whoever runs the homeserver.
+pub const REPORT: &str = "Report…";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1770,6 +1773,10 @@ impl<'a> RowLines<'a> {
                     }),
                 ));
             }
+        }
+        if actions.acts.report {
+            let report = Message::Report(ReportMsg::Open(event.clone()));
+            menu = menu.push(menu_line(REPORT, report));
         }
         if let Some(cap) = actions.redact {
             menu = menu.push(menu_line(

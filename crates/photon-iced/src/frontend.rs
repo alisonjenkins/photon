@@ -56,6 +56,7 @@ use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
 use crate::leave::LeaveArea;
+use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
@@ -106,6 +107,7 @@ pub struct IcedFrontend {
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) report: ReportArea,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
@@ -158,6 +160,7 @@ impl IcedFrontend {
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
+            report: ReportArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
             notifications: NoticesArea,
@@ -347,6 +350,9 @@ impl IcedFrontend {
             return Some(picker);
         }
         if let Some(card) = self.leave.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.report.card() {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
@@ -710,6 +716,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
+        // Report in the message's action menu, then Send report on the card.
+        UserAction::ReportMessage => control("timeline.report"),
         // A line of the menu a right click, or the Menu key, opens on a room's row.
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),

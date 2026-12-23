@@ -53,6 +53,7 @@ mod profiles;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
+mod report;
 mod room_info;
 pub mod room_label;
 mod room_menu;
@@ -166,6 +167,7 @@ pub struct Core<P> {
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
+    report: Arc<report::ReportShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
@@ -261,6 +263,7 @@ impl<P> Core<P> {
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
+            report: Arc::new(report::ReportShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]

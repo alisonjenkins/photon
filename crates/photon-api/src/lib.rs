@@ -38,6 +38,7 @@ pub mod parity;
 pub mod parts;
 pub mod people;
 pub mod profiles;
+pub mod report;
 pub mod ringing;
 pub mod room_info;
 pub mod room_menu;
