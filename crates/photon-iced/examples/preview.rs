@@ -4,6 +4,7 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
@@ -500,6 +501,14 @@ fn main() -> iced::Result {
     let client = client();
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
+    }
+    if std::env::var_os("PREVIEW_IDENTITY").is_some() {
+        let ada = photon_client::ChangedIdentity {
+            user_id: "@ada:example.org".to_owned(),
+            name: "Ada".to_owned(),
+            was_verified: true,
+        };
+        client.set_changed_identities("!general:example.org", vec![ada]);
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")

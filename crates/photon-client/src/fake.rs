@@ -9,7 +9,7 @@
     reason = "each method holds the one state lock for its whole body, on purpose"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -20,7 +20,7 @@ mod search;
 
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
-    AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
+    AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
     OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
@@ -47,6 +47,7 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 /// An operation of [`FakeClient`] that can be scripted to fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
+    AcceptIdentity,
     SignInPassword,
     SignInOauth,
     Restore,
@@ -193,6 +194,9 @@ struct State {
     /// The last typing notice this account sent in each room.
     typing_sent: HashMap<String, bool>,
     /// Who else is typing in each room, not yet read.
+    changed_identities: HashMap<String, Vec<ChangedIdentity>>,
+    /// Rooms whose list in `changed_identities` was not read yet.
+    unread_identities: HashSet<String>,
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
     /// Who was invited, as (room id, user id), oldest first.
@@ -298,6 +302,8 @@ impl FakeClient {
                 dms: HashMap::new(),
                 media: HashMap::new(),
                 typing_sent: HashMap::new(),
+                changed_identities: HashMap::new(),
+                unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
                 space_rooms: HashMap::new(),
@@ -1860,6 +1866,45 @@ impl FakeClient {
     #[must_use]
     pub fn take_others_typing(&self, room_id: &str) -> Option<Vec<String>> {
         self.state().others_typing.remove(room_id)
+    }
+
+    /// Test helper: these people in `room_id` have a new identity. Read them with
+    /// [`Self::take_changed_identities`].
+    pub fn set_changed_identities(&self, room_id: &str, people: Vec<ChangedIdentity>) {
+        let mut state = self.state();
+        state.changed_identities.insert(room_id.to_owned(), people);
+        state.unread_identities.insert(room_id.to_owned());
+    }
+
+    /// Whose identity changed in `room_id`, if that is new since the last call.
+    #[must_use]
+    pub fn take_changed_identities(&self, room_id: &str) -> Option<Vec<ChangedIdentity>> {
+        let mut state = self.state();
+        state
+            .unread_identities
+            .remove(room_id)
+            .then(|| state.changed_identities.get(room_id).cloned())
+            .flatten()
+    }
+
+    /// Accept the new identity of `user_id`.
+    ///
+    /// # Errors
+    /// The scripted failure, or [`FakeError::SignedOut`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn accept_identity(&self, user_id: &str) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::AcceptIdentity)?;
+        Self::signed_in(&state, Operation::AcceptIdentity)?;
+        let state = &mut *state;
+        for (room, people) in &mut state.changed_identities {
+            let before = people.len();
+            people.retain(|person| person.user_id != user_id);
+            if people.len() != before {
+                state.unread_identities.insert(room.clone());
+            }
+        }
+        Ok(())
     }
 
     /// Test helper: the encryption status changes to `status` on its own, as the SDK reports

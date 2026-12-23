@@ -193,6 +193,8 @@ user_actions! {
     StartVerification,
     /// Answer a verification step.
     AnswerVerification,
+    /// Accept someone's changed identity without verifying it.
+    AcceptIdentity,
     /// Set up recovery.
     SetUpRecovery,
     /// Restore from a recovery key.

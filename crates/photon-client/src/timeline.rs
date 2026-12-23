@@ -1074,6 +1074,12 @@ impl TimelineHandle {
         crate::TypingWatch::watch(self.timeline.room())
     }
 
+    /// Watch whose identity changed in this room.
+    #[must_use]
+    pub fn identity_changes(&self) -> crate::IdentityWatch {
+        crate::IdentityWatch::watch(self.timeline.room())
+    }
+
     async fn subscribe(timeline: Timeline, room_id: String, session_id: &CorrelationId) -> Self {
         #[cfg_attr(
             target_arch = "wasm32",

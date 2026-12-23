@@ -76,6 +76,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("EmojiApi", "emoji_used", User(&[React])),
     ("EmojiApi", "finish_emoji", User(&[EditDraft])),
     ("EmojiApi", "suggest_emoji", User(&[PickEmoji])),
+    ("EncryptionApi", "accept_identity", User(&[AcceptIdentity])),
     ("EncryptionApi", "encryption", Gui(SHOWN)),
     ("EncryptionApi", "forget_encryption", Gui(CLOSES)),
     ("EncryptionApi", "poll_encryption", Gui(LOOP)),

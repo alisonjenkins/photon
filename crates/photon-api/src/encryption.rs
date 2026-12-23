@@ -7,10 +7,12 @@
 //! the caller shows it once.
 
 use std::fmt;
+use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
 use crate::Observable;
+use crate::{RoomId, UserId};
 use crate::rooms::{RoomKind, RoomRow};
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -149,6 +151,8 @@ pub enum VerifyWith {
     OwnSessions,
     /// The other person in this direct message.
     DirectMessage { room_id: String },
+    /// This person, in the direct message with them, which is made if there is none.
+    Person(UserId),
 }
 
 /// The other person in the open direct message, whom a panel can offer to verify.
@@ -222,6 +226,47 @@ pub struct RecoveryVm {
     pub error: Option<EncryptionFailure>,
 }
 
+/// Someone whose identity is no longer the one this account knew. That is what a reset account
+/// looks like, and also what someone pretending to be them would.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedIdentity {
+    pub user: UserId,
+    /// Their name in the room.
+    pub name: Arc<str>,
+    /// The user had verified them, so messages to them wait until they are verified again or
+    /// that is withdrawn.
+    pub was_verified: bool,
+}
+
+impl ChangedIdentity {
+    /// The sentence that says so. Every GUI words it the same way.
+    #[must_use]
+    pub fn words(&self) -> String {
+        let name = &self.name;
+        if self.was_verified {
+            format!(
+                "{name}'s identity has changed since you verified them. Messages to them wait \
+                 until you verify them again or withdraw that."
+            )
+        } else {
+            format!("{name}'s identity has changed.")
+        }
+    }
+}
+
+/// The people in the open room whose identity changed.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChangedIdentities {
+    /// The room `people` are in, so a GUI already showing another one draws nothing.
+    pub room: Option<RoomId>,
+    /// Those who had been verified come first.
+    pub people: Arc<[ChangedIdentity]>,
+    /// Whose new identity is being accepted.
+    pub accepting: Option<UserId>,
+    /// Why the last one was not.
+    pub error: Option<EncryptionFailure>,
+}
+
 /// What the core publishes about encryption. Holds no key.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EncryptionVm {
@@ -229,6 +274,7 @@ pub struct EncryptionVm {
     pub status: Option<EncryptionStatus>,
     pub verification: VerificationVm,
     pub recovery: RecoveryVm,
+    pub identities: ChangedIdentities,
 }
 
 /// Why a verification or recovery call failed, in a form a GUI can match on. The `Display`
@@ -310,6 +356,11 @@ pub trait EncryptionApi: Sized {
     fn verify_user(&self, session: &Session<SignedIn>, person: &DirectPerson) -> BoxFuture<()> {
         self.start_verification(session, person.verify_with())
     }
+
+    /// Take the new identity of `user`, one of [`ChangedIdentities::people`], as theirs without
+    /// verifying it; if they had been verified, that is withdrawn. They then leave the list, and
+    /// messages that waited for this are sent. A failure shows up as the list's `error`.
+    fn accept_identity(&self, session: &Session<SignedIn>, user: &UserId) -> BoxFuture<()>;
 
     /// Take a step in the running verification. A failure shows up as the flow's `error`.
     fn verification_step(
