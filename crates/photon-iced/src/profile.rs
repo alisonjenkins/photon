@@ -164,6 +164,9 @@ impl ProfileArea {
         if let Some(presence) = card.presence {
             lines = lines.push(text(presence.line()).size(12).boxed());
         }
+        if let Some(waiting) = card.tell_when_online {
+            lines = lines.push(tell_when_online(card, waiting));
+        }
         if let Some(name) = &card.also_known_as {
             lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
         }
@@ -264,6 +267,20 @@ fn presence_picker(mine: &MyPresenceVm) -> Element<'_, Message> {
     picker.boxed()
 }
 
+/// The button that waits for `card`'s person to come online, or stops while `waiting`.
+fn tell_when_online(card: &ProfileCardVm, waiting: bool) -> Element<'_, Message> {
+    let label = if waiting {
+        "Waiting for them to come online. Stop?"
+    } else {
+        "Tell me when they come online"
+    };
+    let press = Message::TellWhenOnline {
+        user: card.user.clone(),
+        on: !waiting,
+    };
+    focusable_button(text(label).size(12), press).boxed()
+}
+
 /// A status as one line: its emoji, then its text, whichever are set.
 fn status_line(status: &StatusVm) -> Option<String> {
     match (status.emoji.as_deref(), status.text.as_deref()) {
@@ -344,6 +361,29 @@ mod tests {
         }
         assert!(!shows(&area, "Loading profile…"));
         assert!(!shows(&area, "This is you"));
+    }
+
+    #[test]
+    fn a_card_offers_to_wait_for_someone_only_when_the_core_says_so() {
+        let mut area = ProfileArea::default();
+        let mut pressed = |tell_when_online, label: &str| {
+            area.show_profile(Some(&ProfileCardVm {
+                tell_when_online,
+                ..bob()
+            }));
+            let mut ui = simulator(area.view(&Pictures::default())?);
+            ui.click(label).ok()?;
+            ui.into_messages().next()
+        };
+        let ask = |on| Message::TellWhenOnline {
+            user: bob().user,
+            on,
+        };
+        let offer = "Tell me when they come online";
+        assert_eq!(pressed(Some(false), offer), Some(ask(true)));
+        assert_eq!(pressed(None, offer), None);
+        let waiting = "Waiting for them to come online. Stop?";
+        assert_eq!(pressed(Some(true), waiting), Some(ask(false)));
     }
 
     #[test]

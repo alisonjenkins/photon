@@ -513,6 +513,7 @@ impl GuiHarness for Iced {
             | UserAction::EditProfile
             | UserAction::ToggleMemberList
             | UserAction::SetPresence
+            | UserAction::TellWhenOnline
             | UserAction::StartVerification
             | UserAction::AnswerVerification
             | UserAction::SetUpRecovery

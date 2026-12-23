@@ -852,6 +852,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
         UserAction::SetPresence => control("profile.presence"),
+        UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),
         // Its shortcut, or Save on the settings' telemetry page.

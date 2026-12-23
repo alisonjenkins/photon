@@ -837,6 +837,8 @@ pub enum NotificationKind {
     Messages(u64),
     /// Someone started a call in the room.
     Call,
+    /// Someone the user waited for, who is in the room, came online.
+    Online,
 }
 
 #[cfg(test)]
