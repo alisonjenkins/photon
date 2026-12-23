@@ -69,6 +69,7 @@ impl<P> SettingsApi for Core<P> {
             // Also when the choice could not be kept: it holds until the next start.
             self.appearance
                 .publish(appearance_page::chosen(&self.settings));
+            self.timeline.hide(appearance_page::hidden(&self.settings));
             return edited;
         }
         if page == calls_page::PAGE.id && row == calls_page::SPEAKER {

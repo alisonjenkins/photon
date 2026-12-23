@@ -280,6 +280,7 @@ impl<P> Core<P> {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
         self.appearance.publish(appearance_page::chosen(&settings));
+        self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.account_notify.use_settings(Arc::clone(&settings));
