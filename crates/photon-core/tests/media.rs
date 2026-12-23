@@ -129,6 +129,7 @@ fn a_pictures_media_is_found_in_the_open_room() {
             media: Media::plain_with_thumbnail("mxc://example.org/full", "mxc://example.org/thumb"),
             width: None,
             height: None,
+            moves: false,
         };
     }
     let room = "!pics:example.org";

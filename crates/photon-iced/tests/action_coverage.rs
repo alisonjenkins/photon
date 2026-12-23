@@ -29,10 +29,13 @@ use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
+use photon_iced::encryption::EncryptionMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::keys::KeysMsg;
 use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu::RoomMenuMsg;
+use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
@@ -57,6 +60,8 @@ struct Iced {
     core: Arc<FakeCore>,
     signed_out: Option<Session<SignedOut>>,
     shell: Option<Shell<FakeCore>>,
+    /// Where exported files go, removed at the end.
+    downloads: tempfile::TempDir,
 }
 
 impl Iced {
@@ -107,6 +112,7 @@ impl Iced {
             core: Arc::new(core),
             signed_out: Some(signed_out),
             shell: None,
+            downloads: tempfile::tempdir().expect("temp dir"),
         }
     }
 
@@ -248,6 +254,7 @@ impl GuiHarness for Iced {
         IcedFrontend::way_in(action)
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each action")]
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
         match action {
             UserAction::OpenRoom
@@ -289,6 +296,12 @@ impl GuiHarness for Iced {
                 let address = JoinMsg::Address(ELSEWHERE.to_owned());
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
+            }
+            UserAction::ViewSource => {
+                let said = support::message_from_bob("said", "hello");
+                drop(self.port.client().clone().with_history(ROOM, vec![said]));
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
             UserAction::PinMessage | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
@@ -335,6 +348,21 @@ impl GuiHarness for Iced {
             UserAction::RenameSession | UserAction::EndSession | UserAction::VerifySession => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::Sessions(SessionsMsg::Open));
+            }
+            UserAction::ChangeRecoveryKey | UserAction::ExportRoomKeys => {
+                let status = photon_client::EncryptionStatus {
+                    recovery: photon_client::RecoveryStatus::Enabled,
+                    backup: photon_client::BackupStatus::Disabled,
+                    older_history: photon_client::OlderHistory::Available,
+                };
+                self.port.client().set_encryption_status(status);
+                self.signed_in_shell()?;
+                let folder = self.downloads.path().to_owned();
+                let shell = self.shell()?;
+                shell
+                    .core()
+                    .use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
+                support::send(shell, Message::Encryption(EncryptionMsg::Toggle));
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
@@ -434,6 +462,10 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::ViewSource => {
+                let open = SourceMsg::Open(photon_api::EventId::new("$said"));
+                self.send(Message::Source(open))?;
+            }
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
@@ -454,6 +486,21 @@ impl GuiHarness for Iced {
                 support::click(shell, "Sign it out");
             }
             UserAction::VerifySession => support::click(self.shell()?, "Verify"),
+            UserAction::ChangeRecoveryKey => {
+                let shell = self.shell()?;
+                support::click(shell, photon_iced::keys::ASK_CHANGE);
+                support::click(shell, photon_iced::keys::CHANGE);
+            }
+            UserAction::ExportRoomKeys => {
+                let shell = self.shell()?;
+                support::click(shell, photon_iced::keys::ASK_EXPORT);
+                for field in [KeysMsg::Passphrase, KeysMsg::Again] {
+                    let typed = photon_api::encryption::RecoveryKey::new("pass".to_owned());
+                    let typed = photon_iced::shell::Handoff::new(typed);
+                    support::send(shell, Message::Keys(field(typed)));
+                }
+                support::click(shell, photon_iced::keys::EXPORT);
+            }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -556,6 +603,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "PinMessage",
         "ToggleRoomInfo",
+        "ViewSource",
         "EditRoom",
         "SetRoomNotify",
         "InvitePerson",
@@ -565,6 +613,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "EndSession",
         "VerifySession",
         "AcceptIdentity",
+        "ChangeRecoveryKey",
+        "ExportRoomKeys",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

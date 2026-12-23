@@ -19,6 +19,7 @@ mod join;
 mod jump;
 mod jump_date;
 mod keymap;
+mod keys;
 mod leave;
 mod links;
 mod members;
@@ -36,6 +37,7 @@ mod sessions;
 mod settings;
 mod share;
 mod sounds;
+mod source;
 mod strings;
 mod voice;
 
