@@ -60,7 +60,8 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    fn ask_room_menu(
+    /// Send off `request`, if someone is signed in and it asks for anything.
+    pub(super) fn ask_room_menu(
         &self,
         request: impl FnOnce(&C, &Session<SignedIn>) -> Option<BoxFuture<()>>,
     ) -> Task<Message> {

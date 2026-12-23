@@ -67,6 +67,7 @@ use crate::ringing::RingingArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
+use crate::send_files::SendFilesArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
@@ -126,6 +127,7 @@ pub struct IcedFrontend {
     /// The user's own share and its prompt; other people's shares come from the call.
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
+    pub(crate) send_files: SendFilesArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
@@ -172,6 +174,7 @@ impl IcedFrontend {
             say: S::text,
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
+            send_files: SendFilesArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
@@ -278,7 +281,14 @@ impl IcedFrontend {
                         .map(|list| list.map(Message::Mention).boxed()),
                 )
                 .boxed(),
-            composer: self.composer_unless_invited(),
+            composer: column![
+                crate::identity::line(
+                    self.encryption.changed_identities(),
+                    self.open_room.as_ref(),
+                ),
+                self.composer_unless_invited(),
+            ]
+            .boxed(),
             side: self.side_page().map(|page| Side {
                 page,
                 covers: !self.panels.side_fits(&placed),
@@ -346,6 +356,9 @@ impl IcedFrontend {
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
+        }
+        if let Some(card) = self.send_files.card() {
+            return Some(card);
         }
         if let Some(card) = self.leave.card() {
             return Some(card);
@@ -478,7 +491,7 @@ impl IcedFrontend {
     /// The composer, except while the open room is an invitation, which has nothing to write.
     /// The room the call bar is for: the open room, unless it is still an invite, whose call
     /// cannot be joined before the room is.
-    fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
+    pub(crate) fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return None;
         }
@@ -809,6 +822,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),
+        // On the line over the composer that says whose identity changed.
+        UserAction::AcceptIdentity => control("identity.accept"),
         UserAction::SetUpRecovery => control("encryption.set_up"),
         UserAction::RestoreRecovery => control("encryption.restore"),
         UserAction::OpenProfile => control("timeline.sender"),
