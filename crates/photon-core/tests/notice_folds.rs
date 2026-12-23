@@ -239,3 +239,31 @@ fn each_fold_names_its_first_row_and_how_many_it_holds() {
     assert_eq!(found.len(), 1);
     assert_eq!((&*found[0].first, found[0].len), ("s0", 4));
 }
+
+#[test]
+fn an_upgraded_rooms_notice_links_to_the_new_room_and_stands_out_of_a_run() {
+    let mut items: Vec<_> = (0..3)
+        .map(|n| room(&format!("s{n}"), "Lace", RoomChange::PowerLevels))
+        .collect();
+    let to = Some("!new:example.org".to_owned());
+    items.push(room("up", "Alison", RoomChange::Upgraded { to }));
+    let rows = rows(&items);
+
+    let shown = closed(&rows);
+    assert!(shown[0].starts_with("fold("), "{shown:?}");
+    assert_eq!(shown[1], "up", "the notice was folded away");
+
+    let notice = &rows[3];
+    assert_eq!(
+        &*notice.body,
+        "Alison upgraded this room. Open the new room"
+    );
+    let link = &notice.links[0];
+    assert_eq!(&notice.body[link.start..link.end], "Open the new room");
+    let to = photon_core::links::classify(&link.href);
+    let new = photon_core::links::RoomRef::Id("!new:example.org".to_owned());
+    assert!(
+        matches!(to, Some(photon_core::links::LinkTarget::Room { room, .. }) if room == new),
+        "the link goes elsewhere"
+    );
+}

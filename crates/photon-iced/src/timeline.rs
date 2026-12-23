@@ -1413,12 +1413,26 @@ impl RowParts for RowLines<'_> {
             } else {
                 look::size::SMALL
             };
-            self.push(
-                text(format!("{body}   {time}"))
-                    .size(size)
-                    .color(look::TEXT_2)
-                    .boxed(),
-            );
+            // A notice ends with its link, if it has one, which is a button for the keyboard.
+            let link = links.last().and_then(|link| {
+                Some((body.get(..link.start)?, body.get(link.start..link.end)?, link))
+            });
+            let words = link.map_or(body, |(words, ..)| words.trim_end());
+            let line = text(format!("{words}   {time}"))
+                .size(size)
+                .color(look::TEXT_2);
+            self.push(match link {
+                Some((_, label, link)) => {
+                    let go = TimelineMsg::OpenLink(Arc::clone(&link.href));
+                    let label = text(label.to_owned()).size(size);
+                    row![line, focusable_button(label, Message::Timeline(go)).padding([2, 8])]
+                        .spacing(8)
+                        .align_y(iced::Alignment::Center)
+                        .wrap()
+                        .boxed()
+                }
+                None => line.boxed(),
+            });
             return;
         }
         if self.bar_open {
