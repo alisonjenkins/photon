@@ -71,6 +71,7 @@ use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
 use crate::dialogs::USER_FIELD;
 use crate::emoji_picker::EmojiPickerMsg;
+use crate::commands::CommandMsg;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
@@ -126,6 +127,7 @@ mod account_notify;
 mod asked;
 mod attach;
 mod camera_effects;
+mod commands;
 mod device_check;
 mod diagnostics;
 mod emoji_picker;
@@ -210,6 +212,8 @@ pub enum Message {
     CloseProfile,
     /// The user asked a window to close, with its close button or the window manager.
     CloseRequested(window::Id),
+    /// Something on the list a typed `/` opens, or the line about a command not done.
+    Command(CommandMsg),
     /// Something in the composer.
     Composer(ComposerMsg),
     /// The core published something new.
@@ -678,6 +682,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::CloseMembers => self.members_changed(true),
             Message::CloseProfile => self.profile_changed(true),
             Message::CloseRequested(id) => self.close_requested(id),
+            Message::Command(message) => self.command(message),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
             Message::DeclineCall(room) => self.decline_call(&room),
@@ -1343,6 +1348,7 @@ impl<C: PhotonCore> Shell<C> {
         if typed_colon {
             self.finish_emoji();
         }
+        self.suggest_commands();
         self.suggest_emoji();
         let caret = self.gui.composer_area().caret();
         Task::batch([self.typing(), self.mention_caret(draft, caret)])
@@ -1419,6 +1425,12 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(editing) = self.gui.composer_area().editing().cloned() {
             return self.send_edit(editing);
         }
+        self.do_command().unwrap_or_else(|| self.send_written())
+    }
+
+    /// Send what the shown draft holds.
+    fn send_written(&mut self) -> Task<Message> {
+        self.gui.commands.close();
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };

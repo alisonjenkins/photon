@@ -46,6 +46,7 @@ use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::emoji_picker::EmojiPickerArea;
+use crate::commands::CommandArea;
 use crate::emoji_suggestions::EmojiSuggester;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
@@ -95,6 +96,8 @@ pub struct IcedFrontend {
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
+    /// The list a typed `/` opens; part of the composer, as `mentions` is.
+    pub(crate) commands: CommandArea,
     pub(crate) composer: ComposerArea,
     pub(crate) device_check: DeviceCheckArea,
     pub(crate) devices: DevicePickerArea,
@@ -152,6 +155,7 @@ impl IcedFrontend {
             banner: BannerArea::default(),
             call: CallArea::default(),
             camera_effects: CameraEffectsArea::default(),
+            commands: CommandArea::default(),
             composer: ComposerArea::default(),
             device_check: DeviceCheckArea::default(),
             devices: DevicePickerArea::default(),
@@ -274,8 +278,13 @@ impl IcedFrontend {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(&self.pictures),
             rooms: self.room_list.view(&self.pictures),
-            // The emoji or mention list sits between the timeline and the composer it fills.
+            // The command, emoji or mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
+                .extend(
+                    self.commands
+                        .view(self.composer.draft())
+                        .map(|list| list.map(Message::Command).boxed()),
+                )
                 .extend(
                     self.emoji_suggestions
                         .view(self.composer.draft())
@@ -524,7 +533,9 @@ impl IcedFrontend {
     /// through it, accept and close. A new list adds itself here.
     #[must_use]
     pub fn suggesting(&self) -> bool {
-        self.emoji_suggestions.is_open(self.composer.draft()) || self.mentions.is_open()
+        self.commands.is_open(self.composer.draft())
+            || self.emoji_suggestions.is_open(self.composer.draft())
+            || self.mentions.is_open()
     }
 
     /// The device picker, for its own messages.
@@ -762,6 +773,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
             control("composer.field")
         }
         // A row of the list that opens above the composer on a typed `:name`.
+        UserAction::PickCommand => control("composer.command"),
         UserAction::PickEmoji => control("composer.emoji"),
         // A row of the @mention list that opens above the composer on `@`.
         UserAction::PickMention => control("composer.mention"),

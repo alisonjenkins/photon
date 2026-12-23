@@ -5,8 +5,14 @@
   ],
   "packageRules": [
     {
-      "description": "bevy_oxr is pinned to an unreleased PR commit for Bevy 0.20; digest updates track upstream main, which is still on Bevy 0.19. Bump it by hand. openxr must be the version bevy_mod_openxr uses (both link openxr_loader through openxr-sys), so it moves with bevy_oxr.",
+      "description": "bevy_oxr is pinned to an unreleased PR commit for Bevy 0.20; digest updates track upstream main, which is still on Bevy 0.19. Bump it by hand. openxr must be the version bevy_mod_openxr uses (both link openxr_loader through openxr-sys), so it moves with bevy_oxr. A git dependency's package name is its repository URL, so the rule also matches the crate names and the bevy_oxr repository.",
       "matchPackageNames": [
+        "bevy_mod_openxr",
+        "bevy_mod_xr",
+        "openxr",
+        "https://github.com/MaximilianHausen/bevy_oxr"
+      ],
+      "matchDepNames": [
         "bevy_mod_openxr",
         "bevy_mod_xr",
         "openxr"

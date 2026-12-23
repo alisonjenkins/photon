@@ -15,6 +15,7 @@ pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
 pub mod client_port;
+mod commands;
 pub mod device_check;
 pub mod download_name;
 mod drafts;

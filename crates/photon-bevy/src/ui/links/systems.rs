@@ -51,6 +51,11 @@ pub(super) fn open_links(
                 open_outside(&opener, &href);
                 continue;
             }
+            // Nor does it find someone's card without a room they are in.
+            Some(LinkGo::Person(_)) => {
+                open_outside(&opener, &request.href);
+                continue;
+            }
             Some(LinkGo::Room { room, event }) => (room, event),
         };
         if open_room_id(&open) != Some(room.as_str()) {

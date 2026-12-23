@@ -8,6 +8,7 @@ pub mod actions;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
+pub mod commands;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;
