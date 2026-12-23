@@ -1173,7 +1173,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.keymap.is_open() {
-            self.gui.keymap.update(ShortcutsMsg::Toggle);
+            return self.shortcuts(ShortcutsMsg::Toggle);
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.switcher.is_open() {
