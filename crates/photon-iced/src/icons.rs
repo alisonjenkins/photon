@@ -22,9 +22,10 @@ pub enum Icon {
     Radio,
     Settings,
     Sliders,
+    Smile,
+    Star,
     Video,
     VideoOff,
-    Smile,
     Volume,
     VolumeX,
 }
@@ -61,6 +62,9 @@ impl Icon {
             Self::Sliders => {
                 r#"<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>"#
             }
+            Self::Star => {
+                r#"<path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/>"#
+            }
             Self::Video => {
                 r#"<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>"#
             }
@@ -90,7 +94,7 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::ChevronUp,
         Self::Hand,
         Self::Mic,
@@ -103,6 +107,7 @@ impl Icon {
         Self::Settings,
         Self::Sliders,
         Self::Smile,
+        Self::Star,
         Self::Video,
         Self::VideoOff,
         Self::Volume,
