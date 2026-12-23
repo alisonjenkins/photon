@@ -423,6 +423,8 @@ pub struct Shell<C> {
     receipt_due: Option<Millis>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
+    /// The message of a clicked notice, to go to once its room is open.
+    going_to: Option<(RoomId, EventId)>,
     /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
     desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -550,6 +552,7 @@ impl<C: PhotonCore> Shell<C> {
             focused: true,
             receipt_due: None,
             alerts: Alerts::default(),
+            going_to: None,
             desktop_idle: None,
             notice: None,
             file_notice: None,
@@ -776,7 +779,10 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.drain();
         self.refresh();
-        self.load_pictures()
+        let going = result
+            .as_ref()
+            .map_or_else(|_| Task::none(), |room| self.go_on(room));
+        Task::batch([self.load_pictures(), going])
     }
 
     /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
@@ -829,7 +835,7 @@ impl<C: PhotonCore> Shell<C> {
         self.encryption_call(request)
     }
 
-    /// The core published something: copy it in, open the rooms of clicked notices, and act
+    /// The core published something: copy it in, go to the messages of clicked notices, and act
     /// on the core's events.
     fn core_changed(&mut self) -> Task<Message> {
         // Everything published before this point is copied below; a later change must wake
@@ -847,7 +853,7 @@ impl<C: PhotonCore> Shell<C> {
             .alerts
             .take_clicked()
             .into_iter()
-            .map(|room| self.open_room(room))
+            .map(|clicked| self.open_notified(&clicked))
             .collect();
         tasks.push(ringing);
         tasks.push(self.take_events());
@@ -1590,6 +1596,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();
         };
+        self.going_to = None;
         // The card a public room was picked from is done.
         self.core.close_explore();
         // An invite answer's failure belongs to the invite it was about.

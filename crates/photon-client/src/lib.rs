@@ -36,6 +36,7 @@ mod media;
 mod mention_names;
 mod join;
 mod mentions;
+mod notified;
 mod people;
 mod permalink;
 mod presence;
@@ -86,6 +87,7 @@ pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
 };
+pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
 pub use presence::{
