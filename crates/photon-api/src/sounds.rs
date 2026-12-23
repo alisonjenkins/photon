@@ -7,6 +7,14 @@ pub enum SoundId {
     CallJoin,
     /// Someone left the call, or this device did.
     CallLeave,
+    /// The call lost its connection, or gave up getting it back.
+    CallDropped,
+    /// A screen share in the call ended, someone else's or the own.
+    ShareEnded,
+    /// The own microphone was muted in a call.
+    Mute,
+    /// The own microphone was unmuted in a call.
+    Unmute,
     /// Someone mentioned the user.
     Mention,
     /// Someone calls the user. Repeated while the call rings.
@@ -15,7 +23,16 @@ pub enum SoundId {
 
 impl SoundId {
     /// Every sound, in a fixed order.
-    pub const ALL: [Self; 4] = [Self::CallJoin, Self::CallLeave, Self::Mention, Self::Ring];
+    pub const ALL: [Self; 8] = [
+        Self::CallJoin,
+        Self::CallLeave,
+        Self::CallDropped,
+        Self::ShareEnded,
+        Self::Mute,
+        Self::Unmute,
+        Self::Mention,
+        Self::Ring,
+    ];
 }
 
 /// What the core offers for this area. Methods arrive with the lane that moves the area.

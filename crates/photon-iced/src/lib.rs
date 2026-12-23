@@ -3,6 +3,7 @@
 //! area; an action it does not offer yet is declined in `IcedFrontend::way_in`.
 
 pub mod alerts;
+pub mod asked;
 pub mod attach;
 pub mod backdrop;
 pub mod banner;
@@ -26,6 +27,7 @@ pub mod forward;
 pub mod frontend;
 pub mod gpu;
 pub mod icons;
+pub mod identity;
 pub mod image_viewer;
 pub mod inert;
 pub mod invite;
@@ -56,6 +58,7 @@ pub mod room_info;
 pub mod room_list;
 pub mod room_menu;
 pub mod search;
+pub mod send_files;
 pub mod sessions;
 pub mod settings;
 pub mod share;
