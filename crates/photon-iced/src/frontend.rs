@@ -308,6 +308,7 @@ impl IcedFrontend {
                 stage.boxed()
             }),
             placed,
+            chat_button: self.watch.chat_button(),
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: self.settings.opener(),
         });
