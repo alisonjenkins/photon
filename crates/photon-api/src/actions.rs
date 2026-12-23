@@ -73,6 +73,8 @@ user_actions! {
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Mark every room the list shows read.
+    MarkAllRead,
     /// Mark a room in the list read, without opening it.
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.

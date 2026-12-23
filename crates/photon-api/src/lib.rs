@@ -33,6 +33,7 @@ pub mod keymap;
 pub mod keys;
 pub mod leave;
 pub mod links;
+pub mod mark_all_read;
 pub mod media;
 pub mod members;
 pub mod moderation;
