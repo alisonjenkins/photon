@@ -369,6 +369,7 @@ pub struct SyncHandle {
     _status_task: TaskGuard,
     /// Sends that failed while the homeserver was away go out again once sync is back.
     _send_queue: crate::SendQueueWatch,
+    _unsigned_devices: crate::UnsignedDevices,
 }
 
 impl std::fmt::Debug for SyncHandle {
@@ -407,12 +408,14 @@ impl SyncHandle {
         let (tx, status) = watch::channel(map_sync_state(&subscriber.get()));
         let task = spawn_guarded(forward_sync_state(subscriber, tx));
         let send_queue = crate::SendQueueWatch::start(&client, status.clone(), session_id);
+        let unsigned_devices = crate::UnsignedDevices::allow(&client);
         Ok(Self {
             service,
             status,
             session_id: session_id.clone(),
             _status_task: task,
             _send_queue: send_queue,
+            _unsigned_devices: unsigned_devices,
         })
     }
 

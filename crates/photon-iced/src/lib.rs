@@ -26,6 +26,7 @@ pub mod forward;
 pub mod frontend;
 pub mod gpu;
 pub mod icons;
+pub mod identity;
 pub mod image_viewer;
 pub mod inert;
 pub mod invite;

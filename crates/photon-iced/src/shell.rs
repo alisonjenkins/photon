@@ -1645,6 +1645,9 @@ impl<C: PhotonCore> Shell<C> {
             EncryptionRequest::Verify(with) => {
                 Task::perform(core.start_verification(session, with), finished)
             }
+            EncryptionRequest::AcceptIdentity(user) => {
+                Task::perform(core.accept_identity(session, &user), finished)
+            }
             EncryptionRequest::Step(command) => {
                 Task::perform(core.verification_step(session, command), finished)
             }

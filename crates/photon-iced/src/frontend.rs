@@ -281,7 +281,14 @@ impl IcedFrontend {
                         .map(|list| list.map(Message::Mention).boxed()),
                 )
                 .boxed(),
-            composer: self.composer_unless_invited(),
+            composer: column![
+                crate::identity::line(
+                    self.encryption.changed_identities(),
+                    self.open_room.as_ref(),
+                ),
+                self.composer_unless_invited(),
+            ]
+            .boxed(),
             side: self.side_page().map(|page| Side {
                 page,
                 covers: !self.panels.side_fits(&placed),
@@ -815,6 +822,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),
+        // On the line over the composer that says whose identity changed.
+        UserAction::AcceptIdentity => control("identity.accept"),
         UserAction::SetUpRecovery => control("encryption.set_up"),
         UserAction::RestoreRecovery => control("encryption.restore"),
         UserAction::OpenProfile => control("timeline.sender"),
