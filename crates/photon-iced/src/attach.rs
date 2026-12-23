@@ -1,7 +1,8 @@
 //! Attaching a file or a pasted picture to the composer (spec 017, T043).
 //!
 //! The Attach button, or Ctrl+Shift+U in the field, opens the desktop's file chooser; the
-//! chosen file is sent to the open room or thread at once, as in Bevy. Ctrl+V in the field
+//! chosen files wait on a card ([`crate::send_files`]), as do files dropped on the window and
+//! files copied in a file manager and pasted. Ctrl+V in the field
 //! also looks for a picture on the clipboard: a screenshot becomes the shown draft's
 //! attachment, which the core keeps (`DraftsApi::attach`), drawn as a preview above the field.
 //! Enter sends it, then whatever was typed; Escape or Remove drops it. Text on the clipboard
@@ -11,6 +12,7 @@
 //! [`Attachments`] holds them so a test can stand in for both.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use photon_api::drafts::DraftAttachment;
@@ -24,14 +26,20 @@ pub type Pasted = Result<Option<DraftAttachment>, String>;
 /// failed.
 pub type Chosen = Result<Option<ChosenFile>, String>;
 
+/// Where the files are that were chosen or copied, or why that is not known.
+pub type Found = Result<Vec<PathBuf>, String>;
+
 type ReadClipboard = dyn Fn() -> BoxFuture<Pasted> + Send + Sync;
 type ChooseFile = dyn Fn() -> BoxFuture<Chosen> + Send + Sync;
+type FindFiles = dyn Fn() -> BoxFuture<Found> + Send + Sync;
 
 /// Where pasted pictures and chosen files come from, and whether either is under way.
 #[derive(Clone)]
 pub struct Attachments {
     read: Arc<ReadClipboard>,
     choose: Arc<ChooseFile>,
+    choose_many: Arc<FindFiles>,
+    copied: Arc<FindFiles>,
     reading: bool,
     choosing: bool,
 }
@@ -64,6 +72,22 @@ impl Default for Attachments {
                 })
             },
         )
+        .with_files(
+            || {
+                Box::pin(async {
+                    photon_native::files::choose_files()
+                        .await
+                        .map_err(|error| error.to_string())
+                })
+            },
+            || {
+                Box::pin(async {
+                    photon_native::clipboard::read_clipboard_files()
+                        .await
+                        .map_err(|error| error.to_string())
+                })
+            },
+        )
     }
 }
 
@@ -76,9 +100,39 @@ impl Attachments {
         Self {
             read: Arc::new(read),
             choose: Arc::new(choose),
+            choose_many: Arc::new(|| Box::pin(std::future::ready(Ok(Vec::new())))),
+            copied: Arc::new(|| Box::pin(std::future::ready(Ok(Vec::new())))),
             reading: false,
             choosing: false,
         }
+    }
+
+    /// Choose files to send with `choose`, and find the ones copied in a file manager with
+    /// `copied`. Without this there are none of either.
+    #[must_use]
+    pub fn with_files(
+        mut self,
+        choose: impl Fn() -> BoxFuture<Found> + Send + Sync + 'static,
+        copied: impl Fn() -> BoxFuture<Found> + Send + Sync + 'static,
+    ) -> Self {
+        self.choose_many = Arc::new(choose);
+        self.copied = Arc::new(copied);
+        self
+    }
+
+    /// Open the chooser for any number of files, or `None` while one is open.
+    pub fn choose_many(&mut self) -> Option<BoxFuture<Found>> {
+        if self.choosing {
+            return None;
+        }
+        self.choosing = true;
+        Some((self.choose_many)())
+    }
+
+    /// Find the files copied in a file manager.
+    #[must_use]
+    pub fn copied(&self) -> BoxFuture<Found> {
+        (self.copied)()
     }
 
     /// Start reading the clipboard, or `None` while a read is under way.

@@ -3,6 +3,7 @@
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::RoomId;
+use photon_api::ringing::CallKind;
 
 use super::Handoff;
 use super::Held;
@@ -24,15 +25,15 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Open `room` and join its call, leaving the call this window is in first.
-    pub(super) fn answer_call(&mut self, room: RoomId) -> Task<Message> {
+    pub(super) fn answer_call(&mut self, room: RoomId, kind: CallKind) -> Task<Message> {
         if self.joined.is_some() {
             tracing::info!(%room, "leaving the call to answer another");
-            self.answering = Some(room);
+            self.answering = Some((room, kind));
             return self.leave_call();
         }
         if self.idle.is_none() {
             tracing::debug!(%room, "a join or leave is running; answering after it");
-            self.answering = Some(room);
+            self.answering = Some((room, kind));
             return Task::none();
         }
         let opened = self.open_room(room.clone());
@@ -44,7 +45,7 @@ impl<C: PhotonCore> Shell<C> {
             return opened;
         };
         tracing::info!(%room, "answering the call");
-        let joined = Task::perform(self.core.join(session, call, room), |result| {
+        let joined = Task::perform(self.core.join(session, call, room, kind), |result| {
             Message::CallJoined(Handoff::new(result))
         });
         self.refresh();
@@ -55,7 +56,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn answer_waiting(&mut self) -> Task<Message> {
         self.answering
             .take()
-            .map_or_else(Task::none, |room| self.answer_call(room))
+            .map_or_else(Task::none, |(room, kind)| self.answer_call(room, kind))
     }
 
     pub(super) fn decline_call(&mut self, room: &RoomId) -> Task<Message> {

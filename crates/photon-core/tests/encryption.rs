@@ -7,12 +7,14 @@ mod support;
 
 use photon_client::fake::{FakeClient, Operation};
 use photon_api::Observable;
+use photon_api::UserId;
 use photon_api::contract::encryption::{EncryptionSubject, encryption_contract};
 use photon_api::encryption::{
     EncryptionApi, EncryptionFailure, EncryptionVm, RecoveryKey, VerificationCommand, VerifyWith,
 };
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_core::client_port::ClientPortError;
+use photon_core::client_port::RoomsPort as _;
 use photon_core::{Core, FakeCore, FakePort};
 use support::{block_on, signed_in_core};
 
@@ -55,6 +57,10 @@ impl EncryptionApi for Fake {
 
     fn poll_encryption(&self, session: &Session<SignedIn>) {
         self.core.poll_encryption(session);
+    }
+
+    fn accept_identity(&self, session: &Session<SignedIn>, user: &UserId) -> BoxFuture<()> {
+        self.core.accept_identity(session, user)
     }
 
     fn start_verification(&self, session: &Session<SignedIn>, with: VerifyWith) -> BoxFuture<()> {
@@ -326,4 +332,91 @@ fn every_port_error_reaches_the_gui_under_its_own_name() {
             "{name}: the failure the view model shows"
         );
     }
+}
+
+const GENERAL: &str = "!general:example.org";
+
+fn changed(name: &str, was_verified: bool) -> photon_client::ChangedIdentity {
+    photon_client::ChangedIdentity {
+        user_id: format!("@{}:example.org", name.to_lowercase()),
+        name: name.to_owned(),
+        was_verified,
+    }
+}
+
+/// General open, with Bob's and Carol's identities changed; only Carol had been verified.
+fn with_changed_identities() -> (FakeClient, FakeCore, Session<SignedIn>) {
+    let client = fake_client().with_room(support::room_summary(GENERAL), Vec::new());
+    let (core, port, token) = signed_in_with_port(&client);
+    block_on(port.open_room(GENERAL.to_owned())).expect("open");
+    let people = vec![changed("Bob", false), changed("Carol", true)];
+    client.set_changed_identities(GENERAL, people);
+    core.poll_encryption(&token);
+    (client, core, token)
+}
+
+fn listed(core: &FakeCore) -> Vec<String> {
+    let identities = core.encryption().snapshot().identities.clone();
+    identities
+        .people
+        .iter()
+        .map(|person| person.name.to_string())
+        .collect()
+}
+
+#[test]
+fn changed_identities_are_listed_with_the_verified_first() {
+    let (_, core, _) = with_changed_identities();
+    let identities = core.encryption().snapshot().identities.clone();
+    assert_eq!(identities.room.as_ref().map(photon_api::RoomId::as_str), Some(GENERAL));
+    assert_eq!(listed(&core), ["Carol", "Bob"]);
+}
+
+#[test]
+fn an_accepted_identity_leaves_the_list() {
+    let (_, core, token) = with_changed_identities();
+    let carol = UserId::new("@carol:example.org");
+    let accepting = core.accept_identity(&token, &carol);
+    let identities = core.encryption().snapshot().identities.clone();
+    assert_eq!(identities.accepting, Some(carol));
+    block_on(accepting);
+    core.poll_encryption(&token);
+    assert_eq!(listed(&core), ["Bob"]);
+    assert_eq!(core.encryption().snapshot().identities.accepting, None);
+}
+
+#[test]
+fn a_refused_accept_says_so_and_keeps_the_person() {
+    let (client, core, token) = with_changed_identities();
+    client.fail_next(Operation::AcceptIdentity, "store closed");
+    block_on(core.accept_identity(&token, &UserId::new("@bob:example.org")));
+    core.poll_encryption(&token);
+    let error = core.encryption().snapshot().identities.error.clone();
+    assert_eq!(
+        error,
+        Some(EncryptionFailure::Failed {
+            operation: "Accepting the new identity"
+        })
+    );
+    assert_eq!(listed(&core), ["Carol", "Bob"]);
+}
+
+#[test]
+fn someone_not_listed_is_not_accepted() {
+    let (client, core, token) = with_changed_identities();
+    client.fail_next(Operation::AcceptIdentity, "must not be asked");
+    block_on(core.accept_identity(&token, &UserId::new("@dave:example.org")));
+    assert_eq!(core.encryption().snapshot().identities.error, None);
+}
+
+#[test]
+fn someone_whose_identity_changed_can_be_verified() {
+    let (_, core, token) = with_changed_identities();
+    let carol = VerifyWith::Person(UserId::new("@carol:example.org"));
+    block_on(core.start_verification(&token, carol));
+    core.poll_encryption(&token);
+    let vm = core.encryption().snapshot();
+    let session = vm.verification.session.as_ref().expect("a flow");
+    assert_eq!(session.other_user_id, "@carol:example.org");
+    assert!(!session.is_self);
 }

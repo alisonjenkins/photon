@@ -105,7 +105,7 @@ fn card<'a>(call: &IncomingCallVm, pictures: &Pictures) -> Element<'a, Message> 
     let answers = row![
         focusable_button(
             text("Join").width(Fill).align_x(Horizontal::Center),
-            Message::AnswerCall(call.room.clone()),
+            Message::AnswerCall(call.room.clone(), call.kind),
         )
         .width(Fill)
         .style(look::primary),

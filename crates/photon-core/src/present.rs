@@ -82,6 +82,12 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),
         ItemContent::Image { body, .. } => format!("Image: {body}"),
+        ItemContent::File {
+            name,
+            caption: Some(caption),
+            ..
+        } => format!("{name}: {caption}"),
+        ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
         ItemContent::File { name, .. } => format!("File: {name}"),
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
             "Message deleted.".to_owned()
@@ -107,7 +113,6 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
 /// quiet line. The event type goes nowhere near the reader.
 fn unsupported_text(event_type: &str, sender: &str) -> String {
     match event_type {
-        "m.sticker" => format!("{sender} sent a sticker"),
         "m.poll.start" => format!("{sender} started a poll"),
         "m.beacon_info" => format!("{sender} shared their live location"),
         "m.call.invite" => format!("{sender} called"),
@@ -370,10 +375,20 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
             width: *width,
             height: *height,
         }),
-        ItemContent::File { name, size, media } => Some(Attachment::File {
+        ItemContent::Sticker { body, media } => Some(Attachment::Sticker {
+            name: body.as_str().into(),
+            key: media.key().into(),
+        }),
+        ItemContent::File {
+            name,
+            size,
+            media,
+            caption,
+        } => Some(Attachment::File {
             name: name.as_str().into(),
             size: *size,
             key: media.key().into(),
+            caption: caption.as_deref().map(Arc::from),
         }),
         _ => None,
     }

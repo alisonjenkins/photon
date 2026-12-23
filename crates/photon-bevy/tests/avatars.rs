@@ -40,6 +40,7 @@ fn room(id: &str, avatar: Option<&str>) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: id.to_owned(),
         encrypted: false,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Joined,
         kind: RoomKind::Room,
