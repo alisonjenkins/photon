@@ -166,6 +166,9 @@ fn assemble(
     if let Some(login) = photon_native::start_at_login::Autostart::new() {
         core.use_start_at_login(Arc::new(login));
     }
+    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
+        core.use_matrix_links(Arc::new(links));
+    }
     core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
