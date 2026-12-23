@@ -102,6 +102,9 @@ pub struct NavVm {
     /// listed. A filter on Home looks through every chat, those in a space and People too. The
     /// open room stays when reading it takes it out of the filter, until another is opened.
     pub visible: Arc<[RoomId]>,
+    /// One of `visible` can be marked read:
+    /// [`MarkAllReadApi`](crate::mark_all_read::MarkAllReadApi) marks them all.
+    pub unread: bool,
     /// What to say in place of the rows: while the list loads, or when `shown` holds no room.
     /// `None` while there are rows to show. A list failure reads before this.
     pub empty: Option<MessageId>,
@@ -116,6 +119,7 @@ impl Default for NavVm {
             title: Arc::from(""),
             filter: RoomFilter::All,
             visible: Arc::from([]),
+            unread: false,
             empty: Some(MessageId::LoadingRooms),
         }
     }

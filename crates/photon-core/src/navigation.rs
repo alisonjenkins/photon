@@ -18,6 +18,7 @@ use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{every_chat, filtered_rooms, rail_entries, rail_moved, rail_title, rail_unread};
+use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
 use crate::room_switcher::switcher_label;
@@ -44,10 +45,9 @@ pub fn nav_of(
             entry,
         })
         .collect();
-    let visible: Arc<[RoomId]> = filtered_rooms(rows, shown, filter, kept)
-        .into_iter()
-        .map(|row| row.id.clone())
-        .collect();
+    let listed = filtered_rooms(rows, shown, filter, kept);
+    let unread = listed.iter().any(|row| can_be_marked(row));
+    let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {
         title: rail_title(rows, shown).into(),
         empty: empty_text(rows, shown, filter, loaded, visible.is_empty()),
@@ -56,6 +56,7 @@ pub fn nav_of(
         rail,
         rail_hidden: false,
         visible,
+        unread,
     }
 }
 
@@ -66,10 +67,9 @@ pub fn nav_without_rail(
     kept: Option<&RoomId>,
     loaded: bool,
 ) -> NavVm {
-    let visible: Arc<[RoomId]> = every_chat(rows, filter, kept)
-        .into_iter()
-        .map(|row| row.id.clone())
-        .collect();
+    let listed = every_chat(rows, filter, kept);
+    let unread = listed.iter().any(|row| can_be_marked(row));
+    let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     let empty = match filter {
         _ if !loaded => Some(MessageId::LoadingRooms),
         _ if !visible.is_empty() => None,
@@ -81,6 +81,7 @@ pub fn nav_without_rail(
         title: Arc::from("Rooms"),
         filter,
         visible,
+        unread,
         empty,
         ..NavVm::default()
     }
