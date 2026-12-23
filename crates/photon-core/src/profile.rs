@@ -288,10 +288,10 @@ mod tests {
 
     /// The field `edit` writes, for the edits that write one.
     fn field_for(edit: ProfileEdit) -> Result<(&'static str, Option<Value>), ProfileSaveFailure> {
-        save_for(edit).map(|save| match save {
-            Save::Field(key, value) => (key, value),
-            Save::Picture(_) => panic!("a picture is not a field"),
-        })
+        match save_for(edit)? {
+            Save::Field(key, value) => Ok((key, value)),
+            Save::Picture(_) => Err(ProfileSaveFailure::NotAPicture),
+        }
     }
 
     fn profile(value: Value) -> Profile {
