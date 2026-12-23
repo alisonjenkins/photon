@@ -5,8 +5,10 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
+//! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -48,6 +50,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,
@@ -372,7 +375,13 @@ fn client() -> FakeClient {
     let client = extra.iter().fold(FakeClient::new(), |client, name| {
         client.with_room(room(&many_room_id(name), name, 0), vec![])
     });
+    let pinned: &[&str] = if std::env::var_os("PREVIEW_PINS").is_some() {
+        &["$preview2", "$preview4"]
+    } else {
+        &[]
+    };
     client
+        .with_pinned("!general:example.org", pinned)
         .with_account(USER, PASSWORD)
         .with_devices(devices())
         .with_directory(directory())
@@ -525,6 +534,14 @@ fn main() -> iced::Result {
     let client = client();
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
+    }
+    if std::env::var_os("PREVIEW_IDENTITY").is_some() {
+        let ada = photon_client::ChangedIdentity {
+            user_id: "@ada:example.org".to_owned(),
+            name: "Ada".to_owned(),
+            was_verified: true,
+        };
+        client.set_changed_identities("!general:example.org", vec![ada]);
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")

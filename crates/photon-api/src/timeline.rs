@@ -517,6 +517,13 @@ pub enum Attachment {
         width: Option<u32>,
         height: Option<u32>,
     },
+    /// A sticker: a small picture that is the whole message, so a row with one has no body to
+    /// draw.
+    Sticker {
+        /// What it shows, in words.
+        name: Arc<str>,
+        key: Arc<str>,
+    },
     /// A file to name. Video and audio show as files until they can play.
     File {
         name: Arc<str>,

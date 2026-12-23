@@ -11,8 +11,9 @@
 
 use photon_client::CallAccount;
 use photon_client::{
-    CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention, MessageStyle, NewRoom, RecoveryKey,
-    RoomMember, RoomSummary, SyncStatus, TimelineItem, VerificationState,
+    ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
+    MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
+    VerificationState,
 };
 use photon_platform::{BoxError, MaybeSend, MaybeSync};
 
@@ -88,6 +89,14 @@ pub struct OpenedAt {
     /// The root of the thread the event replies in. The timeline is then around the root, as a
     /// room's timeline leaves thread replies out.
     pub thread_root: Option<String>,
+}
+
+/// The people in the open room whose identity changed; empty when nobody's did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentitiesUpdate {
+    /// The room they are in, so an update that outlives a room switch is dropped.
+    pub room_id: String,
+    pub people: Vec<ChangedIdentity>,
 }
 
 /// Who else is typing in the open room, by display name; empty when nobody is.

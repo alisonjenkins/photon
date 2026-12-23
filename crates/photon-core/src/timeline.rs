@@ -269,7 +269,9 @@ impl TimelineShared {
     pub fn media_for(&self, key: &str) -> Option<Media> {
         self.lock().items.iter().find_map(|item| match &item.body {
             ItemBody::Event(event) => match &event.content {
-                ItemContent::Image { media, .. } | ItemContent::File { media, .. }
+                ItemContent::Image { media, .. }
+                | ItemContent::Sticker { media, .. }
+                | ItemContent::File { media, .. }
                     if media.key() == key =>
                 {
                     Some(media.clone())

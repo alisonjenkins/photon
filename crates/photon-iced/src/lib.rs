@@ -3,6 +3,7 @@
 //! area; an action it does not offer yet is declined in `IcedFrontend::way_in`.
 
 pub mod alerts;
+pub mod asked;
 pub mod attach;
 pub mod backdrop;
 pub mod banner;
@@ -27,6 +28,7 @@ pub mod forward;
 pub mod frontend;
 pub mod gpu;
 pub mod icons;
+pub mod identity;
 pub mod image_viewer;
 pub mod inert;
 pub mod invite;
@@ -45,12 +47,14 @@ pub mod moderation;
 pub mod near_rows;
 pub mod panels;
 pub mod people;
+pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
 pub mod profile;
 pub mod push_to_talk;
 pub mod rail;
 pub mod ringing;
+pub mod room_filter;
 pub mod room_info;
 pub mod room_list;
 pub mod room_menu;

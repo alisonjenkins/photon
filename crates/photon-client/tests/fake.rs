@@ -25,6 +25,7 @@ fn room() -> RoomSummary {
         room_id: ROOM.into(),
         display_name: "Team".into(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Joined,
         kind: RoomKind::Room,
