@@ -102,6 +102,7 @@ use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
+use crate::saved::SavedMsg;
 use crate::search::SearchMsg;
 use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
@@ -162,6 +163,7 @@ mod ringing;
 mod room_filter;
 mod room_info;
 mod room_menu;
+mod saved;
 mod search;
 mod send_files;
 mod sessions;
@@ -323,6 +325,8 @@ pub enum Message {
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Write the diagnostics file now.
     SaveDiagnostics,
+    /// Something about the messages saved for later.
+    Saved(SavedMsg),
     /// Something in the message search.
     Search(SearchMsg),
     /// Something about files to send.
@@ -746,6 +750,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomMenu(message) => self.room_menu(message),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
+            Message::Saved(message) => self.saved(message),
             Message::Search(message) => self.search(message),
             Message::SendFiles(message) => self.send_files(message),
             Message::Sessions(message) => self.sessions(message),
@@ -1243,6 +1248,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.jump_date(JumpDateMsg::Close);
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
+        } else if self.gui.timeline_area().saved.is_open() {
+            return self.saved(SavedMsg::Close);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
@@ -1690,6 +1697,7 @@ impl<C: PhotonCore> Shell<C> {
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
             self.read_ignored(),
+            self.read_saved(),
         ])
     }
 

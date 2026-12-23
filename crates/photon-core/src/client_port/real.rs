@@ -37,6 +37,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod saved;
 mod search;
 mod session;
 mod threads;

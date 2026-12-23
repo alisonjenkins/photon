@@ -22,6 +22,8 @@ use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::people::PeoplePicker;
 use crate::people::Sends;
+use crate::saved::SAVED_MESSAGES;
+use crate::saved::SavedMsg;
 use crate::shell::Message;
 
 /// The first field of each dialog, which takes focus when it opens.
@@ -201,6 +203,7 @@ impl DialogsArea {
             .push(opener("Public rooms", Message::Explore(ExploreMsg::Open)))
             .push(opener("Join room", Message::Join(JoinMsg::Open)))
             .push(opener("Start chat", dialog(DialogMsg::OpenStartDm)))
+            .push(line(Icon::Star, SAVED_MESSAGES, Message::Saved(SavedMsg::Open)))
             .spacing(2)
             .boxed()
     }

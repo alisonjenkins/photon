@@ -212,7 +212,7 @@ async fn read(
 }
 
 /// Who wrote `event_id` and what it says now, after its edits.
-async fn words(signed_in: &SignedIn, room: &Room, event_id: &EventId) -> Option<PinnedWords> {
+pub(crate) async fn words(signed_in: &SignedIn, room: &Room, event_id: &EventId) -> Option<PinnedWords> {
     let edits = Some(vec![RelationType::Replacement]);
     let loaded = room.load_or_fetch_event_with_relations(event_id, edits, None);
     let (event, edits) = match loaded.await {

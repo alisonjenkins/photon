@@ -60,6 +60,7 @@ pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
+mod saved;
 mod search;
 mod send_queue;
 mod session;
@@ -152,6 +153,9 @@ pub use rooms::{
     map_sync_state,
 };
 #[cfg(not(target_arch = "wasm32"))]
+pub use saved::{
+    MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
+};
 pub use search::{
     ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
     search_messages,

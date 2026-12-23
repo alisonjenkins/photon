@@ -26,6 +26,7 @@ mod encryption;
 mod messages;
 mod receipts;
 mod rooms;
+mod saved;
 mod search;
 mod session;
 mod threads;

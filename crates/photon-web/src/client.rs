@@ -30,6 +30,7 @@ mod encryption;
 mod messages;
 mod receipts;
 mod rooms;
+mod saved;
 mod session;
 mod threads;
 mod typing;

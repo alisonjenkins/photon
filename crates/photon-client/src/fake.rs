@@ -93,7 +93,9 @@ pub enum Operation {
     Members,
     RoomDetails,
     Pins,
+    Saved,
     SetPinned,
+    SetSaved,
     EditRoom,
     AccountDevices,
     RenameDevice,
@@ -234,6 +236,7 @@ struct State {
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
     /// The ids of each room's pinned messages, oldest pin first.
+    saved: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
@@ -354,6 +357,7 @@ impl FakeClient {
                 notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
+                saved: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
                 room_notify: HashMap::new(),
@@ -853,29 +857,10 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        let known = [&state.history, &state.timelines]
-            .into_iter()
-            .filter_map(|items| items.get(room_id))
-            .flatten();
-        let events: Vec<&EventItem> = known
-            .filter_map(|item| match &item.body {
-                ItemBody::Event(event) => Some(event.as_ref()),
-                _ => None,
-            })
-            .collect();
         let pinned = state.pinned.get(room_id).into_iter().flatten().rev();
         let messages = pinned.map(|event_id| PinnedMessage {
             event_id: event_id.clone(),
-            said: events
-                .iter()
-                .find(|event| remote_id(event) == Some(event_id))
-                .and_then(|event| match &event.content {
-                    ItemContent::Text { body } => Some(PinnedWords {
-                        sender: event.sender.clone(),
-                        text: body.clone(),
-                    }),
-                    _ => None,
-                }),
+            said: said_in(&state, room_id, event_id),
         });
         Ok(Pins {
             messages: messages.collect(),
@@ -904,6 +889,58 @@ impl FakeClient {
         }
         drop(state);
         Ok(())
+    }
+
+    /// The messages saved for later, the newest first.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::Saved`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn saved_messages(&self) -> Result<Vec<crate::SavedMessage>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Saved)?;
+        Self::signed_in(&state, Operation::Saved)?;
+        let newest_first = state.saved.iter().rev();
+        Ok(newest_first
+            .map(|id| crate::SavedMessage {
+                id: id.clone(),
+                room_name: state
+                    .rooms
+                    .iter()
+                    .find(|room| room.room_id == id.room_id)
+                    .map(|room| room.display_name.clone()),
+                said: said_in(&state, &id.room_id, &id.event_id),
+            })
+            .collect())
+    }
+
+    /// Which messages are saved for later, the newest first.
+    ///
+    /// # Errors
+    /// As for [`Self::saved_messages`].
+    pub async fn saved_refs(&self) -> Result<Vec<crate::SavedRef>, FakeError> {
+        let messages = self.saved_messages().await?;
+        Ok(messages.into_iter().map(|message| message.id).collect())
+    }
+
+    /// Save a message for later, or take it off the list; returns what is then saved.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::SetSaved`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_saved(
+        &self,
+        id: &crate::SavedRef,
+        saved: bool,
+    ) -> Result<Vec<crate::SavedRef>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetSaved)?;
+        Self::signed_in(&state, Operation::SetSaved)?;
+        state.saved.retain(|kept| kept != id);
+        if saved {
+            state.saved.push(id.clone());
+        }
+        Ok(state.saved.iter().rev().cloned().collect())
     }
 
     /// The account's notification rules on the server.
@@ -2629,6 +2666,26 @@ fn toggle_own_reaction(reactions: &mut Vec<Reaction>, key: &str) {
         reaction.mine = true;
     }
     reactions.retain(|reaction| reaction.count > 0);
+}
+
+/// What `event_id` of `room_id` says, when it is a text in the room's timeline or history.
+fn said_in(state: &State, room_id: &str, event_id: &str) -> Option<PinnedWords> {
+    [&state.history, &state.timelines]
+        .into_iter()
+        .filter_map(|items| items.get(room_id))
+        .flatten()
+        .filter_map(|item| match &item.body {
+            ItemBody::Event(event) => Some(event.as_ref()),
+            _ => None,
+        })
+        .find(|event| remote_id(event).is_some_and(|id| id == event_id))
+        .and_then(|event| match &event.content {
+            ItemContent::Text { body } => Some(PinnedWords {
+                sender: event.sender.clone(),
+                text: body.clone(),
+            }),
+            _ => None,
+        })
 }
 
 fn remote_id(event: &EventItem) -> Option<&str> {

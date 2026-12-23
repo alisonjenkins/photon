@@ -63,6 +63,7 @@ use crate::near_rows::key;
 use crate::pins::PinsArea;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
+use crate::saved::SavedArea;
 use crate::search::SearchMsg;
 use crate::shell::Message;
 use crate::trust;
@@ -262,6 +263,8 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The messages saved for later.
+    pub saved: SavedArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -747,6 +750,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            saved: &self.saved,
             say,
             compact: self.compact,
         };
@@ -1455,6 +1459,7 @@ pub fn link_label(href: &str) -> String {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    saved: &'a SavedArea,
     say: Words,
     compact: bool,
 }
@@ -1907,6 +1912,8 @@ impl<'a> RowLines<'a> {
         if let Some((label, press)) = self.look.pins.offer(event) {
             menu = menu.push(menu_line(label, press));
         }
+        let (label, press) = self.look.saved.offer(event);
+        menu = menu.push(menu_line(label, press));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
@@ -2430,6 +2437,7 @@ pub(crate) mod tests {
                 compact: false,
                 pictures,
                 pins: &area.pins,
+                saved: &area.saved,
                 say,
             };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
@@ -2507,7 +2515,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact };
+            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, say, compact: area.compact };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

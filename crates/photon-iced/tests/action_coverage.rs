@@ -40,6 +40,7 @@ use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu::RoomMenuMsg;
+use photon_iced::saved::SavedMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::sessions::SessionsMsg;
@@ -265,6 +266,7 @@ impl GuiHarness for Iced {
         match action {
             UserAction::OpenRoom
             | UserAction::BrowseRooms
+            | UserAction::ListSaved
             | UserAction::ExploreSpace
             | UserAction::FindPeople
             | UserAction::ManageSessions
@@ -327,7 +329,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
-            UserAction::ViewSource => {
+            UserAction::SaveMessage | UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
                 drop(self.port.client().clone().with_history(ROOM, vec![said]));
                 self.signed_in_shell()?;
@@ -516,6 +518,11 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::SaveMessage => {
+                let event = photon_api::EventId::new("$said");
+                self.send(Message::Saved(SavedMsg::Set { event, saved: true }))?;
+            }
+            UserAction::ListSaved => self.click("Saved messages")?,
             UserAction::ViewSource => {
                 let open = SourceMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Source(open))?;
@@ -666,6 +673,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ReactInCall",
         "PinMessage",
         "ToggleRoomInfo",
+        "SaveMessage",
+        "ListSaved",
         "ViewSource",
         "EditRoom",
         "SetRoomNotify",
