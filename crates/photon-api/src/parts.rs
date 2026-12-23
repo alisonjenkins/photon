@@ -13,8 +13,9 @@ use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
+use crate::room_menu::RoomTag;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
-use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow};
+use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
 #[derive(Debug, Clone, Copy)]
@@ -38,6 +39,9 @@ pub trait RowParts {
     fn avatar(&mut self, key: &str);
     /// The sender's name, and who they are so their card can be opened from it.
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str);
+    /// Why the message may not be from its sender, or was not private; after the header. Not
+    /// called when nothing is known to be wrong.
+    fn trust(&mut self, issue: TrustIssue);
     /// The message this one answers, and which it is, to go to on a press.
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>);
     /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
@@ -89,6 +93,7 @@ impl TimelineRow {
             mentions,
             links,
             formatted,
+            trust,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -98,6 +103,9 @@ impl TimelineRow {
             parts.avatar(avatar);
         }
         parts.header(sender, sender_id, time);
+        if let Some(issue) = trust {
+            parts.trust(*issue);
+        }
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
         }
@@ -142,6 +150,8 @@ pub trait RoomRowParts {
     fn call(&mut self, people: &[CallPerson]);
     /// A call rang here and was not taken. Not called when none was missed.
     fn missed_call(&mut self);
+    /// The room is a favourite or low priority. Not called when it is neither.
+    fn tag(&mut self, tag: RoomTag);
     /// What the user may do to the room.
     fn capabilities(&mut self, moderate: Option<&CanModerate>, edit_room: Option<&CanEditRoom>);
 }
@@ -157,6 +167,7 @@ impl RoomRow {
             kind,
             unread,
             mentions,
+            tag,
             avatar,
             call,
             missed_call,
@@ -177,6 +188,9 @@ impl RoomRow {
         }
         if *missed_call {
             parts.missed_call();
+        }
+        if *tag != RoomTag::None {
+            parts.tag(*tag);
         }
         parts.capabilities(moderate.as_ref(), edit_room.as_ref());
     }
@@ -283,6 +297,9 @@ mod tests {
         fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
             self.0.push(format!("header {sender} {sender_id} {time}"));
         }
+        fn trust(&mut self, issue: TrustIssue) {
+            self.0.push(format!("trust {}", issue.label()));
+        }
         fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
             self.0.push(format!("quote {quote} {quoted:?}"));
         }
@@ -367,6 +384,7 @@ mod tests {
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
+            trust: None,
         }
     }
 
@@ -426,6 +444,7 @@ mod tests {
                 end: 9,
                 href: Arc::from("https://a.b"),
             }]),
+            trust: Some(TrustIssue::UnsignedDevice),
             ..plain()
         };
         assert_eq!(
@@ -435,6 +454,7 @@ mod tests {
                 "day Tuesday",
                 "avatar mxc://example.org/alice",
                 "header Alice @alice:example.org 09:30",
+                "trust Unverified device",
                 "quote Bob: lunch? Some(EventId($asked))",
                 "body hello [0..5] <6..9> true",
                 "attachment a.txt",
@@ -470,6 +490,9 @@ mod tests {
         }
         fn missed_call(&mut self) {
             self.0.push("missed_call".to_owned());
+        }
+        fn tag(&mut self, tag: RoomTag) {
+            self.0.push(format!("tag {tag:?}"));
         }
         fn capabilities(
             &mut self,
@@ -515,6 +538,7 @@ mod tests {
                 avatar: None,
             }]),
             missed_call: true,
+            tag: RoomTag::Favourite,
             moderate: Some(CanModerate::granted()),
             edit_room: Some(CanEditRoom::granted()),
             ..RoomRow::new(RoomId::new("!a:example.org"), "General")
@@ -528,6 +552,7 @@ mod tests {
                 "unread Count(3) 1",
                 "call 1",
                 "missed_call",
+                "tag Favourite",
                 "capabilities moderate=true edit_room=true",
             ]
         );

@@ -11,6 +11,7 @@ use photon_core::strings;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::ids::RoomId;
 use photon_api::parts::RoomRowParts;
+use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 
 use super::{RoomSelection, badge_count, room_list_shown};
@@ -236,6 +237,7 @@ impl RoomRowParts for RowPieces {
 
     // The flat screens are not built here any more (spec 021); iced shows it.
     fn missed_call(&mut self) {}
+    fn tag(&mut self, _tag: RoomTag) {}
 
     // Bevy opens the room panel from the row's own room, not from what the row says the user
     // may do, so there is nothing to draw.

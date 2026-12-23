@@ -1,21 +1,90 @@
-//! The time where someone is, from the zone on their profile (spec 018).
+//! The time where this machine is, and where someone else is, from the zone on their profile
+//! (spec 018).
 //!
 //! The zone database is the system's on Unix and bundled into the build in the browser and
 //! on Windows, so a zone such as `Europe/London` follows its summer time everywhere.
 
 use std::time::Duration;
 
+use jiff::Timestamp;
+use jiff::ZonedDateTime;
+use jiff::tz::TimeZone;
+
 /// A minute, in milliseconds.
 const MINUTE_MS: u64 = 60_000;
 
-/// The time in `zone` at `unix_ms`, as `14:32`. `None` when `zone` is not a zone the
+/// The zone this machine is set to, or UTC when it cannot be found. Cheap: the zone is kept
+/// between calls, and read again after some minutes in case the machine moved.
+#[must_use]
+pub fn system_zone() -> TimeZone {
+    TimeZone::system()
+}
+
+/// How times are told: the zone they are in, and a 12 or 24 hour clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clock {
+    zone: TimeZone,
+    twelve_hour: bool,
+}
+
+impl Default for Clock {
+    /// UTC on a 24 hour clock, the same on every machine.
+    fn default() -> Self {
+        Self::new(TimeZone::UTC, false)
+    }
+}
+
+impl Clock {
+    #[must_use]
+    pub const fn new(zone: TimeZone, twelve_hour: bool) -> Self {
+        Self { zone, twelve_hour }
+    }
+
+    #[must_use]
+    pub const fn zone(&self) -> &TimeZone {
+        &self.zone
+    }
+
+    /// The same clock in another zone.
+    #[must_use]
+    pub const fn in_zone(&self, zone: TimeZone) -> Self {
+        Self::new(zone, self.twelve_hour)
+    }
+
+    /// `14:32`, or `2:32 pm`, for a timestamp in milliseconds since the Unix epoch.
+    #[must_use]
+    pub fn time(&self, unix_ms: u64) -> String {
+        let format = if self.twelve_hour {
+            "%-I:%M %P"
+        } else {
+            "%H:%M"
+        };
+        self.at(unix_ms).strftime(format).to_string()
+    }
+
+    /// The day, such as "Tuesday 14 November 2023", for a timestamp in milliseconds since the
+    /// Unix epoch.
+    #[must_use]
+    pub fn day(&self, unix_ms: u64) -> String {
+        self.at(unix_ms).strftime("%A %-d %B %Y").to_string()
+    }
+
+    /// A sender can claim any time; one past the last the calendar holds is shown as the last.
+    fn at(&self, unix_ms: u64) -> ZonedDateTime {
+        i64::try_from(unix_ms)
+            .ok()
+            .and_then(|millis| Timestamp::from_millisecond(millis).ok())
+            .unwrap_or(Timestamp::MAX)
+            .to_zoned_datetime(self.zone.clone())
+    }
+}
+
+/// The time in `zone` at `unix_ms`, as `clock` writes it. `None` when `zone` is not a zone the
 /// database knows.
 #[must_use]
-pub fn local_time(zone: &str, unix_ms: u64) -> Option<String> {
-    let zone = jiff::tz::TimeZone::get(zone).ok()?;
-    let millis = i64::try_from(unix_ms).ok()?;
-    let at = jiff::Timestamp::from_millisecond(millis).ok()?;
-    Some(at.to_zoned_datetime(zone).strftime("%H:%M").to_string())
+pub fn local_time(zone: &str, unix_ms: u64, clock: &Clock) -> Option<String> {
+    let zone = TimeZone::get(zone).ok()?;
+    Some(clock.in_zone(zone).time(unix_ms))
 }
 
 /// How long from `unix_ms` until the next minute starts, so a clock shown to the minute
@@ -38,20 +107,20 @@ mod tests {
     #[test]
     fn a_known_zone_gives_its_time_with_summer_time() {
         assert_eq!(
-            local_time("Europe/London", SUMMER).as_deref(),
+            local_time("Europe/London", SUMMER, &Clock::default()).as_deref(),
             Some("13:34")
         );
         assert_eq!(
-            local_time("Europe/London", WINTER).as_deref(),
+            local_time("Europe/London", WINTER, &Clock::default()).as_deref(),
             Some("09:05")
         );
-        assert_eq!(local_time("Asia/Kolkata", WINTER).as_deref(), Some("14:35"));
+        assert_eq!(local_time("Asia/Kolkata", WINTER, &Clock::default()).as_deref(), Some("14:35"));
     }
 
     #[test]
     fn an_unknown_zone_gives_no_time() {
-        assert_eq!(local_time("Mars/Olympus_Mons", SUMMER), None);
-        assert_eq!(local_time("", SUMMER), None);
+        assert_eq!(local_time("Mars/Olympus_Mons", SUMMER, &Clock::default()), None);
+        assert_eq!(local_time("", SUMMER, &Clock::default()), None);
     }
 
     #[test]
@@ -59,5 +128,17 @@ mod tests {
         assert_eq!(until_next_minute(SUMMER), Duration::from_secs(4));
         assert_eq!(until_next_minute(WINTER), Duration::from_mins(1));
         assert_eq!(until_next_minute(WINTER + 1), Duration::from_millis(59_999));
+    }
+
+    #[test]
+    fn a_12_hour_clock_says_which_half_of_the_day() {
+        let clock = Clock::new(TimeZone::UTC, true);
+        assert_eq!(clock.time(SUMMER), "12:34 pm");
+        assert_eq!(clock.time(WINTER), "9:05 am");
+        assert_eq!(clock.time(0), "12:00 am");
+        assert_eq!(
+            local_time("Asia/Kolkata", WINTER, &clock).as_deref(),
+            Some("2:35 pm")
+        );
     }
 }

@@ -83,7 +83,7 @@ pub fn targets(rows: &[Row]) -> Vec<Target> {
     rows.iter()
         .enumerate()
         .flat_map(|(row, spec)| {
-            let control = spec.control.is_interactive().then_some(Target {
+            let control = takes_keys(&spec.control).then_some(Target {
                 row,
                 part: Part::Control,
             });
@@ -295,6 +295,12 @@ fn on_target(
         }
         _ => (screen, None),
     }
+}
+
+/// Whether this screen lets the user change `control`. Text is only shown here: it is typed in
+/// the flat window.
+pub(crate) const fn takes_keys(control: &Control) -> bool {
+    control.is_interactive() && !matches!(control, Control::Text { .. })
 }
 
 /// [`press`] for a key on a number.

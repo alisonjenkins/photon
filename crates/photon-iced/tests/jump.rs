@@ -105,6 +105,18 @@ fn the_pill_goes_back_to_the_newest_messages() {
 }
 
 #[test]
+fn scrolled_up_among_loaded_messages_the_pill_leads_down_again() {
+    let mut shell = opened(rooms("4"), "General");
+    send(&mut shell, Message::Timeline(TimelineMsg::Scrolled { away: true }));
+    assert!(shows(&shell, SHOW_LATEST), "no way back while scrolled up");
+
+    click(&mut shell, SHOW_LATEST);
+
+    assert!(shows(&shell, "that one"));
+    assert!(!shows(&shell, SHOW_LATEST), "the pill stays");
+}
+
+#[test]
 fn newer_messages_load_until_the_newest() {
     let mut shell = opened(rooms("16"), "General");
     click(&mut shell, QUOTE);

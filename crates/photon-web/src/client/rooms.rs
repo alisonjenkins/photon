@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::MemberPowers;
@@ -69,6 +70,16 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Changing their place in the room", move |port| {
             port.moderate(room_id, user_id, moderation)
+        })
+    }
+
+    fn set_room_notify(
+        &self,
+        room_id: String,
+        choice: Option<NotifyMode>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing the room's notifications", move |port| {
+            port.set_room_notify(room_id, choice)
         })
     }
 
@@ -185,6 +196,26 @@ impl RoomsPort for WebClientPort {
     fn decline_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Declining the invite", move |port| {
             port.decline_invite(room_id)
+        })
+    }
+
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room read", move |port| port.mark_room_read(room_id))
+    }
+
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room unread", move |port| {
+            port.mark_room_unread(room_id)
+        })
+    }
+
+    fn set_room_tag(
+        &self,
+        room_id: String,
+        tag: photon_client::RoomTag,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the room in the list", move |port| {
+            port.set_room_tag(room_id, tag)
         })
     }
 

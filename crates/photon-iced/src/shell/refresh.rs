@@ -53,6 +53,7 @@ pub(super) struct Shown {
     profile: Seen,
     ringing: Seen,
     room_info: Seen,
+    room_menu: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
     /// The room list's and the rooms view-model's versions.
@@ -121,6 +122,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_profile();
         self.show_ringing();
         self.show_room_info();
+        self.show_room_menu();
         self.show_rooms();
         self.show_search();
         self.show_session();
@@ -335,6 +337,15 @@ impl<C: PhotonCore> Shell<C> {
 
     /// The room list, and the person a direct chat open on screen is with, whom the
     /// encryption panel verifies.
+    fn show_room_menu(&mut self) {
+        let menu = self.core.room_menu();
+        let version = menu.version();
+        if self.shown.room_menu.moved(version) {
+            self.gui.room_list.show_menu(menu.snapshot().as_ref().clone());
+            tracing::debug!(version, "showed the room menu");
+        }
+    }
+
     fn show_rooms(&mut self) {
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         if !self.shown.rooms.moved((list.version(), rooms.version())) {

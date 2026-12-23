@@ -45,6 +45,7 @@ const MISSING: &str = "mxc://example.org/missing";
 fn room(id: &str, name: &str) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

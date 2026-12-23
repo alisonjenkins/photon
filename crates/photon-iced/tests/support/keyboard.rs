@@ -31,6 +31,8 @@ pub enum Key {
     Up,
     Down,
     Escape,
+    Menu,
+    ShiftF10,
 }
 
 impl Key {
@@ -44,6 +46,8 @@ impl Key {
             Self::Up => (Named::ArrowUp, keyboard::Modifiers::empty()),
             Self::Down => (Named::ArrowDown, keyboard::Modifiers::empty()),
             Self::Escape => (Named::Escape, keyboard::Modifiers::empty()),
+            Self::Menu => (Named::ContextMenu, keyboard::Modifiers::empty()),
+            Self::ShiftF10 => (Named::F10, keyboard::Modifiers::SHIFT),
         }
     }
 }

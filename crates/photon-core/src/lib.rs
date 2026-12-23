@@ -52,6 +52,7 @@ pub mod recent_emoji;
 pub mod replies;
 mod room_info;
 pub mod room_label;
+mod room_menu;
 pub mod room_panel;
 mod room_search;
 pub mod room_step;
@@ -104,6 +105,7 @@ use vault::VaultShared;
 fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
+    settings.register::<settings::sections::time::TimePrefs>();
     settings.show(telemetry_page::page(None));
 }
 
@@ -140,6 +142,7 @@ pub struct Core<P> {
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
+    room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -230,6 +233,7 @@ impl<P> Core<P> {
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
+            room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
@@ -274,7 +278,21 @@ impl<P> Core<P> {
         self.voice_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
-        Self { settings, ..self }
+        let core = Self { settings, ..self };
+        core.show_time_as_chosen();
+        core
+    }
+
+    /// Tell times as the date and time page says from now on, in what is shown already too.
+    pub(crate) fn show_time_as_chosen(&self) {
+        let prefs = self
+            .settings
+            .value::<settings::sections::time::TimePrefs>()
+            .unwrap_or_default();
+        self.timeline.use_time(&prefs);
+        self.thread.use_time(&prefs);
+        self.search.use_time(&prefs);
+        self.profiles.use_time(&prefs);
     }
 
     /// The core with the passphrase gate of the browser's secret store in front of session

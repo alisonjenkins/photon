@@ -19,6 +19,7 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 mod search;
 
+use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
@@ -81,6 +82,7 @@ pub enum Operation {
     Members,
     RoomDetails,
     EditRoom,
+    SetRoomNotify,
     InviteUser,
     MemberPowers,
     Banned,
@@ -92,6 +94,8 @@ pub enum Operation {
     Presence,
     RoomName,
     LeaveRoom,
+    TagRoom,
+    MarkUnread,
     FindPeople,
     Ignored,
     SetIgnored,
@@ -209,6 +213,8 @@ struct State {
     no_invites: Vec<String>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// What was chosen for a room's notifications; every room's default is all messages.
+    room_notify: HashMap<String, NotifyMode>,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
     /// Each space's rooms, by the space's id.
@@ -315,6 +321,7 @@ impl FakeClient {
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 topics: HashMap::new(),
+                room_notify: HashMap::new(),
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
@@ -725,6 +732,10 @@ impl FakeClient {
             encrypted: Some(room.encrypted),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
+            notify: RoomNotify {
+                chosen: state.room_notify.get(room_id).copied(),
+                usual: NotifyMode::All,
+            },
             may_invite: !state.no_invites.iter().any(|id| id == room_id),
             may: RoomEditPowers {
                 name: room.powers.edit_room,
@@ -732,6 +743,31 @@ impl FakeClient {
                 picture: room.powers.edit_room,
             },
         })
+    }
+
+    /// Make `room_id` notify as `choice`, or as the default for `None`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_room_notify(
+        &self,
+        room_id: &str,
+        choice: Option<NotifyMode>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetRoomNotify)?;
+        Self::signed_in(&state, Operation::SetRoomNotify)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        match choice {
+            Some(mode) => state.room_notify.insert(room_id.to_owned(), mode),
+            None => state.room_notify.remove(room_id),
+        };
+        Ok(())
     }
 
     /// Take the power to invite people to `room_id` from the account.
@@ -1265,8 +1301,48 @@ impl FakeClient {
                 room_id: room_id.to_owned(),
             })?;
         room.unread = UnreadCounts::default();
+        room.marks.unread = false;
         let sent = state.receipts.entry(room_id.to_owned()).or_default();
         *sent = sent.saturating_add(1);
+        Ok(())
+    }
+
+    /// Mark `room_id` unread, whatever has been read in it.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mark_unread(&self, room_id: &str) -> Result<(), FakeError> {
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)
+    }
+
+    /// Give `room_id` the tag `tag`, in place of the one it has.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_room_tag(&self, room_id: &str, tag: crate::RoomTag) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.tag = tag)
+    }
+
+    fn mark(
+        &self,
+        operation: Operation,
+        room_id: &str,
+        change: impl FnOnce(&mut crate::RoomMarks),
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, operation)?;
+        Self::signed_in(&state, operation)?;
+        let room = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.room_id == room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        change(&mut room.marks);
+        drop(state);
         Ok(())
     }
 
@@ -1591,6 +1667,7 @@ impl FakeClient {
         let name = room.name.trim();
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             display_name: if name.is_empty() {
@@ -1697,6 +1774,7 @@ impl FakeClient {
         found.joined = true;
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             room_id: found.room_id.clone(),
@@ -1783,6 +1861,7 @@ impl FakeClient {
         let room_id = format!("!dm-{}:fake.invalid", state.next_local);
         state.rooms.push(RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             room_id: room_id.clone(),
