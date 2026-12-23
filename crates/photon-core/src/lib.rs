@@ -28,6 +28,7 @@ mod forward;
 mod join;
 mod keep_awake;
 pub mod keymap;
+mod keys;
 mod leave;
 pub mod links;
 pub mod local_time;
@@ -173,6 +174,7 @@ pub struct Core<P> {
     forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
+    keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
     moderation: Arc<moderation::ModerationShared>,
@@ -273,6 +275,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
+            keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
             own_sounds,
             moderation: Arc::new(moderation::ModerationShared::new()),
