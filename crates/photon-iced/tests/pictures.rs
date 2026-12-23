@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use photon_client::fake::FakeClient;
 use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
+use iced::futures::StreamExt as _;
+use iced_test::runtime::task;
 use iced::keyboard::{Event, Key, Location, Modifiers, key::Named};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_core::{FakeCore, FakePort};
@@ -17,6 +19,7 @@ use photon_iced::cards::CardsMsg;
 use photon_iced::image_viewer::{
     CLOSE, FIT, NEXT, PREVIOUS, Step, ViewerMsg, ZOOM_IN, ZOOM_OUT, viewer_key,
 };
+use photon_iced::media::FilesMsg;
 use photon_iced::media::Shown;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::timeline::{DELETE_TITLE, TimelineMsg};
@@ -399,7 +402,7 @@ fn a_file_on_its_way_down_says_how_much_of_it_is_here() {
         name: Arc::from("notes.txt"),
         open: false,
     }));
-    let mut work = iced_runtime::task::into_stream(save).expect("the download");
+    let mut work = task::into_stream(save).expect("the download");
     let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
     let stopped = runtime.block_on(async {
         let wait = std::time::Duration::from_millis(50);
