@@ -550,6 +550,12 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
                 Binding::Custom(Message::Composer(ComposerMsg::Paste)),
             ]))
         }
+        // Alt with an arrow moves between rooms, except on a Mac, where Option moves by words.
+        Key::Named(Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight)
+            if press.modifiers.alt() && !press.modifiers.jump() =>
+        {
+            None
+        }
         // Tab inserts nothing there, so it reaches the shell, which moves the focus.
         _ => Binding::from_key_press(press),
     }
@@ -1103,6 +1109,21 @@ mod tests {
             ui.into_messages().collect::<Vec<_>>(),
             [Message::Composer(ComposerMsg::CancelEdit)]
         );
+    }
+
+    #[test]
+    fn alt_with_an_arrow_is_left_to_the_room_shortcuts() {
+        for arrow in [Named::ArrowUp, Named::ArrowDown, Named::ArrowLeft, Named::ArrowRight] {
+            let pressed = |modifiers| {
+                composer_keys(press(Key::Named(arrow), modifiers), KeyState::default())
+            };
+            assert_eq!(
+                pressed(Modifiers::ALT).is_none(),
+                cfg!(not(target_os = "macos")),
+                "{arrow:?}"
+            );
+            assert!(pressed(Modifiers::empty()).is_some(), "{arrow:?}");
+        }
     }
 
     #[test]

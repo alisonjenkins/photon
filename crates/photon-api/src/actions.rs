@@ -61,6 +61,10 @@ user_actions! {
     NextUnreadRoom,
     /// Step to the previous room with unread messages.
     PreviousUnreadRoom,
+    /// Go back to the room that was open before.
+    RoomBack,
+    /// Go forward again, to the room that going back left.
+    RoomForward,
     /// Open the quick room switcher.
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.

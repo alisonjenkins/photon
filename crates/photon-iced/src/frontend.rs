@@ -730,6 +730,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
         UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
         UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+        UserAction::RoomBack => WayIn::Shortcut(KeyAction::RoomBack),
+        UserAction::RoomForward => WayIn::Shortcut(KeyAction::RoomForward),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
         // The filter beside the room list's heading.

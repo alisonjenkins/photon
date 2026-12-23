@@ -88,6 +88,7 @@ mod typing;
 mod unread;
 mod vault;
 pub mod verify_user;
+mod visits;
 pub mod voice;
 pub mod watch_calm;
 

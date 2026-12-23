@@ -145,6 +145,7 @@ const METHODS: &[(&str, &str, By)] = &[
         User(&[NextRoom, PreviousRoom, NextUnreadRoom, PreviousUnreadRoom]),
     ),
     ("NavigationApi", "switcher", User(&[OpenSwitcher])),
+    ("NavigationApi", "visit_room", User(&[RoomBack, RoomForward])),
     ("PeopleApi", "find_people", User(&[FindPeople])),
     ("PeopleApi", "forget_people", Gui(CLOSES)),
     ("PeopleApi", "people", Gui(SHOWN)),

@@ -11,6 +11,8 @@ use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frontend::CallView;
 use photon_api::keymap::{Action, KeymapApi};
 use photon_api::navigation::RoomStep;
+use photon_api::navigation::Visit;
+use photon_api::rooms::RoomsApi as _;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::panels::PanelMsg;
@@ -271,6 +273,40 @@ fn the_room_keys_step_between_rooms() {
         open(&mut shell),
         Some(RoomId::new(GENERAL)),
         "Previous moves back up"
+    );
+}
+
+#[test]
+fn back_and_forward_return_to_the_rooms_opened_before() {
+    let mut shell = signed_in();
+    for room in [GENERAL, RANDOM] {
+        send(&mut shell, Message::OpenRoom(RoomId::new(room)));
+        send(&mut shell, Message::CoreChanged);
+    }
+    let back = chord_of(&shell, Action::RoomBack);
+    send(&mut shell, back);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open(&mut shell), Some(RoomId::new(GENERAL)), "back");
+
+    let forward = chord_of(&shell, Action::RoomForward);
+    send(&mut shell, forward);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open(&mut shell), Some(RoomId::new(RANDOM)), "forward");
+
+    let window = iced::window::Id::unique();
+    send(&mut shell, Message::VisitButton(Visit::Back, window));
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open(&mut shell), Some(RoomId::new(GENERAL)), "the mouse");
+
+    send(&mut shell, Message::Switcher(SwitcherMsg::Open));
+    send(&mut shell, Message::VisitButton(Visit::Forward, window));
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(
+        shell.core().rooms().snapshot().open,
+        photon_api::rooms::RoomOpenState::Open {
+            room: RoomId::new(GENERAL)
+        },
+        "a card is open"
     );
 }
 

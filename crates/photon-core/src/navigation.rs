@@ -11,6 +11,7 @@ use photon_api::RoomId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::navigation::{
     NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomStep, SwitcherRow, SwitcherVm,
+    Visit,
 };
 use photon_api::people::{FoundPerson, PeopleVm};
 use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
@@ -226,6 +227,12 @@ impl<P> NavigationApi for Core<P> {
     fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let room = self.rooms.step_room(step);
         tracing::debug!(?step, found = room.is_some(), "room step");
+        room
+    }
+
+    fn visit_room(&self, visit: Visit) -> Option<RoomId> {
+        let room = self.rooms.visit_room(visit);
+        tracing::debug!(?visit, found = room.is_some(), "room visit");
         room
     }
 

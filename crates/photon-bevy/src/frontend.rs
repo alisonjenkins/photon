@@ -385,7 +385,9 @@ impl Frontend for BevyFrontend {
             | UserAction::EndSession
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
-            | UserAction::ExportRoomKeys => WayIn::declined::<VrOnly>(),
+            | UserAction::ExportRoomKeys
+            | UserAction::RoomBack
+            | UserAction::RoomForward => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
@@ -461,8 +463,11 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 1] =
-        [(Chord::SearchMessages, UserAction::SearchMessages)];
+    const DESKTOP_ONLY: [(Chord, UserAction); 3] = [
+        (Chord::RoomBack, UserAction::RoomBack),
+        (Chord::RoomForward, UserAction::RoomForward),
+        (Chord::SearchMessages, UserAction::SearchMessages),
+    ];
 
     #[test]
     fn every_keymap_chord_is_the_way_in_to_some_action() {

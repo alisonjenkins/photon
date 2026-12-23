@@ -127,6 +127,15 @@ pub enum RoomStep {
     NextUnread,
 }
 
+/// A move through the rooms opened since sign-in, as a browser moves through pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Visit {
+    /// To the room that was open before.
+    Back,
+    /// To the room [`Self::Back`] came from.
+    Forward,
+}
+
 /// One row of the room switcher.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwitcherRow {
@@ -177,6 +186,12 @@ pub trait NavigationApi: Sized {
     /// when there is none that way. With no room open (or one not shown) Next starts at the
     /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
     fn step_room(&self, step: RoomStep) -> Option<RoomId>;
+
+    /// Go `visit` through the rooms opened since sign-in and say which room that is, or `None`
+    /// when there is none that way. Rooms no longer in the list are passed over. The GUI opens
+    /// it through `RoomsApi::open_room`, which keeps its place among them; opening any other
+    /// room forgets those that were ahead.
+    fn visit_room(&self, visit: Visit) -> Option<RoomId>;
 
     /// The room switcher's rows as they stand now for `query`, the text typed in it. Each word
     /// typed must be in the room's name or its space's; case does not matter. A direct chat
