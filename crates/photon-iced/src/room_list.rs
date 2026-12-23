@@ -36,6 +36,7 @@ use crate::near_rows::NearRows;
 use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::room_filter;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
 use crate::shell::Message;
@@ -54,6 +55,8 @@ pub struct RoomListArea {
     counter: Versions,
     /// The menu open on one of the rows.
     menu: Option<RoomMenuVm>,
+    /// The menu of the filter is open.
+    picking_filter: bool,
     /// The core's on-screen text.
     text: fn(MessageId) -> &'static str,
 }
@@ -91,8 +94,20 @@ impl RoomListArea {
             versions: Vec::new(),
             counter: Versions::default(),
             menu: None,
+            picking_filter: false,
             text,
         }
+    }
+
+    /// Open or close the menu of the filter.
+    pub const fn set_picking_filter(&mut self, open: bool) {
+        self.picking_filter = open;
+    }
+
+    /// Whether the menu of the filter is open.
+    #[must_use]
+    pub const fn is_picking_filter(&self) -> bool {
+        self.picking_filter
     }
 
     /// Take the core's room menu: `None` while it is closed.
@@ -196,7 +211,13 @@ impl RoomListArea {
                 .font(semibold())
                 .color(look::TEXT),
         )
+        .width(Fill)
         .padding([6, 8]);
+        let heading = row![
+            heading,
+            room_filter::view(self.nav.filter, self.picking_filter)
+        ]
+        .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
         if let Some(failure) = &self.state.list_failure {
             list = list.push(quiet(failure.to_string()));

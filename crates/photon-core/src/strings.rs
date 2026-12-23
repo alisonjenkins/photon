@@ -24,6 +24,7 @@ pub const fn text(id: MessageId) -> &'static str {
         MessageId::NoRooms => "No rooms yet.",
         MessageId::EveryRoomInASpace => "Every room is in a space.",
         MessageId::NoRoomsInSpace => "No rooms you have joined in this space.",
+        MessageId::NoRoomsInFilter => "No rooms here match the filter.",
         MessageId::LoadingRooms => "Loading rooms...",
         MessageId::ThreadHeading => "Thread",
         MessageId::InviteNotice => "You are invited to join this room.",
@@ -160,6 +161,10 @@ mod tests {
         (
             MessageId::NoRoomsInSpace,
             "No rooms you have joined in this space.",
+        ),
+        (
+            MessageId::NoRoomsInFilter,
+            "No rooms here match the filter.",
         ),
         (MessageId::LoadingRooms, "Loading rooms..."),
         (MessageId::ThreadHeading, "Thread"),

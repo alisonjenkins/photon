@@ -65,6 +65,8 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Show only the unread rooms of the list, or the people, favourites or mentions.
+    FilterRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.

@@ -48,6 +48,7 @@ mod profiles;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
+mod room_filter;
 mod room_info;
 pub mod room_label;
 mod room_menu;
@@ -262,6 +263,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
+        self.rooms.filter(room_filter::kept_in(&settings));
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));

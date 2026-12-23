@@ -96,6 +96,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSwitcher
         | UserAction::PickEmoji
         | UserAction::PickSpace
+        | UserAction::FilterRooms
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),

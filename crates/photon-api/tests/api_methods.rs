@@ -117,6 +117,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("MembersApi", "members", Gui(SHOWN)),
     ("MembersApi", "members_presence_refresh", Gui(LOOP)),
     ("MembersApi", "open_members", User(&[ToggleMemberList])),
+    ("NavigationApi", "filter_rooms", User(&[FilterRooms])),
     ("NavigationApi", "move_rail", User(&[PickSpace])),
     ("NavigationApi", "navigation", Gui(SHOWN)),
     ("NavigationApi", "show_rail_entry", User(&[PickSpace])),

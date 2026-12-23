@@ -35,6 +35,8 @@ pub enum MessageId {
     EveryRoomInASpace,
     /// "No rooms you have joined in this space."
     NoRoomsInSpace,
+    /// "No rooms here match the filter."
+    NoRoomsInFilter,
     /// "Loading rooms..."
     LoadingRooms,
 
@@ -244,6 +246,7 @@ impl MessageId {
         Self::NoRooms,
         Self::EveryRoomInASpace,
         Self::NoRoomsInSpace,
+        Self::NoRoomsInFilter,
         Self::LoadingRooms,
         Self::ThreadHeading,
         Self::InviteNotice,
