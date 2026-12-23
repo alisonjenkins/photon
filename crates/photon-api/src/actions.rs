@@ -157,6 +157,10 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Raise a hand in the call, or lower it.
+    RaiseHand,
+    /// Show an emoji on your tile for everyone in the call.
+    ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hold a key to be heard, while push to talk is on.

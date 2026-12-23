@@ -365,6 +365,12 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Encryption(EncryptionMsg::Toggle));
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
+            UserAction::RaiseHand | UserAction::ReactInCall => {
+                self.called()?;
+                support::click(self.shell()?, "Join");
+                support::settle_shows(self.shell()?, "In the call.");
+                self.take_requests();
+            }
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
             UserAction::AcceptIdentity => {
                 self.signed_in_shell()?;
@@ -420,6 +426,11 @@ impl GuiHarness for Iced {
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
+            UserAction::RaiseHand => support::click(self.shell()?, "Raise hand"),
+            UserAction::ReactInCall => {
+                support::click(self.shell()?, "React");
+                support::click(self.shell()?, "\u{1f44d}");
+            }
             UserAction::AcceptIdentity => self.click(photon_iced::identity::ACCEPT)?,
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
@@ -594,6 +605,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ShowMentions",
         "AnswerCall",
         "DeclineCall",
+        "RaiseHand",
+        "ReactInCall",
         "PinMessage",
         "ToggleRoomInfo",
         "ViewSource",

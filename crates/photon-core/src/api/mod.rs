@@ -5,6 +5,7 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod call_reactions;
 mod calls;
 mod camera_effects;
 mod commands;
