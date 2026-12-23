@@ -377,6 +377,21 @@ fn a_moderator_cannot_delete_what_is_already_deleted_or_not_yet_sent_or_not_a_me
 }
 
 #[test]
+fn a_poll_is_not_offered_for_forwarding_and_words_are() {
+    let poll = photon_client::Poll {
+        question: "Lunch?".to_owned(),
+        answers: Vec::new(),
+        max_choices: 1,
+        disclosed: true,
+        voters: 0,
+        ended: false,
+    };
+    let forwards = |event| rows(&[item("m", event)])[0].acts.forward;
+    assert!(forwards(text("m", "bob", "hi")));
+    assert!(!forwards(event("m", "bob", ItemContent::Poll(poll))));
+}
+
+#[test]
 fn a_change_of_power_does_not_serve_the_row_built_before_it() {
     let items = [item("b", text("b", "bob", "theirs"))];
     let mut cache = RowCache::default();
@@ -428,7 +443,6 @@ fn a_sticker_is_a_message_with_its_picture() {
 #[test]
 fn an_event_this_client_cannot_show_is_a_quiet_state_line() {
     let cases = [
-        ("m.poll.start", "alice started a poll"),
         ("m.beacon_info", "alice shared their live location"),
         ("m.call.invite", "alice called"),
         (

@@ -9,6 +9,7 @@
 //! builds for the browser too.
 
 pub mod call;
+pub mod own;
 pub mod synth;
 
 use std::collections::HashMap;

@@ -20,7 +20,7 @@ use photon_api::jump::Jump;
 use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
-    EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
+    EditFailed, FileToSend, MarkRead, MessageStyle, OutgoingMessage, OutgoingStatus, SendFileFailed,
     ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
 };
 use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
@@ -765,6 +765,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     end: span.end,
                 })
                 .collect(),
+            style: match message.style {
+                MessageStyle::Action => photon_client::MessageStyle::Action,
+                MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
+                MessageStyle::Plain => photon_client::MessageStyle::Plain,
+            },
         });
         let pending = PendingSend::begin(Arc::clone(&self.timeline));
         Box::pin(
