@@ -24,6 +24,7 @@ mod events;
 mod explore;
 pub mod file_uri;
 pub mod formatted;
+mod forward;
 mod ignore;
 mod join;
 mod keep_awake;
@@ -66,6 +67,7 @@ pub mod runtime;
 pub mod saved_file;
 mod search;
 mod session;
+mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
@@ -130,6 +132,7 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
+    sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -160,6 +163,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     explore: Arc<explore::ExploreShared>,
+    forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
@@ -218,6 +222,7 @@ impl<P> Core<P> {
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
+            sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,
             encryption: Arc::new(EncryptionShared::new(
@@ -254,6 +259,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            forward: Arc::new(forward::ForwardShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),

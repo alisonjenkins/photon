@@ -42,6 +42,7 @@ pub(super) struct Shown {
     device_check: Seen,
     encryption: Seen,
     explore: Seen,
+    forward: Seen,
     ignored: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
@@ -63,6 +64,7 @@ pub(super) struct Shown {
     rooms: Seen<(u64, u64)>,
     search: Seen,
     session: Seen,
+    sessions: Seen,
     settings: Seen,
     sign_out: Seen,
     /// The timeline's and the open thread's versions.
@@ -113,6 +115,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_device_check();
         self.show_encryption();
         self.show_explore();
+        self.show_forward();
         self.show_ignored();
         self.show_join();
         self.show_keymap();
@@ -130,6 +133,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_rooms();
         self.show_search();
         self.show_session();
+        self.show_sessions();
         self.show_settings();
         self.show_sign_out();
         self.show_switcher();
@@ -220,6 +224,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.explore.moved(version) {
             self.gui.explore.show(list.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the explore card");
+        }
+    }
+
+    fn show_forward(&mut self) {
+        let card = self.core.forwarding();
+        let version = card.version();
+        if self.shown.forward.moved(version) {
+            self.gui.forward.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the forward card");
         }
     }
 
@@ -388,6 +401,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.session.moved(version) {
             self.gui.sign_in().show_session(&session.snapshot());
             tracing::debug!(version, "showed session");
+        }
+    }
+
+    fn show_sessions(&mut self) {
+        let list = self.core.sessions();
+        let version = list.version();
+        if self.shown.sessions.moved(version) {
+            self.gui.sessions.show(list.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the list of sessions");
         }
     }
 

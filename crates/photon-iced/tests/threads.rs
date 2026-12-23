@@ -8,6 +8,7 @@ use iced::widget::text_editor::{Action, Edit};
 use photon_iced::composer::ComposerMsg;
 use photon_iced::shell::Message;
 use photon_iced::timeline::CLOSE_THREAD;
+use photon_iced::timeline::REPLY_IN_THREAD;
 use support::{click, client, message_from_bob, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
@@ -91,4 +92,29 @@ fn the_thread_keeps_its_own_draft() {
         "r",
         "the room lost its draft"
     );
+}
+
+#[test]
+fn a_message_with_no_replies_starts_a_thread_from_its_menu() {
+    let client = client().with_room(
+        room(GENERAL, "General"),
+        vec![message_from_bob("m1", "plans?")],
+    );
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+
+    click(&mut shell, "⋯");
+    click(&mut shell, "⋯");
+    click(&mut shell, REPLY_IN_THREAD);
+    assert!(shows(&shell, CLOSE_THREAD), "the thread did not open");
+    assert!(shows(&shell, "plans?"), "the message it starts from is gone");
+
+    let typed = Action::Edit(Edit::Insert('k'));
+    send(&mut shell, Message::Composer(ComposerMsg::Edit(typed)));
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    click(&mut shell, CLOSE_THREAD);
+    assert!(shows(&shell, "1 reply"), "the reply did not start a thread");
 }

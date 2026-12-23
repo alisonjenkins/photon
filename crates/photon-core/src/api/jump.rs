@@ -10,6 +10,7 @@ use photon_api::rooms::RoomsFailure;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::timeline::NotificationKind;
 use photon_api::timeline::TimelineApi;
 use tracing::Instrument;
 
@@ -136,6 +137,17 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
             }
             Jumping::OtherRoom => Box::pin(self.open_at(room, event).instrument(span)),
         }
+    }
+
+    fn notified_message(&self, room: &RoomId, kind: NotificationKind) -> Option<EventId> {
+        let mention = match kind {
+            NotificationKind::Mention => true,
+            NotificationKind::Messages(_) => false,
+            NotificationKind::Call | NotificationKind::Invite => return None,
+        };
+        self.port
+            .notified_message(room.as_str(), mention)
+            .map(EventId::new)
     }
 
     fn load_newer(&self) -> Option<BoxFuture<()>> {

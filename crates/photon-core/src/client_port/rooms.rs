@@ -243,6 +243,13 @@ pub trait RoomsPort {
         })
     }
 
+    /// The newest message the room `room_id` notified about since the session went live, or its
+    /// newest mention when `mention` is set. `None` where the port does not keep them.
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        let _ = (room_id, mention);
+        None
+    }
+
     /// Make the room `room_id` notify as `choice`, or as the account's default for `None`.
     fn set_room_notify(
         &self,
@@ -493,6 +500,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         known: Option<RoomDetails>,
     ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
         (**self).room_details(room_id, known)
+    }
+
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        (**self).notified_message(room_id, mention)
     }
 
     fn set_room_notify(
