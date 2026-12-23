@@ -18,13 +18,14 @@
 use iced::Widget as _;
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
 
 use iced::advanced::text::Position;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
 use iced::widget::{Column, Row, image, row, text};
-use iced::{Element, Length};
+use iced::{Element, Length, Padding, Vector};
 use photon_api::capabilities::CanEdit;
 use photon_api::drafts::{DraftAttachment, DraftEdit, DraftVm, MentionPick, ReplyVm};
 use photon_api::frontend::ComposerView;
@@ -33,9 +34,14 @@ use photon_api::{DraftId, EventId};
 
 use crate::attach::Pasted;
 use crate::focusable_button::focusable_button;
+use crate::focusable_button::opens_menu;
 use crate::look;
 use crate::media::handle_of;
+use crate::right_click::right_click;
 use crate::shell::Message;
+use crate::spelling::Marks;
+use crate::spelling::SpellingMsg;
+use crate::spelling::mark;
 use crate::suggestions::suggestion_key;
 
 /// What the composer reacts to.
@@ -131,6 +137,14 @@ pub const REMOVE: &str = "Remove";
 /// The widest a pasted picture's preview is drawn, in logical pixels.
 const PREVIEW_SHOWN: u32 = 120;
 
+/// The room between the field's edge and its text.
+const FIELD_PADDING: Padding = Padding {
+    top: 10.0,
+    right: 12.0,
+    bottom: 10.0,
+    left: 12.0,
+};
+
 /// The id iced knows the composer's field by, so a reply can move the focus there.
 pub const FIELD_ID: &str = "composer.field";
 
@@ -151,6 +165,12 @@ pub struct ComposerArea {
     reply: Option<ReplyVm>,
     /// The message being edited, with the draft the edit was started in.
     editing: Option<(DraftId, Editing)>,
+    /// The misspelled words, line by line.
+    marks: Marks,
+    /// The text or the caret changed since `marks` was made.
+    unchecked: bool,
+    /// The last thing done was to write, so the word at the caret may not be finished.
+    typing: bool,
 }
 
 impl fmt::Debug for ComposerArea {
@@ -324,6 +344,8 @@ impl ComposerArea {
     /// Apply `action` to the editor and return the edits that bring the draft to the new text.
     pub fn perform(&mut self, action: Action) -> Vec<DraftEdit> {
         let before = self.editor.text();
+        self.typing = matches!(action, Action::Edit(_));
+        self.unchecked = true;
         self.editor.perform(action);
         diff(&before, &self.editor.text())
     }
@@ -372,8 +394,33 @@ impl ComposerArea {
         self.notice = result.err().map(|error| error.to_string());
     }
 
+    /// What counts as misspelled may have changed: check the text again.
+    pub const fn spelling_changed(&mut self) {
+        self.unchecked = true;
+    }
+
+    /// The text to check for misspelled words, with where a word is still being typed; `None`
+    /// when it is as last checked.
+    pub fn to_check(&mut self) -> Option<(String, Option<usize>)> {
+        std::mem::take(&mut self.unchecked)
+            .then(|| (self.text(), self.typing.then(|| self.caret())))
+    }
+
+    /// Mark the bytes `misspelled` of `text`, which is what the field holds.
+    pub fn show_misspelled(&mut self, text: &str, misspelled: &[Range<usize>]) {
+        self.marks = Marks::new(text, misspelled);
+    }
+
+    /// The misspelled words marked in the field, as bytes of its text.
+    #[must_use]
+    pub fn misspelled(&self) -> Vec<Range<usize>> {
+        self.marks.in_text(&self.text())
+    }
+
     /// Put `text` in the editor with the caret at byte `caret`.
     fn load(&mut self, text: &str, caret: usize) {
+        self.typing = false;
+        self.unchecked = true;
         self.editor = Content::with_text(text);
         let (line, column) = line_and_column(text, caret);
         self.editor.move_to(text_editor::Cursor {
@@ -400,9 +447,16 @@ impl ComposerArea {
             })
             .id(FIELD_ID)
             .size(look::size::MESSAGE)
-            .padding([10, 12])
+            .padding(FIELD_PADDING)
             .style(editor_style)
-            .height(Length::Shrink);
+            .height(Length::Shrink)
+            .highlight_with::<crate::spelling::Marker>(self.marks.clone(), mark);
+        let editor = right_click(editor, |at| {
+            // The editor counts from where its text starts.
+            #[expect(clippy::arithmetic_side_effects, reason = "floats, a few pixels apart")]
+            let inside = at - Vector::new(FIELD_PADDING.left, FIELD_PADDING.top);
+            Message::Spelling(SpellingMsg::Ask(Some(inside)))
+        });
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(editing) = self.editing() {
             let cancel = Message::Composer(ComposerMsg::CancelEdit);
@@ -539,6 +593,10 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
         }
         Key::Named(Named::Escape) if state.attached => {
             Some(Binding::Custom(Message::Composer(ComposerMsg::RemoveAttachment)))
+        }
+        // On a misspelled word, what can be done about it.
+        _ if opens_menu(&press.key, press.modifiers) => {
+            Some(Binding::Custom(Message::Spelling(SpellingMsg::Ask(None))))
         }
         Key::Character("u" | "U") if press.modifiers.command() && press.modifiers.shift() => {
             Some(Binding::Custom(Message::Composer(ComposerMsg::Attach)))

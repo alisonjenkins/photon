@@ -102,6 +102,10 @@ user_actions! {
     PickEmoji,
     /// Pick a person from the mention list.
     PickMention,
+    /// Put a correction over a misspelled word.
+    FixSpelling,
+    /// Never mark a word as misspelled again.
+    LearnWord,
     /// Send the draft.
     Send,
     /// Try to send a message again after its send failed.

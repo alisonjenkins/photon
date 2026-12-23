@@ -388,6 +388,8 @@ impl Frontend for BevyFrontend {
             UserAction::EditDraft => control("composer.field"),
             // Typing `:name` offers emoji in the flat window only.
             UserAction::PickEmoji => SHORTCODES,
+            // Spelling is checked in the flat window only.
+            UserAction::FixSpelling | UserAction::LearnWord => WayIn::declined::<VrOnly>(),
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
             UserAction::Reply => control("timeline.reply"),

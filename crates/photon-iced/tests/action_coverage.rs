@@ -468,6 +468,8 @@ impl GuiHarness for Iced {
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
             | UserAction::EditDraft
+            | UserAction::FixSpelling
+            | UserAction::LearnWord
             | UserAction::PickEmoji
             | UserAction::PickMention
             | UserAction::Send

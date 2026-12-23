@@ -107,6 +107,7 @@ use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
+use crate::spelling::SpellingMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
@@ -154,6 +155,7 @@ mod sessions;
 mod shortcuts;
 mod side;
 mod sign_out;
+mod spelling;
 mod suggestions;
 mod switcher;
 mod unsent;
@@ -320,6 +322,8 @@ pub enum Message {
     SignOut(SignOutMsg),
     /// A sign-out ended, and the signed-out session is back.
     SignedOut(Handoff<SignedOutAgain>),
+    /// Something about a misspelled word.
+    Spelling(SpellingMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Open the room a step away from the open one, among the rooms the rail shows.
@@ -651,7 +655,7 @@ impl<C: PhotonCore> Shell<C> {
     /// takes more than one call gets a method, which a new feature puts in its own file
     /// under `shell/`.
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        match message {
+        let done = match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::CallBar(message) => self.call_bar(message),
@@ -721,6 +725,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignInFinished(result) => self.sign_in_finished(&result),
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
+            Message::Spelling(message) => self.spelling(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
@@ -738,7 +743,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::Woken => self.woken(),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
-        }
+        };
+        self.check_spelling(done)
     }
 
     fn presence_refreshed(&mut self) -> Task<Message> {
@@ -1301,6 +1307,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let typed_colon = emoji_suggestions::types_colon(&action);
+        self.gui.spelling.close();
         let edits = self.gui.composer_area().perform(action);
         self.apply_draft_edits(edits);
         if typed_colon {
@@ -1558,6 +1565,7 @@ impl<C: PhotonCore> Shell<C> {
         let edit = self.gui.settings_area().update(message);
         if !was_open && self.gui.settings_area().is_open() {
             self.core.settings_opened();
+            self.gui.composer_area().spelling_changed();
         }
         let Some((page, row, edit)) = edit else {
             return;
@@ -1566,6 +1574,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!(page, row, %error, "settings edit refused");
             self.gui.settings_area().refused(error.to_string());
         }
+        self.gui.composer_area().spelling_changed();
     }
 
     /// The composer's caret is at byte `caret` of draft `id`, whose text the core already

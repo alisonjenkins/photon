@@ -29,6 +29,7 @@ impl<P> SettingsApi for Core<P> {
     #[tracing::instrument(name = "settings.opened", skip_all)]
     fn settings_opened(&self) {
         self.speakers.look_up();
+        self.spelling.show();
         self.startup.show(&self.settings);
     }
 
@@ -85,6 +86,9 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == camera_page::PAGE.id {
             return self.camera_page.edit(row, &edit);
+        }
+        if page == crate::spelling::PAGE.id {
+            return self.spelling.edit(row, &edit);
         }
         if page == startup_page::PAGE.id {
             return self.startup.edit(row, &edit, &self.settings);

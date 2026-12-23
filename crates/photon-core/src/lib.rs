@@ -76,6 +76,7 @@ pub mod shortcodes;
 pub mod sign_out;
 pub mod sounds;
 pub mod speakers;
+mod spelling;
 pub mod store_lock;
 pub mod strings;
 pub mod sync;
@@ -133,6 +134,7 @@ pub struct Core<P> {
     appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    spelling: spelling::Spelling,
     startup: settings::sections::startup::StartupPage,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
@@ -220,6 +222,7 @@ impl<P> Core<P> {
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
+            spelling: spelling::Spelling::default(),
             startup: settings::sections::startup::StartupPage::default(),
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),

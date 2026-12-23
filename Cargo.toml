@@ -96,6 +96,9 @@ tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Checks spelling with the Hunspell dictionaries installed (photon-core/src/spelling.rs)
+spellbook = "0.4.2"
+
 # Error handling
 thiserror = "2"
 

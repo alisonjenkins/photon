@@ -154,6 +154,7 @@ fn assemble(
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
     if let Some(login) = photon_native::start_at_login::Autostart::new() {
         core.use_start_at_login(Arc::new(login));
     }

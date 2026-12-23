@@ -7,12 +7,14 @@ use super::Message;
 use super::Shell;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::mentions::MentionMsg;
+use crate::spelling::SpellingMsg;
 use crate::suggestions::SuggestionKey;
 
 impl<C: PhotonCore> Shell<C> {
     /// Pass `key` to the open suggestion list. With none open it does nothing.
     pub(super) fn suggestion(&mut self, key: SuggestionKey) -> Task<Message> {
-        // The two are never open at once: a `:name` and an `@name` cannot end at one caret.
+        // No two are open at once: a `:name`, an `@name` and a misspelled word cannot share a
+        // caret.
         if self
             .gui
             .emoji_suggestions
@@ -23,6 +25,14 @@ impl<C: PhotonCore> Shell<C> {
                 SuggestionKey::Dismiss => EmojiSuggestionMsg::Dismiss,
                 SuggestionKey::Next => EmojiSuggestionMsg::Down,
                 SuggestionKey::Previous => EmojiSuggestionMsg::Up,
+            });
+        }
+        if self.gui.spelling.is_open(self.gui.composer.draft()) {
+            return self.spelling(match key {
+                SuggestionKey::Accept => SpellingMsg::PickHighlighted,
+                SuggestionKey::Dismiss => SpellingMsg::Dismiss,
+                SuggestionKey::Next => SpellingMsg::Down,
+                SuggestionKey::Previous => SpellingMsg::Up,
             });
         }
         self.pick_mention(match key {

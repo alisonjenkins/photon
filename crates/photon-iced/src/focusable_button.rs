@@ -129,7 +129,7 @@ pub struct Ring<W, Message> {
 }
 
 /// Whether `key` is one that opens the menu of what holds the focus.
-fn opens_menu(key: &Key, modifiers: Modifiers) -> bool {
+pub(crate) fn opens_menu(key: &Key, modifiers: Modifiers) -> bool {
     match key {
         Key::Named(Named::ContextMenu) => true,
         Key::Named(Named::F10) => modifiers.shift(),

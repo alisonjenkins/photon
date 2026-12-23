@@ -104,6 +104,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ToggleRoomList
         | UserAction::OpenSwitcher
         | UserAction::PickEmoji
+        | UserAction::FixSpelling
+        | UserAction::LearnWord
         | UserAction::PickSpace
         | UserAction::FilterRooms
         | UserAction::PushToTalk
