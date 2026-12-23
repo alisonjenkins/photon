@@ -174,6 +174,8 @@ user_actions! {
     ToggleRoomInfo,
     /// Change the open room's name, topic or picture.
     EditRoom,
+    /// Choose which of a room's messages notify.
+    SetRoomNotify,
     /// Invite someone to the open room.
     InvitePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.

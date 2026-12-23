@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
 use photon_client::RoomPage;
@@ -17,9 +18,11 @@ use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
+use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
 use photon_client::room_details;
+use photon_client::set_room_notify;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
 
@@ -226,6 +229,28 @@ impl RoomsPort for RealPort {
                             source: cause(&error),
                         }
                     }
+                })
+        })
+    }
+
+    fn set_room_notify(
+        &self,
+        room_id: String,
+        choice: Option<NotifyMode>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_room_notify(&signed_in, &room_id, choice)
+                .await
+                .map_err(|error| match error {
+                    SetRoomNotifyError::UnknownRoom { .. } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    SetRoomNotifyError::Request(_) => ClientPortError::Failed {
+                        operation: "Changing the room's notifications",
+                        source: cause(&error),
+                    },
                 })
         })
     }
