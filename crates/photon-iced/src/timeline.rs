@@ -433,12 +433,6 @@ impl TimelineArea {
         self.thread.root.as_ref().filter(|_| open)
     }
 
-    /// Close the open action bar and menu: what was picked there is under way.
-    pub fn close_menu(&mut self) {
-        self.pinned = None;
-        self.menu = None;
-    }
-
     /// Close the action bar and menu that a button opened, as one of their actions is taken.
     pub fn close_actions(&mut self) {
         self.pinned = None;

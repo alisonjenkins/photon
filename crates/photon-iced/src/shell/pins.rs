@@ -60,7 +60,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn set_pinned(&mut self, event: &EventId, pinned: bool) -> Task<Message> {
-        self.gui.timeline_area().close_menu();
+        self.gui.timeline_area().close_actions();
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("pin ignored: nobody is signed in");
             return Task::none();
