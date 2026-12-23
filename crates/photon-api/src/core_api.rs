@@ -5,6 +5,7 @@
 //! with feature `implementor`, which `scripts/check-crate-boundaries.sh` allows `photon-core`
 //! alone to enable.
 
+use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::device_check::DeviceCheckApi;
@@ -86,6 +87,7 @@ pub trait PhotonCore:
     + SyncApi
     + DeviceCheckApi
     + RingingApi
+    + CallReactionsApi
 {
 }
 
@@ -124,5 +126,6 @@ impl<T> PhotonCore for T where
         + SyncApi
         + DeviceCheckApi
         + RingingApi
+        + CallReactionsApi
 {
 }

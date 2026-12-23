@@ -1728,6 +1728,13 @@ impl FakeClient {
         state.incoming = Some(user_id.to_owned());
     }
 
+    /// Who is signed in, by user id.
+    #[must_use]
+    pub fn signed_in_as(&self) -> Option<String> {
+        let state = self.state();
+        state.session.as_ref().map(|session| session.user_id.clone())
+    }
+
     /// Test helper: the homeserver ends the session, as when a token refresh is refused. The
     /// account is signed out and nothing is saved. Read it with [`Self::take_session_ended`].
     pub fn end_session(&self) {

@@ -103,6 +103,8 @@ struct Live {
     call_keys: photon_client::CallKeyInbox,
     /// Calls started and declined in any room, from the first sync on.
     call_alerts: photon_client::CallAlerts,
+    /// Hands and emoji in any room's call, from the first sync on.
+    call_reactions: photon_client::CallReactionWatch,
     /// Older messages are being read into the search index.
     #[cfg(not(target_arch = "wasm32"))]
     indexing: Option<search::StopsIndexing>,
@@ -209,6 +211,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_keys: _,
         call_alerts,
+        call_reactions,
         #[cfg(not(target_arch = "wasm32"))]
         indexing,
         #[cfg(not(target_arch = "wasm32"))]
@@ -225,6 +228,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         incoming,
         pending,
         call_alerts,
+        call_reactions,
     ));
     #[cfg(not(target_arch = "wasm32"))]
     drop(indexing);
@@ -325,6 +329,7 @@ impl Inner {
         // Before the first sync: a peer can send its key in that sync, before any call is open.
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
+        let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
             .map_err(|source| ClientPortError::Failed {
@@ -355,6 +360,7 @@ impl Inner {
             thread: None,
             call_keys,
             call_alerts,
+            call_reactions,
             #[cfg(not(target_arch = "wasm32"))]
             indexing: None,
             #[cfg(not(target_arch = "wasm32"))]

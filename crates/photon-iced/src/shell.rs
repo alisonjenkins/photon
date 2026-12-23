@@ -129,6 +129,7 @@ mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
+mod call_reactions;
 mod ringing;
 mod room_info;
 mod search;
@@ -833,6 +834,7 @@ impl<C: PhotonCore> Shell<C> {
     fn copy_core(&mut self) -> Task<Message> {
         self.drain();
         let ringing = self.poll_ringing();
+        let reactions = self.poll_call_reactions();
         self.refresh();
         let mut tasks: Vec<_> = self
             .alerts
@@ -841,6 +843,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|room| self.open_room(room))
             .collect();
         tasks.push(ringing);
+        tasks.push(reactions);
         tasks.push(self.take_events());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
@@ -912,6 +915,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_profile(profile);
             }
+            CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::React(emoji) => {
+                self.gui.call_area().close_bar_menu();
+                return self.react_in_call(emoji);
+            }
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
@@ -957,6 +965,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Leave
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
+            | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::React(_)
             | CallBarMsg::Profile(_) => {}
         }
         Task::none()

@@ -26,6 +26,8 @@ use crate::call::status::CallDetail;
 use crate::client_port::{CallsPort, ClientPortError};
 use photon_client::CallAlert;
 use photon_client::CallIntent;
+use photon_client::CallReaction;
+use photon_client::RaisedHand;
 
 /// What the core asked of the fake call, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +130,13 @@ pub struct FakeCalls {
     announced: Vec<(String, CallIntent)>,
     /// The room and the notification of each call declined, oldest first.
     declined: Vec<(String, String)>,
+    reactions: VecDeque<CallReaction>,
+    /// The hands that are up in each room's call, this account's among them.
+    hands: Vec<(String, RaisedHand)>,
+    /// The room and the emoji of each reaction sent, oldest first.
+    emoji: Vec<(String, String)>,
+    /// Hands and emoji are refused, as by a homeserver that is away.
+    refuse_reactions: bool,
 }
 
 fn lock(calls: &Mutex<FakeCalls>) -> MutexGuard<'_, FakeCalls> {
@@ -161,6 +170,33 @@ impl FakePort {
     #[must_use]
     pub fn announced_calls(&self) -> Vec<(String, CallIntent)> {
         lock(&self.calls).announced.clone()
+    }
+
+    /// Deliver `reaction` with the next poll, as sync does.
+    pub fn deliver_call_reaction(&self, reaction: CallReaction) {
+        lock(&self.calls).reactions.push_back(reaction);
+    }
+
+    /// `hand` is up in `room_id`'s call; only a lookup finds it.
+    pub fn put_hand_up(&self, room_id: &str, hand: RaisedHand) {
+        lock(&self.calls).hands.push((room_id.to_owned(), hand));
+    }
+
+    /// The hands that are up, each with its room.
+    #[must_use]
+    pub fn hands(&self) -> Vec<(String, RaisedHand)> {
+        lock(&self.calls).hands.clone()
+    }
+
+    /// The room and the emoji of each reaction sent, oldest first.
+    #[must_use]
+    pub fn sent_call_reactions(&self) -> Vec<(String, String)> {
+        lock(&self.calls).emoji.clone()
+    }
+
+    /// Refuse hands and emoji from now on, or take them again.
+    pub fn refuse_call_reactions(&self, refuse: bool) {
+        lock(&self.calls).refuse_reactions = refuse;
     }
 
     /// The builder of fake call tasks that share this port's script and command record.
@@ -221,6 +257,83 @@ impl CallsPort for FakePort {
         self.log_request("decline_call");
         lock(&self.calls).declined.push((room_id, notification_id));
         Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn poll_call_reaction(&self) -> Option<CallReaction> {
+        lock(&self.calls).reactions.pop_front()
+    }
+
+    fn raised_hands(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RaisedHand>, ClientPortError>> {
+        let hands = lock(&self.calls).hands.clone();
+        let here = hands.into_iter().filter(|(room, _)| *room == room_id);
+        Box::pin(std::future::ready(Ok(here.map(|(_, hand)| hand).collect())))
+    }
+
+    fn raise_hand(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RaisedHand, ClientPortError>> {
+        self.log_request("raise_hand");
+        let user = self.client.signed_in_as().unwrap_or_default();
+        let mut calls = lock(&self.calls);
+        if calls.refuse_reactions {
+            return Box::pin(std::future::ready(Err(ClientPortError::Unsupported {
+                operation: "Raising a hand",
+            })));
+        }
+        let number = u64::try_from(calls.hands.len()).unwrap_or(u64::MAX);
+        let hand = RaisedHand {
+            event_id: format!("$own-hand-{number}"),
+            user_id: user,
+            membership: "$own-membership".to_owned(),
+            // After every hand a test puts up.
+            raised_ms: u64::MAX,
+        };
+        calls.hands.push((room_id, hand.clone()));
+        drop(calls);
+        Box::pin(std::future::ready(Ok(hand)))
+    }
+
+    fn lower_hand(
+        &self,
+        _: String,
+        hand: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("lower_hand");
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            calls.hands.retain(|(_, up)| up.event_id != hand);
+        }
+        drop(calls);
+        Box::pin(std::future::ready(refusal(refused, "Lowering a hand")))
+    }
+
+    fn send_call_reaction(
+        &self,
+        room_id: String,
+        emoji: String,
+        _: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("send_call_reaction");
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            calls.emoji.push((room_id, emoji));
+        }
+        drop(calls);
+        Box::pin(std::future::ready(refusal(refused, "Sending a reaction")))
+    }
+}
+
+const fn refusal(refused: bool, operation: &'static str) -> Result<(), ClientPortError> {
+    if refused {
+        Err(ClientPortError::Unsupported { operation })
+    } else {
+        Ok(())
     }
 }
 

@@ -207,6 +207,10 @@ pub struct TileVm {
     pub music: bool,
     /// Why the tile cannot show its media, when it cannot.
     pub unsupported: Option<Arc<str>>,
+    /// The person's hand is up: their place in line, from 1.
+    pub hand: Option<usize>,
+    /// The emoji they sent, while it shows.
+    pub reaction: Option<Arc<str>>,
 }
 
 /// Every piece of a [`TileVm`]. No method has a default: a GUI draws each or says why not.
@@ -225,6 +229,10 @@ pub trait TileParts {
     fn avatar_card(&mut self);
     /// The words that say why the media cannot be shown.
     fn unsupported(&mut self, notice: &str);
+    /// Not called unless the person's hand is up; `place` is theirs in line, from 1.
+    fn raised_hand(&mut self, place: usize);
+    /// The emoji the person sent, while it shows.
+    fn reaction(&mut self, emoji: &str);
 }
 
 impl TileVm {
@@ -238,6 +246,8 @@ impl TileVm {
             microphone_muted,
             music,
             unsupported,
+            hand,
+            reaction,
         } = self;
         parts.tile(user, *kind);
         parts.name(name);
@@ -255,6 +265,12 @@ impl TileVm {
         }
         if let Some(notice) = unsupported {
             parts.unsupported(notice);
+        }
+        if let Some(place) = hand {
+            parts.raised_hand(*place);
+        }
+        if let Some(emoji) = reaction {
+            parts.reaction(emoji);
         }
     }
 }
@@ -567,6 +583,12 @@ mod tests {
         fn unsupported(&mut self, notice: &str) {
             self.0.push(format!("unsupported {notice}"));
         }
+        fn raised_hand(&mut self, place: usize) {
+            self.0.push(format!("raised_hand {place}"));
+        }
+        fn reaction(&mut self, emoji: &str) {
+            self.0.push(format!("reaction {emoji}"));
+        }
     }
 
     fn tile(kind: TileKind) -> TileVm {
@@ -578,6 +600,8 @@ mod tests {
             microphone_muted: false,
             music: false,
             unsupported: None,
+            hand: None,
+            reaction: None,
         }
     }
 
@@ -602,6 +626,8 @@ mod tests {
             microphone_muted: true,
             music: true,
             unsupported: Some(Arc::from("This video cannot be shown")),
+            hand: Some(2),
+            reaction: Some(Arc::from("\u{1f389}")),
             ..tile(TileKind::Avatar)
         };
         assert_eq!(
@@ -614,6 +640,8 @@ mod tests {
                 "speaking",
                 "avatar_card",
                 "unsupported This video cannot be shown",
+                "raised_hand 2",
+                "reaction \u{1f389}",
             ]
         );
     }

@@ -4,6 +4,7 @@
 //! Matrix SDK. GUIs depend on it and never on `photon-core`.
 
 pub mod actions;
+pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;

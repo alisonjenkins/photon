@@ -9390,6 +9390,7 @@ dependencies = [
  "thiserror 2.0.22",
  "tokio",
  "tracing",
+ "unicode-segmentation",
  "url",
  "wasm-bindgen",
  "web-sys",

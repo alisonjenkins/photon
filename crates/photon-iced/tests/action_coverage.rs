@@ -266,6 +266,12 @@ impl GuiHarness for Iced {
                 support::click(shell, "Invite");
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
+            UserAction::RaiseHand | UserAction::ReactInCall => {
+                self.called()?;
+                support::click(self.shell()?, "Join");
+                support::settle_shows(self.shell()?, "In the call.");
+                self.take_requests();
+            }
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
             UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
                 self.show_a_reply_to_an_old_message()?;
@@ -302,6 +308,11 @@ impl GuiHarness for Iced {
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
+            UserAction::RaiseHand => support::click(self.shell()?, "Raise hand"),
+            UserAction::ReactInCall => {
+                support::click(self.shell()?, "React");
+                support::click(self.shell()?, "\u{1f44d}");
+            }
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
             UserAction::SearchMessages => {
@@ -424,6 +435,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SearchMessages",
         "AnswerCall",
         "DeclineCall",
+        "RaiseHand",
+        "ReactInCall",
         "ToggleRoomInfo",
         "EditRoom",
         "InvitePerson",

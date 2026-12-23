@@ -8,6 +8,7 @@ pub mod backdrop;
 pub mod banner;
 pub mod call;
 pub mod call_bar;
+pub mod call_reactions;
 pub mod cards;
 pub mod composer;
 pub mod device_check;

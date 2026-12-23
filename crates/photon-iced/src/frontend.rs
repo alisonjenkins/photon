@@ -23,6 +23,7 @@ use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::NotificationView;
 use photon_api::frontend::ProfileView;
+use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::RingingView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::ScreenShareView;
@@ -240,6 +241,10 @@ impl IcedFrontend {
                 "Ringing",
                 <<Self as Frontend>::Ringing as RingingView>::SUPPORTED,
             ),
+            (
+                "Call reactions",
+                <<Self as Frontend>::CallReactions as CallReactionsView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -295,6 +300,7 @@ impl IcedFrontend {
                         self.call_room(),
                         self.voice.shown(),
                         self.camera_effects.shown(),
+                        self.call.reactions(),
                         self.call.bar_menu(),
                     ),
                 ]
@@ -602,6 +608,8 @@ impl Frontend for IcedFrontend {
     type CameraEffects = CameraEffectsArea;
     type DeviceCheck = DeviceCheckArea;
     type Ringing = RingingArea;
+    // The tiles and the bar show them, so the call area holds them.
+    type CallReactions = CallArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -661,6 +669,10 @@ impl Frontend for IcedFrontend {
 
     fn device_check(&mut self) -> &mut Self::DeviceCheck {
         &mut self.device_check
+    }
+
+    fn call_reactions(&mut self) -> &mut Self::CallReactions {
+        &mut self.call
     }
 
     fn ringing(&mut self) -> &mut Self::Ringing {
@@ -763,6 +775,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The card that shows over everything while a call rings.
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
+        UserAction::RaiseHand => control("call_bar.hand"),
+        UserAction::ReactInCall => control("call_bar.react"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),

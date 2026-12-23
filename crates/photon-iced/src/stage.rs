@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length, Padding};
+use photon_api::call_reactions::CallReactionsVm;
 use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
@@ -113,6 +114,8 @@ pub struct Stage {
     last_speaker: RefCell<Option<Slot>>,
     /// This device's own camera preview, drawn mirrored.
     own_camera: Option<FrameTarget>,
+    /// The hands that are up and the emoji that show, for the tiles.
+    reactions: CallReactionsVm,
 }
 
 impl Stage {
@@ -203,6 +206,16 @@ impl Stage {
             look: self.look,
             ..Self::default()
         };
+    }
+
+    /// The hands that are up and the emoji that show now.
+    pub fn show_reactions(&mut self, reactions: &CallReactionsVm) {
+        self.reactions.clone_from(reactions);
+    }
+
+    #[must_use]
+    pub const fn reactions(&self) -> &CallReactionsVm {
+        &self.reactions
     }
 
     /// The tile of this device's own camera preview, which is drawn flipped like a mirror.
@@ -316,8 +329,11 @@ fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
 }
 
 /// The tile for `slot`: a person's name, whether they speak, whether their microphone is off
-/// and whether they send music.
-fn tile_vm(slot: &Slot, people: &[ParticipantRow]) -> TileVm {
+/// and whether they send music; on their face, not on their screen, their raised hand and the
+/// emoji they sent.
+fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) -> TileVm {
+    let screen = matches!(slot, Slot::Video(target) if target.track == VideoTrack::Screen);
+    let reactions = (!screen).then_some(reactions);
     let user = slot.user();
     let person = people.iter().find(|person| &person.user == user);
     TileVm {
@@ -332,6 +348,8 @@ fn tile_vm(slot: &Slot, people: &[ParticipantRow]) -> TileVm {
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
         music: person.is_some_and(|person| person.music),
         unsupported: None,
+        hand: reactions.and_then(|now| now.place(user)),
+        reaction: reactions.and_then(|now| now.reaction(user)).cloned(),
     }
 }
 
@@ -464,7 +482,7 @@ impl Stage {
         zoomable: Option<&FrameTarget>,
         height: f32,
     ) -> Element<'a, StageMsg> {
-        let tile = tile_vm(slot, people);
+        let tile = tile_vm(slot, people, &self.reactions);
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
             Slot::Video(target) => frames.picture(target).map(|picture| {

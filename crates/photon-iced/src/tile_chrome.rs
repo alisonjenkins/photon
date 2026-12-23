@@ -57,6 +57,9 @@ pub struct TileChrome {
     pub speaking: bool,
     pub avatar: bool,
     pub notice: Option<String>,
+    /// The person's place in the line of raised hands, while theirs is up.
+    pub hand: Option<usize>,
+    pub reaction: Option<String>,
 }
 
 impl TileChrome {
@@ -104,6 +107,9 @@ impl TileChrome {
                 .padding(8)
                 .boxed(),
         );
+        if let Some(badge) = crate::call_reactions::badge(self.hand, self.reaction.as_deref()) {
+            layers = layers.push(container(badge).padding(8).boxed());
+        }
         let lit = self.speaking && look.lights_edge();
         let glow = self.speaking && look.glows();
         container(layers)
@@ -188,6 +194,14 @@ impl TileParts for TileChrome {
 
     fn unsupported(&mut self, notice: &str) {
         self.notice = Some(notice.to_owned());
+    }
+
+    fn raised_hand(&mut self, place: usize) {
+        self.hand = Some(place);
+    }
+
+    fn reaction(&mut self, emoji: &str) {
+        self.reaction = Some(emoji.to_owned());
     }
 }
 
@@ -287,6 +301,8 @@ mod tests {
             microphone_muted: false,
             music: false,
             unsupported: None,
+            hand: None,
+            reaction: None,
         }
     }
 
