@@ -5,6 +5,7 @@
 //! with feature `implementor`, which `scripts/check-crate-boundaries.sh` allows `photon-core`
 //! alone to enable.
 
+use crate::account_notify::AccountNotifyApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::device_check::DeviceCheckApi;
@@ -15,6 +16,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::invite::InviteApi;
+use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
@@ -23,6 +25,7 @@ use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
+use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::profiles::ProfilesApi;
@@ -33,6 +36,7 @@ use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
 use crate::search::SearchApi;
 use crate::session::SessionApi;
+use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
@@ -70,6 +74,7 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + StringsApi
+    + ForwardApi
     + JoinApi
     + KeymapApi
     + MediaApi
@@ -77,8 +82,10 @@ pub trait PhotonCore:
     + PeopleApi
     + ExploreApi
     + SearchApi
+    + SessionsApi
     + ProfilesApi
     + MembersApi
+    + ModerationApi
     + RoomInfoApi
     + MarkAllReadApi
     + RoomMenuApi
@@ -92,6 +99,7 @@ pub trait PhotonCore:
     + SyncApi
     + DeviceCheckApi
     + RingingApi
+    + AccountNotifyApi
 {
 }
 
@@ -111,6 +119,7 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + StringsApi
+        + ForwardApi
         + JoinApi
         + KeymapApi
         + MediaApi
@@ -118,8 +127,10 @@ impl<T> PhotonCore for T where
         + PeopleApi
         + ExploreApi
         + SearchApi
+        + SessionsApi
         + ProfilesApi
         + MembersApi
+        + ModerationApi
         + RoomInfoApi
         + MarkAllReadApi
         + RoomMenuApi
@@ -133,5 +144,6 @@ impl<T> PhotonCore for T where
         + SyncApi
         + DeviceCheckApi
         + RingingApi
+        + AccountNotifyApi
 {
 }

@@ -104,6 +104,7 @@ fn signed_in(client: matrix_sdk::Client) -> SignedIn {
         ),
         client,
         session_id: CorrelationId::new(),
+        push_rules: photon_client::PushRules::default(),
     }
 }
 

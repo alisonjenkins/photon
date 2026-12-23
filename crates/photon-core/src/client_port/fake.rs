@@ -21,6 +21,7 @@ pub use calls::{
 mod open_gate;
 mod profiles;
 pub use open_gate::OpenGate;
+mod devices;
 mod encryption;
 mod messages;
 mod receipts;
