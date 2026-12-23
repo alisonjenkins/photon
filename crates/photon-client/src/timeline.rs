@@ -10,6 +10,7 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
@@ -148,6 +149,8 @@ pub enum ItemContent {
         /// The size the sender gave, in pixels, if any.
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated, as far as the sender said.
+        moves: bool,
     },
     /// A sticker: a small picture that is the whole message. `body` says what it shows.
     Sticker {
@@ -553,6 +556,12 @@ pub const fn map_utd_reason(cause: UtdCause) -> UtdReason {
     }
 }
 
+/// Whether a picture is animated. Few clients say so yet, and a GIF nearly always is.
+fn moves(info: &ImageInfo) -> bool {
+    info.is_animated
+        .unwrap_or_else(|| info.mimetype.as_deref() == Some("image/gif"))
+}
+
 fn pixels(value: matrix_sdk::ruma::UInt) -> Option<u32> {
     u32::try_from(u64::from(value)).ok()
 }
@@ -593,6 +602,7 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
                 ),
                 width: info.and_then(|info| info.width).and_then(pixels),
                 height: info.and_then(|info| info.height).and_then(pixels),
+                moves: info.is_some_and(moves),
             }
         }
         MessageType::File(file) => {
@@ -1389,6 +1399,16 @@ impl TimelineSender {
     #[tracing::instrument(name = "timeline.delete_unsent", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
     pub async fn delete_unsent(&self, transaction_id: &str) -> Result<(), TimelineError> {
         unsent::delete(self.timeline.room(), transaction_id).await
+    }
+
+    /// The JSON of the message `event_id`, as it came: see [`crate::MessageSource`].
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::NoSource`] when
+    /// the message is not in the timeline or has not reached the server.
+    #[tracing::instrument(name = "timeline.source", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn source(&self, event_id: &str) -> Result<crate::MessageSource, TimelineError> {
+        crate::source::message_source(&self.timeline, event_id).await
     }
 
     /// Add this account's `key` reaction, such as "👍", to the event `event_id`, or take it

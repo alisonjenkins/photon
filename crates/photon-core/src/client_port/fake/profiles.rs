@@ -66,6 +66,15 @@ impl ProfilesPort for FakePort {
         })
     }
 
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_own_picture");
+        let url = picture.map(|_| Value::from("mxc://fake.invalid/own-picture"));
+        self.save_profile_field("avatar_url", url)
+    }
+
     fn set_presence(
         &self,
         presence: OwnPresence,
