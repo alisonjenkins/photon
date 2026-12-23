@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_types::dmabuf::DmaBufLease;
+pub use photon_types::LinkQuality;
 use photon_types::{PlaintextMedia, VideoPicture};
 
 use crate::codec::{CodecImpl, VideoCodec};
@@ -666,6 +667,12 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         Vec::new()
     }
 
+    /// The devices whose connection the SFU rates as poor or lost, this one included, in no
+    /// set order. Empty when the transport does not report it.
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        Vec::new()
+    }
+
     /// The other devices publishing a screen share now, in no set order. Empty when the
     /// transport does not report shares.
     fn screen_sharers(&self) -> Vec<ParticipantId> {
@@ -777,6 +784,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         (**self).active_speakers()
+    }
+
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        (**self).weak_links()
     }
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {
