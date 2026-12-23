@@ -419,6 +419,15 @@ where
         self
     }
 
+    /// Play each of these people at their percent from the start.
+    #[must_use]
+    pub fn with_volumes(mut self, volumes: Vec<(String, u16)>) -> Self {
+        for (user_id, percent) in volumes {
+            self.playback.set_volume(&user_id, percent);
+        }
+        self
+    }
+
     /// The correlation id every span and event of this call carries.
     #[must_use]
     pub const fn call_id(&self) -> &CorrelationId {
