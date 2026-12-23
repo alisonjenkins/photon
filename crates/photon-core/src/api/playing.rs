@@ -13,8 +13,9 @@ use crate::client_port::ProfilesPort;
 use crate::client_port::SessionPort;
 use crate::playing::StatusAccount;
 use crate::profile::Profile;
+use crate::profile::Save;
 use crate::profile::Status;
-use crate::profile::field_for;
+use crate::profile::save_for;
 use crate::profiles::ProfilesShared;
 use photon_api::profiles::ProfileEdit;
 
@@ -59,8 +60,8 @@ impl<P: ProfilesPort + SessionPort + Clone + Send + Sync + 'static> StatusAccoun
         status: Option<Status>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let (emoji, text) = status.map_or((None, None), |status| (status.emoji, status.text));
-        let Ok((key, value)) = field_for(ProfileEdit::Status { emoji, text }) else {
-            // Its text is cut to fit before it comes here.
+        let Ok(Save::Field(key, value)) = save_for(ProfileEdit::Status { emoji, text }) else {
+            // A status is a field, and its text is cut to fit before it comes here.
             return Box::pin(async { Ok(()) });
         };
         let save = self.port.save_profile_field(key, value);
