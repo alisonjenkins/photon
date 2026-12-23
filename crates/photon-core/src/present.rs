@@ -64,11 +64,15 @@ fn is_redacted(event: &EventItem) -> bool {
     matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
 }
 
-/// A message the server has, that this account can read and that is not deleted.
+/// A message the server has, that this account can read and that is not deleted. A poll stays
+/// where its votes are.
 fn is_forwardable(event: &EventItem) -> bool {
     remote_id(event).is_some()
         && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
-        && !matches!(event.content, ItemContent::Unsupported { .. })
+        && !matches!(
+            event.content,
+            ItemContent::Poll(_) | ItemContent::Unsupported { .. }
+        )
 }
 
 fn body_text(event: &EventItem, sender: &str) -> String {
