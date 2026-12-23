@@ -27,7 +27,8 @@ impl<C: PhotonCore> Shell<C> {
     /// Note whether a screen fills the stage now, after the call or the pick changed, and
     /// tell the core when that changed.
     pub(super) fn sync_watching(&mut self) {
-        let watching = self.gui.call.watching();
+        let (watching, in_call) = (self.gui.call.watching(), self.gui.call.held());
+        self.gui.watch.set_in_call(in_call);
         if self.gui.watch.set_watching(watching) {
             tracing::debug!(watching, "watch party");
             self.tell_watch(false, Instant::now());
@@ -45,11 +46,9 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// The keys, input and clocks the watch party needs; none outside one. Input wakes the
-    /// shell for every mouse move, so it is listened to only while a screen is watched.
+    /// shell for every mouse move, so it is listened to only while a screen is watched. A
+    /// call that fills the window needs the cards' clock alone.
     pub(super) fn watch_subscription(&self) -> Subscription<Message> {
-        if !self.gui.watch.watching() {
-            return Subscription::none();
-        }
         let clock = match self.gui.watch.card_clock(Instant::now()) {
             Some(CardClock::Frames) => {
                 iced::window::frames().map(|at| Message::Watch(WatchMsg::Frame(at)))
@@ -60,6 +59,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             None => Subscription::none(),
         };
+        if !self.gui.watch.watching() {
+            return clock;
+        }
         let due = self
             .gui
             .watch
