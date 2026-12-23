@@ -1,7 +1,7 @@
 //! Searching the fake's messages, with the same words and filters as the real index.
 
 use super::{EventItem, FakeClient, FakeError, ItemBody, ItemContent, Operation, remote_id};
-use crate::{Holds, RoomKind, SearchHit, SearchPage, SearchQuery, SearchScope};
+use crate::{Holds, MentionTarget, RoomKind, SearchHit, SearchPage, SearchQuery, SearchScope};
 
 /// How many messages one page of a search holds; small, so a test can page.
 const PAGE: usize = 3;
@@ -59,6 +59,7 @@ fn hit(room_id: &str, event: &EventItem, query: &SearchQuery) -> Option<SearchHi
     let holds = |held: &Holds| *held == Holds::Link && text.contains("://");
     let matches = query.words.iter().all(|words| says(text, words))
         && (query.senders.is_empty() || query.senders.contains(&event.sender.user_id))
+        && (query.mentions.is_empty() || mentions_any(event, &query.mentions))
         && query.has.iter().all(holds)
         && (!query.in_thread || event.thread_root.is_some())
         && query.from_ms.is_none_or(|from| event.timestamp_ms >= from)
@@ -73,6 +74,13 @@ fn hit(room_id: &str, event: &EventItem, query: &SearchQuery) -> Option<SearchHi
             text: text.clone(),
         })
     })?
+}
+
+fn mentions_any(event: &EventItem, users: &[String]) -> bool {
+    event.mentions.iter().any(|mention| match &mention.target {
+        MentionTarget::User(user) => users.contains(user),
+        MentionTarget::Room => true,
+    })
 }
 
 fn says(text: &str, words: &crate::SearchWords) -> bool {

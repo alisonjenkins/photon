@@ -21,6 +21,7 @@ use crate::CallShared;
 use crate::call::controls::CallControlRequest;
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
+use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
 use crate::client_port::{CallsPort, ClientPortError};
@@ -448,6 +449,7 @@ async fn run_fake_call(
     detail.controls.microphone_live = !failed && start.microphone_on;
     detail.controls.microphone_device = start.microphone;
     detail.controls.camera_device = start.camera;
+    detail.remote.volumes = start.volumes;
     status.publish_detail(detail.clone());
 
     let mut inputs = stream::select(
@@ -479,6 +481,13 @@ async fn run_fake_call(
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::SetVolume { user_id, percent }) => {
+                let volumes = &mut detail.remote.volumes;
+                volumes.retain(|(user, _)| *user != user_id);
+                if percent != FULL_VOLUME_PERCENT {
+                    volumes.push((user_id.clone(), percent));
+                    volumes.sort();
+                }
+                status.publish_detail(detail.clone());
                 record(FakeCallCommand::Volume { user_id, percent });
             }
             Input::Request(CallControlRequest::StartScreenShare) => {

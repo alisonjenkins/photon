@@ -251,6 +251,9 @@ pub struct CallVm {
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,
+    /// How loud each person of the call plays here, for those not at full volume, sorted by
+    /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
+    pub volumes: Arc<[(UserId, Volume)]>,
 }
 
 impl CallVm {
