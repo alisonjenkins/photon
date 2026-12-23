@@ -81,6 +81,12 @@ pub const ACTIONS_LABEL: &str = "⋯";
 /// The height of a message's name line, which holds its action bar when that is open.
 const BAR_HEIGHT: f32 = 24.0;
 
+/// The room a compact message leaves at its end for its "⋯".
+const COMPACT_END: f32 = 32.0;
+
+/// The widest a name gets beside a compact message.
+const COMPACT_NAME: f32 = 160.0;
+
 /// What the timeline reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineMsg {
@@ -261,6 +267,8 @@ pub struct TimelineArea {
     thread_lines: Lines,
     /// The rows still to scroll to.
     landing: Landing,
+    /// Messages take as little room as they can.
+    compact: bool,
     /// Counts the timelines shown, so each one still near its top asks for older history.
     shown: u64,
 }
@@ -416,15 +424,31 @@ impl TimelineArea {
     pub fn show_thread(&mut self, thread: &ThreadVm) {
         self.thread_lines.show(&self.thread.rows, &thread.rows);
         self.thread.clone_from(thread);
+        self.place_thread();
+    }
+
+    /// Work out the open thread's lines again.
+    fn place_thread(&mut self) {
+        let gap = if self.compact { 0 } else { 6 };
         self.thread_lines
-            .place(&self.thread.rows, &[], &self.open_folds, 6, |_| false);
+            .place(&self.thread.rows, &[], &self.open_folds, gap, |_| false);
+    }
+
+    /// Draw messages compactly from now on, or with their pictures and name lines.
+    pub fn show_compact(&mut self, compact: bool) {
+        if self.compact != compact {
+            self.compact = compact;
+            self.place_lines();
+            self.place_thread();
+        }
     }
 
     /// Work out the room's lines again: its rows, its folds or the open ones changed.
     fn place_lines(&mut self) {
         let vm = &self.timeline;
+        let gap = if self.compact { 0 } else { 4 };
         self.lines
-            .place(&vm.rows, &vm.folds, &self.open_folds, 4, |row| {
+            .place(&vm.rows, &vm.folds, &self.open_folds, gap, |row| {
                 starts_new(vm, row)
             });
     }
@@ -637,9 +661,12 @@ impl TimelineArea {
 
     /// Whether the action bar of the row with this id shows.
     fn bar_open(&self, row: &str) -> bool {
-        [&self.hovered, &self.pinned, &self.menu]
+        // The bar of a compact message lies over its words, so pointing does not open it.
+        let hovered = self.hovered.as_ref().filter(|_| !self.compact);
+        [hovered, self.pinned.as_ref(), self.menu.as_ref()]
             .into_iter()
-            .any(|open| open.as_deref() == Some(row))
+            .flatten()
+            .any(|open| **open == *row)
     }
 
     /// Each message picture of the open room and its open thread, at thumbnail size, and each
@@ -662,6 +689,7 @@ impl TimelineArea {
                 let avatar = row
                     .avatar
                     .as_ref()
+                    .filter(|_| !self.compact)
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
                 picture.into_iter().chain(avatar)
             })
@@ -681,6 +709,7 @@ let look = Look {
             pictures,
             pins: &self.pins,
             say,
+            compact: self.compact,
         };
         if self.thread_root().is_some() {
             return self.thread_view(look);
@@ -855,10 +884,10 @@ let look = Look {
         };
         let bar = acts && self.bar_open(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
-        if acts && !bar && picture.is_none() {
+        if acts && !bar && picture.is_none() && !look.compact {
             return placed;
         }
-        placed.with((acts, bar, picture))
+        placed.with((acts, bar, picture, look.compact))
     }
 
     /// One row, lit when it mentions this account.
@@ -903,7 +932,10 @@ let look = Look {
         let mut words = Column::<Element<'_, Message>>::new()
             .spacing(2)
             .width(iced::Length::Fill);
-        if let Some(head) = head {
+        let mut beside = None;
+        if look.compact {
+            beside = head.map(|head| (head, bar));
+        } else if let Some(head) = head {
             // The bar takes the empty end of the name line, where the "⋯" sits while it is
             // closed; the line is always the bar's height, so opening it moves nothing and
             // covers none of the message.
@@ -917,12 +949,14 @@ let look = Look {
         }
         let words = words.extend(lines);
         let drawn: Element<'_, Message> = match (kind, face) {
+            (RowKind::Message, _) if look.compact => compact_line(beside, words.boxed()),
             (RowKind::Message, Some(face)) => row![face, words]
                 .spacing(10)
                 .align_y(iced::Alignment::Start)
                 .boxed(),
             (RowKind::Message, None) => words.boxed(),
             // A notice is set in past the messages' words, as a quiet aside.
+            _ if look.compact => words.boxed(),
             _ => container(words).padding([0, 58]).boxed(),
         };
         let drawn = Column::<Element<'_, Message>>::new()
@@ -931,12 +965,12 @@ let look = Look {
             .spacing(6);
         let mut lit = container(drawn)
             .width(iced::Length::Fill)
-            .padding([2, 4]);
+            .padding([if look.compact { 1 } else { 2 }, 4]);
         if jump::is_target(&self.timeline, message.event_id.as_ref()) {
             lit = lit.style(jump::target_style);
         } else if message.mentions_me {
             lit = lit.style(mention_style).padding([2, 6]);
-        } else if self.bar_open(id) {
+        } else if self.bar_open(id) || self.hovered.as_ref() == Some(id) {
             lit = lit.style(hovered_style);
         }
         mouse_area(lit)
@@ -944,6 +978,25 @@ let look = Look {
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
             .boxed()
     }
+}
+
+/// A message on one line with its time and sender, and its bar over the end of that line.
+fn compact_line<'a>(
+    beside: Option<(Vec<Element<'a, Message>>, Option<Element<'a, Message>>)>,
+    words: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let Some((head, bar)) = beside else {
+        return words;
+    };
+    let line = iced::widget::Row::with_children(head)
+        .push(words)
+        .push(iced::widget::Space::new().width(COMPACT_END).boxed())
+        .spacing(8)
+        .boxed();
+    let Some(bar) = bar else {
+        return line;
+    };
+    stack![line, container(bar).align_right(iced::Length::Fill)].boxed()
 }
 
 /// Whether the "New messages" line of `vm` goes above `row`.
@@ -1357,6 +1410,7 @@ struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
     say: Words,
+    compact: bool,
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
@@ -1429,24 +1483,33 @@ impl RowParts for RowLines<'_> {
             .avatar
             .as_ref()
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
-        self.face = Some(sender_avatar(sender, sender_id, picture));
+        let compact = self.look.compact;
+        self.face = (!compact).then(|| sender_avatar(sender, sender_id, picture));
         let name_colour = look::color(photon_api::style::avatar_color(sender_id.as_str()));
-        self.head = Some(vec![
-                focusable_button(
-                    text(sender.to_owned())
-                        .size(look::size::BODY)
-                        .font(mention_font())
-                        .color(lighter(name_colour)),
-                    Message::OpenProfile(sender_id.clone())
-                )
-                .padding(0)
-                .style(bare)
-                .boxed(),
-                text(time.to_owned())
-                    .size(look::size::SMALL)
-                    .color(look::TEXT_3)
-                    .boxed(),
-        ]);
+        let name = text(sender.to_owned())
+            .size(look::size::BODY)
+            .font(mention_font())
+            .color(lighter(name_colour));
+        let name = if compact {
+            // A long name takes more lines, not the room of what is said.
+            container(name).width(iced::Fit.max(COMPACT_NAME))
+        } else {
+            container(name)
+        };
+        let name = focusable_button(name, Message::OpenProfile(sender_id.clone()))
+            .padding(0)
+            .style(bare)
+            .boxed();
+        let time = text(time.to_owned())
+            .size(look::size::SMALL)
+            .color(look::TEXT_3);
+        self.head = Some(if compact {
+            // As tall as a line of the words, so the small time stands level with them.
+            let line = look::size::BODY * 1.3;
+            vec![container(time).center_y(line).boxed(), name]
+        } else {
+            vec![name, time.boxed()]
+        });
     }
 
     fn trust(&mut self, issue: TrustIssue) {
@@ -2290,6 +2353,7 @@ pub(crate) mod tests {
         let area = area_with(vec![pictured, row_with("", false)]);
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
+                compact: false,
                 pictures,
                 pins: &area.pins,
                 say,
@@ -2367,7 +2431,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say };
+            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
@@ -2561,6 +2625,43 @@ pub(crate) mod tests {
                 .is_some_and(|reply| words.intersection(&reply).is_none())),
             "the bar covers a message's words: {reply:?} over {before:?}"
         );
+    }
+
+    #[test]
+    fn a_compact_message_is_one_line_with_no_picture() {
+        let mut area = area_with(vec![reacted("e1", &[]), row_with("", false)]);
+        let pictures = Pictures::default();
+        let height = |area: &TimelineArea| content_height(&mut drawn(area, &pictures, 60.0));
+        let roomy = height(&area);
+        assert!(shows(&area, "A"), "no picture to leave out");
+        area.show_compact(true);
+        assert!(!shows(&area, "A"), "the picture still shows");
+        assert!(height(&area) < roomy);
+        let (name, words) = (bounds_of(&area, "Alice"), bounds_of(&area, "hello"));
+        let (Some(name), Some(words)) = (name, words) else {
+            panic!("the message is not drawn");
+        };
+        assert!(words.x > name.x + name.width, "the words are not beside the name");
+        assert!((words.y - name.y).abs() < 4.0, "{words:?} is not level with {name:?}");
+        area.show_compact(false);
+        assert!((height(&area) - roomy).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_bar_of_a_compact_message_opens_only_when_asked() {
+        let mut area = area_with(vec![reacted("e1", &[])]);
+        area.show_compact(true);
+        let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
+        assert!(!shows(&area, "😂"), "the bar covers what is pointed at");
+        let open = click(&area, ACTIONS_LABEL);
+        assert_eq!(
+            open,
+            [Message::Timeline(TimelineMsg::ToggleActions(Arc::from("item-e1")))]
+        );
+        let before = bounds_of(&area, "hello");
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        assert!(shows(&area, "😂"));
+        assert_eq!(bounds_of(&area, "hello"), before, "the message moved");
     }
 
     #[test]
