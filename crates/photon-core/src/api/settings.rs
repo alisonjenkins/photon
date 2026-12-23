@@ -2,8 +2,10 @@
 
 use crate::Core;
 use crate::settings::sections::account as account_page;
+use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
+use crate::settings::sections::notifications as notifications_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::telemetry as telemetry_page;
@@ -12,6 +14,7 @@ use crate::settings::sections::voice as voice_page;
 use photon_api::Observable;
 use photon_api::calls::CallPrefs;
 use photon_api::events::Event;
+use photon_api::settings::Appearance;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
@@ -61,6 +64,14 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(Event::Open(surface));
             return Ok(());
         }
+        if page == appearance_page::PAGE.id {
+            let edited = self.settings.edit(page, row, &edit);
+            // Also when the choice could not be kept: it holds until the next start.
+            self.appearance
+                .publish(appearance_page::chosen(&self.settings));
+            self.timeline.hide(appearance_page::hidden(&self.settings));
+            return edited;
+        }
         if page == calls_page::PAGE.id && row == calls_page::SPEAKER {
             return self.speakers.edit(&edit);
         }
@@ -83,12 +94,19 @@ impl<P> SettingsApi for Core<P> {
             }
             return Ok(());
         }
+        if page == notifications_page::PAGE.id && crate::account_notify::takes(row) {
+            return self.account_notify.edit(row, &edit);
+        }
         let edited = self.settings.edit(page, row, &edit);
         if page == time_page::PAGE.id {
             // Also when the choice could not be kept: it holds until the next start.
             self.show_time_as_chosen();
         }
         edited
+    }
+
+    fn appearance(&self) -> &Observable<Appearance> {
+        &self.appearance
     }
 
     fn call_prefs(&self) -> &Observable<CallPrefs> {

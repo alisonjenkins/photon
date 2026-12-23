@@ -517,6 +517,8 @@ pub struct ReactionChip {
     pub label: Arc<str>,
     /// This account is one of them, so pressing the chip takes the reaction back.
     pub mine: bool,
+    /// Who they are, in words: "You, Bob and Carol reacted with :+1:".
+    pub who: Arc<str>,
 }
 
 /// The way into a thread from its root.
