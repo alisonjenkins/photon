@@ -146,6 +146,20 @@ impl Landing {
         self.kept = newest;
     }
 
+    /// `event`'s row, in the open thread or else in the room, grew or shrank: read on from its
+    /// first line.
+    pub fn read_from(&mut self, in_thread: bool, event: EventId) {
+        let target = Some(Target {
+            event,
+            place: Place::Top,
+        });
+        if in_thread {
+            self.thread = target;
+        } else {
+            self.room = target;
+        }
+    }
+
     /// The message to scroll to in the open thread, or else in the room.
     #[must_use]
     pub fn target(&self, in_thread: bool) -> Option<&EventId> {

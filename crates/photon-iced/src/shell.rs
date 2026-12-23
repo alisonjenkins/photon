@@ -1530,6 +1530,7 @@ impl<C: PhotonCore> Shell<C> {
                 return self.delete_unsent(&message);
             }
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
+            Some(TimelineRequest::Land) => return self.land(),
             Some(TimelineRequest::PlaceLine) => return self.place_line(),
             Some(TimelineRequest::JumpToLine) => return receipts::jump_to_line(),
             Some(TimelineRequest::CloseThread) => {
