@@ -231,8 +231,10 @@ pub enum RoomChange {
     /// The main address; `None` when it was removed.
     Address(Option<String>),
     ServerAcl,
-    /// The room was replaced by a newer version.
-    Upgraded,
+    /// The room was replaced by a newer version: the room `to`, unless the event no longer says.
+    Upgraded {
+        to: Option<String>,
+    },
     SpaceChild,
     SpaceParent,
     ThirdPartyInvite,
@@ -268,7 +270,7 @@ pub enum HistoryVisibility {
 #[must_use]
 pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
     use AnyOtherStateEventContentChange as Any;
-    use matrix_sdk::ruma::events::StateEventContentChange::Original;
+    use matrix_sdk::ruma::events::StateEventContentChange::{Original, Redacted};
     use matrix_sdk::ruma::events::room::guest_access::GuestAccess;
     use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility as Sdk;
     use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkRule;
@@ -314,7 +316,12 @@ pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
             RoomChange::Address(content.alias.as_ref().map(ToString::to_string))
         }
         Any::RoomServerAcl(_) => RoomChange::ServerAcl,
-        Any::RoomTombstone(_) => RoomChange::Upgraded,
+        Any::RoomTombstone(content) => RoomChange::Upgraded {
+            to: match content {
+                Original { content, .. } => Some(content.replacement_room.to_string()),
+                Redacted(_) => None,
+            },
+        },
         Any::SpaceChild(_) => RoomChange::SpaceChild,
         Any::SpaceParent(_) => RoomChange::SpaceParent,
         Any::RoomThirdPartyInvite(_) => RoomChange::ThirdPartyInvite,

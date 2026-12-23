@@ -372,6 +372,7 @@ impl Frontend for BevyFrontend {
             | UserAction::EditRoom
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
+            | UserAction::ModeratePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession

@@ -14,6 +14,7 @@ use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UnsentId, UserId};
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::formatted::FormattedBody;
+use photon_api::links::LinkSpan;
 use photon_api::timeline::{
     Attachment, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink,
     TimelineRow, TrustIssue, Unsent,
@@ -107,6 +108,9 @@ fn unsupported_text(event_type: &str, sender: &str) -> String {
     }
 }
 
+/// The end of an upgraded room's notice, which links to the room that took its place.
+const OPEN_NEW_ROOM: &str = "Open the new room";
+
 /// How much of a new topic its notice quotes, in characters.
 const TOPIC_CHARS: usize = 80;
 
@@ -150,7 +154,10 @@ fn room_text(change: &RoomChange, actor: &str) -> String {
         }
         RoomChange::Address(None) => format!("{actor} removed the room address"),
         RoomChange::ServerAcl => format!("{actor} changed which servers can take part"),
-        RoomChange::Upgraded => format!("{actor} upgraded this room"),
+        RoomChange::Upgraded { to: None } => format!("{actor} upgraded this room"),
+        RoomChange::Upgraded { to: Some(_) } => {
+            format!("{actor} upgraded this room. {OPEN_NEW_ROOM}")
+        }
         RoomChange::SpaceChild => format!("{actor} changed the rooms in this space"),
         RoomChange::SpaceParent => format!("{actor} changed the space this room is in"),
         RoomChange::ThirdPartyInvite => format!("{actor} sent an invite"),
@@ -241,6 +248,29 @@ const fn says_nothing(event: &EventItem) -> bool {
             ..
         }
     )
+}
+
+/// The changes in a room that the user chose not to see.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HiddenNotices {
+    /// People joining and leaving by themselves. Invites, removals and bans still show: they
+    /// are someone's doing.
+    pub joins: bool,
+    /// People changing their name or picture.
+    pub profiles: bool,
+}
+
+impl HiddenNotices {
+    const fn hides(self, event: &EventItem) -> bool {
+        let ItemContent::Member { change, .. } = &event.content else {
+            return false;
+        };
+        match change {
+            MemberChange::Joined | MemberChange::InviteAccepted | MemberChange::Left => self.joins,
+            MemberChange::Profile { .. } => self.profiles,
+            _ => false,
+        }
+    }
 }
 
 /// How much of a quoted message a reply shows, in characters.
@@ -407,8 +437,10 @@ pub const FOLD_AT: usize = 3;
 /// How many lines of a run its summary names before "and N more".
 const SUMMARY_NAMES: usize = 2;
 
-/// The runs of [`FOLD_AT`] or more room notices (membership, profile and room setup changes)
-/// in `rows`, each with its summary. A new day starts a new run, and a call notice ends one.
+/// The runs of [`FOLD_AT`] or more room notices in `rows`, each with its summary.
+///
+/// Room notices are membership, profile and room setup changes. A new day starts a new run. A call
+/// notice ends one, and so does a notice with a link, which has something to press.
 #[must_use]
 pub fn folds(rows: &[TimelineRow]) -> Vec<NoticeFold> {
     let mut folds = Vec::new();
@@ -417,7 +449,9 @@ pub fn folds(rows: &[TimelineRow]) -> Vec<NoticeFold> {
         let length = rest
             .iter()
             .enumerate()
-            .take_while(|(index, row)| row.kind.is_state() && (*index == 0 || row.day.is_none()))
+            .take_while(|(index, row)| {
+                row.kind.is_state() && row.links.is_empty() && (*index == 0 || row.day.is_none())
+            })
             .count();
         if length < FOLD_AT {
             at = at.saturating_add(1);
@@ -486,6 +520,8 @@ pub struct RowCache {
     redact_others: bool,
     /// UTC, until [`Self::set_clock`].
     clock: Clock,
+    /// None, until [`Self::hide`].
+    hidden: HiddenNotices,
 }
 
 impl RowCache {
@@ -507,6 +543,11 @@ impl RowCache {
         }
     }
 
+    /// Leave these changes out of the rows from now on.
+    pub const fn hide(&mut self, hidden: HiddenNotices) {
+        self.hidden = hidden;
+    }
+
     #[must_use]
     pub const fn redact_others(&self) -> bool {
         self.redact_others
@@ -526,7 +567,8 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
             ItemBody::Event(event)
                 if is_call_membership(event)
                     || is_unknown_room_state(event)
-                    || says_nothing(event) => {}
+                    || says_nothing(event)
+                    || cache.hidden.hides(event) => {}
             ItemBody::Event(event) => {
                 let (kept, mut row) = match previous.remove_entry(&item.id) {
                     Some((id, (old, row))) if *old == **event => (Some((id, old)), row),
@@ -583,11 +625,12 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
     let sender = sender_name(event);
     let kind = row_kind(event);
     let body = body_text(event, &sender);
-    // Notices are the core's own sentences; only what people wrote can hold links.
+    // Notices are the core's own sentences; only what people wrote can hold links, and the one
+    // the core adds itself.
     let links = if kind == RowKind::Message {
         crate::links::link_spans(&body).into()
     } else {
-        Arc::from([])
+        new_room_link(event, &body).into_iter().collect()
     };
     TimelineRow {
         id: id.into(),
@@ -621,6 +664,26 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         trust: trust_issue(event).filter(|_| kind == RowKind::Message),
         sender: sender.into(),
     }
+}
+
+/// The link at the end of an upgraded room's notice, whose text is `body`.
+fn new_room_link(event: &EventItem, body: &str) -> Option<LinkSpan> {
+    let ItemContent::Room {
+        change: RoomChange::Upgraded { to: Some(room) },
+    } = &event.content
+    else {
+        return None;
+    };
+    // Whoever upgraded the room was the first in the new one, so their server has it.
+    let via: Vec<String> = crate::links::server_of(&event.sender.user_id)
+        .map(ToOwned::to_owned)
+        .into_iter()
+        .collect();
+    Some(LinkSpan {
+        start: body.len().checked_sub(OPEN_NEW_ROOM.len())?,
+        end: body.len(),
+        href: crate::links::room_link(room, &via).into(),
+    })
 }
 
 /// What to say of where `event` came from. A deleted message has nothing left to doubt.

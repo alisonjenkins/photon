@@ -1,8 +1,9 @@
-//! The appearance page: how large text is.
+//! The appearance page: how large text is, and which changes in a room show between messages.
 
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::present::HiddenNotices;
 use crate::settings::{Applied, Setting, SettingsPage, SettingsService};
 
 /// The page's place in the list.
@@ -12,6 +13,8 @@ pub const PAGE: PageInfo = PageInfo {
     order: 20,
 };
 
+const JOINS: &str = "joins";
+const PROFILES: &str = "profile-changes";
 const TEXT_SIZE: &str = "text-size";
 
 /// The sizes offered, in percent, with their names.
@@ -28,6 +31,10 @@ const SIZES: [(u16, &str); 6] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearancePrefs {
+    /// Show people joining and leaving a room.
+    pub show_joins: bool,
+    /// Show people changing their name or picture.
+    pub show_profile_changes: bool,
     /// In percent of the usual.
     pub text_size: u16,
 }
@@ -35,6 +42,8 @@ pub struct AppearancePrefs {
 impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
+            show_joins: true,
+            show_profile_changes: true,
             text_size: Appearance::default().text_size,
         }
     }
@@ -61,6 +70,15 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
         })
 }
 
+/// The changes in a room that `settings` leave out.
+pub fn hidden(settings: &SettingsService) -> HiddenNotices {
+    let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
+    HiddenNotices {
+        joins: !prefs.show_joins,
+        profiles: !prefs.show_profile_changes,
+    }
+}
+
 impl Setting for AppearancePrefs {
     const KEY: &'static str = "appearance";
 }
@@ -77,6 +95,13 @@ impl SettingsPage for AppearancePrefs {
                 self.size(),
             )
             .hint("Buttons, pictures and spacing grow with the text."),
+            Row::toggle(JOINS, "Show joins and leaves", self.show_joins)
+                .hint("Invites, removals and bans show either way."),
+            Row::toggle(
+                PROFILES,
+                "Show name and picture changes",
+                self.show_profile_changes,
+            ),
         ]
     }
 
@@ -87,6 +112,8 @@ impl SettingsPage for AppearancePrefs {
                 .map_or(Applied::NotMine, |(size, _)| {
                     Applied::of(&mut self.text_size, *size)
                 }),
+            (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
+            (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             _ => Applied::NotMine,
         }
     }
@@ -98,7 +125,10 @@ mod tests {
     use photon_api::settings::Control;
 
     fn selected(text_size: u16) -> Option<usize> {
-        let prefs = AppearancePrefs { text_size };
+        let prefs = AppearancePrefs {
+            text_size,
+            ..AppearancePrefs::default()
+        };
         prefs.rows().into_iter().find_map(|row| match row.control {
             Control::Choice { selected, .. } => Some(selected),
             _ => None,
