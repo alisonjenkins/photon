@@ -18,6 +18,8 @@ pub mod device_check;
 pub mod devices;
 pub mod diagnostics_buffer;
 pub mod diagnostics_export;
+#[cfg(target_os = "linux")]
+pub mod do_not_disturb;
 pub mod files;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod idle;

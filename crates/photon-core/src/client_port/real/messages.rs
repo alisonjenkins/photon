@@ -173,6 +173,22 @@ impl MessagesPort for RealPort {
         })
     }
 
+    fn forward_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        to: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .forward(&event_id, &to)
+                .await
+                .map_err(|error| map_timeline("Forwarding a message", &to, &error))
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,

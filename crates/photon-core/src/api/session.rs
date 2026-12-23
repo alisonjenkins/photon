@@ -96,12 +96,14 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.moderation.close();
         self.people.forget();
         self.thread_list.close();
+        self.forward.close();
         self.join.close();
         self.room_info.close();
         self.account_notify.clear();
         self.room_menu.close();
         self.explore.close();
         self.search.clear();
+        self.sessions.close();
         self.forget_presence();
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
@@ -132,12 +134,14 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.moderation.close();
                 self.people.forget();
                 self.thread_list.close();
+                self.forward.close();
                 self.join.close();
                 self.room_info.close();
                 self.account_notify.clear();
                 self.room_menu.close();
                 self.explore.close();
                 self.search.clear();
+                self.sessions.close();
                 self.calls.follow_room(None);
                 self.ringing.clear();
                 drop(self.device_check.close());

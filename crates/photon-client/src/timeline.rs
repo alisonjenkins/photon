@@ -1456,6 +1456,19 @@ impl TimelineSender {
         crate::mentions::kept_mentions(body, links, &mentioned, room)
     }
 
+    /// Send the message `event_id` on to the room `to`, as it reads now: see
+    /// [`crate::forwarded_content`]. Resolves once it is queued there.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] or [`TimelineError::InvalidRoomId`] for a malformed id;
+    /// [`TimelineError::UnknownRoom`] when this account is not in `to`;
+    /// [`TimelineError::NotAMessage`] when the event is not a message in the timeline;
+    /// [`TimelineError::Forward`] when it cannot even be queued.
+    #[tracing::instrument(name = "timeline.forward", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, to))]
+    pub async fn forward(&self, event_id: &str, to: &str) -> Result<(), TimelineError> {
+        crate::forward::forward(&self.timeline, event_id, to).await
+    }
+
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
     ///
     /// # Errors

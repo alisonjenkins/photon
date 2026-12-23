@@ -167,13 +167,14 @@ async fn run_on_client(
     };
     let capture = CallCapture::default();
     capture.set_microphone_processing(mic_processing(status.voice().voice()));
-    let parts = assemble(
+    let mut parts = assemble(
         account,
         &room_id,
         &service_url.livekit_service_url,
         &capture,
         Arc::clone(status.voice()),
     );
+    parts.session = parts.session.with_volumes(status.call_start().volumes);
     capture.prepare().await;
     run_call(parts, room_id, requests, status).await;
 }
