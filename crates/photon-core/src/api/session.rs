@@ -93,10 +93,12 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
         self.leave.clear();
+        self.moderation.close();
         self.people.forget();
         self.thread_list.close();
         self.join.close();
         self.room_info.close();
+        self.account_notify.clear();
         self.room_menu.close();
         self.explore.close();
         self.search.clear();
@@ -127,10 +129,12 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.session.ended();
                 self.rooms.clear();
                 self.leave.clear();
+                self.moderation.close();
                 self.people.forget();
                 self.thread_list.close();
                 self.join.close();
                 self.room_info.close();
+                self.account_notify.clear();
                 self.room_menu.close();
                 self.explore.close();
                 self.search.clear();

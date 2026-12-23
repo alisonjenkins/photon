@@ -289,6 +289,22 @@ impl GuiHarness for Iced {
                 support::click(shell, "Room info");
                 support::click(shell, "Invite");
             }
+            UserAction::ModeratePerson => {
+                let member = |user_id: &str, power_level| photon_client::RoomMember {
+                    user_id: user_id.to_owned(),
+                    display_name: None,
+                    avatar: None,
+                    power_level,
+                };
+                let members = vec![member(USER, 100), member("@bob:example.org", 0)];
+                drop(self.port.client().clone().with_members(ROOM, members));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                let bob = photon_api::UserId::new("@bob:example.org");
+                support::send(shell, Message::OpenProfile(bob));
+                support::click(shell, "Remove from room");
+            }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
             UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
@@ -366,6 +382,7 @@ impl GuiHarness for Iced {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
                 self.send(Message::RoomInfo(pick))?;
             }
+            UserAction::ModeratePerson => self.click("Remove")?,
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -467,6 +484,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "EditRoom",
         "SetRoomNotify",
         "InvitePerson",
+        "ModeratePerson",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

@@ -253,6 +253,7 @@ mod flow {
             session,
             client,
             session_id,
+            push_rules: crate::PushRules::default(),
         })
     }
 }

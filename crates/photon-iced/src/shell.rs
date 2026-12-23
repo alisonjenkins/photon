@@ -79,6 +79,7 @@ use crate::image_viewer::viewer_key;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::leave::LeaveMsg;
+use crate::moderation::ModerationMsg;
 use crate::look;
 use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
@@ -111,6 +112,7 @@ use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
+mod account_notify;
 mod attach;
 mod camera_effects;
 mod device_check;
@@ -126,6 +128,7 @@ mod jump;
 mod leave;
 mod links;
 mod members;
+mod moderation;
 mod people;
 mod pictures;
 mod pop_out;
@@ -239,6 +242,8 @@ pub enum Message {
     MembersRead,
     /// Something on the @mention picker.
     Mention(MentionMsg),
+    /// Something about the open card's person's place in the room.
+    Moderation(ModerationMsg),
     /// Open the open room's member list.
     OpenMembers,
     /// Open a person's profile card: their name was clicked.
@@ -657,6 +662,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
+            Message::Moderation(message) => self.moderate(message),
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
@@ -855,6 +861,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|room| self.open_room(room))
             .collect();
         tasks.push(ringing);
+        tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
@@ -1127,6 +1134,8 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.profile_area().is_editing() {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
+        } else if self.gui.profile_area().moderation.is_asking() {
+            return self.moderate(ModerationMsg::Drop);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
@@ -1612,6 +1621,7 @@ impl<C: PhotonCore> Shell<C> {
     fn profile_changed(&mut self, close: bool) -> Task<Message> {
         if close {
             self.core.close_profile();
+            self.core.close_moderation();
         }
         self.refresh();
         Task::none()
@@ -1652,12 +1662,14 @@ impl<C: PhotonCore> Shell<C> {
         };
         let room = self.core.timeline().snapshot().room.clone();
         tracing::info!(%user, "opening profile card");
-        let fetch = self.core.open_profile(session, user, room);
+        let fetch = self.core.open_profile(session, user.clone(), room.clone());
+        self.core.close_moderation();
+        let place = room.map_or_else(Task::none, |room| self.open_moderation(room, user));
         self.refresh();
         let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         });
-        Task::batch([fetch, self.presence_refresh()])
+        Task::batch([fetch, place, self.presence_refresh()])
     }
 
     /// Fetch the open card's presence again after a while, so it stays fresh while the card
