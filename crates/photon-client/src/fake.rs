@@ -18,6 +18,8 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 mod devices;
 pub use devices::SignOutBy;
+mod identity_reset;
+pub use identity_reset::ResetBy;
 mod search;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -80,6 +82,8 @@ pub enum Operation {
     VerificationState,
     Recover,
     SetupRecovery,
+    ResetIdentity,
+    RenewRecovery,
     Verify,
     RestartSync,
     Members,
@@ -214,6 +218,8 @@ struct State {
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
+    /// How the homeserver has an identity reset proven.
+    identity_reset: identity_reset::ResetBy,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
     /// The account's sessions.
@@ -322,6 +328,7 @@ impl FakeClient {
                 typing_sent: HashMap::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                identity_reset: identity_reset::ResetBy::default(),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),

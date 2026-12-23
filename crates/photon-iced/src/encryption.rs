@@ -222,7 +222,19 @@ impl EncryptionArea {
         ]
         .spacing(12)
         .width(Fit.max(520))
+        .extend(self.reset_opener())
         .boxed()
+    }
+
+    /// The way out for someone who cannot restore: only then is it any use.
+    fn reset_opener(&self) -> Option<Element<'_, Message>> {
+        let stuck = self
+            .vm
+            .status
+            .as_ref()
+            .is_some_and(|status| status.recovery == RecoveryStatus::Incomplete);
+        (stuck && self.new_key.is_none() && self.vm.recovery.busy.is_none())
+            .then(crate::identity_reset::opener)
     }
 
     fn verification(&self) -> Element<'_, Message> {

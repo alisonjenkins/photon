@@ -4,6 +4,7 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
@@ -26,6 +27,7 @@ use photon_client::{
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
@@ -559,6 +561,11 @@ fn main() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_RESET").map_or_else(Task::none, |_| {
+                    Task::done(Message::IdentityReset(IdentityResetMsg::Ask))
                 }),
             );
             (shell, Task::batch([open, sign_in]))

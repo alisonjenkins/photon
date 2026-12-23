@@ -212,6 +212,8 @@ user_actions! {
     SetUpRecovery,
     /// Restore from a recovery key.
     RestoreRecovery,
+    /// Give the account a new identity, after the card says what is lost.
+    ResetIdentity,
     // App.
     /// Open the settings.
     OpenSettings,

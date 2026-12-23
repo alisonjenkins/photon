@@ -29,6 +29,7 @@ use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu::RoomMenuMsg;
@@ -332,6 +333,10 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::Sessions(SessionsMsg::Open));
             }
+            UserAction::ResetIdentity => {
+                self.signed_in_shell()?;
+                self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
+            }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
             UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
@@ -427,6 +432,9 @@ impl GuiHarness for Iced {
                 support::click(shell, "Sign it out");
             }
             UserAction::VerifySession => support::click(self.shell()?, "Verify"),
+            UserAction::ResetIdentity => {
+                support::click(self.shell()?, photon_iced::identity_reset::RESET);
+            }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -534,6 +542,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "RenameSession",
         "EndSession",
         "VerifySession",
+        "ResetIdentity",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

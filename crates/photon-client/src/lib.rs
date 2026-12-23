@@ -29,6 +29,7 @@ mod error;
 pub mod fake;
 mod forward;
 mod http;
+pub mod identity_reset;
 mod invite_user;
 mod invites;
 mod key_backfill;
