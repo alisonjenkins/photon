@@ -168,6 +168,11 @@ impl CallArea {
         self.windows.set_main(id);
     }
 
+    /// The main window is gone, though the app goes on.
+    pub fn clear_main_window(&mut self) {
+        self.windows.clear_main();
+    }
+
     /// Takes `target`'s window full screen, or out of it: the pop-out's own, or else the main
     /// window, which then shows nothing but the screen.
     pub fn fullscreen(&mut self, target: &FrameTarget) -> Task<Message> {

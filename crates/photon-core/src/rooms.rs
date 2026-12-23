@@ -30,6 +30,8 @@ use tracing::Instrument;
 use crate::client_port::{ClientPortError, RoomsPort};
 use crate::navigation;
 use crate::notifications::NotificationWatch;
+use crate::rail::unread_everywhere;
+use crate::tray::TrayShared;
 use crate::{Core, request_ui_wake};
 
 #[derive(Debug, Default)]
@@ -73,12 +75,14 @@ pub struct RoomsShared {
     list: ObservableList<RoomRow>,
     vm: Observable<RoomsVm>,
     nav: Observable<NavVm>,
+    tray: Arc<TrayShared>,
     state: Mutex<State>,
 }
 
 impl RoomsShared {
-    pub fn new() -> Self {
+    pub fn new(tray: Arc<TrayShared>) -> Self {
         Self {
+            tray,
             list: ObservableList::new(Vec::new(), request_ui_wake),
             vm: Observable::new(RoomsVm::default(), request_ui_wake),
             nav: Observable::new(NavVm::default(), request_ui_wake),
@@ -200,6 +204,7 @@ impl RoomsShared {
     }
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
+        self.tray.unread(unread_everywhere(rows));
         let before = self.nav.snapshot();
         // Reading a room takes it out of Unread, but not from under the pointer.
         let kept = navigation::open_room(&state.vm.open).filter(|open| {

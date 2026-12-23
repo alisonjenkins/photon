@@ -50,6 +50,8 @@ pub mod speakers;
 pub mod start_at_login;
 pub mod stream_share;
 #[cfg(target_os = "linux")]
+pub mod tray;
+#[cfg(target_os = "linux")]
 pub mod upstream;
 #[cfg(target_os = "linux")]
 pub mod voice;

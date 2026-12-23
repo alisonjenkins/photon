@@ -78,6 +78,8 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "f
 # Asks the desktop to keep the screen on in a call (awake.rs). The same zbus notify-rust and
 # ashpd already build.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The icon in the desktop's tray (tray.rs). Pure Rust, over the same zbus.
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }

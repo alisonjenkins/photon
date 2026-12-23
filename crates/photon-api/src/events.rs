@@ -35,6 +35,10 @@ pub enum Event {
     /// The user asked, from a page the core shows, to delete the message search's index:
     /// [`SearchApi::clear_search_index`](crate::search::SearchApi::clear_search_index).
     ClearSearchIndex,
+    /// The user asked, away from the window, for the window: open it if it is closed.
+    ShowWindow,
+    /// The user asked, away from the window, to end the app.
+    Quit,
     /// The user asked, from a page the core shows, to copy this text to the clipboard.
     Copy(CopyText),
 }

@@ -145,8 +145,18 @@ fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
 /// The unread state over the rooms `entry` shows, for the rail's badge.
 #[must_use]
 pub fn rail_unread(rooms: &[RoomRow], entry: &RailEntry) -> RailUnread {
+    unread_over(visible_rooms(rooms, entry))
+}
+
+/// The unread state over every room, for the tray icon.
+#[must_use]
+pub fn unread_everywhere(rooms: &[RoomRow]) -> RailUnread {
+    unread_over(rooms.iter().filter(|room| !is_space(room)))
+}
+
+fn unread_over<'r>(rooms: impl IntoIterator<Item = &'r RoomRow>) -> RailUnread {
     let (mut counts, mut mentions, mut unread) = (0_u32, 0_u32, false);
-    for room in visible_rooms(rooms, entry) {
+    for room in rooms {
         counts = counts.saturating_add(badge_count(room.unread));
         mentions = mentions.saturating_add(room.mentions);
         unread |= is_unread(room);

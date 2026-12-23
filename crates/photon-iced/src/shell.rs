@@ -1129,6 +1129,8 @@ impl<C: PhotonCore> Shell<C> {
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
+                Event::ShowWindow => tasks.push(self.bring_back()),
+                Event::Quit => tasks.push(quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::Notify(notice) => self.alerts.notify(&notice),
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),

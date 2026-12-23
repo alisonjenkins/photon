@@ -113,6 +113,12 @@ impl Windows {
         self.main_screen = None;
     }
 
+    /// Records that there is no main window.
+    pub fn clear_main(&mut self) {
+        self.main = None;
+        self.main_screen = None;
+    }
+
     /// The main window, once it is open.
     #[must_use]
     pub fn main(&self) -> Option<Id> {

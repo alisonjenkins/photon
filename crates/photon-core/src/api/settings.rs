@@ -32,6 +32,10 @@ impl<P> SettingsApi for Core<P> {
         self.startup.show(&self.settings);
     }
 
+    fn stays_when_closed(&self) -> bool {
+        self.tray.is_visible()
+    }
+
     fn show_telemetry(&self, endpoint: Option<&str>) {
         self.settings.show(telemetry_page::page(endpoint));
     }
