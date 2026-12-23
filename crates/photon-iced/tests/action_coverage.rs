@@ -447,6 +447,7 @@ impl GuiHarness for Iced {
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
             | UserAction::EditDraft
+            | UserAction::PickCommand
             | UserAction::PickEmoji
             | UserAction::PickMention
             | UserAction::Send

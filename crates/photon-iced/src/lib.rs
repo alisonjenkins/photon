@@ -9,6 +9,7 @@ pub mod banner;
 pub mod call;
 pub mod call_bar;
 pub mod cards;
+pub mod commands;
 pub mod composer;
 pub mod device_check;
 pub mod device_picker;

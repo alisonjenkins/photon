@@ -1265,15 +1265,42 @@ impl TimelineSender {
         body: &str,
         mentions: &[crate::Mention],
     ) -> Result<(), TimelineError> {
-        let content: RoomMessageEventContent = crate::mention_content(body, mentions).into();
-        self.timeline
-            .send(content.into())
+        self.send_styled(body, mentions, crate::MessageStyle::Markdown, None)
             .await
-            .map(|_handle| ())
-            .map_err(|source| TimelineError::Send {
-                room_id: self.room_id.clone(),
-                source,
-            })
+    }
+
+    /// Send a message that mentions `mentions` and goes as `style` says, answering
+    /// `in_reply_to` if given; like [`Self::send_text`] otherwise.
+    ///
+    /// # Errors
+    /// As [`Self::send_reply`].
+    #[tracing::instrument(name = "timeline.send_styled", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, mentions = mentions.len(), ?style))]
+    pub async fn send_styled(
+        &self,
+        body: &str,
+        mentions: &[crate::Mention],
+        style: crate::MessageStyle,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
+        let content = crate::mentions::styled_content(body, mentions, style);
+        let sent = if let Some(event_id) = in_reply_to {
+            let event_id =
+                EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
+                    event_id: event_id.to_owned(),
+                    source,
+                })?;
+            self.timeline
+                .send_reply(content, event_id)
+                .await
+                .map(|_handle| ())
+        } else {
+            let content: RoomMessageEventContent = content.into();
+            self.timeline.send(content.into()).await.map(|_handle| ())
+        };
+        sent.map_err(|source| TimelineError::Send {
+            room_id: self.room_id.clone(),
+            source,
+        })
     }
 
     /// Send a plain-text reply to the event `in_reply_to`. It shows up as a local echo like
@@ -1299,20 +1326,13 @@ impl TimelineSender {
         mentions: &[crate::Mention],
         in_reply_to: &str,
     ) -> Result<(), TimelineError> {
-        let event_id =
-            EventId::parse(in_reply_to).map_err(|source| TimelineError::InvalidEventId {
-                event_id: in_reply_to.to_owned(),
-                source,
-            })?;
-        let content = crate::mention_content(body, mentions);
-        self.timeline
-            .send_reply(content, event_id)
-            .await
-            .map(|_handle| ())
-            .map_err(|source| TimelineError::Send {
-                room_id: self.room_id.clone(),
-                source,
-            })
+        self.send_styled(
+            body,
+            mentions,
+            crate::MessageStyle::Markdown,
+            Some(in_reply_to),
+        )
+        .await
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it

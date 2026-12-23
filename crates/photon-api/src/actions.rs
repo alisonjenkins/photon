@@ -96,6 +96,8 @@ user_actions! {
     // Timeline and composer.
     /// Type into the composer or edit its draft.
     EditDraft,
+    /// Pick a command from the list a typed `/` opens.
+    PickCommand,
     /// Pick an emoji from the list a typed `:name` opens.
     PickEmoji,
     /// Pick a person from the mention list.
