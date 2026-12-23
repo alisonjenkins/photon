@@ -88,6 +88,7 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
+use crate::pins::PinsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
@@ -133,6 +134,7 @@ mod members;
 mod moderation;
 mod people;
 mod pictures;
+mod pins;
 mod pop_out;
 mod presence;
 mod receipts;
@@ -160,6 +162,7 @@ pub use jump::MESSAGE_NOT_FOUND;
 pub use links::LINK_NOT_OPENED;
 pub use links::LINK_REFUSED;
 pub use links::PERMALINK_FAILED;
+pub use pins::PINS_NOT_CHANGED;
 use refresh::Shown;
 use sign_out::SignOutWait;
 use zoom::zoom_key_pressed;
@@ -258,6 +261,8 @@ pub enum Message {
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
+    /// Something about pinned messages.
+    Pins(PinsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -676,6 +681,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
+            Message::Pins(message) => self.pins(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
@@ -1640,7 +1646,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
         let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
-        Task::batch([opened, self.follow_side()])
+        Task::batch([opened, self.follow_side(), self.follow_pins()])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.
