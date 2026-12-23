@@ -14,6 +14,9 @@ use iced::keyboard::{Event, Key, Location, Modifiers, key::Named};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_core::{FakeCore, FakePort};
 use photon_iced::cards::CardsMsg;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi;
+use photon_iced::hidden_pictures::HIDE;
 use photon_iced::image_viewer::{
     CLOSE, FIT, NEXT, PREVIOUS, Step, ViewerMsg, ZOOM_IN, ZOOM_OUT, viewer_key,
 };
@@ -173,6 +176,42 @@ fn a_message_picture_shows_as_its_thumbnail() {
         shown(&mut shell, CAT, PictureSize::Full).is_none(),
         "the full-size picture was fetched before the viewer opened"
     );
+}
+
+fn thumbnail(shell: &mut Shell<FakeCore>) -> bool {
+    shown(shell, CAT, PictureSize::Thumbnail).is_some()
+}
+
+#[test]
+fn with_pictures_off_each_waits_to_be_asked_for() {
+    let mut shell = opened();
+    shell
+        .core()
+        .edit_setting("appearance", "pictures", Edit::Toggle(false))
+        .expect("the page takes it");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!thumbnail(&mut shell), "a hidden picture is still held");
+    assert!(shows(&shell, "Show cat.png") && shows(&shell, "Show dog.png"));
+
+    click(&mut shell, "Show cat.png");
+    assert!(thumbnail(&mut shell), "asking for it did not fetch it");
+    assert!(!shows(&shell, "Show cat.png"), "it still offers to show it");
+    assert!(shows(&shell, "Show dog.png"), "asking for one showed them all");
+}
+
+#[test]
+fn one_picture_can_be_hidden_from_its_menu_and_shown_again() {
+    let mut shell = opened();
+    send(
+        &mut shell,
+        Message::Timeline(TimelineMsg::ToggleMenu(Arc::from("p1"))),
+    );
+    click(&mut shell, HIDE);
+    assert!(!thumbnail(&mut shell), "it is still held");
+    assert!(shows(&shell, "Show cat.png"), "nothing brings it back");
+    assert!(!shows(&shell, HIDE), "the menu stayed open");
+    click(&mut shell, "Show cat.png");
+    assert!(thumbnail(&mut shell), "it did not come back");
 }
 
 #[test]

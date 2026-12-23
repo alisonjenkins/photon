@@ -164,6 +164,10 @@ impl<C: PhotonCore> Shell<C> {
             return;
         }
         self.gui.timeline_area().show_compact(appearance.compact);
+        self.gui
+            .timeline_area()
+            .hidden_pictures
+            .set_all(appearance.hide_pictures);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);

@@ -42,3 +42,14 @@ fn compact_messages_are_used_at_once_and_at_the_next_start() {
     assert!(core.appearance().snapshot().compact);
     assert!(started(&storage).appearance().snapshot().compact);
 }
+
+#[test]
+fn hiding_the_pictures_in_messages_is_kept_for_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert!(!core.appearance().snapshot().hide_pictures);
+    core.edit_setting("appearance", "pictures", Edit::Toggle(false))
+        .expect("the page takes it");
+    assert!(core.appearance().snapshot().hide_pictures);
+    assert!(started(&storage).appearance().snapshot().hide_pictures);
+}

@@ -1529,6 +1529,7 @@ impl<C: PhotonCore> Shell<C> {
             // frames or drops them.
             None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
+            Some(TimelineRequest::Pictures) => return self.load_pictures(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
                     return Task::none();

@@ -15,6 +15,7 @@ pub const PAGE: PageInfo = PageInfo {
 
 const COMPACT: &str = "compact";
 const JOINS: &str = "joins";
+const PICTURES: &str = "pictures";
 const PROFILES: &str = "profile-changes";
 const TEXT_SIZE: &str = "text-size";
 
@@ -31,11 +32,14 @@ const SIZES: [(u16, &str); 6] = [
 /// What the appearance page keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools, reason = "one toggle of the page each")]
 pub struct AppearancePrefs {
     /// Messages take as little room as they can.
     pub compact: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
+    /// Show the pictures in messages.
+    pub show_pictures: bool,
     /// Show people changing their name or picture.
     pub show_profile_changes: bool,
     /// In percent of the usual.
@@ -47,6 +51,7 @@ impl Default for AppearancePrefs {
         Self {
             compact: Appearance::default().compact,
             show_joins: true,
+            show_pictures: !Appearance::default().hide_pictures,
             show_profile_changes: true,
             text_size: Appearance::default().text_size,
         }
@@ -72,6 +77,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
         .map_or_else(Appearance::default, |(text_size, _)| Appearance {
             text_size: *text_size,
             compact: prefs.compact,
+            hide_pictures: !prefs.show_pictures,
         })
 }
 
@@ -102,6 +108,9 @@ impl SettingsPage for AppearancePrefs {
             .hint("Buttons, pictures and spacing grow with the text."),
             Row::toggle(COMPACT, "Compact messages", self.compact)
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
+            Row::toggle(PICTURES, "Show pictures in messages", self.show_pictures).hint(
+                "When off, a picture is only fetched once you press its name.",
+            ),
             Row::toggle(JOINS, "Show joins and leaves", self.show_joins)
                 .hint("Invites, removals and bans show either way."),
             Row::toggle(
@@ -121,6 +130,7 @@ impl SettingsPage for AppearancePrefs {
                 }),
             (COMPACT, Edit::Toggle(compact)) => Applied::of(&mut self.compact, *compact),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
+            (PICTURES, Edit::Toggle(show)) => Applied::of(&mut self.show_pictures, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             _ => Applied::NotMine,
         }

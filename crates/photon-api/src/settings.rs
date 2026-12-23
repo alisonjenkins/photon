@@ -238,6 +238,8 @@ pub struct Appearance {
     /// Messages take as little room as they can: no pictures of people, and the name on the
     /// message's own line.
     pub compact: bool,
+    /// Pictures in messages are left out until one is asked for.
+    pub hide_pictures: bool,
 }
 
 impl Default for Appearance {
@@ -245,6 +247,7 @@ impl Default for Appearance {
         Self {
             text_size: 100,
             compact: false,
+            hide_pictures: false,
         }
     }
 }

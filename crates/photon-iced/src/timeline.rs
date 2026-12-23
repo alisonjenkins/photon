@@ -46,6 +46,9 @@ use crate::formatted;
 use crate::forward::ForwardMsg;
 use crate::look;
 use crate::source::SourceMsg;
+use crate::hidden_pictures::HIDE;
+use crate::hidden_pictures::HiddenPictures;
+use crate::hidden_pictures::show_label;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
 use crate::jump_date::JumpDateMsg;
@@ -145,6 +148,8 @@ pub enum TimelineMsg {
     JumpToNew,
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
+    /// Show the picture of the row with this id, or hide it.
+    TogglePicture(Arc<str>),
     /// A link in a message was pressed: open it in Photon or outside.
     OpenLink(Arc<str>),
     /// Copy a permalink to `event` of the open room.
@@ -175,6 +180,8 @@ pub const DELETE_HINT: &str = "Deleting cannot be undone.";
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineRequest {
+    /// Fetch the pictures shown now, and let go of the others.
+    Pictures,
     /// Toggle this account's `key` reaction on `event`, in the core.
     React { event: EventId, key: Arc<str> },
     /// Point the composer's reply at `event`, from `sender`.
@@ -260,6 +267,8 @@ pub struct TimelineArea {
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The pictures left out until they are asked for.
+    pub hidden_pictures: HiddenPictures,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
     /// The folds the person opened, by the id of each one's first row.
@@ -574,6 +583,12 @@ impl TimelineArea {
                 self.line_above = false;
                 return self.has_line().then_some(TimelineRequest::JumpToLine);
             }
+            TimelineMsg::TogglePicture(row) => {
+                self.pinned = None;
+                self.menu = None;
+                self.hidden_pictures.toggle(row);
+                return Some(TimelineRequest::Pictures);
+            }
             TimelineMsg::ToggleFold(first) => {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
@@ -682,7 +697,7 @@ impl TimelineArea {
         match &row.attachment {
             Some(Attachment::Image {
                 key, moves: true, ..
-            }) if self.bar_open(&row.id) => Some(key),
+            }) if self.bar_open(&row.id) && !self.hidden_pictures.hides(&row.id) => Some(key),
             _ => None,
         }
     }
@@ -711,7 +726,9 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
+                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. })
+                        if !self.hidden_pictures.hides(&row.id) =>
+                    {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     _ => None,
@@ -906,6 +923,11 @@ let look = Look {
     /// action bar, and its picture's state.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
+            Some(Attachment::Image { .. } | Attachment::Sticker { .. })
+                if self.hidden_pictures.hides(&row.id) =>
+            {
+                Some((0, u32::MAX))
+            }
             Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                 let key = MediaKey::new(Arc::clone(key));
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
@@ -937,12 +959,14 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
+            hidden_pictures: &self.hidden_pictures,
             bar: None,
             kind: RowKind::Message,
             time: None,
             sender: None,
             body: None,
             file: None,
+            hide: None,
             avatar: None,
             look,
             links: Vec::new(),
@@ -1466,6 +1490,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
+    /// The pictures left out until they are asked for.
+    hidden_pictures: &'a HiddenPictures,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
     bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
@@ -1481,6 +1507,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// What hides the row's picture, while it shows.
+    hide: Option<Message>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1693,6 +1721,20 @@ impl RowParts for RowLines<'_> {
                 self.push(text(caption.to_string()).size(look::size::BODY).boxed());
             }
             return;
+        }
+        if self.hidden_pictures.hides(self.id) {
+            let show = Message::Timeline(TimelineMsg::TogglePicture(Arc::clone(self.id)));
+            self.push(
+                focusable_button(text(show_label(name)).size(look::size::SMALL), show)
+                    .padding([4, 10])
+                    .style(look::secondary)
+                    .boxed(),
+            );
+            return;
+        }
+        if self.bar_open {
+            let hide = TimelineMsg::TogglePicture(Arc::clone(self.id));
+            self.hide = Some(Message::Timeline(hide));
         }
         let sticker = matches!(attachment, Attachment::Sticker { .. });
         let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
@@ -1932,6 +1974,9 @@ impl<'a> RowLines<'a> {
                     }),
                 ));
             }
+        }
+        if let Some(hide) = self.hide.take() {
+            menu = menu.push(menu_line(HIDE, hide));
         }
         let source = Message::Source(SourceMsg::Open(event.clone()));
         menu = menu.push(menu_line(VIEW_SOURCE, source));
