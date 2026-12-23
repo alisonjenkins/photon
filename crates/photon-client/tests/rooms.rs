@@ -49,6 +49,7 @@ fn summary_carries_every_field() {
             room_id: "!r:example.org".into(),
             display_name: "Team".into(),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts {
                 messages: 6,
                 notifications: 4,
@@ -442,6 +443,7 @@ async fn a_room_lists_the_people_in_its_call_once_each() {
         ActiveFocus, ActiveLivekitFocus, Application, CallApplicationContent,
         CallMemberEventContent, CallMemberStateKey, CallScope, Focus, LivekitFocus,
     };
+    use matrix_sdk::ruma::events::rtc::notification::CallIntent;
     use matrix_sdk::ruma::{MilliSecondsSinceUnixEpoch, mxc_uri, user_id};
     use matrix_sdk_test::JoinedRoomBuilder;
     use matrix_sdk_test::event_factory::EventFactory;
@@ -454,9 +456,10 @@ async fn a_room_lists_the_people_in_its_call_once_each() {
     let factory = EventFactory::new().room(room_id);
     let in_call = |user: &matrix_sdk::ruma::UserId, device: &str| {
         let content = CallMemberEventContent::new(
-            Application::Call(CallApplicationContent::new(
+            Application::Call(CallApplicationContent::new_with_intent(
                 "call".to_owned(),
                 CallScope::Room,
+                CallIntent::Audio,
             )),
             device.into(),
             ActiveFocus::Livekit(ActiveLivekitFocus::new()),
@@ -492,7 +495,9 @@ async fn a_room_lists_the_people_in_its_call_once_each() {
         )
         .await;
 
-    let mut call = RoomSummary::from_room(&room).await.call;
+    let summary = RoomSummary::from_room(&room).await;
+    assert_eq!(summary.call_intent, photon_client::CallIntent::Audio);
+    let mut call = summary.call;
     call.sort_by(|a, b| a.user_id.cmp(&b.user_id));
     assert_eq!(
         call,

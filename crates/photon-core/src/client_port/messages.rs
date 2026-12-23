@@ -6,6 +6,7 @@
 )]
 
 use photon_client::MessageVersion;
+use photon_client::MessageSource;
 use photon_platform::BoxFuture;
 
 use super::*;
@@ -55,6 +56,20 @@ pub trait MessagesPort {
         })
     }
 
+    /// Read the JSON of the message `event_id` of the open room `room_id`.
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading a message's source",
+            })
+        })
+    }
+
     /// Add this account's `key` reaction to the event `event_id` in the open room `room_id`,
     /// or take it back when it is already there. The change arrives through
     /// [`Self::poll_timeline`].
@@ -88,7 +103,7 @@ pub trait MessagesPort {
         })
     }
 
-    /// Send `bytes` as the file `filename` to the open room `room_id`, or to the thread at
+    /// Send `file` to the open room `room_id`, or to the thread at
     /// `thread_root`, which must be the open thread: a picture when the name says it is one,
     /// a file card otherwise. Its echo arrives through [`Self::poll_timeline`], or
     /// [`Self::poll_thread`] in a thread.
@@ -96,10 +111,9 @@ pub trait MessagesPort {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let _ = (room_id, thread_root, filename, bytes);
+        drop((room_id, thread_root, file));
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Sending a file",
@@ -215,6 +229,14 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         (**self).message_edits(room_id, event_id)
     }
 
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        (**self).message_source(room_id, event_id)
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -237,10 +259,9 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).send_file(room_id, thread_root, filename, bytes)
+        (**self).send_file(room_id, thread_root, file)
     }
 
     fn retry_send(

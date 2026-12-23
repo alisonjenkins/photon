@@ -86,6 +86,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,
@@ -367,12 +368,14 @@ fn media_messages() -> Vec<TimelineItem> {
                 media: Media::plain(PICTURE),
                 width: Some(640),
                 height: Some(400),
+                moves: false,
             },
         ),
         (
             &mut file,
             ItemContent::File {
                 name: "build-notes.pdf".to_owned(),
+                caption: None,
                 size: Some(2_400_000),
                 media: Media::plain(FILE),
             },

@@ -51,6 +51,7 @@ fn room(id: &str, name: &str) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Joined,
         kind: RoomKind::Room,
@@ -93,6 +94,7 @@ fn picture(id: &str, mxc: &str, name: &str, size: Option<(u32, u32)>) -> Timelin
             media: Media::plain(mxc),
             width: size.map(|(w, _)| w),
             height: size.map(|(_, h)| h),
+            moves: false,
         },
     )
 }

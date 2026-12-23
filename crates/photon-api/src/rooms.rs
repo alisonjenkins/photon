@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::capabilities::{CanEditRoom, CanModerate};
 use crate::ids::{RoomId, UserId};
 use crate::observable::{Observable, ObservableList};
+use crate::ringing::CallKind;
 use crate::room_menu::RoomTag;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -85,6 +86,9 @@ pub struct RoomRow {
     /// The people in the room's call, each once, this account included. Empty when no call is
     /// going.
     pub call: Arc<[CallPerson]>,
+    /// What that call is for, as the people in it say; `None` when they do not agree, do not
+    /// say, or no call is going.
+    pub call_kind: Option<CallKind>,
     /// A call rang here and was not taken, and the room has not been opened since.
     pub missed_call: bool,
     /// The row's place in the list, from 0. The list is already in this order.
@@ -111,6 +115,7 @@ impl RoomRow {
             tag: RoomTag::None,
             avatar: None,
             call: Arc::from([]),
+            call_kind: None,
             missed_call: false,
             order_key: 0,
             moderate: None,
@@ -122,6 +127,12 @@ impl RoomRow {
     #[must_use]
     pub fn in_call(&self) -> bool {
         !self.call.is_empty()
+    }
+
+    /// What joining the call going on here is for: a voice call is joined with the camera off.
+    #[must_use]
+    pub fn joins_as(&self) -> CallKind {
+        self.call_kind.unwrap_or(CallKind::Video)
     }
 }
 

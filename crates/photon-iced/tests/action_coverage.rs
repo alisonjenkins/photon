@@ -34,6 +34,7 @@ use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::edits::EditsMsg;
+use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
@@ -70,6 +71,7 @@ impl Iced {
                 },
                 marks: photon_client::RoomMarks::default(),
                 call: Vec::new(),
+                call_intent: photon_client::CallIntent::Unspecified,
                 avatar: None,
                 room_id: ROOM.to_owned(),
                 display_name: "General".to_owned(),
@@ -248,6 +250,7 @@ impl GuiHarness for Iced {
         IcedFrontend::way_in(action)
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each action")]
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
         match action {
             UserAction::OpenRoom
@@ -291,6 +294,12 @@ impl GuiHarness for Iced {
                 support::click(shell, "Look up");
             }
             UserAction::SeeEdits => {
+                let said = support::message_from_bob("said", "hello");
+                drop(self.port.client().clone().with_history(ROOM, vec![said]));
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
+            }
+            UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
                 drop(self.port.client().clone().with_history(ROOM, vec![said]));
                 self.signed_in_shell()?;
@@ -344,6 +353,17 @@ impl GuiHarness for Iced {
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
+            UserAction::AcceptIdentity => {
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
+                let changed = photon_client::ChangedIdentity {
+                    user_id: "@bob:example.org".to_owned(),
+                    name: "Bob".to_owned(),
+                    was_verified: false,
+                };
+                self.port.client().set_changed_identities(ROOM, vec![changed]);
+                self.send(Message::CoreChanged)?;
+            }
             UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
                 self.show_a_reply_to_an_old_message()?;
                 if action != UserAction::ShowMessage {
@@ -387,6 +407,7 @@ impl GuiHarness for Iced {
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
+            UserAction::AcceptIdentity => self.click(photon_iced::identity::ACCEPT)?,
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
             UserAction::SearchMessages => {
@@ -424,6 +445,10 @@ impl GuiHarness for Iced {
             UserAction::SeeEdits => {
                 let open = EditsMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Edits(open))?;
+            }
+            UserAction::ViewSource => {
+                let open = SourceMsg::Open(photon_api::EventId::new("$said"));
+                self.send(Message::Source(open))?;
             }
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
@@ -547,6 +572,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "PinMessage",
         "ToggleRoomInfo",
         "SeeEdits",
+        "ViewSource",
         "EditRoom",
         "SetRoomNotify",
         "InvitePerson",
@@ -555,6 +581,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "RenameSession",
         "EndSession",
         "VerifySession",
+        "AcceptIdentity",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

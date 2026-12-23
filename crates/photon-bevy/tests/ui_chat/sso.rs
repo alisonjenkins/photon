@@ -500,6 +500,7 @@ pub fn only_own_sent_messages_that_are_not_deleted_can_be_deleted() {
     if let ItemBody::Event(event) = &mut picture.body {
         event.content = ItemContent::File {
             name: "notes.pdf".to_owned(),
+            caption: None,
             size: None,
             media: Media::plain("mxc://example.org/file"),
         };
@@ -524,12 +525,14 @@ pub fn rows_carry_pictures_and_files_but_not_what_cannot_be_read() {
                 media: Media::plain("mxc://example.org/picture"),
                 width: Some(800),
                 height: Some(600),
+                moves: false,
             },
         ),
         (
             &mut file,
             ItemContent::File {
                 name: "notes.pdf".to_owned(),
+                caption: None,
                 size: Some(2_400_000),
                 media: Media::plain("mxc://example.org/file"),
             },
@@ -541,6 +544,7 @@ pub fn rows_carry_pictures_and_files_but_not_what_cannot_be_read() {
                 media: Media::plain("mxc://example.org/hidden"),
                 width: None,
                 height: None,
+                moves: false,
             },
         ),
     ] {

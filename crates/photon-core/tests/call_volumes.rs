@@ -5,6 +5,7 @@
 mod support;
 
 use photon_api::calls::CallApi as _;
+use photon_api::ringing::CallKind;
 use photon_api::session::{Session, SignedIn};
 use photon_api::{RoomId, UserId, Volume};
 use photon_core::FakeCore;
@@ -17,7 +18,8 @@ fn call(
     set: &[(&str, u8)],
 ) -> [Vec<(UserId, Volume)>; 2] {
     let room = RoomId::new("!room:example.org");
-    let joined = block_on(core.join(session, core.idle_call(), room)).expect("the call joins");
+    let joining = core.join(session, core.idle_call(), room, CallKind::Video);
+    let joined = block_on(joining).expect("the call joins");
     settle();
     let before = core.call().snapshot().volumes.to_vec();
     for (user, percent) in set {
