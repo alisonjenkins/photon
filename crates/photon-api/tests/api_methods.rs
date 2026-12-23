@@ -191,6 +191,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SessionApi", "sign_in_sso", User(&[SignInSso])),
     ("SessionApi", "sign_out", User(&[SignOut])),
     ("SessionApi", "sign_out_card", Gui(SHOWN)),
+    ("SettingsApi", "appearance", Gui(SHOWN)),
     ("SettingsApi", "call_prefs", Gui(SHOWN)),
     ("SettingsApi", "edit_setting", User(&[EditSetting])),
     ("SettingsApi", "settings", User(&[OpenSettings])),

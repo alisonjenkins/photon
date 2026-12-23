@@ -24,6 +24,7 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::frontend::VoiceView;
 use photon_api::rooms::RoomOpenState;
+use photon_api::settings::Appearance;
 
 use super::Held;
 use super::Shell;
@@ -33,6 +34,8 @@ use super::Shell;
 #[derive(Debug, Default)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub(super) struct Shown {
+    /// How large everything is drawn, to tell what a change makes of the window.
+    appearance: Seen<Appearance>,
     call: Seen,
     call_prefs: Seen,
     camera_effects: Seen,
@@ -100,6 +103,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Copy each view-model the core changed into the GUI.
     #[tracing::instrument(name = "iced.refresh", level = "trace", skip_all)]
     pub(super) fn refresh(&mut self) {
+        self.show_appearance();
         self.show_call();
         self.show_call_frames();
         self.show_call_prefs();
@@ -131,6 +135,18 @@ impl<C: PhotonCore> Shell<C> {
         self.show_voice();
         self.show_watch();
         self.gui.pictures().settle();
+    }
+
+    /// Larger text leaves room for less in the same window: the panels are placed again.
+    fn show_appearance(&mut self) {
+        let appearance = *self.core.appearance().snapshot();
+        let before = self.shown.appearance.0;
+        if self.shown.appearance.moved(appearance)
+            && let Some(before) = before
+        {
+            let room = before.scale() / appearance.scale();
+            self.gui.panels.rescaled(room);
+        }
     }
 
     fn show_call(&mut self) {
