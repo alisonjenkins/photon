@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui::UiTargetCamera;
 use photon_platform::call_media::{TrackId, TrackKind};
+use photon_api::calls::LinkQuality;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
 use photon_api::rooms::RoomRow;
@@ -125,6 +126,7 @@ fn tile_vm<S: BuildHasher>(
         speaking: false,
         microphone_muted: false,
         music: false,
+        connection: LinkQuality::Fine,
         unsupported: None,
         hand: None,
         reaction: None,
@@ -159,6 +161,8 @@ impl TileParts for TilePieces {
 
     // Bevy's pill has no badges yet (no mute badge either); iced draws it.
     fn music_badge(&mut self) {}
+
+    fn connection_badge(&mut self, _connection: LinkQuality) {}
 
     fn speaking(&mut self) {}
 

@@ -109,6 +109,7 @@ fn a_tile_wears_the_hand_with_its_place_and_the_emoji() {
             speaking: false,
             microphone_muted: false,
             music: false,
+            connection: photon_api::calls::LinkQuality::Fine,
         }]
         .into(),
         ..CallVm::default()

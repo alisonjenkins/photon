@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 
 use photon_platform::awake::StayAwake;
-use zbus::blocking::Connection;
+use zbus::{Connection, block_on};
 
 const SERVICE: &str = "org.freedesktop.ScreenSaver";
 const PATH: &str = "/org/freedesktop/ScreenSaver";
@@ -34,7 +34,8 @@ impl StayAwake for DesktopAwake {
         let spawned = std::thread::Builder::new()
             .name("stay-awake".to_owned())
             .spawn(move || {
-                let kept = Connection::session().and_then(|desktop| keep_on(&desktop, &ended));
+                let kept =
+                    block_on(Connection::session()).and_then(|desktop| keep_on(&desktop, &ended));
                 if let Err(error) = kept {
                     tracing::info!(%error, "the desktop does not keep the screen on for a call");
                 }
@@ -47,14 +48,17 @@ impl StayAwake for DesktopAwake {
 }
 
 /// Asks `desktop` to keep the screen on until the other end of `ended` is dropped.
+///
+/// Each call runs in its own [`block_on`]; the wait between them is outside both, so the thread
+/// sleeps on the channel, and zbus's runtime keeps the connection itself going.
 fn keep_on(desktop: &Connection, ended: &Receiver<()>) -> zbus::Result<()> {
     let ask = ("Photon", "In a call");
-    let reply = desktop.call_method(Some(SERVICE), PATH, Some(SERVICE), "Inhibit", &ask)?;
+    let reply = block_on(desktop.call_method(Some(SERVICE), PATH, Some(SERVICE), "Inhibit", &ask))?;
     let cookie: u32 = reply.body().deserialize()?;
     tracing::info!("the desktop keeps the screen on for the call");
     // Nothing is ever sent: this returns when the sender is dropped.
     let _ = ended.recv();
-    desktop.call_method(Some(SERVICE), PATH, Some(SERVICE), "UnInhibit", &(cookie,))?;
+    block_on(desktop.call_method(Some(SERVICE), PATH, Some(SERVICE), "UnInhibit", &(cookie,)))?;
     tracing::info!("the desktop may turn the screen off again");
     Ok(())
 }
@@ -66,7 +70,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use zbus::blocking::connection::Builder;
+    use zbus::connection::Builder;
 
     use super::*;
 
@@ -91,22 +95,25 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().expect("a socket pair");
         let (tell, told) = channel();
         let desktop = std::thread::spawn(move || {
-            Builder::async_io_unix_stream(theirs)
-                .server(zbus::Guid::generate())
-                .expect("a guid")
-                .p2p()
-                .serve_at(PATH, ScreenSaver(tell))
-                .expect("the object")
-                .build()
-                .expect("the desktop's end")
+            block_on(
+                Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    .serve_at(PATH, ScreenSaver(tell))
+                    .build(),
+            )
+            .expect("the desktop's end")
         });
-        let photon = Builder::async_io_unix_stream(ours).p2p().build().expect("Photon's end");
+        let photon = block_on(Builder::unix_stream(ours).p2p().build()).expect("Photon's end");
         let _desktop = Arc::new(desktop.join().expect("the desktop runs"));
         let wait = Duration::from_secs(10);
 
         let (hold, ended) = channel();
         let asking = std::thread::spawn(move || keep_on(&photon, &ended));
-        assert_eq!(told.recv_timeout(wait).as_deref(), Ok("on: Photon, In a call"));
+        assert_eq!(
+            told.recv_timeout(wait).as_deref(),
+            Ok("on: Photon, In a call")
+        );
         assert!(told.try_recv().is_err(), "it was let go at once");
 
         drop(hold);

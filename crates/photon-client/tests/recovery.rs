@@ -249,3 +249,12 @@ async fn the_recovery_key_is_never_logged_or_put_in_a_span() {
         assert!(!all.contains("EsTj"), "span leaked the key: {all}");
     }
 }
+
+#[tokio::test]
+async fn a_session_without_every_secret_never_replaces_the_key() {
+    let (_server, client) = server_with_secret_storage().await;
+    let err = recovery::reset(&client, &CorrelationId::new(), None)
+        .await
+        .expect_err("recovery is not enabled here");
+    assert!(matches!(err, RecoverySetupError::NotEnabled), "got {err:?}");
+}

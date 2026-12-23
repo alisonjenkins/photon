@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::calls::LinkQuality;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
@@ -227,6 +228,8 @@ pub struct TileVm {
     pub microphone_muted: bool,
     /// The person sends music (the Music and teaching profile), so others hear it unfiltered.
     pub music: bool,
+    /// How the person's connection to the call holds up.
+    pub connection: LinkQuality,
     /// Why the tile cannot show its media, when it cannot.
     pub unsupported: Option<Arc<str>>,
     /// The person's hand is up: their place in line, from 1.
@@ -245,6 +248,8 @@ pub trait TileParts {
     fn mute_badge(&mut self);
     /// Not called unless the person sends music (spec 020 D6).
     fn music_badge(&mut self);
+    /// Not called unless the person's connection is poor or lost, which `connection` says.
+    fn connection_badge(&mut self, connection: LinkQuality);
     /// Not called unless the person is speaking; the look of it is a setting.
     fn speaking(&mut self);
     /// Not called unless the tile is an avatar card.
@@ -267,6 +272,7 @@ impl TileVm {
             speaking,
             microphone_muted,
             music,
+            connection,
             unsupported,
             hand,
             reaction,
@@ -278,6 +284,9 @@ impl TileVm {
         }
         if *music {
             parts.music_badge();
+        }
+        if *connection != LinkQuality::Fine {
+            parts.connection_badge(*connection);
         }
         if *speaking {
             parts.speaking();
@@ -614,6 +623,9 @@ mod tests {
         fn music_badge(&mut self) {
             self.0.push("music_badge".to_owned());
         }
+        fn connection_badge(&mut self, connection: LinkQuality) {
+            self.0.push(format!("connection_badge {connection:?}"));
+        }
         fn speaking(&mut self) {
             self.0.push("speaking".to_owned());
         }
@@ -639,6 +651,7 @@ mod tests {
             speaking: false,
             microphone_muted: false,
             music: false,
+            connection: LinkQuality::Fine,
             unsupported: None,
             hand: None,
             reaction: None,
@@ -665,6 +678,7 @@ mod tests {
             speaking: true,
             microphone_muted: true,
             music: true,
+            connection: LinkQuality::Poor,
             unsupported: Some(Arc::from("This video cannot be shown")),
             hand: Some(2),
             reaction: Some(Arc::from("\u{1f389}")),
@@ -677,6 +691,7 @@ mod tests {
                 "name Alice",
                 "mute_badge",
                 "music_badge",
+                "connection_badge Poor",
                 "speaking",
                 "avatar_card",
                 "unsupported This video cannot be shown",
