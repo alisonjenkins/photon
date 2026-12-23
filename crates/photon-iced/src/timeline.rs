@@ -694,10 +694,13 @@ impl TimelineArea {
 
     /// The animated picture of `row`, while its actions are open.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
+        if self.hidden_pictures.hides(&row.id) {
+            return None;
+        }
         match &row.attachment {
             Some(Attachment::Image {
                 key, moves: true, ..
-            }) if self.bar_open(&row.id) && !self.hidden_pictures.hides(&row.id) => Some(key),
+            }) if self.bar_open(&row.id) => Some(key),
             _ => None,
         }
     }
