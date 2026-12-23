@@ -77,8 +77,9 @@ impl Gathered {
         });
     }
 
+    /// How many messages there are so far.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub const fn count(&self) -> usize {
         self.messages.len()
     }
 

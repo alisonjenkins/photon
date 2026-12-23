@@ -62,14 +62,15 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> ExportApi for Core<P> {
         let since = days.map_or(0, |days| {
             runtime::unix_now_ms().saturating_sub(days.saturating_mul(DAY_MS))
         });
-        let port = self.port.clone();
+        let client = self.port.clone();
         let span = tracing::info_span!("export.chat", room = %card.room, range = ?card.range);
         let export = async move {
             let mut gathered = Gathered::default();
             let mut from = None;
             let mut full;
             loop {
-                let part = match port.chat_history(card.room.to_string(), from.clone()).await {
+                let read = client.chat_history(card.room.to_string(), from.clone()).await;
+                let part = match read {
                     Ok(part) => part,
                     Err(error) => {
                         tracing::warn!(%error, "chat not exported");
@@ -83,8 +84,8 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> ExportApi for Core<P> {
                         gathered.take(event);
                     }
                 }
-                shared.goes(generation, ExportState::Reading(gathered.len()));
-                full = gathered.len() >= MOST;
+                shared.goes(generation, ExportState::Reading(gathered.count()));
+                full = gathered.count() >= MOST;
                 // A homeserver that points back at the same part would never end.
                 if part.next.is_none() || part.next == from || past || full {
                     break;
