@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::ThreadsPage;
 use photon_platform::BoxFuture;
 
 use super::messages::MessagesPort;
@@ -32,6 +33,36 @@ pub trait ThreadsPort: MessagesPort {
     /// thread is open. Never blocks.
     fn poll_thread(&self) -> Option<ThreadUpdate> {
         None
+    }
+
+    /// A page of the threads of the room `room_id`, the one with the newest reply first; with
+    /// `mine`, only those this account took part in.
+    fn threads(
+        &self,
+        room_id: String,
+        mine: bool,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ThreadsPage, ClientPortError>> {
+        let _ = (room_id, mine, from);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Listing the threads",
+            })
+        })
+    }
+
+    /// Mark the open thread, at `root` in the room `room_id`, read up to its newest reply.
+    fn mark_thread_read(
+        &self,
+        room_id: String,
+        root: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, root));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a thread read",
+            })
+        })
     }
 
     /// Stop following the open thread, if any.
@@ -85,6 +116,23 @@ impl<T: ThreadsPort + ?Sized> ThreadsPort for std::sync::Arc<T> {
 
     fn poll_thread(&self) -> Option<ThreadUpdate> {
         (**self).poll_thread()
+    }
+
+    fn threads(
+        &self,
+        room_id: String,
+        mine: bool,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ThreadsPage, ClientPortError>> {
+        (**self).threads(room_id, mine, from)
+    }
+
+    fn mark_thread_read(
+        &self,
+        room_id: String,
+        root: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_thread_read(room_id, root)
     }
 
     fn close_thread(&self) {

@@ -65,6 +65,7 @@ pub mod suggestions;
 pub mod switcher;
 #[cfg(feature = "test-account")]
 pub mod test_account;
+pub mod thread_list;
 pub mod tile;
 pub mod tile_chrome;
 pub mod timeline;

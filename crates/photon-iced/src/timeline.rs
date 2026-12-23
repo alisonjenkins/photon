@@ -58,6 +58,7 @@ use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
 use crate::trust;
+use crate::thread_list::ThreadListMsg;
 use crate::unsent;
 
 /// The reactions a message's action bar offers, one press each.
@@ -653,6 +654,7 @@ impl TimelineArea {
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
                     opener("Search", Message::Search(SearchMsg::Open)),
+                    opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
                 ]
                 .spacing(4)
                 .boxed(),

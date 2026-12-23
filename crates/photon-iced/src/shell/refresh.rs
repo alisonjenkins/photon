@@ -59,6 +59,7 @@ pub(super) struct Shown {
     session: Seen,
     settings: Seen,
     sign_out: Seen,
+    thread_list: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -124,6 +125,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sign_out();
         self.show_switcher();
         self.show_tile_sights();
+        self.show_thread_list();
         self.show_timeline();
         self.show_vault();
         self.show_voice();
@@ -364,6 +366,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.sign_out.show(*card.snapshot());
             self.gui.sign_out.show_user(user.as_deref());
             tracing::debug!(version, "showed the sign-out card");
+        }
+    }
+
+    fn show_thread_list(&mut self) {
+        let list = self.core.thread_list();
+        if self.shown.thread_list.moved(list.version()) {
+            self.gui.thread_list.show(list.snapshot().as_ref().as_ref());
         }
     }
 

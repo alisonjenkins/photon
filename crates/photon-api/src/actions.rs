@@ -172,6 +172,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// List the open room's threads, or close the list.
+    ListThreads,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// Change the open room's name, topic or picture.

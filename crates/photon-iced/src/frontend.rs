@@ -75,6 +75,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
+use crate::thread_list::ThreadListArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
@@ -127,6 +128,7 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) switcher: SwitcherArea,
+    pub(crate) thread_list: ThreadListArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
@@ -171,6 +173,7 @@ impl IcedFrontend {
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             switcher: SwitcherArea::default(),
+            thread_list: ThreadListArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
@@ -314,6 +317,7 @@ impl IcedFrontend {
             .view()
             .or_else(|| self.members.view())
             .or_else(|| self.room_info.view(&self.pictures))
+            .or_else(|| self.thread_list.view())
     }
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
@@ -788,6 +792,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditProfile => control("profile.save"),
         // The Members button above the timeline, and the list's Close.
         UserAction::ToggleMemberList => control("timeline.members"),
+        // The Threads button above the timeline, and the list's Close.
+        UserAction::ListThreads => control("timeline.threads"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // Edit or Change picture on the room panel.

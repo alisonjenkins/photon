@@ -29,6 +29,7 @@ impl<C: PhotonCore> Shell<C> {
                 // One page shows at a time.
                 self.core.close_members();
                 self.core.close_room_info();
+                self.core.close_thread_list();
                 Task::batch([
                     self.follow_search(),
                     iced::widget::operation::focus(FIELD_ID),

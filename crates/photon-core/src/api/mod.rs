@@ -30,5 +30,6 @@ mod settings;
 mod share;
 mod sounds;
 mod strings;
+mod thread_list;
 mod voice;
 

@@ -24,8 +24,8 @@ use crate::{
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
     OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
-    SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
-    VerificationState, dm_target,
+    RoomThread, SendFailure, SendState, Sender, StartDmError, SyncStatus, ThreadMessage,
+    ThreadsPage, TimelineItem, UnreadCounts, VerificationState, dm_target,
 };
 
 /// The two of `rooms` that the page `since` names, or the first two.
@@ -80,6 +80,7 @@ pub enum Operation {
     RestartSync,
     Members,
     RoomDetails,
+    Threads,
     EditRoom,
     SetRoomNotify,
     InviteUser,
@@ -197,6 +198,8 @@ struct State {
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
+    /// The newest reply each thread was read up to, by its room and its root.
+    threads_read: HashMap<(String, String), String>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
@@ -303,6 +306,7 @@ impl FakeClient {
                 elsewhere: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
+                threads_read: HashMap::new(),
                 topics: HashMap::new(),
                 room_notify: HashMap::new(),
                 profiles: HashMap::new(),
@@ -1039,6 +1043,91 @@ impl FakeClient {
             })
             .cloned()
             .collect())
+    }
+
+    /// The threads in the timeline of `room_id`, or with `mine` those this account took part
+    /// in, two to a page, the one with the newest reply first.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn threads(
+        &self,
+        room_id: &str,
+        mine: bool,
+        from: Option<String>,
+    ) -> Result<ThreadsPage, FakeError> {
+        const PAGE: usize = 2;
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Threads)?;
+        let me = Self::signed_in(&state, Operation::Threads)?.user_id.clone();
+        let items = state
+            .timelines
+            .get(room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        let mut found: Vec<(usize, bool, RoomThread)> = Vec::new();
+        for (at, item) in items.iter().enumerate() {
+            let ItemBody::Event(event) = &item.body else {
+                continue;
+            };
+            let own = event.sender.user_id == me;
+            if let Some(root) = &event.thread_root {
+                let listed = found.iter_mut().find(|(_, _, thread)| thread.root_id == *root);
+                if let Some((newest, took_part, thread)) = listed {
+                    *newest = at;
+                    *took_part |= own;
+                    thread.replies = thread.replies.saturating_add(1);
+                    thread.latest = Some(thread_message(event));
+                    let read = state
+                        .threads_read
+                        .get(&(room_id.to_owned(), root.clone()))
+                        .map(String::as_str);
+                    thread.unread = !own && *took_part && read != remote_id(event);
+                }
+            } else if let Some(id) = remote_id(event) {
+                let root = RoomThread {
+                    root_id: id.to_owned(),
+                    root: thread_message(event),
+                    latest: None,
+                    replies: 0,
+                    unread: false,
+                };
+                found.push((at, own, root));
+            }
+        }
+        drop(state);
+        found.retain(|(_, took_part, thread)| thread.replies > 0 && (*took_part || !mine));
+        found.sort_by_key(|(newest, _, _)| std::cmp::Reverse(*newest));
+        let start: usize = from.and_then(|from| from.parse().ok()).unwrap_or(0);
+        let end = start.saturating_add(PAGE);
+        Ok(ThreadsPage {
+            next: (end < found.len()).then(|| end.to_string()),
+            threads: found
+                .into_iter()
+                .skip(start)
+                .take(PAGE)
+                .map(|(_, _, thread)| thread)
+                .collect(),
+        })
+    }
+
+    /// Mark the thread of `root` read up to its newest reply.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mark_thread_read(&self, room_id: &str, root: &str) {
+        let mut state = self.state();
+        let items = state.timelines.get(room_id).into_iter().flatten();
+        let mut replies = items.filter_map(|item| match &item.body {
+            ItemBody::Event(event) if event.thread_root.as_deref() == Some(root) => {
+                remote_id(event)
+            }
+            _ => None,
+        });
+        if let Some(newest) = replies.next_back().map(ToOwned::to_owned) {
+            let thread = (room_id.to_owned(), root.to_owned());
+            state.threads_read.insert(thread, newest);
+        }
     }
 
     /// Append a reply from the signed-in user to the thread at `root`, already `Sent`, and
@@ -1993,6 +2082,15 @@ fn toggle_own_reaction(reactions: &mut Vec<Reaction>, key: &str) {
         reaction.mine = true;
     }
     reactions.retain(|reaction| reaction.count > 0);
+}
+
+fn thread_message(event: &EventItem) -> ThreadMessage {
+    ThreadMessage {
+        sender: event.sender.clone(),
+        content: event.content.clone(),
+        decryption: event.decryption.clone(),
+        sent_ms: event.timestamp_ms,
+    }
 }
 
 fn remote_id(event: &EventItem) -> Option<&str> {

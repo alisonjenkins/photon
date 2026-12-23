@@ -70,6 +70,7 @@ pub mod store_lock;
 pub mod strings;
 pub mod sync;
 pub mod thread;
+mod thread_list;
 pub mod timeline;
 mod typing;
 mod unread;
@@ -126,6 +127,7 @@ pub struct Core<P> {
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
+    thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     ringing: Arc<ringing::RingingShared>,
     rooms: Arc<RoomsShared>,
@@ -211,6 +213,7 @@ impl<P> Core<P> {
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
+            thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
@@ -282,6 +285,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }

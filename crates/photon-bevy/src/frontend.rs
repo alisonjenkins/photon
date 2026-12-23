@@ -365,6 +365,7 @@ impl Frontend for BevyFrontend {
             | UserAction::AnswerCall
             | UserAction::DeclineCall
             | UserAction::PushToTalk
+            | UserAction::ListThreads
             | UserAction::ToggleRoomInfo
             | UserAction::EditRoom
             | UserAction::SetRoomNotify

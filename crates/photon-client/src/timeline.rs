@@ -1455,6 +1455,22 @@ impl TimelineSender {
         Ok(())
     }
 
+    /// Marks the thread this timeline shows read up to its newest reply, with a receipt for the
+    /// thread alone. Resolves `false` when it was read already.
+    ///
+    /// # Errors
+    /// [`TimelineError::MarkRead`] when the request fails.
+    #[tracing::instrument(name = "timeline.mark_thread_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn mark_thread_read(&self) -> Result<bool, TimelineError> {
+        self.timeline
+            .mark_as_read(ReceiptType::Read)
+            .await
+            .map_err(|source| TimelineError::MarkRead {
+                room_id: self.room_id.clone(),
+                source,
+            })
+    }
+
     /// Marks the latest event in the room read: a public read receipt, which clears its
     /// unread counts once the homeserver has it, and the `m.fully_read` marker, which is where
     /// the "new messages" line goes next time the room is opened, here and in other clients.

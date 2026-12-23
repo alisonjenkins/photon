@@ -5,6 +5,8 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::ThreadsPage;
+
 use super::*;
 use photon_core::client_port::{OutgoingText, ThreadsPort};
 
@@ -16,6 +18,27 @@ impl ThreadsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Opening the thread", move |port| {
             port.open_thread(room_id, root)
+        })
+    }
+
+    fn threads(
+        &self,
+        room_id: String,
+        mine: bool,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ThreadsPage, ClientPortError>> {
+        self.forward("Listing the threads", move |port| {
+            port.threads(room_id, mine, from)
+        })
+    }
+
+    fn mark_thread_read(
+        &self,
+        room_id: String,
+        root: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking a thread read", move |port| {
+            port.mark_thread_read(room_id, root)
         })
     }
 

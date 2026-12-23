@@ -102,6 +102,7 @@ use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
+use crate::thread_list::ThreadListMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
@@ -138,6 +139,7 @@ mod side;
 mod sign_out;
 mod suggestions;
 mod switcher;
+mod thread_list;
 mod unsent;
 mod visibility;
 mod voice;
@@ -301,6 +303,8 @@ pub enum Message {
     Switcher(SwitcherMsg),
     /// A key that can be the push-to-talk key went down or up.
     TalkKey(TalkKeyMsg),
+    /// Something about the list of the open room's threads.
+    ThreadList(ThreadListMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -682,6 +686,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
+            Message::ThreadList(message) => self.thread_list(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),

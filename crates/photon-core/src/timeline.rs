@@ -897,9 +897,20 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             root: root.to_string(),
         });
         let shared = Arc::clone(&self.thread);
-        let opened = self.port.open_thread(showing.room, root.to_string());
+        let list = Arc::clone(&self.thread_list);
+        let port = self.port.clone();
+        let root = root.clone();
+        let opened = port.open_thread(showing.room.clone(), root.to_string());
         Box::pin(
-            async move { shared.opened(&opening, opened.await) }
+            async move {
+                shared.opened(&opening, opened.await)?;
+                list.opened(&root);
+                let marked = port.mark_thread_read(showing.room, root.to_string()).await;
+                if let Err(error) = marked {
+                    tracing::debug!(%error, "the thread was not marked read");
+                }
+                Ok(())
+            }
                 .instrument(tracing::info_span!("timeline.open_thread")),
         )
     }

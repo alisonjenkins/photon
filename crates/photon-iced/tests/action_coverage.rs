@@ -245,7 +245,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
-            UserAction::ToggleRoomInfo => {
+            UserAction::ListThreads | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
@@ -333,6 +333,7 @@ impl GuiHarness for Iced {
             }
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
+            UserAction::ListThreads => self.click("Threads")?,
             UserAction::ToggleRoomInfo => self.click("Room info")?,
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
@@ -432,6 +433,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SearchMessages",
         "AnswerCall",
         "DeclineCall",
+        "ListThreads",
         "ToggleRoomInfo",
         "EditRoom",
         "SetRoomNotify",

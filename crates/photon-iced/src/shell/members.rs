@@ -40,6 +40,7 @@ impl<C: PhotonCore> Shell<C> {
         self.core.close_search();
         let read = self.core.open_members(session, room);
         self.core.close_room_info();
+        self.core.close_thread_list();
         self.refresh();
         let read = read.map_or_else(Task::none, |read| {
             Task::perform(read, |()| Message::MembersRead)

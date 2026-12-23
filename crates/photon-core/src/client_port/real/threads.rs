@@ -5,6 +5,10 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::ThreadsError;
+use photon_client::ThreadsPage;
+use photon_client::threads;
+
 use super::*;
 use crate::client_port::ThreadsPort;
 
@@ -72,6 +76,54 @@ impl ThreadsPort for RealPort {
                 });
             }
             Ok(())
+        })
+    }
+
+    fn threads(
+        &self,
+        room_id: String,
+        mine: bool,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ThreadsPage, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            threads(&signed_in, &room_id, mine, from)
+                .await
+                .map_err(|error| match error {
+                    ThreadsError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+                    ThreadsError::List(_) => ClientPortError::Failed {
+                        operation: "Listing the threads",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
+    fn mark_thread_read(
+        &self,
+        room_id: String,
+        root: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = inner
+                .live()
+                .as_ref()
+                .ok_or(ClientPortError::NotSignedIn)?
+                .thread
+                .as_ref()
+                .filter(|open| open.room_id == room_id && open.root == root)
+                .map(|open| open.sender.clone());
+            let Some(sender) = sender else {
+                // Closed since: it is read when it is opened again.
+                return Ok(());
+            };
+            sender
+                .mark_thread_read()
+                .await
+                .map(drop)
+                .map_err(|error| map_timeline("Marking a thread read", &room_id, &error))
         })
     }
 
