@@ -20,6 +20,7 @@ mod leave;
 mod links;
 mod members;
 mod people;
+mod pins;
 mod profiles;
 mod ringing;
 mod room_info;

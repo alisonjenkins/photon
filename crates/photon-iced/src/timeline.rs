@@ -54,6 +54,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::pins::PinsArea;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
@@ -231,6 +232,8 @@ pub struct TimelineArea {
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The messages pinned in the open room.
+    pub pins: PinsArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -407,6 +410,12 @@ impl TimelineArea {
     pub fn thread_root(&self) -> Option<&EventId> {
         let open = self.thread.room.is_some() && self.thread.room == self.timeline.room;
         self.thread.root.as_ref().filter(|_| open)
+    }
+
+    /// Close the open action bar and menu: what was picked there is under way.
+    pub fn close_menu(&mut self) {
+        self.pinned = None;
+        self.menu = None;
     }
 
     /// Open or close a row's action bar or menu, as the pointer or a button asks.
@@ -643,7 +652,11 @@ impl TimelineArea {
         if vm.room.is_none() {
             return text("Pick a room.").boxed();
         }
-        let look = Look { pictures, say };
+let look = Look {
+            pictures,
+            pins: &self.pins,
+            say,
+        };
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
@@ -685,10 +698,15 @@ impl TimelineArea {
             .anchor_bottom()
             .on_scroll(move |_| has_line.then_some(Message::Timeline(TimelineMsg::PlaceLine)));
         let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm)];
-        if pills.iter().all(Option::is_none) {
-            return rows.boxed();
-        }
-        stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
+        let rows = if pills.iter().all(Option::is_none) {
+            rows.boxed()
+        } else {
+            stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
+        };
+        let Some(banner) = self.pins.banner() else {
+            return rows;
+        };
+        column![banner, rows].spacing(6).boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -1286,6 +1304,7 @@ pub fn link_label(href: &str) -> String {
 #[derive(Clone, Copy)]
 struct Look<'a> {
     pictures: &'a Pictures,
+    pins: &'a PinsArea,
     say: Words,
 }
 
@@ -1668,6 +1687,9 @@ impl<'a> RowLines<'a> {
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        if let Some((label, press)) = self.look.pins.offer(event) {
+            menu = menu.push(menu_line(label, press));
+        }
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
@@ -2140,7 +2162,11 @@ pub(crate) mod tests {
         });
         let area = area_with(vec![pictured, row_with("", false)]);
         let sized = |pictures: &Pictures| -> Vec<Row> {
-            let look = Look { pictures, say };
+            let look = Look {
+                pictures,
+                pins: &area.pins,
+                say,
+            };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, true, look))
@@ -2193,7 +2219,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, say };
+            let look = Look { pictures: &pictures, pins: &area.pins, say };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

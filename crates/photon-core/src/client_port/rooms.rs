@@ -10,6 +10,7 @@ use photon_platform::BoxFuture;
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Pins;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -211,6 +212,36 @@ pub trait RoomsPort {
         })
     }
 
+    /// The messages pinned in the room `room_id`. With `known`, wait until it is no longer
+    /// those.
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        drop((room_id, known));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the pinned messages",
+            })
+        })
+    }
+
+    /// Pin the message `event_id` of the room `room_id`, or unpin it.
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id, pinned);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Pinning a message",
+            })
+        })
+    }
+
     /// What the room `room_id` is: its name, topic, picture, encryption and size. With `known`,
     /// wait until it is no longer that.
     fn room_details(
@@ -362,6 +393,23 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
+    }
+
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        (**self).pins(room_id, known)
+    }
+
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_pinned(room_id, event_id, pinned)
     }
 
     fn room_details(

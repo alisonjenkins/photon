@@ -172,6 +172,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// Pin a message of the open room, or unpin it.
+    PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// Change the open room's name, topic or picture.

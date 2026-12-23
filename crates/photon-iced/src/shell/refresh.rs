@@ -48,6 +48,7 @@ pub(super) struct Shown {
     my_presence: Seen,
     nav: Seen,
     people: Seen,
+    pins: Seen,
     profile: Seen,
     ringing: Seen,
     room_info: Seen,
@@ -114,6 +115,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_my_presence();
         self.show_nav();
         self.show_people();
+        self.show_pins();
         self.show_profile();
         self.show_ringing();
         self.show_room_info();
@@ -277,6 +279,14 @@ impl<C: PhotonCore> Shell<C> {
             let people = people.snapshot();
             self.gui.dialogs.show_people(&people);
             self.gui.room_info.show_people(&people);
+        }
+    }
+
+    fn show_pins(&mut self) {
+        let pinned = self.core.pinned();
+        if self.shown.pins.moved(pinned.version()) {
+            let pinned = pinned.snapshot();
+            self.gui.timeline_area().pins.show(pinned.as_ref().as_ref());
         }
     }
 
