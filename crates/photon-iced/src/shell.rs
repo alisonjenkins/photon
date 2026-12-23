@@ -1453,7 +1453,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
-        let (event, key) = match self.gui.timeline_area().update(message) {
+        let played = self.gui.timeline_area().playing();
+        let request = self.gui.timeline_area().update(message);
+        let (event, key) = match request {
+            // The pointer came to an animated picture, or left it: nothing else asks for its
+            // frames or drops them.
+            None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
