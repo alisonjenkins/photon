@@ -16,6 +16,7 @@ use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::timeline::MarkRead;
+use photon_api::timeline::NotificationKind;
 use photon_api::timeline::TimelineApi;
 use photon_api::timeline::TimelineVm;
 use photon_client::ItemBody;
@@ -319,4 +320,23 @@ fn a_message_in_a_thread_shows_its_root_and_opens_the_thread() {
     );
     let thread = core.thread().snapshot();
     assert_eq!(thread.root, Some(EventId::new("$m3")));
+}
+
+#[test]
+fn a_notification_leads_to_its_message_or_its_mention() {
+    let (core, client, _session) = subject();
+    let room = RoomId::new(ROOM);
+    let of = |kind| {
+        core.notified_message(&room, kind)
+            .map(|event| event.to_string())
+    };
+    assert_eq!(of(NotificationKind::Messages(1)), None, "nothing notified yet");
+
+    client.set_notified(ROOM, false, "$m9");
+    client.set_notified(ROOM, true, "$m3");
+
+    assert_eq!(of(NotificationKind::Messages(2)).as_deref(), Some("$m9"));
+    assert_eq!(of(NotificationKind::Mention).as_deref(), Some("$m3"));
+    assert_eq!(of(NotificationKind::Call), None);
+    assert_eq!(of(NotificationKind::Invite), None);
 }

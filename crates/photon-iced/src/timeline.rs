@@ -42,6 +42,7 @@ use photon_api::{EventId, RoomId, UnsentId, UserId};
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
+use crate::forward::ForwardMsg;
 use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
@@ -73,6 +74,9 @@ pub const MOVES: &str = "▶ ";
 
 /// How wide the names of who reacted may grow before they wrap, in logical pixels.
 const WHO_WIDTH: f32 = 280.0;
+
+/// The largest a sticker is drawn, in logical pixels.
+const STICKER_BOX: Size = Size::new(192.0, 192.0);
 
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
@@ -222,6 +226,8 @@ pub const fn scroll_id() -> iced::widget::Id {
 
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
+/// The menu line that opens the thread of a message, or starts it.
+pub const REPLY_IN_THREAD: &str = "Reply in thread";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
 /// What a message's picture says while it is on its way.
@@ -429,6 +435,12 @@ impl TimelineArea {
     pub fn thread_root(&self) -> Option<&EventId> {
         let open = self.thread.room.is_some() && self.thread.room == self.timeline.room;
         self.thread.root.as_ref().filter(|_| open)
+    }
+
+    /// Close the action bar and menu that a button opened, as one of their actions is taken.
+    pub fn close_actions(&mut self) {
+        self.pinned = None;
+        self.menu = None;
     }
 
     /// Open or close a row's action bar or menu, as the pointer or a button asks.
@@ -665,7 +677,7 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. }) => {
+                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     _ => None,
@@ -849,7 +861,7 @@ impl TimelineArea {
     /// action bar, and its picture's state.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
-            Some(Attachment::Image { key, .. }) => {
+            Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                 let key = MediaKey::new(Arc::clone(key));
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
                     Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
@@ -1335,6 +1347,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
     kept
 }
 
+/// The menu line that sends a message on to other rooms.
+pub const FORWARD: &str = "Forward…";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1579,8 +1593,9 @@ impl RowParts for RowLines<'_> {
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
-        let (Attachment::Image { name, key, .. } | Attachment::File { name, key, .. }) =
-            attachment;
+        let (Attachment::Image { name, key, .. }
+        | Attachment::Sticker { name, key }
+        | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
@@ -1589,6 +1604,8 @@ impl RowParts for RowLines<'_> {
             self.push(text(name.to_string()).size(12).boxed());
             return;
         }
+        let sticker = matches!(attachment, Attachment::Sticker { .. });
+        let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
         let picture: Element<'_, Message> =
             match self.look.pictures.get(&media, PictureSize::Thumbnail) {
                 Some(Shown::Ready {
@@ -1596,7 +1613,7 @@ impl RowParts for RowLines<'_> {
                     width,
                     height,
                 }) => {
-                    let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
+                    let drawn = fit_within((*width, *height), area);
                     // It fills the still picture's place, so nothing around it moves. The
                     // viewer may hold the frames too, so ask whether this row plays.
                     match self.look.pictures.get(&media, PictureSize::Moving) {
@@ -1618,6 +1635,18 @@ impl RowParts for RowLines<'_> {
             };
         let moves = matches!(attachment, Attachment::Image { moves: true, .. });
         let mark = if moves { MOVES } else { "" };
+        if sticker {
+            let says = container(text(name.to_string()).size(look::size::SMALL))
+                .padding([4, 8])
+                .style(look::raised);
+            self.push(
+                tooltip(picture, says)
+                    .position(tooltip::Position::Bottom)
+                    .gap(4)
+                    .boxed(),
+            );
+            return;
+        }
         let open = Message::Viewer(ViewerMsg::Open {
             key: Arc::clone(key),
             name: Arc::clone(name),
@@ -1766,9 +1795,17 @@ impl<'a> RowLines<'a> {
             ));
         }
         menu = menu.push(menu_line(
+            REPLY_IN_THREAD,
+            Message::Timeline(TimelineMsg::OpenThread(event.clone())),
+        ));
+        menu = menu.push(menu_line(
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        if actions.acts.forward {
+            let forward = Message::Forward(ForwardMsg::Open(event.clone()));
+            menu = menu.push(menu_line(FORWARD, forward));
+        }
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
@@ -1842,6 +1879,7 @@ pub(crate) mod tests {
             edited,
             edit: None,
             redact: None,
+            acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
@@ -2291,6 +2329,27 @@ pub(crate) mod tests {
         let (before, after) = (sized(&Pictures::default()), sized(&loaded));
         assert_ne!(before.first(), after.first(), "the loaded picture keeps its old height");
         assert_eq!(before.get(1), after.get(1));
+    }
+
+    #[test]
+    fn a_sticker_is_its_picture_alone() {
+        let mut sticker = row_with("", false);
+        sticker.quote = None;
+        sticker.body = Arc::from("Sticker: wave");
+        sticker.attachment = Some(Attachment::Sticker {
+            name: Arc::from("wave"),
+            key: Arc::from("mxc://example.org/wave"),
+        });
+        let area = area_with(vec![sticker]);
+        assert_eq!(
+            area.wanted_pictures(),
+            [(
+                MediaKey::new(Arc::from("mxc://example.org/wave")),
+                PictureSize::Thumbnail
+            )]
+        );
+        assert!(shows(&area, LOADING_PICTURE));
+        assert!(!shows(&area, "Sticker: wave"), "its words show as a message");
     }
 
     /// How tall everything in `ui`'s timeline is.
