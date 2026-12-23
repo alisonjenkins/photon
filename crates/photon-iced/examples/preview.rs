@@ -4,6 +4,7 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
@@ -20,6 +21,7 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_client::Reactor;
 use photon_client::fake::FakeClient;
 use photon_client::{
@@ -428,6 +430,7 @@ fn client() -> FakeClient {
         .with_room(room("!general:example.org", "General", 0), conversation())
         .with_members("!general:example.org", general_members())
         .with_profile("@ada:example.org", ada_profile())
+        .with_profile(USER, own_profile())
         .with_room(
             with_avatar(room("!design:example.org", "Design", 4), AVATARS[1].0),
             vec![],
@@ -473,6 +476,17 @@ fn client() -> FakeClient {
             ),
             vec![],
         )
+}
+
+/// What one's own profile holds: a name and a picture.
+fn own_profile() -> serde_json::Map<String, serde_json::Value> {
+    [
+        ("displayname", serde_json::json!("Me")),
+        ("avatar_url", serde_json::json!(AVATARS[2].0)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
 }
 
 /// What Ada's profile holds, so `PREVIEW_PROFILE` shows every field the card draws.
@@ -614,6 +628,11 @@ fn main() -> iced::Result {
                 tokio::time::sleep(Duration::from_secs(2)),
                 move |()| Message::OpenRoom(room),
             ))
+            .chain(
+                std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
+                    Task::done(Message::OpenProfile(UserId::new(USER)))
+                }),
+            )
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
