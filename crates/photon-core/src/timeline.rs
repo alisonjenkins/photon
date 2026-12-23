@@ -789,6 +789,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 filename: file.filename,
                 bytes: file.bytes,
                 caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+                in_reply_to: file.in_reply_to.map(|id| id.to_string()),
             },
         );
         Box::pin(

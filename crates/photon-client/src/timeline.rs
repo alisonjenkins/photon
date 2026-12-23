@@ -1346,18 +1346,28 @@ impl TimelineSender {
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it
-    /// is one, a file card otherwise, with `caption` under it. It shows up at once as a local echo like
+    /// is one, a file card otherwise, with `caption` under it, as an answer to the event
+    /// `in_reply_to` if one is given. It shows up at once as a local echo like
     /// [`Self::send_text`] while the upload runs.
     ///
     /// # Errors
-    /// Returns [`TimelineError::SendFile`] when the file cannot even be queued.
+    /// Returns [`TimelineError::SendFile`] when the file cannot even be queued, and
+    /// [`TimelineError::InvalidEventId`] when `in_reply_to` is not an event id.
     #[tracing::instrument(name = "timeline.send_file", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, bytes = bytes.len()))]
     pub async fn send_file(
         &self,
         filename: &str,
         bytes: Vec<u8>,
         caption: Option<&str>,
+        in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
+        let in_reply_to = in_reply_to
+            .map(EventId::parse)
+            .transpose()
+            .map_err(|source| TimelineError::InvalidEventId {
+                event_id: in_reply_to.unwrap_or_default().to_owned(),
+                source,
+            })?;
         let mime_type = crate::content_type(filename)
             .parse()
             .unwrap_or(mime::APPLICATION_OCTET_STREAM);
@@ -1367,6 +1377,7 @@ impl TimelineSender {
         };
         let config = AttachmentConfig {
             caption: caption.map(TextMessageEventContent::plain),
+            in_reply_to,
             ..AttachmentConfig::default()
         };
         self.timeline

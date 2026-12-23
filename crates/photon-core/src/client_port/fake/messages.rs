@@ -141,6 +141,7 @@ impl MessagesPort for FakePort {
             filename,
             bytes,
             caption,
+            in_reply_to,
         } = file;
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
@@ -165,7 +166,7 @@ impl MessagesPort for FakePort {
                 return Ok(());
             }
             client
-                .send_file(&room_id, &filename, &bytes, caption)
+                .send_file(&room_id, &filename, &bytes, caption, in_reply_to.as_deref())
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let items = client

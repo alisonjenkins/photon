@@ -437,10 +437,10 @@ async fn sending_a_file_appends_a_picture_or_a_file_card() {
         .with_room(room(), Vec::new());
     fake.sign_in_with_oauth().await.expect("sign in");
 
-    fake.send_file(ROOM, "cat.png", b"png", None)
+    fake.send_file(ROOM, "cat.png", b"png", None, None)
         .await
         .expect("picture");
-    fake.send_file(ROOM, "notes.pdf", b"pdf!", None)
+    fake.send_file(ROOM, "notes.pdf", b"pdf!", None, None)
         .await
         .expect("file");
     let items = fake.open_timeline(ROOM).await.expect("timeline");
@@ -455,7 +455,7 @@ async fn sending_a_file_appends_a_picture_or_a_file_card() {
     assert_eq!(common::event(&items[1]).send_state, Some(SendState::Sent));
 
     fake.fail_next(Operation::SendFile, "upload refused");
-    assert!(fake.send_file(ROOM, "more.png", b"x", None).await.is_err());
+    assert!(fake.send_file(ROOM, "more.png", b"x", None, None).await.is_err());
 }
 
 #[tokio::test]

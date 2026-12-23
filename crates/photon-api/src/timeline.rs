@@ -136,6 +136,8 @@ pub struct FileToSend {
     pub caption: Option<String>,
     /// The root of the open thread to send it in, or `None` for the room itself.
     pub thread_root: Option<EventId>,
+    /// The message it answers, if any.
+    pub in_reply_to: Option<EventId>,
 }
 
 // The file's content stays out of logs.
@@ -146,6 +148,7 @@ impl fmt::Debug for FileToSend {
             .field("bytes", &self.bytes.len())
             .field("has_caption", &self.caption.is_some())
             .field("thread_root", &self.thread_root)
+            .field("in_reply_to", &self.in_reply_to)
             .finish()
     }
 }
