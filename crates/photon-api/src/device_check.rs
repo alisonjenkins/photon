@@ -9,6 +9,7 @@ use std::sync::Arc;
 use crate::calls::{CallDevice, DeviceKind};
 use crate::frames::{FrameTarget, VideoTrack};
 use crate::ids::stand_ins;
+use crate::ringing::CallKind;
 use crate::strings::MessageId;
 use crate::{Observable, RoomId};
 
@@ -62,6 +63,9 @@ impl CheckedDevice {
 pub struct DeviceCheckVm {
     /// The room whose call is about to be joined.
     pub room: RoomId,
+    /// The call that is about to be joined, to give to
+    /// [`CallApi::join`](crate::calls::CallApi::join).
+    pub kind: CallKind,
     pub microphones: Arc<[CallDevice]>,
     /// The picked microphone; `None` is the system default.
     pub microphone: Option<Arc<str>>,
@@ -83,8 +87,9 @@ pub trait DeviceCheckApi: Sized {
     fn device_check(&self) -> &Observable<Option<DeviceCheckVm>>;
 
     /// Open the check for the call of `room`. False when there is nothing to show and the GUI
-    /// joins at once: the user skips the check, or this platform has none.
-    fn open_device_check(&self, room: &RoomId) -> bool;
+    /// joins at once: the user skips the check, or this platform has none. The camera starts
+    /// off for a voice call.
+    fn open_device_check(&self, room: &RoomId, kind: CallKind) -> bool;
 
     /// Close the check without joining.
     fn close_device_check(&self);

@@ -464,7 +464,7 @@ impl IcedFrontend {
     /// The composer, except while the open room is an invitation, which has nothing to write.
     /// The room the call bar is for: the open room, unless it is still an invite, whose call
     /// cannot be joined before the room is.
-    fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
+    pub(crate) fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return None;
         }

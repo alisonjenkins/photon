@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use photon_client::CallIntent;
 use photon_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
     RoomMarks, RoomPrivacy as PortPrivacy, RoomSummary, RoomTag as PortTag, UnreadCounts,
@@ -14,6 +15,7 @@ use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::navigation::{NavVm, RailEntry, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
+use photon_api::ringing::CallKind;
 use photon_api::rooms::{
     Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
     RoomsVm, UnreadBadge,
@@ -510,6 +512,11 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         },
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
+        call_kind: match summary.call_intent {
+            CallIntent::Audio => Some(CallKind::Voice),
+            CallIntent::Video => Some(CallKind::Video),
+            CallIntent::Unspecified => None,
+        },
         missed_call: false,
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),

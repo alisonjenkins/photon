@@ -12,6 +12,7 @@ use futures_channel::oneshot;
 use photon_api::calls::DeviceKind;
 use photon_api::device_check::{CheckedDevice, DeviceCheckVm, preview};
 use photon_api::frames::FrameSink;
+use photon_api::ringing::CallKind;
 use photon_api::{Observable, RoomId};
 use photon_platform::{BoxFuture, FrameSlot};
 
@@ -37,6 +38,8 @@ pub struct CallStart {
     /// `None` is the system default.
     pub camera: Option<String>,
     pub camera_on: bool,
+    /// What the call is for, which the call's membership says too.
+    pub kind: CallKind,
 }
 
 impl Default for CallStart {
@@ -46,6 +49,18 @@ impl Default for CallStart {
             microphone_on: true,
             camera: None,
             camera_on: true,
+            kind: CallKind::Video,
+        }
+    }
+}
+
+impl CallStart {
+    /// The `m.call.intent` of the call's membership.
+    #[must_use]
+    pub const fn intent(&self) -> &'static str {
+        match self.kind {
+            CallKind::Voice => "audio",
+            CallKind::Video => "video",
         }
     }
 }
@@ -53,10 +68,11 @@ impl Default for CallStart {
 /// What the device task is asked, in order.
 enum Ask {
     /// Look the devices up, and open these two; a picked one that is away gives way to the
-    /// system default.
+    /// system default. The camera is only looked up while `camera_on` is false.
     Open {
         microphone: Option<String>,
         camera: Option<String>,
+        camera_on: bool,
     },
     /// Close the microphone, and open this one if one is given.
     Microphone(Option<Pick>),
@@ -144,7 +160,7 @@ impl DeviceCheck {
     }
 
     /// Open the check for `room`; false when there is none to open.
-    pub(crate) fn open(self: &Arc<Self>, room: &RoomId) -> bool {
+    pub(crate) fn open(self: &Arc<Self>, room: &RoomId, kind: CallKind) -> bool {
         let Some(devices) = self.devices.get() else {
             return false;
         };
@@ -153,19 +169,25 @@ impl DeviceCheck {
             return false;
         }
         let start = self.page.kept_devices();
+        let camera_on = kind == CallKind::Video;
         let publishing = self
             .publishing
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         self.vm.publish(Some(DeviceCheckVm {
             room: room.clone(),
+            kind,
             microphones: Arc::default(),
             microphone: start.microphone.as_deref().map(Into::into),
             microphone_state: CheckedDevice::Starting,
             level: 0,
             cameras: Arc::default(),
             camera: start.camera.as_deref().map(Into::into),
-            camera_state: CheckedDevice::Starting,
+            camera_state: if camera_on {
+                CheckedDevice::Starting
+            } else {
+                CheckedDevice::Off
+            },
         }));
         drop(publishing);
         tracing::info!(%room, "device check opened");
@@ -174,6 +196,7 @@ impl DeviceCheck {
             Ask::Open {
                 microphone: start.microphone,
                 camera: start.camera,
+                camera_on,
             },
         );
         true
@@ -229,13 +252,26 @@ impl DeviceCheck {
     }
 
     /// The call of `room` is about to start: what it starts with, and the check's devices let
-    /// go of, which the call waits for.
-    pub(crate) fn finish(self: &Arc<Self>, room: &RoomId) -> (CallStart, BoxFuture<'static, ()>) {
-        let kept = self.page.kept_devices();
+    /// go of, which the call waits for. A voice call is one until its camera is turned on.
+    pub(crate) fn finish(
+        self: &Arc<Self>,
+        room: &RoomId,
+        kind: CallKind,
+    ) -> (CallStart, BoxFuture<'static, ()>) {
+        let kept = CallStart {
+            camera_on: kind == CallKind::Video,
+            kind,
+            ..self.page.kept_devices()
+        };
         let start = match self.vm.snapshot().as_ref() {
             Some(open) if open.room == *room => CallStart {
                 microphone_on: open.microphone_state.wanted(),
                 camera_on: open.camera_state.wanted(),
+                kind: if open.camera_state.wanted() {
+                    CallKind::Video
+                } else {
+                    kind
+                },
                 ..kept
             },
             _ => kept,

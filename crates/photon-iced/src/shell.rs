@@ -42,6 +42,8 @@ use photon_api::links::PermalinkFailed;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RoomStep;
 use photon_api::profiles::PresenceChoice;
+use photon_api::ringing::CallKind;
+use photon_api::rooms::RoomRow;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
 use photon_api::session::SessionSlot;
@@ -166,7 +168,7 @@ use zoom::zoom_key_pressed;
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub enum Message {
     /// Join the call that rings in a room.
-    AnswerCall(RoomId),
+    AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
     /// Something in the call bar.
@@ -406,7 +408,7 @@ pub struct Shell<C> {
     /// The call this window is in; `None` while not in one.
     joined: Option<Call<Joined>>,
     /// The room whose ringing call the user picked while another call was still in the way.
-    answering: Option<RoomId>,
+    answering: Option<(RoomId, CallKind)>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
     /// The passphrase prompt in front of the restore.
@@ -617,7 +619,7 @@ impl<C: PhotonCore> Shell<C> {
     /// under `shell/`.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::AnswerCall(room) => self.answer_call(room),
+            Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -903,7 +905,8 @@ impl<C: PhotonCore> Shell<C> {
     /// Do what a press in the call bar asks of the core.
     fn call_bar(&mut self, message: CallBarMsg) -> Task<Message> {
         match message {
-            CallBarMsg::Join => return self.join_call(),
+            CallBarMsg::Join => return self.join_call(None),
+            CallBarMsg::Start(kind) => return self.join_call(Some(kind)),
             CallBarMsg::Leave => return self.leave_call(),
             CallBarMsg::Background(pick) => {
                 self.gui.call_area().close_bar_menu();
@@ -971,7 +974,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::Profile(_)
-            | CallBarMsg::PushToTalk(_) => {}
+            | CallBarMsg::PushToTalk(_)
+            | CallBarMsg::Start(_) => {}
         }
         Task::none()
     }
@@ -1014,24 +1018,30 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.device_picker_area().set_open(true);
     }
 
-    /// Join the call of the room on screen, if nobody is signed out and no call is held. The
-    /// devices are checked first, unless the user skips that.
-    fn join_call(&mut self) -> Task<Message> {
+    /// Join the call of the room on screen, if nobody is signed out and no call is held: as
+    /// `kind`, else as what the call going on there is for. The devices are checked first,
+    /// unless the user skips that.
+    fn join_call(&mut self, kind: Option<CallKind>) -> Task<Message> {
         let (Held::SignedIn(_), Some(room)) = (&self.session, self.gui.open_room_id()) else {
             tracing::debug!("join ignored: nobody is signed in or no room is open");
             return Task::none();
         };
         let room = room.clone();
-        if self.idle.is_some() && self.core.open_device_check(&room) {
+        let kind = kind.unwrap_or_else(|| {
+            self.gui
+                .call_room()
+                .map_or(CallKind::Video, RoomRow::joins_as)
+        });
+        if self.idle.is_some() && self.core.open_device_check(&room, kind) {
             tracing::info!(%room, "checking the devices before joining the call");
             self.refresh();
             return Task::none();
         }
-        self.join_call_in(room)
+        self.join_call_in(room, kind)
     }
 
     /// Join the call of `room` with the devices as they are.
-    fn join_call_in(&mut self, room: RoomId) -> Task<Message> {
+    fn join_call_in(&mut self, room: RoomId, kind: CallKind) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("join ignored: nobody is signed in");
             return Task::none();
@@ -1040,8 +1050,8 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(%room, "join ignored: a call is held or busy");
             return Task::none();
         };
-        tracing::info!(%room, "joining the call");
-        let joined = Task::perform(self.core.join(session, call, room), |result| {
+        tracing::info!(%room, ?kind, "joining the call");
+        let joined = Task::perform(self.core.join(session, call, room, kind), |result| {
             Message::CallJoined(Handoff::new(result))
         });
         self.refresh();
