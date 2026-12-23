@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui::UiTargetCamera;
 use photon_platform::call_media::{TrackId, TrackKind};
+use photon_api::calls::LinkQuality;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
 use photon_api::rooms::RoomRow;
@@ -125,7 +126,10 @@ fn tile_vm<S: BuildHasher>(
         speaking: false,
         microphone_muted: false,
         music: false,
+        connection: LinkQuality::Fine,
         unsupported: None,
+        hand: None,
+        reaction: None,
     }
 }
 
@@ -158,6 +162,8 @@ impl TileParts for TilePieces {
     // Bevy's pill has no badges yet (no mute badge either); iced draws it.
     fn music_badge(&mut self) {}
 
+    fn connection_badge(&mut self, _connection: LinkQuality) {}
+
     fn speaking(&mut self) {}
 
     fn avatar_card(&mut self) {
@@ -166,6 +172,11 @@ impl TileParts for TilePieces {
 
     // Nothing hands Bevy an unsupported-media notice yet; it still draws the picture or card.
     fn unsupported(&mut self, _notice: &str) {}
+
+    // Hands and emoji are iced's: Bevy declines them with `VrOnly`.
+    fn raised_hand(&mut self, _place: usize) {}
+
+    fn reaction(&mut self, _emoji: &str) {}
 }
 
 /// The name a pill shows for `user`: their name in the room when known, else their id's local

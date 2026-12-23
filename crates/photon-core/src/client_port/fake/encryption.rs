@@ -5,6 +5,8 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use std::path::PathBuf;
+
 use super::*;
 use crate::client_port::{EncryptionPort, IdentitiesUpdate};
 
@@ -175,6 +177,36 @@ impl EncryptionPort for FakePort {
                 .recover(key.expose())
                 .await
                 .map_err(|error| map_error("Restoring from the recovery key", error))
+        })
+    }
+
+    fn change_recovery_key(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        self.log_request("change_recovery_key");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .change_recovery_key(passphrase.as_ref().map(RecoveryKey::expose))
+                .await
+                .map(RecoveryKey::new)
+                .map_err(|error| map_error("Changing the recovery key", error))
+        })
+    }
+
+    fn export_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("export_room_keys");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .export_room_keys(&path, passphrase.expose())
+                .await
+                .map_err(|error| map_error("Exporting the room keys", error))
         })
     }
 }

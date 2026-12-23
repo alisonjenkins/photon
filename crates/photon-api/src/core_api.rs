@@ -6,8 +6,10 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
 use crate::edit_room::EditRoomApi;
@@ -15,11 +17,13 @@ use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
+use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
+use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
 use crate::media::MediaApi;
@@ -27,6 +31,7 @@ use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
+use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
@@ -80,15 +85,18 @@ pub trait PhotonCore:
     + ForwardApi
     + JoinApi
     + KeymapApi
+    + KeysApi
     + MediaApi
     + EventsApi
     + PeopleApi
+    + PollsApi
     + PinsApi
     + ExploreApi
     + SearchApi
     + SessionsApi
     + ProfilesApi
     + MembersApi
+    + IgnoreApi
     + ModerationApi
     + RoomInfoApi
     + RoomMenuApi
@@ -101,9 +109,11 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + ThreadListApi
+    + CommandsApi
     + DeviceCheckApi
     + RingingApi
     + AccountNotifyApi
+    + CallReactionsApi
 {
 }
 
@@ -127,15 +137,18 @@ impl<T> PhotonCore for T where
         + ForwardApi
         + JoinApi
         + KeymapApi
+        + KeysApi
         + MediaApi
         + EventsApi
         + PeopleApi
+        + PollsApi
         + PinsApi
         + ExploreApi
         + SearchApi
         + SessionsApi
         + ProfilesApi
         + MembersApi
+        + IgnoreApi
         + ModerationApi
         + RoomInfoApi
         + RoomMenuApi
@@ -148,8 +161,10 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + ThreadListApi
+        + CommandsApi
         + DeviceCheckApi
         + RingingApi
         + AccountNotifyApi
+        + CallReactionsApi
 {
 }
