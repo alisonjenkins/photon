@@ -19,6 +19,17 @@ static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new
 static DIAGNOSTICS: std::sync::OnceLock<Diagnostics> = std::sync::OnceLock::new();
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if let Some(key) = photon_iced::launch::call_key(&args) {
+        return match photon_native::outside_keys::send(key) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("photon-iced: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // Before any thread starts: each new one may otherwise open a heap of its own.
     let few_arenas = photon_native::allocator::cap_arenas();
     // Kept for the whole run: dropping it flushes and stops the telemetry export.
@@ -26,7 +37,7 @@ fn main() -> ExitCode {
     // `main` runs once, so this is the only set.
     let _ = TELEMETRY.set(logging.endpoint().map(str::to_owned));
     let _ = DIAGNOSTICS.set(logging.diagnostics());
-    let launch = match Launch::parse(std::env::args().skip(1)) {
+    let launch = match Launch::parse(args) {
         Ok(launch) => launch,
         Err(error) => {
             eprintln!("photon-iced: {error}");

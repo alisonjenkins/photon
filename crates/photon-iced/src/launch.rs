@@ -6,6 +6,8 @@
 
 use std::time::Duration;
 
+use photon_core::outside_keys::CallKey;
+
 /// Which back-end the core runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
@@ -38,9 +40,21 @@ pub enum LaunchError {
     MissingExitAfter,
     #[error(
         "unknown argument {0:?}; photon-iced takes --fake or --test-account (none opens your \
-         account), and --exit-after <seconds>"
+         account), and --exit-after <seconds>, or only --toggle-mute or --toggle-deafen to press \
+         that key in the Photon that is running"
     )]
     Unknown(String),
+}
+
+/// The call key this run is to press in the Photon that is running, when that is all it was
+/// asked to do.
+#[must_use]
+pub fn call_key(args: &[String]) -> Option<CallKey> {
+    match args {
+        [only] if only == "--toggle-mute" => Some(CallKey::Mute),
+        [only] if only == "--toggle-deafen" => Some(CallKey::Deafen),
+        _ => None,
+    }
 }
 
 impl Launch {

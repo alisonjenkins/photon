@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use photon_core::outside_keys::CallKey;
 use photon_iced::launch::{Backend, Launch, LaunchError};
 
 fn parse(args: &[&str]) -> Result<Launch, LaunchError> {
@@ -98,4 +99,16 @@ fn an_unknown_argument_is_named() {
             .is_err_and(|e| e.to_string().contains("--bogus")),
         "{result:?}"
     );
+}
+
+#[test]
+fn a_call_key_is_pressed_only_when_it_is_all_that_was_asked() {
+    let key = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+        photon_iced::launch::call_key(&args)
+    };
+    assert_eq!(key(&["--toggle-mute"]), Some(CallKey::Mute));
+    assert_eq!(key(&["--toggle-deafen"]), Some(CallKey::Deafen));
+    assert_eq!(key(&[]), None);
+    assert_eq!(key(&["--fake", "--toggle-mute"]), None);
 }

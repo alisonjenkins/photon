@@ -147,6 +147,11 @@ fn assemble(
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
+    // Mute and deafen from a key the desktop binds, while another window has the keyboard.
+    let keyed_core = Arc::clone(&core);
+    executor.spawn(photon_native::outside_keys::serve(Arc::new(move |key| {
+        keyed_core.calls().press(key)
+    })));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();
     core.calls()
