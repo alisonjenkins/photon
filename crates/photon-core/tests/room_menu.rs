@@ -114,6 +114,24 @@ fn a_room_marked_unread_reads_as_unread_until_it_is_marked_read() {
 }
 
 #[test]
+fn a_notification_marks_its_room_read_without_a_menu() {
+    let (core, session, client) = listed();
+    let plans = RoomId::new(PLANS);
+    core.open_room_menu(&plans);
+    block_on(core.mark_room_unread(&session).expect("it asks"));
+    core.open_room_menu(&RoomId::new(TEAM));
+
+    block_on(core.mark_notified_read(&session, &plans).expect("it asks"));
+    assert_eq!(badge(&core, PLANS), UnreadBadge::None);
+    assert_eq!(client.receipts_sent(PLANS), 1);
+    assert_eq!(client.receipts_sent(TEAM), 0);
+    assert!(menu(&core).is_some(), "the menu of another room closed");
+
+    let invite = RoomId::new(INVITE);
+    assert!(core.mark_notified_read(&session, &invite).is_none());
+}
+
+#[test]
 fn a_refused_mark_leaves_the_list_alone_and_says_so_on_the_menu() {
     let (core, session, client) = listed();
     client.fail_next(Operation::TagRoom, "down");
@@ -144,4 +162,38 @@ fn signing_out_closes_the_menu() {
     core.open_room_menu(&RoomId::new(TEAM));
     drop(core.sign_out(session));
     assert_eq!(menu(&core), None);
+}
+
+#[test]
+fn a_room_is_muted_and_unmuted() {
+    let (core, session, client) = listed();
+    let open = || {
+        core.open_room_menu(&RoomId::new(TEAM));
+        block_on(core.read_room_menu(&session).expect("it looks"));
+        menu(&core).expect("the menu is open").muted
+    };
+    assert!(!open());
+    block_on(core.mute_room(&session, true).expect("it asks"));
+    assert_eq!(menu(&core), None);
+    assert!(open(), "the room is not muted");
+
+    client.fail_next(Operation::SetRoomNotify, "down");
+    block_on(core.mute_room(&session, false).expect("it asks"));
+    let shown = menu(&core).expect("the menu stays");
+    assert!(shown.muted && shown.failure.is_some(), "{shown:?}");
+
+    block_on(core.mute_room(&session, false).expect("it asks"));
+    assert!(!open(), "the room is still muted");
+}
+
+#[test]
+fn a_menu_whose_room_cannot_be_read_still_works() {
+    let (core, session, client) = listed();
+    client.fail_next(Operation::RoomDetails, "down");
+    core.open_room_menu(&RoomId::new(TEAM));
+    block_on(core.read_room_menu(&session).expect("it looks"));
+    let shown = menu(&core).expect("the menu stays");
+    assert!(!shown.muted && !shown.busy && shown.failure.is_none());
+    core.close_room_menu();
+    assert!(core.read_room_menu(&session).is_none());
 }

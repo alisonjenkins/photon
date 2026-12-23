@@ -15,12 +15,14 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry};
 use photon_api::parts::RoomRowParts;
+use photon_api::mark_all_read::MarkAllReadVm;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
 use photon_api::strings::MessageId;
 use photon_api::style;
 
+use crate::dialogs;
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
 use crate::icons;
@@ -36,8 +38,11 @@ use crate::near_rows::NearRows;
 use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::room_filter;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
+use crate::search::MENTIONS;
+use crate::search::SearchMsg;
 use crate::shell::Message;
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
@@ -54,6 +59,10 @@ pub struct RoomListArea {
     counter: Versions,
     /// The menu open on one of the rows.
     menu: Option<RoomMenuVm>,
+    /// The menu of the filter is open.
+    picking_filter: bool,
+    /// How marking every listed room read goes.
+    marking: MarkAllReadVm,
     /// The core's on-screen text.
     text: fn(MessageId) -> &'static str,
 }
@@ -91,8 +100,26 @@ impl RoomListArea {
             versions: Vec::new(),
             counter: Versions::default(),
             menu: None,
+            picking_filter: false,
+            marking: MarkAllReadVm::default(),
             text,
         }
+    }
+
+    /// Open or close the menu of the filter.
+    pub const fn set_picking_filter(&mut self, open: bool) {
+        self.picking_filter = open;
+    }
+
+    /// Take how marking every listed room read goes.
+    pub fn show_marking(&mut self, marking: MarkAllReadVm) {
+        self.marking = marking;
+    }
+
+    /// Whether the menu of the filter is open.
+    #[must_use]
+    pub const fn is_picking_filter(&self) -> bool {
+        self.picking_filter
     }
 
     /// Take the core's room menu: `None` while it is closed.
@@ -196,12 +223,30 @@ impl RoomListArea {
                 .font(semibold())
                 .color(look::TEXT),
         )
+        .width(Fill)
         .padding([6, 8]);
+        let heading = row![
+            heading,
+            room_filter::view(
+                self.nav.filter,
+                self.picking_filter,
+                self.nav.unread,
+                &self.marking,
+            )
+        ]
+        .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
         if let Some(failure) = &self.state.list_failure {
             list = list.push(quiet(failure.to_string()));
         } else if let Some(empty) = self.nav.empty {
             list = list.push(quiet((self.text)(empty).to_owned()));
+        }
+        if self.state.loaded {
+            list = list.push(dialogs::line(
+                Icon::AtSign,
+                MENTIONS,
+                Message::Search(SearchMsg::Mentions),
+            ));
         }
         if !self.visible.is_empty() {
             // A row is as tall with its pictures as without, so they are not in its version.

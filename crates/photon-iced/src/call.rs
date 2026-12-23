@@ -12,6 +12,8 @@ use iced::widget::{column, row, shader, text};
 use iced::window;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
+use photon_api::call_reactions::CallReactionsVm;
+use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
 
 use crate::call_bar::BarMenu;
@@ -45,6 +47,7 @@ impl CallView for CallArea {
             self.stage.reset();
             self.bar_menu = None;
         }
+        self.stage.show_volumes(&call.volumes);
         self.stage.set_own_camera(call.own_camera.clone());
     }
 
@@ -60,7 +63,19 @@ impl CallView for CallArea {
     }
 }
 
+impl CallReactionsView for CallArea {
+    fn show_call_reactions(&mut self, reactions: &CallReactionsVm) {
+        self.stage.show_reactions(reactions);
+    }
+}
+
 impl CallArea {
+    /// The hands and emoji of the call, as the core last showed them.
+    #[must_use]
+    pub const fn reactions(&self) -> &CallReactionsVm {
+        self.stage.reactions()
+    }
+
     /// The call bar's menu open above it, if any.
     #[must_use]
     pub const fn bar_menu(&self) -> Option<BarMenu> {
@@ -307,7 +322,10 @@ impl CallArea {
         let area =
             column![
                 row![
-                    text(status_line(&self.call.status))
+                    text(crate::call_reactions::beside_status(
+                        status_line(&self.call.status),
+                        self.reactions(),
+                    ))
                         .size(crate::look::size::SMALL)
                         .color(crate::look::TEXT_3),
                     connector

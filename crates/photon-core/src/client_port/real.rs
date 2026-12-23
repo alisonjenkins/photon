@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::StreamExt;
 
 use photon_client::{
-    CreateRoomError, EncryptionStatus, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
+    CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
     PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
     RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
-    TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_invite,
+    TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_identity, accept_invite,
     carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, leave_room, recovery,
     retire_ended_session, room_members, sign_in_with_oauth, sign_in_with_password, sign_out,
     start_dm, verification,
@@ -23,7 +23,7 @@ use photon_platform::{BoxFuture, SecretStore, ui_wake};
 
 use super::latest::LatestWins;
 use super::{
-    AccountInfo, ClientPortError, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
+    AccountInfo, ClientPortError, IdentitiesUpdate, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
 use crate::session_meta::SessionMetaFile;
@@ -31,6 +31,7 @@ use crate::session_meta::SessionMetaFile;
 use crate::store_lock::StoreLock;
 use crate::store_lock::StoreLockError;
 mod calls;
+mod devices;
 mod encryption;
 mod messages;
 mod profiles;
@@ -77,6 +78,7 @@ struct OpenTimeline {
     handle: TimelineHandle,
     sender: TimelineSender,
     typing: TypingWatch,
+    identities: IdentityWatch,
 }
 
 struct OpenThread {
@@ -103,6 +105,10 @@ struct Live {
     call_keys: photon_client::CallKeyInbox,
     /// Calls started and declined in any room, from the first sync on.
     call_alerts: photon_client::CallAlerts,
+    /// Hands and emoji in any room's call, from the first sync on.
+    call_reactions: photon_client::CallReactionWatch,
+    /// The newest message each room notified about, from the first sync on.
+    notified: photon_client::Notified,
     /// Older messages are being read into the search index.
     #[cfg(not(target_arch = "wasm32"))]
     indexing: Option<search::StopsIndexing>,
@@ -209,6 +215,8 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_keys: _,
         call_alerts,
+        call_reactions,
+        notified: _,
         #[cfg(not(target_arch = "wasm32"))]
         indexing,
         #[cfg(not(target_arch = "wasm32"))]
@@ -225,6 +233,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         incoming,
         pending,
         call_alerts,
+        call_reactions,
     ));
     #[cfg(not(target_arch = "wasm32"))]
     drop(indexing);
@@ -325,6 +334,8 @@ impl Inner {
         // Before the first sync: a peer can send its key in that sync, before any call is open.
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
+        let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
+        let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
             .map_err(|source| ClientPortError::Failed {
@@ -355,6 +366,8 @@ impl Inner {
             thread: None,
             call_keys,
             call_alerts,
+            call_reactions,
+            notified,
             #[cfg(not(target_arch = "wasm32"))]
             indexing: None,
             #[cfg(not(target_arch = "wasm32"))]

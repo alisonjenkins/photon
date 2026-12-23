@@ -17,6 +17,13 @@ use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
 
+/// The text that asks for the user's mentions. The space ends the filter, so that a word can be
+/// typed after it.
+pub const MENTIONS_ME: &str = "mentions:me ";
+
+/// The text that asks for the reactions to the user's messages.
+pub const REACTIONS_TO_ME: &str = "reactions:me ";
+
 /// The open search.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SearchVm {
@@ -78,19 +85,33 @@ pub enum SearchScope {
     Everywhere,
 }
 
-/// One message that matched, ready to draw.
+/// One message that matched, or one reaction to it, ready to draw.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HitRow {
     pub room: RoomId,
     pub event: EventId,
     pub room_name: Arc<str>,
+    /// Who wrote the message, or who reacted to it.
     pub sender: Arc<str>,
-    /// When it was sent, with the day.
+    /// When the message or the reaction was sent, with the day.
     pub sent: Arc<str>,
+    /// What `sender` reacted to the message with, when the row is a reaction.
+    pub reaction: Option<Arc<str>>,
     /// It is a reply in a thread.
     pub in_thread: bool,
     /// The part of the message around the first match, on one line.
     pub text: Arc<[HitText]>,
+}
+
+impl HitRow {
+    /// The line that says who the row is about.
+    #[must_use]
+    pub fn who(&self) -> String {
+        self.reaction.as_ref().map_or_else(
+            || self.sender.to_string(),
+            |reaction| format!("{} reacted with {reaction}", self.sender),
+        )
+    }
 }
 
 impl std::fmt::Debug for HitRow {
@@ -129,6 +150,10 @@ pub trait SearchApi: Sized {
     /// Open the search on the open room, or move the open search there. The future, when there
     /// is one, must be run by the GUI: it searches the new room for the text there is.
     fn open_search(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
+
+    /// Open the search, or use the open one, on the messages of every room that mention the
+    /// user. A reply to them counts as one.
+    fn open_mentions(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
 
     /// Search for `text`, replacing the search before it. `None` when it asks for nothing.
     fn type_search(&self, session: &Session<SignedIn>, text: &str) -> Option<BoxFuture<()>>;

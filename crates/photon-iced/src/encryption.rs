@@ -18,6 +18,8 @@ use photon_api::encryption::{
     RecoveryKey, RecoveryStatus, VerificationCommand, VerificationSession, VerificationState,
     VerifyWith,
 };
+use photon_api::UserId;
+use photon_api::encryption::ChangedIdentities;
 use photon_api::frontend::EncryptionView;
 use photon_api::strings::MessageId;
 
@@ -25,6 +27,7 @@ use photon_api::strings::MessageId;
 pub type Words = fn(MessageId) -> &'static str;
 
 use crate::focusable_button::focusable_button;
+use crate::keys::KeysArea;
 use crate::shell::{Handoff, Message};
 
 /// What the encryption panel reacts to.
@@ -44,6 +47,10 @@ pub enum EncryptionMsg {
     StartVerification,
     /// Ask the other person in the open direct message to verify.
     VerifyPerson,
+    /// Ask this person, whose identity changed, to verify.
+    VerifyChanged(UserId),
+    /// Accept this person's changed identity without verifying it.
+    AcceptIdentity(UserId),
     /// A step in the running verification.
     Step(VerificationCommand),
     /// A set-up ended, with the only copy of the new key.
@@ -63,6 +70,8 @@ pub enum EncryptionRequest {
     /// Verify the other person in a direct message.
     VerifyUser(DirectPerson),
     Step(VerificationCommand),
+    /// Accept this person's changed identity.
+    AcceptIdentity(UserId),
 }
 
 /// The encryption panel as the iced GUI draws it.
@@ -140,6 +149,12 @@ impl EncryptionArea {
         self.person = person;
     }
 
+    /// The people in the open room whose identity changed.
+    #[must_use]
+    pub const fn changed_identities(&self) -> &ChangedIdentities {
+        &self.vm.identities
+    }
+
     /// Whether the panel is open.
     #[must_use]
     pub const fn is_open(&self) -> bool {
@@ -195,6 +210,15 @@ impl EncryptionArea {
                 tracing::info!("verifying this session with the account's other sessions");
                 Some(EncryptionRequest::Verify(VerifyWith::OwnSessions))
             }
+            EncryptionMsg::VerifyChanged(user) => {
+                tracing::info!("verifying someone whose identity changed");
+                self.open = true;
+                Some(EncryptionRequest::Verify(VerifyWith::Person(user)))
+            }
+            EncryptionMsg::AcceptIdentity(user) => {
+                tracing::info!("accepting a changed identity");
+                Some(EncryptionRequest::AcceptIdentity(user))
+            }
             EncryptionMsg::Step(command) => {
                 tracing::info!(?command, "verification step");
                 Some(EncryptionRequest::Step(command))
@@ -211,8 +235,8 @@ impl EncryptionArea {
 
     /// The open panel, for the cards layer to show while [`Self::is_open`].
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
-        column![
+    pub fn view<'a>(&'a self, keys: &'a KeysArea) -> Element<'a, Message> {
+        let panel = column![
             focusable_button(
                 text((self.say)(MessageId::Close)),
                 encryption(EncryptionMsg::Toggle)
@@ -221,8 +245,15 @@ impl EncryptionArea {
             self.recovery(),
         ]
         .spacing(12)
-        .width(Fit.max(520))
-        .boxed()
+        .width(Fit.max(520));
+        // While a new key shows, writing it down is the only thing to do.
+        let status = self.vm.status.as_ref().filter(|_| self.new_key.is_none());
+        match status {
+            Some(status) => panel
+                .push(keys.view(status.recovery == RecoveryStatus::Enabled))
+                .boxed(),
+            None => panel.boxed(),
+        }
     }
 
     fn verification(&self) -> Element<'_, Message> {

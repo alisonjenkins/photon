@@ -16,7 +16,7 @@ use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
-use photon_api::{Observable, RoomId, UserId};
+use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
@@ -37,7 +37,7 @@ use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
-use crate::sounds::call_change;
+use crate::sounds::call::sound_of;
 use crate::voice::VoiceControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -355,7 +355,7 @@ impl CallShared {
         self.add_speakers(&mut vm);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
-        let sound = call_change(&slot.detail.members, &detail.members);
+        let sound = sound_of(&slot.detail, &detail);
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
@@ -596,6 +596,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         own_camera: own_camera_of(&detail.tiles),
+        volumes: volumes_of(&detail.remote),
     }
 }
 
@@ -615,6 +616,18 @@ fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
         .map(|user| RemoteShareVm {
             user: UserId::new(user.as_str()),
             watching: remote.is_watching(user),
+        })
+        .collect()
+}
+
+/// Who plays at less or more than full volume. A GUI's volumes stop at full.
+fn volumes_of(remote: &RemoteMedia) -> Arc<[(UserId, Volume)]> {
+    remote
+        .volumes
+        .iter()
+        .map(|(user, percent)| {
+            let percent = u8::try_from(*percent).unwrap_or(Volume::MAX);
+            (UserId::new(user.as_str()), Volume::new(percent))
         })
         .collect()
 }
@@ -758,6 +771,7 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
             speaking: detail.speaking.user_is_speaking(&device.user_id),
             microphone_muted: detail.mic_muted.user_is_muted(&device.user_id),
             music: detail.music.contains(&device.user_id),
+            connection: detail.weak_links.of_user(&device.user_id),
         });
     }
     rows.into()
@@ -771,6 +785,8 @@ mod tests {
     use crate::call::mic_muted::MicMuted;
     use crate::call::state::{JoiningProgress, LeavingProgress, ReconnectPhase};
     use crate::call::status::CallStatus as CallStatusDetail;
+    use crate::call::weak_links::WeakLinks;
+    use photon_api::calls::LinkQuality;
     use photon_platform::call_media::ParticipantId;
     use photon_platform::{AudioScope, ShareSource};
 
@@ -938,6 +954,7 @@ mod tests {
             speaking,
             microphone_muted,
             music: false,
+            connection: LinkQuality::Fine,
         };
         assert_eq!(
             *vm_of(&detail).participants,
@@ -959,6 +976,23 @@ mod tests {
         detail.music = vec!["@bob:example.org".to_owned()];
         let music: Vec<bool> = vm_of(&detail).participants.iter().map(|row| row.music).collect();
         assert_eq!(music, [false, true]);
+    }
+
+    #[test]
+    fn a_weak_connection_is_marked_on_the_persons_row() {
+        let mut detail = detail_in("!room:example.org");
+        let bob = device("@bob:example.org", "B");
+        detail.members = CallMembers {
+            own: Some(device("@me:example.org", "A")),
+            others: vec![bob.clone()],
+        };
+        detail.weak_links = WeakLinks::new(vec![(bob, LinkQuality::Lost)]);
+        let connections: Vec<LinkQuality> = vm_of(&detail)
+            .participants
+            .iter()
+            .map(|row| row.connection)
+            .collect();
+        assert_eq!(connections, [LinkQuality::Fine, LinkQuality::Lost]);
     }
 
     #[test]

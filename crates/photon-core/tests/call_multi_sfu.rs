@@ -8,6 +8,7 @@ use std::time::Duration;
 use photon_core::call::multi_sfu::{MultiSfu, RemoteSfus};
 use photon_matrixrtc::sfu_grant::SfuGrantError;
 use photon_platform::BoxFuture;
+use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CallState, CallStats, CameraView, ConnectError, FrameKey,
     FrameSlot, InboundTrackStats, MediaSession, MediaWriter, MissingSfu, MissingSfuReason,
@@ -249,6 +250,13 @@ impl MediaSession for Session {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         self.at(|sfu| sfu.active.clone())
+    }
+
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        self.at(|sfu| {
+            let poor = |who: &ParticipantId| (who.clone(), LinkQuality::Poor);
+            sfu.active.iter().map(poor).collect()
+        })
     }
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {
@@ -674,6 +682,8 @@ async fn a_server_is_believed_about_its_own_people_only() {
     let believed = vec![bob(), who("@me:home.test"), carol()];
     assert_eq!(call.active_speakers(), believed);
     assert_eq!(call.screen_sharers(), believed);
+    let weak: Vec<ParticipantId> = call.weak_links().into_iter().map(|(who, _)| who).collect();
+    assert_eq!(weak, believed);
     assert_eq!(call.camera_senders(), Some(believed.clone()));
     assert_eq!(call.microphone_senders(), Some(believed));
     assert_eq!(

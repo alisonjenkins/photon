@@ -3,6 +3,9 @@
 
 mod support;
 
+use photon_api::call_reactions::CallReactionsVm;
+use photon_api::ringing::CallKind;
+use photon_client::CallIntent;
 use photon_client::CallMember;
 use photon_core::FakeCallCommand;
 use photon_iced::call_bar::{BACKGROUND_MENU, MICROPHONE_MENU};
@@ -40,8 +43,55 @@ fn a_room_with_no_call_still_offers_to_start_one() {
         shell_with_port(client().with_room(room(GENERAL, "General"), Vec::new()));
     support::sign_in(&mut shell);
     click(&mut shell, "General");
-    settle_shows(&mut shell, "Join call");
+    settle_shows(&mut shell, "Video call");
+    assert!(shows(&shell, "Voice call"));
+    assert!(!shows(&shell, "Join call"), "there is none to join");
     assert!(!shows(&shell, "In the call here: Bob"));
+}
+
+/// The call the shell started last: what it is for, and whether it began with the camera on.
+fn started(shell: &photon_iced::shell::Shell<photon_core::FakeCore>) -> (CallKind, bool) {
+    let start = shell.core().calls().call_start();
+    (start.kind, start.camera_on)
+}
+
+#[test]
+fn a_call_is_started_as_the_kind_that_was_pressed() {
+    for (label, kind, intent) in [
+        ("Voice call", CallKind::Voice, CallIntent::Audio),
+        ("Video call", CallKind::Video, CallIntent::Video),
+    ] {
+        let (mut shell, port) =
+            shell_with_port(client().with_room(room(GENERAL, "General"), Vec::new()));
+        support::sign_in(&mut shell);
+        click(&mut shell, "General");
+        click(&mut shell, label);
+        settle_shows(&mut shell, "In the call.");
+        assert_eq!(started(&shell), (kind, kind == CallKind::Video));
+        assert_eq!(port.announced_calls(), [(GENERAL.to_owned(), intent)]);
+    }
+}
+
+#[test]
+fn a_running_call_is_joined_as_what_it_is_for() {
+    for (call_intent, kind) in [
+        (CallIntent::Audio, CallKind::Voice),
+        (CallIntent::Video, CallKind::Video),
+        (CallIntent::Unspecified, CallKind::Video),
+    ] {
+        let busy = photon_client::RoomSummary {
+            call_intent,
+            ..busy_room()
+        };
+        let (mut shell, _port) = shell_with_port(client().with_room(busy, Vec::new()));
+        support::sign_in(&mut shell);
+        click(&mut shell, "General");
+        settle_shows(&mut shell, "Join call");
+        assert!(!shows(&shell, "Voice call") && !shows(&shell, "Video call"));
+        click(&mut shell, "Join call");
+        settle_shows(&mut shell, "In the call.");
+        assert_eq!(started(&shell), (kind, kind == CallKind::Video));
+    }
 }
 
 #[test]
@@ -400,7 +450,14 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
     let place = |menu: Option<BarMenu>| {
         let stage = column![
             container(text("a tile")).center(Fill),
-            call_bar::view(&call, None, None, Some(&camera), menu),
+            call_bar::view(
+                &call,
+                None,
+                None,
+                Some(&camera),
+                &CallReactionsVm::default(),
+                menu,
+            ),
         ]
         .boxed();
         let mut ui =

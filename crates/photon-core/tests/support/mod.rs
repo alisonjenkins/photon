@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::future::Future;
+use std::mem::ManuallyDrop;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
@@ -38,7 +39,11 @@ type Task = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 thread_local! {
     /// Work the core spawned from this test's thread; [`block_on`] and [`settle`] run it.
-    static SPAWNED: RefCell<Vec<Task>> = const { RefCell::new(Vec::new()) };
+    ///
+    /// What is left when the test ends is never dropped: that would enter the task's span while
+    /// the thread's other locals go, and abort the run when the one tracing needs went first.
+    static SPAWNED: ManuallyDrop<RefCell<Vec<Task>>> =
+        const { ManuallyDrop::new(RefCell::new(Vec::new())) };
 }
 
 /// Polls every spawned task once and keeps the unfinished ones. The tasks are taken out
@@ -142,6 +147,7 @@ pub fn room_summary(id: &str) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: id.to_owned(),
         encrypted: false,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: 0,

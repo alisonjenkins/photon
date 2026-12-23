@@ -5,9 +5,13 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Pins;
+use photon_client::MemberPowers;
+use photon_client::Moderation;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -47,6 +51,49 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .member_powers(&room_id, &user_id)
+                .await
+                .map_err(|error| map_error("Reading what you may do here", error))
+        })
+    }
+
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .banned(&room_id)
+                .await
+                .map_err(|error| map_error("Reading who is banned", error))
+        })
+    }
+
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("moderate");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .moderate(&room_id, &user_id, moderation)
+                .await
+                .map_err(|error| map_error("Changing their place in the room", error))
+        })
+    }
+
     fn set_room_notify(
         &self,
         room_id: String,
@@ -62,6 +109,36 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            let rules = client.account_notify();
+            if known.as_ref() == Some(&rules) {
+                return Err(ClientPortError::Unsupported {
+                    operation: "Waiting for the account's notifications to change",
+                });
+            }
+            Ok(rules)
+        })
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("change_account_notify");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .change_account_notify(change)
+                .await
+                .map_err(|error| map_error("Changing the account's notifications", error))
+        })
+    }
+
     fn invite_user(
         &self,
         room_id: String,
@@ -74,6 +151,44 @@ impl RoomsPort for FakePort {
                 .invite_user(&room_id, &user_id)
                 .await
                 .map_err(|error| map_error("Inviting someone", error))
+        })
+    }
+
+    /// Waits for nothing, like [`Self::room_details`].
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        const OPERATION: &str = "Reading the pinned messages";
+        let client = self.client.clone();
+        Box::pin(async move {
+            let pins = client
+                .pins(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            if known.as_ref() == Some(&pins) {
+                return Err(ClientPortError::Unsupported {
+                    operation: OPERATION,
+                });
+            }
+            Ok(pins)
+        })
+    }
+
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_pinned");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_pinned(&room_id, &event_id, pinned)
+                .await
+                .map_err(|error| map_error("Pinning a message", error))
         })
     }
 
@@ -147,6 +262,25 @@ impl RoomsPort for FakePort {
                 ..OpenTimeline::default()
             };
             Ok(OpenedRoom { room_id })
+        })
+    }
+
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.client.notified_message(room_id, mention)
+    }
+
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("event_near");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .event_near(&room_id, unix_ms)
+                .await
+                .map_err(|error| map_error("Finding a day", error))
         })
     }
 

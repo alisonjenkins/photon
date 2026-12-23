@@ -25,6 +25,7 @@ fn room() -> RoomSummary {
         room_id: ROOM.into(),
         display_name: "Team".into(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Joined,
         kind: RoomKind::Room,
@@ -300,6 +301,7 @@ async fn toggling_a_reaction_adds_it_then_takes_it_back() {
             key: "👍".into(),
             count: 1,
             mine: false,
+            others: Vec::new(),
         }];
     }
     let fake = FakeClient::new()
@@ -321,12 +323,14 @@ async fn toggling_a_reaction_adds_it_then_takes_it_back() {
             Reaction {
                 key: "👍".into(),
                 count: 2,
-                mine: true
+                mine: true,
+                others: Vec::new(),
             },
             Reaction {
                 key: "🎉".into(),
                 count: 1,
-                mine: true
+                mine: true,
+                others: Vec::new(),
             },
         ]
     );
@@ -343,7 +347,8 @@ async fn toggling_a_reaction_adds_it_then_takes_it_back() {
         vec![Reaction {
             key: "👍".into(),
             count: 1,
-            mine: false
+            mine: false,
+            others: Vec::new(),
         }]
     );
     assert_eq!(
@@ -432,10 +437,10 @@ async fn sending_a_file_appends_a_picture_or_a_file_card() {
         .with_room(room(), Vec::new());
     fake.sign_in_with_oauth().await.expect("sign in");
 
-    fake.send_file(ROOM, "cat.png", b"png")
+    fake.send_file(ROOM, "cat.png", b"png", None)
         .await
         .expect("picture");
-    fake.send_file(ROOM, "notes.pdf", b"pdf!")
+    fake.send_file(ROOM, "notes.pdf", b"pdf!", None)
         .await
         .expect("file");
     let items = fake.open_timeline(ROOM).await.expect("timeline");
@@ -450,7 +455,7 @@ async fn sending_a_file_appends_a_picture_or_a_file_card() {
     assert_eq!(common::event(&items[1]).send_state, Some(SendState::Sent));
 
     fake.fail_next(Operation::SendFile, "upload refused");
-    assert!(fake.send_file(ROOM, "more.png", b"x").await.is_err());
+    assert!(fake.send_file(ROOM, "more.png", b"x", None).await.is_err());
 }
 
 #[tokio::test]

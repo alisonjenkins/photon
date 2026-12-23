@@ -6,9 +6,13 @@
 )]
 
 use super::*;
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Pins;
+use photon_client::MemberPowers;
+use photon_client::Moderation;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomMember;
@@ -41,6 +45,36 @@ impl RoomsPort for WebClientPort {
         self.forward("Changing the room", move |port| port.edit_room(room_id, edit))
     }
 
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        self.forward("Reading what you may do here", move |port| {
+            port.member_powers(room_id, user_id)
+        })
+    }
+
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        self.forward("Reading who is banned", move |port| {
+            port.banned_members(room_id)
+        })
+    }
+
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing their place in the room", move |port| {
+            port.moderate(room_id, user_id, moderation)
+        })
+    }
+
     fn set_room_notify(
         &self,
         room_id: String,
@@ -51,12 +85,51 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        self.forward("Reading the account's notifications", move |port| {
+            port.account_notify(known)
+        })
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing the account's notifications", move |port| {
+            port.change_account_notify(change)
+        })
+    }
+
     fn invite_user(
         &self,
         room_id: String,
         user_id: String,
     ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
+    }
+
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        self.forward("Reading the pinned messages", move |port| {
+            port.pins(room_id, known)
+        })
+    }
+
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Pinning a message", move |port| {
+            port.set_pinned(room_id, event_id, pinned)
+        })
     }
 
     fn room_details(
@@ -79,6 +152,16 @@ impl RoomsPort for WebClientPort {
     fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
         self.forward("Loading older messages", move |port| {
             port.paginate_back(room_id)
+        })
+    }
+
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Finding a day", move |port| {
+            port.event_near(room_id, unix_ms)
         })
     }
 
@@ -222,6 +305,15 @@ impl ProfilesPort for WebClientPort {
         })
     }
 
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing your picture", move |port| {
+            port.set_own_picture(picture)
+        })
+    }
+
     fn set_presence(
         &self,
         presence: photon_client::OwnPresence,
@@ -246,5 +338,19 @@ impl ProfilesPort for WebClientPort {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         self.forward("Finding people", move |port| port.find_people(term, limit))
+    }
+
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Reading who you ignore", move |port| port.ignored_people())
+    }
+
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Changing who you ignore", move |port| {
+            port.set_ignored(user_id, ignored)
+        })
     }
 }

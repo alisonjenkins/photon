@@ -20,15 +20,13 @@ use photon_api::calls::Joined;
 use photon_api::frames::FrameSink;
 use photon_api::frames::FrameTarget;
 use photon_api::frames::TileSight;
+use photon_api::ringing::CallKind;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_client::CallIntent;
 use std::sync::Arc;
 use tracing::Instrument;
-
-/// The kind of call a join starts, as its call membership says too.
-const JOINED_WITH: CallIntent = CallIntent::Video;
 
 /// Ring or notify the others of the call this device just started. The call goes on without.
 fn announce(
@@ -77,6 +75,7 @@ impl<P: CallsPort> CallApi for Core<P> {
         session: &Session<SignedIn>,
         call: Call<Idle>,
         room: RoomId,
+        kind: CallKind,
     ) -> BoxFuture<Result<Call<Joined>, JoinFailed>> {
         let span = tracing::info_span!("call.join", %room);
         if !self.calls.can_start() {
@@ -89,7 +88,11 @@ impl<P: CallsPort> CallApi for Core<P> {
             });
         }
         let answers = self.ringing.answered(&room);
-        let (start, released) = self.device_check.finish(&room);
+        let (start, released) = self.device_check.finish(&room, kind);
+        let intent = match start.kind {
+            CallKind::Voice => CallIntent::Audio,
+            CallKind::Video => CallIntent::Video,
+        };
         self.calls.start_with(start);
         let shared = Arc::clone(&self.calls);
         // An answered call, or one with someone else in it, is theirs: the others were told.
@@ -98,7 +101,7 @@ impl<P: CallsPort> CallApi for Core<P> {
         let starts = !answers && people.iter().all(|user| user == me.as_str());
         let announced = starts.then(|| {
             self.port
-                .announce_call(room.as_str().to_owned(), JOINED_WITH)
+                .announce_call(room.as_str().to_owned(), intent)
         });
         Box::pin(
             async move {
@@ -170,9 +173,13 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
     fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
+        let percent = u16::from(volume.percent());
+        if let Err(error) = self.calls_page.keep_volume(user.as_str(), percent) {
+            tracing::warn!(%error, "the volume holds until the next start only");
+        }
         self.calls.send(CallControlRequest::SetVolume {
             user_id: user.as_str().to_owned(),
-            percent: u16::from(volume.percent()),
+            percent,
         });
     }
 }

@@ -14,6 +14,8 @@ use photon_api::jump::JumpFailed;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::alerts::Clicked;
+use crate::alerts::Pressed;
 use crate::jump::JumpMsg;
 use crate::timeline::marked_spot;
 use crate::timeline::scroll_id;
@@ -55,12 +57,45 @@ impl<C: PhotonCore> Shell<C> {
             self.core.forget_invite_failure();
             self.gui.emoji.close();
             self.gui.show_open_room(room);
-            self.follow_side()
+            Task::batch([self.follow_side(), self.follow_pins()])
         } else {
             Task::none()
         };
         self.refresh();
         Task::batch([shown, follow, self.land()])
+    }
+
+    /// Do what the user pressed on a notice.
+    pub(super) fn notice_pressed(&mut self, clicked: &Clicked) -> Task<Message> {
+        match clicked.pressed {
+            Pressed::Open => self.open_notified(clicked),
+            Pressed::MarkRead => self
+                .ask_room_menu(|core, session| core.mark_notified_read(session, &clicked.room)),
+        }
+    }
+
+    /// Open the room of a clicked notice, then go to the message it was about. The room opens
+    /// first, so that a message among its newest shows there with the room still live.
+    fn open_notified(&mut self, clicked: &Clicked) -> Task<Message> {
+        let room = clicked.room.clone();
+        let event = self.core.notified_message(&room, clicked.kind);
+        if self.gui.open_room_id() == Some(&room)
+            && let Some(event) = &event
+        {
+            self.going_to = None;
+            return self.show_message(room, event);
+        }
+        let opening = self.open_room(room.clone());
+        self.going_to = event.map(|event| (room, event));
+        opening
+    }
+
+    /// Go to the message `room` was opened for, if there is one.
+    pub(super) fn go_on(&mut self, room: &RoomId) -> Task<Message> {
+        match self.going_to.take_if(|(going, _)| going == room) {
+            Some((room, event)) => self.show_message(room, &event),
+            None => Task::none(),
+        }
     }
 
     fn message_shown(&mut self, result: Result<(), JumpFailed>) -> Task<Message> {

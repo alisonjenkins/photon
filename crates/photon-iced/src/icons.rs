@@ -11,7 +11,9 @@ use iced::{Color, Length};
 /// An icon in the set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
+    AtSign,
     ChevronUp,
+    Hand,
     Headphones,
     HeadphonesOff,
     Mic,
@@ -23,6 +25,7 @@ pub enum Icon {
     Radio,
     Settings,
     Sliders,
+    Smile,
     Star,
     Video,
     VideoOff,
@@ -34,7 +37,16 @@ impl Icon {
     /// The icon's shapes, inside the shared `<svg>` wrapper.
     const fn body(self) -> &'static str {
         match self {
+            Self::AtSign => {
+                r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>"#
+            }
             Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
+            Self::Hand => {
+                r#"<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>"#
+            }
+            Self::Smile => {
+                r#"<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>"#
+            }
             Self::Headphones => {
                 r#"<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>"#
             }
@@ -94,8 +106,10 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
+        Self::AtSign,
         Self::ChevronUp,
+        Self::Hand,
         Self::Headphones,
         Self::HeadphonesOff,
         Self::Mic,
@@ -107,6 +121,7 @@ impl Icon {
         Self::Radio,
         Self::Settings,
         Self::Sliders,
+        Self::Smile,
         Self::Star,
         Self::Video,
         Self::VideoOff,

@@ -369,6 +369,22 @@ async fn playback_settings_are_given_to_the_media_when_it_connects() {
 }
 
 #[tokio::test]
+async fn a_call_plays_people_at_the_volumes_it_starts_with() {
+    let (session, handles) = rig(Vec::new());
+    let mut session = session.with_volumes(vec![(BOB.to_owned(), 50)]);
+
+    session.join(NOW).await.unwrap();
+
+    assert_eq!(
+        handles.fake.playback_changes(),
+        vec![PlaybackChange::Volume {
+            user_id: BOB.to_owned(),
+            gain: gain_of(50),
+        }]
+    );
+}
+
+#[tokio::test]
 async fn left_sfu_names_only_the_subscribed_members_the_sfu_has_lost() {
     let (mut session, handles) = rig(Vec::new());
     session.join(NOW).await.unwrap();

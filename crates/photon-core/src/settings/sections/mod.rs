@@ -8,9 +8,11 @@ pub mod camera;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+pub mod privacy;
 pub mod search;
 pub mod shortcuts;
 pub mod sounds;
+pub mod startup;
 pub mod telemetry;
 pub mod time;
 pub mod voice;

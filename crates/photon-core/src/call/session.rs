@@ -12,6 +12,7 @@ use std::time::Duration;
 use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
+use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CallMediaBackend, CallState as MediaCallState, CameraView, FrameKey, FrameSlot, MediaSession,
     MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
@@ -422,6 +423,15 @@ where
         self
     }
 
+    /// Play each of these people at their percent from the start.
+    #[must_use]
+    pub fn with_volumes(mut self, volumes: Vec<(String, u16)>) -> Self {
+        for (user_id, percent) in volumes {
+            self.playback.set_volume(&user_id, percent);
+        }
+        self
+    }
+
     /// The correlation id every span and event of this call carries.
     #[must_use]
     pub const fn call_id(&self) -> &CorrelationId {
@@ -505,6 +515,14 @@ where
             return Vec::new();
         };
         media.active_speakers()
+    }
+
+    /// Whose connection the media reports as poor or lost; empty without a media session.
+    #[must_use]
+    pub fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        self.media
+            .as_ref()
+            .map_or_else(Vec::new, MediaSession::weak_links)
     }
 
     /// How the others are set to play.

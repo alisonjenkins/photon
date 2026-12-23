@@ -5,6 +5,7 @@
 //! the look and applies the GPU switch itself. The call service tells the page when a call
 //! is held, so the device button shows only then.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -12,9 +13,12 @@ use photon_api::Observable;
 use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, DeviceKind, SpeakingLook};
 use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_platform::awake::StayAwake;
 use serde::{Deserialize, Serialize};
 
+use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::device_check::CallStart;
+use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::speakers::SpeakerChoice;
@@ -32,6 +36,11 @@ pub const DEVICES: &str = "devices";
 pub const SPEAKER: &str = "speaker";
 /// The row that turns the check of the devices before a call on and off.
 pub const DEVICE_CHECK: &str = "device_check";
+const KEEP_AWAKE: &str = "keep-awake";
+/// The row for whether calls start with the microphone on.
+pub const MICROPHONE_ON: &str = "microphone_on";
+/// The row for whether video calls start with the camera on.
+pub const CAMERA_ON: &str = "camera_on";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
 
@@ -120,6 +129,39 @@ impl Setting for KeptDevices {
     const KEY: &'static str = "call_devices";
 }
 
+/// Whether calls start with the microphone and the camera on. A voice call starts without the
+/// camera whatever this says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptOn {
+    microphone: bool,
+    camera: bool,
+}
+
+impl Default for KeptOn {
+    fn default() -> Self {
+        Self {
+            microphone: true,
+            camera: true,
+        }
+    }
+}
+
+impl Setting for KeptOn {
+    const KEY: &'static str = "call_starts_on";
+}
+
+/// How loud each person plays: user id -> percent, for those not at full volume.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptVolumes {
+    people: BTreeMap<String, u16>,
+}
+
+impl Setting for KeptVolumes {
+    const KEY: &'static str = "call_volumes";
+}
+
 /// Whether the devices are checked before a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -137,6 +179,39 @@ impl Default for KeptCheck {
 
 impl Setting for KeptCheck {
     const KEY: &'static str = "device_check";
+}
+
+/// Whether the screen is kept on through a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptAwake {
+    in_calls: bool,
+}
+
+impl Default for KeptAwake {
+    fn default() -> Self {
+        Self { in_calls: true }
+    }
+}
+
+impl Setting for KeptAwake {
+    const KEY: &'static str = "keep_awake";
+}
+
+/// The switch for keeping the screen on.
+fn keep_awake_row(on: bool) -> Row {
+    Row::toggle(KEEP_AWAKE, "Keep the screen on in a call", on)
+        .hint("The screen does not dim, turn off or lock by itself until you leave.")
+}
+
+/// The switches for what is on when a call starts.
+fn start_rows(on: KeptOn) -> [Row; 2] {
+    [
+        Row::toggle(MICROPHONE_ON, "Join with the microphone on", on.microphone)
+            .hint("Follows what you last chose in the check before a call."),
+        Row::toggle(CAMERA_ON, "Join video calls with the camera on", on.camera)
+            .hint("Voice calls always start with the camera off."),
+    ]
 }
 
 /// The switch for the check before a call.
@@ -221,6 +296,8 @@ pub struct CallsPage {
     speakers: Mutex<SpeakerChoice>,
     /// Whether the check before a call is there to switch.
     offers_check: AtomicBool,
+    /// Keeps the screen on through a call.
+    awake: KeepAwake,
 }
 
 impl CallsPage {
@@ -234,6 +311,7 @@ impl CallsPage {
             held: Mutex::new(false),
             speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
+            awake: KeepAwake::default(),
         };
         page.show(false);
         page
@@ -295,13 +373,19 @@ impl CallsPage {
         Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// What a call starts with: the microphone and camera picked last, both on.
+    /// What a call starts with: the microphone and camera picked last, on or off as chosen last,
+    /// and how loud each person was set.
     pub(crate) fn kept_devices(&self) -> CallStart {
         let kept = self.kept_in().value::<KeptDevices>().unwrap_or_default();
+        let on = self.kept_on();
+        let volumes = self.kept_in().value::<KeptVolumes>().unwrap_or_default();
         let picked = |id: String| (!id.is_empty()).then_some(id);
         CallStart {
             microphone: picked(kept.microphone),
+            microphone_on: on.microphone,
+            camera_on: on.camera,
             camera: picked(kept.camera),
+            volumes: volumes.people.into_iter().collect(),
             ..CallStart::default()
         }
     }
@@ -324,6 +408,41 @@ impl CallsPage {
             DeviceKind::Speaker => return Ok(()),
         }
         settings.set(&kept).map(|_| ())
+    }
+
+    /// Keep `percent` as how loud `user_id` plays in every call.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when its file could not be written; the choice holds for this run.
+    pub(crate) fn keep_volume(&self, user_id: &str, percent: u16) -> Result<(), SettingsError> {
+        let settings = self.kept_in();
+        let mut kept = settings.value::<KeptVolumes>().unwrap_or_default();
+        if percent == FULL_VOLUME_PERCENT {
+            kept.people.remove(user_id);
+        } else {
+            kept.people.insert(user_id.to_owned(), percent);
+        }
+        settings.set(&kept).map(|_| ())
+    }
+
+    fn kept_on(&self) -> KeptOn {
+        self.kept_in().value::<KeptOn>().unwrap_or_default()
+    }
+
+    /// Start calls with the microphone or camera `on` or not from here on.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when its file could not be written; the choice holds for this run.
+    pub(crate) fn keep_on(&self, kind: DeviceKind, on: bool) -> Result<(), SettingsError> {
+        let mut kept = self.kept_on();
+        match kind {
+            DeviceKind::Microphone => kept.microphone = on,
+            DeviceKind::Camera => kept.camera = on,
+            DeviceKind::Speaker => return Ok(()),
+        }
+        let saved = self.kept_in().set(&kept);
+        self.show_again();
+        saved.map(|_| ())
     }
 
     /// Whether the devices are checked before a call.
@@ -350,6 +469,12 @@ impl CallsPage {
         kept.map(|_| ())
     }
 
+    /// Keep the screen on through calls with `desktop`, and show the switch for it.
+    pub(crate) fn use_stay_awake(&self, desktop: Arc<dyn StayAwake>) {
+        self.awake.use_desktop(desktop);
+        self.show_again();
+    }
+
     fn show_again(&self) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         self.show(*held);
@@ -360,6 +485,9 @@ impl CallsPage {
     pub fn call(&self, call: &CallVm) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let now = holds_call(call);
+        // A call that failed waits to be left, perhaps all night.
+        let failed = matches!(call.status, CallStatus::Failed(_));
+        self.awake.set_in_call(now && !failed);
         if *held != now {
             *held = now;
             self.show(*held);
@@ -394,6 +522,17 @@ impl CallsPage {
                     before_joining: *on,
                 })
             }
+            (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
+                settings.set(&KeptAwake { in_calls: *on })
+            }
+            (MICROPHONE_ON, Edit::Toggle(on)) => settings.set(&KeptOn {
+                microphone: *on,
+                ..self.kept_on()
+            }),
+            (CAMERA_ON, Edit::Toggle(on)) => settings.set(&KeptOn {
+                camera: *on,
+                ..self.kept_on()
+            }),
             (DEVICES, Edit::Action(DEVICES)) if *held => {
                 tracing::debug!("calls page asked for the device picker");
                 return Ok(Some(Surface::DevicePicker));
@@ -413,8 +552,16 @@ impl CallsPage {
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let prefs = prefs_in(&settings);
         let mut rows = rows(prefs, held, &self.speakers());
+        rows.extend(start_rows(
+            settings.value::<KeptOn>().unwrap_or_default(),
+        ));
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
+        }
+        let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
+        self.awake.set_wanted(awake);
+        if self.awake.is_offered() {
+            rows.push(keep_awake_row(awake));
         }
         settings.show(Page { info: PAGE, rows });
         if *self.prefs.snapshot() != prefs {
@@ -426,8 +573,11 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
+    settings.keep::<KeptAwake>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
+    settings.keep::<KeptOn>();
+    settings.keep::<KeptVolumes>();
     settings.keep::<KeptSpeaker>();
     settings.keep::<VideoPrefs>();
 }

@@ -8,14 +8,16 @@
 
 use std::sync::Arc;
 
+use crate::calls::LinkQuality;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
+use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
-use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
+use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
 #[derive(Debug, Clone, Copy)]
@@ -26,6 +28,8 @@ pub struct RowActions<'a> {
     pub edit: Option<&'a CanEdit>,
     /// Present when the message can be deleted.
     pub redact: Option<&'a CanRedact>,
+    /// What else can be done to it.
+    pub acts: MessageActs,
 }
 
 /// Every piece of a [`TimelineRow`]. No method has a default: a GUI draws each or says why not.
@@ -56,7 +60,10 @@ pub trait RowParts {
         links: &[LinkSpan],
         mentions_me: bool,
     );
+    /// The message's picture or file. A sticker comes in place of [`Self::body`].
     fn attachment(&mut self, attachment: &Attachment);
+    /// The poll, called in place of [`Self::body`]. `body` names it on one line.
+    fn poll(&mut self, poll: &PollRow, body: &str);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
     /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
@@ -87,7 +94,9 @@ impl TimelineRow {
             edited,
             edit,
             redact,
+            acts,
             attachment,
+            poll,
             kind,
             mentions_me,
             mentions,
@@ -109,9 +118,13 @@ impl TimelineRow {
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
         }
-        match formatted {
-            Some(formatted) => parts.formatted(formatted, body, links, *mentions_me),
-            None => parts.body(body, mentions, links, *mentions_me),
+        match (attachment, poll, formatted) {
+            (Some(Attachment::Sticker { .. }), ..) => {}
+            (_, Some(poll), _) => parts.poll(poll, body),
+            (_, None, Some(formatted)) => {
+                parts.formatted(formatted, body, links, *mentions_me);
+            }
+            (_, None, None) => parts.body(body, mentions, links, *mentions_me),
         }
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
@@ -132,6 +145,7 @@ impl TimelineRow {
             event_id: event_id.as_ref(),
             edit: edit.as_ref(),
             redact: redact.as_ref(),
+            acts: *acts,
         });
     }
 }
@@ -170,6 +184,8 @@ impl RoomRow {
             tag,
             avatar,
             call,
+            // Joining goes by it; the row looks the same.
+            call_kind: _,
             missed_call,
             order_key: _,
             moderate,
@@ -219,8 +235,14 @@ pub struct TileVm {
     pub microphone_muted: bool,
     /// The person sends music (the Music and teaching profile), so others hear it unfiltered.
     pub music: bool,
+    /// How the person's connection to the call holds up.
+    pub connection: LinkQuality,
     /// Why the tile cannot show its media, when it cannot.
     pub unsupported: Option<Arc<str>>,
+    /// The person's hand is up: their place in line, from 1.
+    pub hand: Option<usize>,
+    /// The emoji they sent, while it shows.
+    pub reaction: Option<Arc<str>>,
 }
 
 /// Every piece of a [`TileVm`]. No method has a default: a GUI draws each or says why not.
@@ -233,12 +255,18 @@ pub trait TileParts {
     fn mute_badge(&mut self);
     /// Not called unless the person sends music (spec 020 D6).
     fn music_badge(&mut self);
+    /// Not called unless the person's connection is poor or lost, which `connection` says.
+    fn connection_badge(&mut self, connection: LinkQuality);
     /// Not called unless the person is speaking; the look of it is a setting.
     fn speaking(&mut self);
     /// Not called unless the tile is an avatar card.
     fn avatar_card(&mut self);
     /// The words that say why the media cannot be shown.
     fn unsupported(&mut self, notice: &str);
+    /// Not called unless the person's hand is up; `place` is theirs in line, from 1.
+    fn raised_hand(&mut self, place: usize);
+    /// The emoji the person sent, while it shows.
+    fn reaction(&mut self, emoji: &str);
 }
 
 impl TileVm {
@@ -251,7 +279,10 @@ impl TileVm {
             speaking,
             microphone_muted,
             music,
+            connection,
             unsupported,
+            hand,
+            reaction,
         } = self;
         parts.tile(user, *kind);
         parts.name(name);
@@ -261,6 +292,9 @@ impl TileVm {
         if *music {
             parts.music_badge();
         }
+        if *connection != LinkQuality::Fine {
+            parts.connection_badge(*connection);
+        }
         if *speaking {
             parts.speaking();
         }
@@ -269,6 +303,12 @@ impl TileVm {
         }
         if let Some(notice) = unsupported {
             parts.unsupported(notice);
+        }
+        if let Some(place) = hand {
+            parts.raised_hand(*place);
+        }
+        if let Some(emoji) = reaction {
+            parts.reaction(emoji);
         }
     }
 }
@@ -332,9 +372,14 @@ mod tests {
             self.0
                 .push(format!("formatted {} {body}", formatted.blocks.len()));
         }
+        fn poll(&mut self, poll: &PollRow, body: &str) {
+            self.0.push(format!("poll {body} {} {}", poll.question, poll.standing));
+        }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
-                Attachment::Image { name, .. } | Attachment::File { name, .. } => name,
+                Attachment::Image { name, .. }
+                | Attachment::Sticker { name, .. }
+                | Attachment::File { name, .. } => name,
             };
             self.0.push(format!("attachment {name}"));
         }
@@ -352,10 +397,11 @@ mod tests {
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
-                "actions event={} edit={} redact={}",
+                "actions event={} edit={} redact={} forward={}",
                 actions.event_id.is_some(),
                 actions.edit.is_some(),
-                actions.redact.is_some()
+                actions.redact.is_some(),
+                actions.acts.forward
             ));
         }
     }
@@ -378,7 +424,9 @@ mod tests {
             edited: false,
             edit: None,
             redact: None,
+            acts: MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
@@ -402,7 +450,7 @@ mod tests {
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
                 "body hello [] <> false",
-                "actions event=false edit=false redact=false",
+                "actions event=false edit=false redact=false forward=false",
             ]
         );
     }
@@ -424,15 +472,19 @@ mod tests {
                 key: Arc::from("+"),
                 label: Arc::from("plus 1"),
                 mine: true,
+                who: Arc::from("You reacted with +"),
             }]),
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
+            acts: MessageActs { forward: true },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
+                caption: None,
                 size: None,
                 key: Arc::from("k"),
             }),
+            poll: None,
             mentions_me: true,
             mentions: Arc::from([MentionSpan {
                 start: 0,
@@ -462,7 +514,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending",
                 "edited",
-                "actions event=true edit=true redact=true",
+                "actions event=true edit=true redact=true forward=true",
             ]
         );
     }
@@ -583,6 +635,9 @@ mod tests {
         fn music_badge(&mut self) {
             self.0.push("music_badge".to_owned());
         }
+        fn connection_badge(&mut self, connection: LinkQuality) {
+            self.0.push(format!("connection_badge {connection:?}"));
+        }
         fn speaking(&mut self) {
             self.0.push("speaking".to_owned());
         }
@@ -591,6 +646,12 @@ mod tests {
         }
         fn unsupported(&mut self, notice: &str) {
             self.0.push(format!("unsupported {notice}"));
+        }
+        fn raised_hand(&mut self, place: usize) {
+            self.0.push(format!("raised_hand {place}"));
+        }
+        fn reaction(&mut self, emoji: &str) {
+            self.0.push(format!("reaction {emoji}"));
         }
     }
 
@@ -602,7 +663,10 @@ mod tests {
             speaking: false,
             microphone_muted: false,
             music: false,
+            connection: LinkQuality::Fine,
             unsupported: None,
+            hand: None,
+            reaction: None,
         }
     }
 
@@ -626,7 +690,10 @@ mod tests {
             speaking: true,
             microphone_muted: true,
             music: true,
+            connection: LinkQuality::Poor,
             unsupported: Some(Arc::from("This video cannot be shown")),
+            hand: Some(2),
+            reaction: Some(Arc::from("\u{1f389}")),
             ..tile(TileKind::Avatar)
         };
         assert_eq!(
@@ -636,9 +703,12 @@ mod tests {
                 "name Alice",
                 "mute_badge",
                 "music_badge",
+                "connection_badge Poor",
                 "speaking",
                 "avatar_card",
                 "unsupported This video cannot be shown",
+                "raised_hand 2",
+                "reaction \u{1f389}",
             ]
         );
     }

@@ -24,13 +24,19 @@ impl<C: PhotonCore> Shell<C> {
             RoomMenuMsg::MarkRead => self.ask_room_menu(C::mark_room_read),
             RoomMenuMsg::MarkUnread => self.ask_room_menu(C::mark_room_unread),
             RoomMenuMsg::Marked => Task::none(),
+            RoomMenuMsg::Mute(muted) => {
+                self.ask_room_menu(|core, session| core.mute_room(session, muted))
+            }
             RoomMenuMsg::Open(room) => {
                 self.core.open_room_menu(&room);
-                Task::none()
+                self.ask_room_menu(C::read_room_menu)
             }
             RoomMenuMsg::OpenByKey(room) => {
                 self.core.open_room_menu(&room);
-                focus(room_menu::FIRST_LINE)
+                Task::batch([
+                    self.ask_room_menu(C::read_room_menu),
+                    focus(room_menu::FIRST_LINE),
+                ])
             }
             RoomMenuMsg::Tag(tag) => {
                 self.ask_room_menu(|core, session| core.tag_room(session, tag))
@@ -54,7 +60,8 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    fn ask_room_menu(
+    /// Send off `request`, if someone is signed in and it asks for anything.
+    pub(super) fn ask_room_menu(
         &self,
         request: impl FnOnce(&C, &Session<SignedIn>) -> Option<BoxFuture<()>>,
     ) -> Task<Message> {

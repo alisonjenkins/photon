@@ -10,11 +10,13 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::events::room::ImageInfo;
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::message::{
-    FormattedBody, MessageFormat, MessageType, RoomMessageEventContent,
+    FormattedBody, MessageFormat, MessageType, RoomMessageEventContent, TextMessageEventContent,
 };
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, RoomId, UserId};
@@ -87,6 +89,16 @@ pub struct Reaction {
     pub count: u32,
     /// This account is one of them.
     pub mine: bool,
+    /// The others, in the order they reacted.
+    pub others: Vec<Reactor>,
+}
+
+/// Someone who reacted to an event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reactor {
+    pub user_id: String,
+    /// The name they set in this room, once they are known here.
+    pub display_name: Option<String>,
 }
 
 /// The message a reply answers.
@@ -137,6 +149,13 @@ pub enum ItemContent {
         /// The size the sender gave, in pixels, if any.
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated, as far as the sender said.
+        moves: bool,
+    },
+    /// A sticker: a small picture that is the whole message. `body` says what it shows.
+    Sticker {
+        body: String,
+        media: Media,
     },
     /// A file, video or voice message, shown as a card with its name and size.
     File {
@@ -144,7 +163,11 @@ pub enum ItemContent {
         /// In bytes, if the sender gave it.
         size: Option<u64>,
         media: Media,
+        /// What was written with it.
+        caption: Option<String>,
     },
+    /// A poll and how it stands.
+    Poll(crate::Poll),
     /// A `MatrixRTC` call notification (`m.rtc.notification`, MSC4075, or the legacy
     /// `m.call.notify` some clients still send beside it): the sender started a call and
     /// told the room.
@@ -221,8 +244,10 @@ pub enum RoomChange {
     /// The main address; `None` when it was removed.
     Address(Option<String>),
     ServerAcl,
-    /// The room was replaced by a newer version.
-    Upgraded,
+    /// The room was replaced by a newer version: the room `to`, unless the event no longer says.
+    Upgraded {
+        to: Option<String>,
+    },
     SpaceChild,
     SpaceParent,
     ThirdPartyInvite,
@@ -258,7 +283,7 @@ pub enum HistoryVisibility {
 #[must_use]
 pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
     use AnyOtherStateEventContentChange as Any;
-    use matrix_sdk::ruma::events::StateEventContentChange::Original;
+    use matrix_sdk::ruma::events::StateEventContentChange::{Original, Redacted};
     use matrix_sdk::ruma::events::room::guest_access::GuestAccess;
     use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility as Sdk;
     use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkRule;
@@ -304,7 +329,12 @@ pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
             RoomChange::Address(content.alias.as_ref().map(ToString::to_string))
         }
         Any::RoomServerAcl(_) => RoomChange::ServerAcl,
-        Any::RoomTombstone(_) => RoomChange::Upgraded,
+        Any::RoomTombstone(content) => RoomChange::Upgraded {
+            to: match content {
+                Original { content, .. } => Some(content.replacement_room.to_string()),
+                Redacted(_) => None,
+            },
+        },
         Any::SpaceChild(_) => RoomChange::SpaceChild,
         Any::SpaceParent(_) => RoomChange::SpaceParent,
         Any::RoomThirdPartyInvite(_) => RoomChange::ThirdPartyInvite,
@@ -390,7 +420,7 @@ pub fn map_profile_change(name: Option<&Change<Option<String>>>, avatar: bool) -
 /// The legacy call notification types, which the SDK passes on as other events.
 const LEGACY_CALL_NOTIFY: [&str; 2] = ["m.call.notify", "org.matrix.msc4075.call.notify"];
 
-const fn map_call_intent(
+pub const fn map_call_intent(
     intent: Option<&matrix_sdk::ruma::events::rtc::notification::CallIntent>,
 ) -> CallIntent {
     use matrix_sdk::ruma::events::rtc::notification::CallIntent as Sdk;
@@ -528,6 +558,12 @@ pub const fn map_utd_reason(cause: UtdCause) -> UtdReason {
     }
 }
 
+/// Whether a picture is animated. Few clients say so yet, and a GIF nearly always is.
+fn moves(info: &ImageInfo) -> bool {
+    info.is_animated
+        .unwrap_or_else(|| info.mimetype.as_deref() == Some("image/gif"))
+}
+
 fn pixels(value: matrix_sdk::ruma::UInt) -> Option<u32> {
     u32::try_from(u64::from(value)).ok()
 }
@@ -568,12 +604,16 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
                 ),
                 width: info.and_then(|info| info.width).and_then(pixels),
                 height: info.and_then(|info| info.height).and_then(pixels),
+                moves: info.is_some_and(moves),
             }
         }
         MessageType::File(file) => {
             let info = file.info.as_deref();
             ItemContent::File {
                 name: file.filename().to_owned(),
+                caption: file
+                    .caption()
+                    .map(|caption| shown_text(caption, file.formatted_caption())),
                 size: info.and_then(|info| info.size).map(u64::from),
                 media: Media::new(
                     file.source.clone(),
@@ -585,6 +625,9 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
             let info = video.info.as_deref();
             ItemContent::File {
                 name: video.filename().to_owned(),
+                caption: video
+                    .caption()
+                    .map(|caption| shown_text(caption, video.formatted_caption())),
                 size: info.and_then(|info| info.size).map(u64::from),
                 media: Media::new(
                     video.source.clone(),
@@ -594,6 +637,9 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
         }
         MessageType::Audio(audio) => ItemContent::File {
             name: audio.filename().to_owned(),
+            caption: audio
+                .caption()
+                .map(|caption| shown_text(caption, audio.formatted_caption())),
             size: audio
                 .info
                 .as_deref()
@@ -602,6 +648,14 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
             media: Media::new(audio.source.clone(), None),
         },
         other => unsupported(other.msgtype()),
+    }
+}
+
+/// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
+fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+    ItemContent::Sticker {
+        body: sticker.body.clone(),
+        media: Media::new(sticker.source.clone().into(), None),
     }
 }
 
@@ -628,8 +682,8 @@ pub fn map_content(
                     Decryption::UnableToDecrypt { reason },
                 )
             }
-            MsgLikeKind::Sticker(_) => (unsupported("m.sticker"), decryption),
-            MsgLikeKind::Poll(_) => (unsupported("m.poll.start"), decryption),
+            MsgLikeKind::Sticker(sticker) => (map_sticker(sticker.content()), decryption),
+            MsgLikeKind::Poll(state) => (ItemContent::Poll(crate::map_poll(state, None)), decryption),
             MsgLikeKind::Redacted => (unsupported("redacted"), decryption),
             MsgLikeKind::Other(other) => {
                 let event_type = other.event_type().to_string();
@@ -753,6 +807,10 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
     {
         *declined_by_me = declined_by.iter().any(|user| user == own_user_id);
     }
+    // Whose vote is whose takes the account, which the content alone does not know.
+    if let Some(state) = item.content().as_poll() {
+        content = ItemContent::Poll(crate::map_poll(state, Some(own_user_id)));
+    }
     // Our own remote events carry no SDK send state; they were accepted by definition.
     let send_state = item
         .is_own()
@@ -775,6 +833,14 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
                     key: key.clone(),
                     count: u32::try_from(senders.len()).unwrap_or(u32::MAX),
                     mine: senders.contains_key(own_user_id),
+                    others: senders
+                        .keys()
+                        .filter(|sender| *sender != own_user_id)
+                        .map(|sender| Reactor {
+                            user_id: sender.to_string(),
+                            display_name: None,
+                        })
+                        .collect(),
                 })
                 .collect(),
         ),
@@ -1056,6 +1122,12 @@ impl TimelineHandle {
         crate::TypingWatch::watch(self.timeline.room())
     }
 
+    /// Watch whose identity changed in this room.
+    #[must_use]
+    pub fn identity_changes(&self) -> crate::IdentityWatch {
+        crate::IdentityWatch::watch(self.timeline.room())
+    }
+
     async fn subscribe(timeline: Timeline, room_id: String, session_id: &CorrelationId) -> Self {
         #[cfg_attr(
             target_arch = "wasm32",
@@ -1229,15 +1301,42 @@ impl TimelineSender {
         body: &str,
         mentions: &[crate::Mention],
     ) -> Result<(), TimelineError> {
-        let content: RoomMessageEventContent = crate::mention_content(body, mentions).into();
-        self.timeline
-            .send(content.into())
+        self.send_styled(body, mentions, crate::MessageStyle::Markdown, None)
             .await
-            .map(|_handle| ())
-            .map_err(|source| TimelineError::Send {
-                room_id: self.room_id.clone(),
-                source,
-            })
+    }
+
+    /// Send a message that mentions `mentions` and goes as `style` says, answering
+    /// `in_reply_to` if given; like [`Self::send_text`] otherwise.
+    ///
+    /// # Errors
+    /// As [`Self::send_reply`].
+    #[tracing::instrument(name = "timeline.send_styled", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, mentions = mentions.len(), ?style))]
+    pub async fn send_styled(
+        &self,
+        body: &str,
+        mentions: &[crate::Mention],
+        style: crate::MessageStyle,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
+        let content = crate::mentions::styled_content(body, mentions, style);
+        let sent = if let Some(event_id) = in_reply_to {
+            let event_id =
+                EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
+                    event_id: event_id.to_owned(),
+                    source,
+                })?;
+            self.timeline
+                .send_reply(content, event_id)
+                .await
+                .map(|_handle| ())
+        } else {
+            let content: RoomMessageEventContent = content.into();
+            self.timeline.send(content.into()).await.map(|_handle| ())
+        };
+        sent.map_err(|source| TimelineError::Send {
+            room_id: self.room_id.clone(),
+            source,
+        })
     }
 
     /// Send a plain-text reply to the event `in_reply_to`. It shows up as a local echo like
@@ -1263,30 +1362,28 @@ impl TimelineSender {
         mentions: &[crate::Mention],
         in_reply_to: &str,
     ) -> Result<(), TimelineError> {
-        let event_id =
-            EventId::parse(in_reply_to).map_err(|source| TimelineError::InvalidEventId {
-                event_id: in_reply_to.to_owned(),
-                source,
-            })?;
-        let content = crate::mention_content(body, mentions);
-        self.timeline
-            .send_reply(content, event_id)
-            .await
-            .map(|_handle| ())
-            .map_err(|source| TimelineError::Send {
-                room_id: self.room_id.clone(),
-                source,
-            })
+        self.send_styled(
+            body,
+            mentions,
+            crate::MessageStyle::Markdown,
+            Some(in_reply_to),
+        )
+        .await
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it
-    /// is one, a file card otherwise. It shows up at once as a local echo like
+    /// is one, a file card otherwise, with `caption` under it. It shows up at once as a local echo like
     /// [`Self::send_text`] while the upload runs.
     ///
     /// # Errors
     /// Returns [`TimelineError::SendFile`] when the file cannot even be queued.
     #[tracing::instrument(name = "timeline.send_file", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, bytes = bytes.len()))]
-    pub async fn send_file(&self, filename: &str, bytes: Vec<u8>) -> Result<(), TimelineError> {
+    pub async fn send_file(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        caption: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let mime_type = crate::content_type(filename)
             .parse()
             .unwrap_or(mime::APPLICATION_OCTET_STREAM);
@@ -1294,8 +1391,12 @@ impl TimelineSender {
             bytes,
             filename: filename.to_owned(),
         };
+        let config = AttachmentConfig {
+            caption: caption.map(TextMessageEventContent::plain),
+            ..AttachmentConfig::default()
+        };
         self.timeline
-            .send_attachment(source, mime_type, AttachmentConfig::default())
+            .send_attachment(source, mime_type, config)
             .use_send_queue()
             .await
             .map_err(|source| TimelineError::SendFile {
@@ -1326,6 +1427,16 @@ impl TimelineSender {
         unsent::delete(self.timeline.room(), transaction_id).await
     }
 
+    /// The JSON of the message `event_id`, as it came: see [`crate::MessageSource`].
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::NoSource`] when
+    /// the message is not in the timeline or has not reached the server.
+    #[tracing::instrument(name = "timeline.source", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn source(&self, event_id: &str) -> Result<crate::MessageSource, TimelineError> {
+        crate::source::message_source(&self.timeline, event_id).await
+    }
+
     /// Add this account's `key` reaction, such as "👍", to the event `event_id`, or take it
     /// back when it is already there. The change shows at once in
     /// [`EventItem::reactions`].
@@ -1352,6 +1463,36 @@ impl TimelineSender {
             })?;
         tracing::debug!(added, "reaction toggled");
         Ok(())
+    }
+
+    /// Vote for `answers`, by id, in the poll `event_id`; they replace this account's earlier
+    /// vote, and none at all takes it back. The change shows in the item's [`crate::Poll`].
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] when `event_id` is not an event id;
+    /// [`TimelineError::Send`] when the vote cannot be queued.
+    #[tracing::instrument(name = "timeline.vote", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn vote(&self, event_id: &str, answers: Vec<String>) -> Result<(), TimelineError> {
+        crate::polls::vote(&self.timeline, event_id, answers).await
+    }
+
+    /// End the poll `event_id`: later votes do not count.
+    ///
+    /// # Errors
+    /// As for [`Self::vote`].
+    #[tracing::instrument(name = "timeline.end_poll", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn end_poll(&self, event_id: &str) -> Result<(), TimelineError> {
+        crate::polls::end(&self.timeline, event_id).await
+    }
+
+    /// Start a poll. It shows at once as a local echo.
+    ///
+    /// # Errors
+    /// [`TimelineError::PollAnswers`] without answers or with more than 20;
+    /// [`TimelineError::Send`] when it cannot be queued.
+    #[tracing::instrument(name = "timeline.create_poll", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn create_poll(&self, poll: &crate::NewPoll) -> Result<(), TimelineError> {
+        crate::polls::create(&self.timeline, poll).await
     }
 
     /// Tell the room whether this account is typing. Safe to call on every keystroke: the SDK
@@ -1428,6 +1569,19 @@ impl TimelineSender {
             .unwrap_or_default();
         let links = mention_names::shown_links(self.timeline.room(), body, links).await;
         crate::mentions::kept_mentions(body, links, &mentioned, room)
+    }
+
+    /// Send the message `event_id` on to the room `to`, as it reads now: see
+    /// [`crate::forwarded_content`]. Resolves once it is queued there.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] or [`TimelineError::InvalidRoomId`] for a malformed id;
+    /// [`TimelineError::UnknownRoom`] when this account is not in `to`;
+    /// [`TimelineError::NotAMessage`] when the event is not a message in the timeline;
+    /// [`TimelineError::Forward`] when it cannot even be queued.
+    #[tracing::instrument(name = "timeline.forward", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, to))]
+    pub async fn forward(&self, event_id: &str, to: &str) -> Result<(), TimelineError> {
+        crate::forward::forward(&self.timeline, event_id, to).await
     }
 
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.

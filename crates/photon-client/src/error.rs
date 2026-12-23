@@ -268,6 +268,9 @@ pub enum RecoverySetupError {
     /// A key backup already exists on the server; setting up again would overwrite it.
     #[error("a key backup already exists on the homeserver")]
     BackupExists,
+    /// Recovery is off, or this session lacks its secrets, so its key cannot be replaced.
+    #[error("recovery is not enabled on this session")]
+    NotEnabled,
     #[error("setting up recovery")]
     Setup {
         #[source]
@@ -372,6 +375,8 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk_ui::timeline::Error,
     },
+    #[error("a poll with {answers} answers for {room_id}: it takes 1 to 20")]
+    PollAnswers { room_id: String, answers: usize },
     #[error("reacting with {key} to {event_id} in {room_id}")]
     React {
         room_id: String,
@@ -400,6 +405,16 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk_ui::timeline::Error,
     },
+    #[error("{event_id} in {room_id} is not a message to forward")]
+    NotAMessage { room_id: String, event_id: String },
+    #[error("forwarding a message to {room_id}")]
+    Forward {
+        room_id: String,
+        #[source]
+        source: matrix_sdk::send_queue::RoomSendQueueError,
+    },
+    #[error("{event_id} in {room_id} has no source to show")]
+    NoSource { room_id: String, event_id: String },
     #[error("marking {room_id} read")]
     MarkRead {
         room_id: String,

@@ -5,6 +5,8 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::NewPoll;
+use photon_client::MessageSource;
 use photon_platform::BoxFuture;
 
 use super::*;
@@ -36,6 +38,20 @@ pub trait MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Replying to a message",
+            })
+        })
+    }
+
+    /// Read the JSON of the message `event_id` of the open room `room_id`.
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading a message's source",
             })
         })
     }
@@ -73,7 +89,7 @@ pub trait MessagesPort {
         })
     }
 
-    /// Send `bytes` as the file `filename` to the open room `room_id`, or to the thread at
+    /// Send `file` to the open room `room_id`, or to the thread at
     /// `thread_root`, which must be the open thread: a picture when the name says it is one,
     /// a file card otherwise. Its echo arrives through [`Self::poll_timeline`], or
     /// [`Self::poll_thread`] in a thread.
@@ -81,10 +97,9 @@ pub trait MessagesPort {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let _ = (room_id, thread_root, filename, bytes);
+        drop((room_id, thread_root, file));
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Sending a file",
@@ -119,6 +134,66 @@ pub trait MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Deleting an unsent message",
+            })
+        })
+    }
+
+    /// Vote for `answers`, by id, in the poll `event_id` of the open room `room_id`, in place of
+    /// any earlier vote. The change arrives through [`Self::poll_timeline`].
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id, answers);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Voting in a poll",
+            })
+        })
+    }
+
+    /// End the poll `event_id` of the open room `room_id`.
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Ending a poll",
+            })
+        })
+    }
+
+    /// Start `poll` in the open room `room_id`.
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, poll);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Starting a poll",
+            })
+        })
+    }
+
+    /// Send the message `event_id` of the open room `room_id` on to the room `to`. Resolves once
+    /// it is queued there.
+    fn forward_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        to: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id, to);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Forwarding a message",
             })
         })
     }
@@ -176,6 +251,14 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         (**self).send_reply(room_id, in_reply_to, body)
     }
 
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        (**self).message_source(room_id, event_id)
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -198,10 +281,9 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).send_file(room_id, thread_root, filename, bytes)
+        (**self).send_file(room_id, thread_root, file)
     }
 
     fn retry_send(
@@ -218,6 +300,40 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         transaction_id: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).delete_unsent(room_id, transaction_id)
+    }
+
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).vote_poll(room_id, event_id, answers)
+    }
+
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).end_poll(room_id, event_id)
+    }
+
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).create_poll(room_id, poll)
+    }
+
+    fn forward_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        to: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).forward_message(room_id, event_id, to)
     }
 
     fn delete_message(

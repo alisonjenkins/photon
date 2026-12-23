@@ -45,6 +45,7 @@ fn fake() -> FakeClient {
             room_id: ROOM.to_owned(),
             display_name: "General".to_owned(),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts::default(),
             membership: Membership::Joined,
             kind: photon_client::RoomKind::Room,
@@ -303,7 +304,8 @@ fn signing_out_from_the_account_page_hands_over_to_the_sign_out_card() {
     let mut app = signed_in_app(&client, None);
     open_settings(&mut app);
 
-    // The account page is first: Tab to its buttons, the second being "Sign out…".
+    // The account page is first: Tab to its buttons, the third being "Sign out…".
+    tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Enter]);

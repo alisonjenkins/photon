@@ -9,6 +9,7 @@ use super::remote::RemoteMedia;
 use super::state::CallState;
 use super::tiles::TileTrack;
 use super::unsupported::UnsupportedNotices;
+use super::weak_links::WeakLinks;
 
 /// Where the call stands. Whatever owns the [`super::session::CallSession`] writes it after
 /// each request it handles.
@@ -41,6 +42,8 @@ pub struct CallDetail {
     pub tiles: Vec<TileTrack>,
     pub members: CallMembers,
     pub speaking: Speaking,
+    /// Whose connection to the call is poor or lost.
+    pub weak_links: WeakLinks,
     /// Who has their microphone off.
     pub mic_muted: MicMuted,
     /// Who is sending music (spec 020), as their membership says; this user as the Voice

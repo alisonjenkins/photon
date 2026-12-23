@@ -59,6 +59,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,
@@ -876,6 +877,7 @@ impl EncryptionPort for SilentSignIn {
     }
 }
 
+impl photon_core::client_port::DevicesPort for SilentSignIn {}
 impl photon_core::client_port::SearchPort for SilentSignIn {}
 impl TypingPort for SilentSignIn {}
 impl ProfilesPort for SilentSignIn {}

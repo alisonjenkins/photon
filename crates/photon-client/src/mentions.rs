@@ -14,7 +14,6 @@ use std::fmt::Write as _;
 use matrix_sdk::RoomMemberships;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
-use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::html::{ElementData, Html, NodeRef};
 use matrix_sdk::ruma::matrix_uri::MatrixId;
 use matrix_sdk::ruma::{MatrixToUri, MatrixUri, OwnedUserId, RoomId, UserId};
@@ -51,6 +50,17 @@ pub struct RoomMember {
     /// Their power level in this room; a room creator, who outranks every level, is
     /// [`i64::MAX`].
     pub power_level: i64,
+}
+
+impl RoomMember {
+    pub(crate) fn from_sdk(member: &matrix_sdk::room::RoomMember) -> Self {
+        Self {
+            power_level: crate::moderation::number(member.power_level()),
+            user_id: member.user_id().to_string(),
+            display_name: member.display_name().map(ToOwned::to_owned),
+            avatar: member.avatar_url().map(ToString::to_string),
+        }
+    }
 }
 
 /// Why a room's members were not read.
@@ -92,21 +102,24 @@ pub async fn room_members(
     tracing::debug!(count = members.len(), "room members read");
     Ok(members
         .iter()
-        .map(|member| RoomMember {
-            power_level: match member.power_level() {
-                UserPowerLevel::Int(level) => i64::from(level),
-                // Infinite: a room creator. The enum is non-exhaustive.
-                _ => i64::MAX,
-            },
-            user_id: member.user_id().to_string(),
-            display_name: member.display_name().map(ToOwned::to_owned),
-            avatar: member.avatar_url().map(ToString::to_string),
-        })
+        .map(RoomMember::from_sdk)
         .collect())
 }
 
 /// What `@room` reads as in a message body.
 const ROOM_TEXT: &str = "@room";
+
+/// How a message's text goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MessageStyle {
+    /// Something the sender does (`m.emote`).
+    Action,
+    /// With its Markdown as formatting.
+    #[default]
+    Markdown,
+    /// As it is written.
+    Plain,
+}
 
 /// The content of a text message whose `body` mentions `mentions`.
 ///
@@ -116,6 +129,16 @@ const ROOM_TEXT: &str = "@room";
 /// `m.mentions.room` and stays plain text in the HTML: it has no link to make.
 #[must_use]
 pub fn mention_content(body: &str, mentions: &[Mention]) -> RoomMessageEventContentWithoutRelation {
+    styled_content(body, mentions, MessageStyle::Markdown)
+}
+
+/// [`mention_content`], with the text going as `style` says.
+pub fn styled_content(
+    body: &str,
+    mentions: &[Mention],
+    style: MessageStyle,
+) -> RoomMessageEventContentWithoutRelation {
+    use RoomMessageEventContentWithoutRelation as Content;
     let valid = valid_mentions(body, mentions);
     let user_ids: Vec<OwnedUserId> = valid
         .iter()
@@ -124,12 +147,16 @@ pub fn mention_content(body: &str, mentions: &[Mention]) -> RoomMessageEventCont
             Valid::Room => None,
         })
         .collect();
-    let formatted = markdown::html(body, verbatim(body, &valid))
+    let formatted = (style != MessageStyle::Plain)
+        .then(|| markdown::html(body, verbatim(body, &valid)))
+        .flatten()
         .or_else(|| (!user_ids.is_empty()).then(|| mention_html(body, &valid)));
-    let content = formatted.map_or_else(
-        || RoomMessageEventContentWithoutRelation::text_plain(body),
-        |html| RoomMessageEventContentWithoutRelation::text_html(body, html),
-    );
+    let content = match (style, formatted) {
+        (MessageStyle::Action, Some(html)) => Content::emote_html(body, html),
+        (MessageStyle::Action, None) => Content::emote_plain(body),
+        (_, Some(html)) => Content::text_html(body, html),
+        (_, None) => Content::text_plain(body),
+    };
     let mut marked = Mentions::with_user_ids(user_ids);
     marked.room = valid.iter().any(|(_, target)| *target == Valid::Room);
     content.add_mentions(marked)
@@ -425,7 +452,10 @@ fn whole_word_places<'a>(
 mod tests {
     use matrix_sdk::ruma::{OwnedUserId, owned_user_id};
 
-    use super::{Mention, MentionTarget, incoming_mentions, kept_mentions, shown_body};
+    use super::{
+        Mention, MentionTarget, MessageStyle, incoming_mentions, kept_mentions, shown_body,
+        styled_content,
+    };
 
     const ALICE_LINK: &str = "<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a>";
     const BOB_LINK: &str = "<a href=\"https://matrix.to/#/@bob:example.org\">Bob</a>";
@@ -449,6 +479,21 @@ mod tests {
             start,
             end: start + name.len(),
         }
+    }
+
+    #[test]
+    fn a_style_says_the_kind_of_message_and_whether_markdown_counts() {
+        let sent = |style| {
+            let content = styled_content("*waves*", &[], style);
+            serde_json::to_value(content).unwrap()
+        };
+        let action = sent(MessageStyle::Action);
+        assert_eq!(action["msgtype"], "m.emote");
+        assert!(action["formatted_body"].as_str().unwrap().contains("<em>"));
+        assert_eq!(sent(MessageStyle::Markdown)["msgtype"], "m.text");
+        let plain = sent(MessageStyle::Plain);
+        assert_eq!(plain["body"], "*waves*");
+        assert!(plain.get("formatted_body").is_none());
     }
 
     #[test]

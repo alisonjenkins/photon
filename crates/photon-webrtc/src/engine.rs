@@ -1179,6 +1179,9 @@ impl SessionState {
                 RoomEvent::ActiveSpeakersChanged { speakers, .. } => {
                     self.speakers.changed(&speakers);
                 }
+                RoomEvent::LinksRated { links, .. } => {
+                    self.speakers.rated(&links);
+                }
                 RoomEvent::ConnectionStateChanged { state, .. } if state == "disconnected" => {
                     self.speakers.silence();
                     self.connection_lost = true;
@@ -1189,12 +1192,14 @@ impl SessionState {
     }
 }
 
-/// Who is speaking, by participant sid, folded from the SFU's speaker changes. The sids are
-/// mapped to identities through the joins seen, this device's own included.
+/// Who is speaking and whose connection is weak, by participant sid, folded from what the SFU
+/// says of each. The sids are mapped to identities through the joins seen, this device's own included.
 #[derive(Debug, Default)]
 struct Speakers {
     identities: HashMap<String, String>,
     speaking: std::collections::HashSet<String>,
+    /// The connections rated poor or lost.
+    weak: HashMap<String, platform::LinkQuality>,
 }
 
 impl Speakers {
@@ -1205,6 +1210,7 @@ impl Speakers {
     fn left(&mut self, sid: &str) {
         self.identities.remove(sid);
         self.speaking.remove(sid);
+        self.weak.remove(sid);
     }
 
     fn changed(&mut self, changes: &[crate::livekit::SpeakerChange]) {
@@ -1220,8 +1226,32 @@ impl Speakers {
         }
     }
 
+    fn rated(&mut self, links: &[crate::livekit::LinkRating]) {
+        for link in links {
+            if link.quality == platform::LinkQuality::Fine {
+                self.weak.remove(&link.sid);
+            } else {
+                self.weak.insert(link.sid.clone(), link.quality);
+            }
+        }
+    }
+
+    /// Forgets what was said of anyone, once the SFU is gone and will not correct it.
     fn silence(&mut self) {
         self.speaking.clear();
+        self.weak.clear();
+    }
+
+    /// The devices with a weak connection whose sid has a known identity.
+    fn weak(
+        &self,
+        aliases: &HashMap<String, platform::ParticipantId>,
+    ) -> Vec<(platform::ParticipantId, platform::LinkQuality)> {
+        self.weak
+            .iter()
+            .filter_map(|(sid, quality)| Some((self.identities.get(sid)?, *quality)))
+            .map(|(identity, quality)| (participant_named(aliases, identity), quality))
+            .collect()
     }
 
     /// The speaking devices whose sid has a known identity; a sid with none is left out,
@@ -1617,6 +1647,17 @@ impl platform::MediaSession for LiveKitMediaSession {
             |mut state| {
                 state.drain_events();
                 state.speakers.now(&state.aliases)
+            },
+        )
+    }
+
+    fn weak_links(&self) -> Vec<(platform::ParticipantId, platform::LinkQuality)> {
+        // As for the speakers, a poisoned lock reads as nothing known.
+        self.state.lock().map_or_else(
+            |_| Vec::new(),
+            |mut state| {
+                state.drain_events();
+                state.speakers.weak(&state.aliases)
             },
         )
     }
@@ -2634,6 +2675,53 @@ mod livekit_session_tests {
         .expect("receiver is open");
         state.drain_events();
         assert!(state.speakers.now(&state.aliases).is_empty());
+    }
+
+    #[test]
+    fn a_weak_connection_is_kept_until_it_is_rated_fine_or_the_person_leaves() {
+        use platform::LinkQuality::{Fine, Lost, Poor};
+        let rated = |sids: &[(&str, platform::LinkQuality)]| RoomEvent::LinksRated {
+            room_id: "room".to_owned(),
+            links: sids
+                .iter()
+                .map(|(sid, quality)| crate::livekit::LinkRating {
+                    sid: (*sid).to_owned(),
+                    quality: *quality,
+                })
+                .collect(),
+        };
+        let (tx, mut state) = empty_state();
+        let mut weak_after = |event: RoomEvent| {
+            tx.send(event).expect("receiver is open");
+            state.drain_events();
+            let mut weak = state.speakers.weak(&state.aliases);
+            weak.sort_by(|(a, _), (b, _)| a.user_id.cmp(&b.user_id));
+            weak
+        };
+        let (a, b) = (participant("@a:x.test", "A1"), participant("@b:x.test", "B1"));
+        assert!(weak_after(joined("@a:x.test:A1")).is_empty());
+        assert!(weak_after(joined("@b:x.test:B1")).is_empty());
+        assert_eq!(
+            weak_after(rated(&[
+                ("PA_@a:x.test:A1", Poor),
+                ("PA_@b:x.test:B1", Lost),
+                ("PA_stranger", Lost)
+            ])),
+            [(a.clone(), Poor), (b.clone(), Lost)],
+            "a rating with no join behind it is left out"
+        );
+        assert_eq!(
+            weak_after(rated(&[("PA_@b:x.test:B1", Fine)])),
+            [(a, Poor)],
+            "whoever an update does not name keeps their rating"
+        );
+        assert!(weak_after(left("@a:x.test:A1")).is_empty());
+        assert_eq!(weak_after(rated(&[("PA_@b:x.test:B1", Poor)])), [(b, Poor)]);
+        let gone = RoomEvent::ConnectionStateChanged {
+            room_id: "room".to_owned(),
+            state: "disconnected".to_owned(),
+        };
+        assert!(weak_after(gone).is_empty(), "a lost room says nothing");
     }
 
     #[test]

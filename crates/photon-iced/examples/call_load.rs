@@ -208,6 +208,7 @@ mod linux {
             room_id: format!("!room{index}:example.org"),
             display_name: format!("Room number {index}"),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts {
                 messages: 0,
                 notifications: u64::from(index % 5),
@@ -239,6 +240,7 @@ mod linux {
                 key: "👍".to_owned(),
                 count: 2,
                 mine: false,
+                others: Vec::new(),
             }]
         } else {
             Vec::new()
