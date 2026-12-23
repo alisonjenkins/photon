@@ -27,7 +27,7 @@ use support::room_summary;
 const ROOM: &str = "!room:example.org";
 const START: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// A PNG text chunk that names a place.
-const PLACE: &[u8] = b"\0\0\0\x0atEXtGPS\051.5N\x20\0\0\0\0";
+const PLACE: &[u8] = b"\0\0\0\x0atEXtGPS\x0051.5N\x20\0\0\0\0";
 const END: &[u8] = b"\0\0\0\0IEND\xaeB`\x82";
 
 fn client() -> FakeClient {
