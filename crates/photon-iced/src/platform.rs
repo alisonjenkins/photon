@@ -146,6 +146,9 @@ fn assemble(
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    if let Some(login) = photon_native::start_at_login::Autostart::new() {
+        core.use_start_at_login(Arc::new(login));
+    }
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();

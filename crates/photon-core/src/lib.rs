@@ -128,6 +128,7 @@ pub struct Core<P> {
     appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    startup: settings::sections::startup::StartupPage,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
@@ -211,6 +212,7 @@ impl<P> Core<P> {
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
+            startup: settings::sections::startup::StartupPage::default(),
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
@@ -356,6 +358,14 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Offer the switch that starts Photon at login, which `desktop` keeps.
+    pub fn use_start_at_login(
+        &self,
+        desktop: Arc<dyn photon_platform::start_at_login::StartAtLogin>,
+    ) {
+        self.startup.use_desktop(desktop, &self.settings);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
