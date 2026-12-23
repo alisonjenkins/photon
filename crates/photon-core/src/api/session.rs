@@ -94,6 +94,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let rooms = Arc::clone(&self.rooms);
         self.leave.clear();
         self.moderation.close();
+        self.ignore.clear();
         self.people.forget();
         self.join.close();
         self.room_info.close();
@@ -127,6 +128,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.rooms.clear();
                 self.leave.clear();
                 self.moderation.close();
+                self.ignore.clear();
                 self.people.forget();
                 self.join.close();
                 self.room_info.close();

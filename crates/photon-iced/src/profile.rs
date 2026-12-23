@@ -15,6 +15,7 @@ use photon_api::profiles::{
 };
 
 use crate::focusable_button::focusable_button;
+use crate::ignore::IgnoreArea;
 use crate::moderation::ModerationArea;
 use crate::shell::Message;
 
@@ -25,6 +26,8 @@ pub struct ProfileArea {
     draft: Option<Draft>,
     /// Their place in the room the card was opened from.
     pub(crate) moderation: ModerationArea,
+    /// Who is ignored, for the card to say and change.
+    pub(crate) ignore: IgnoreArea,
     /// One's own presence, which one's own card offers to change.
     mine: MyPresenceVm,
 }
@@ -165,6 +168,11 @@ impl ProfileArea {
         }
         if let Some(place) = self.moderation.section(&card.user) {
             lines = lines.push(place);
+        }
+        if !card.is_me
+            && let Some(ignore) = self.ignore.section(&card.user)
+        {
+            lines = lines.push(ignore);
         }
         if card.loading {
             lines = lines.push(text("Loading profile…").size(12).boxed());

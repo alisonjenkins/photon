@@ -25,6 +25,7 @@ pub mod formatted;
 pub mod frontend;
 pub mod gpu;
 pub mod icons;
+pub mod ignore;
 pub mod image_viewer;
 pub mod inert;
 pub mod invite;

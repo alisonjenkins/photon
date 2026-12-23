@@ -265,6 +265,11 @@ impl GuiHarness for Iced {
                 support::click(shell, "Room info");
                 support::click(shell, "Invite");
             }
+            UserAction::IgnorePerson => {
+                self.signed_in_shell()?;
+                let bob = photon_api::UserId::new("@bob:example.org");
+                self.send(Message::OpenProfile(bob))?;
+            }
             UserAction::ModeratePerson => {
                 let member = |user_id: &str, power_level| photon_client::RoomMember {
                     user_id: user_id.to_owned(),
@@ -350,6 +355,7 @@ impl GuiHarness for Iced {
                 self.send(Message::RoomInfo(pick))?;
             }
             UserAction::ModeratePerson => self.click("Remove")?,
+            UserAction::IgnorePerson => self.click("Ignore")?,
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -446,6 +452,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "EditRoom",
         "InvitePerson",
         "ModeratePerson",
+        "IgnorePerson",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

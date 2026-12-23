@@ -4,6 +4,7 @@ use crate::Core;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
+use crate::settings::sections::privacy as privacy_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::telemetry as telemetry_page;
@@ -56,6 +57,13 @@ impl<P> SettingsApi for Core<P> {
         if page == account_page::PAGE.id
             && let Edit::Action(action) = edit
             && let Some(surface) = account_page::surface_of(action)
+        {
+            self.events.push(Event::Open(surface));
+            return Ok(());
+        }
+        if page == privacy_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(surface) = privacy_page::surface_of(action)
         {
             self.events.push(Event::Open(surface));
             return Ok(());

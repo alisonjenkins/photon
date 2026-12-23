@@ -70,6 +70,8 @@ pub enum Surface {
     Recovery,
     /// The card that confirms signing out.
     SignOut,
+    /// The card of ignored people.
+    IgnoredPeople,
     /// The picker that switches the microphone and camera of the call held.
     DevicePicker,
 }

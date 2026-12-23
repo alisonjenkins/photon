@@ -79,6 +79,7 @@ use crate::image_viewer::viewer_key;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::leave::LeaveMsg;
+use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
 use crate::media::FilesMsg;
@@ -119,6 +120,7 @@ mod explore;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
+mod ignore;
 mod join;
 mod jump;
 mod leave;
@@ -238,6 +240,8 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something about the open card's person's place in the room.
     Moderation(ModerationMsg),
+    /// Something about who is ignored.
+    Ignore(IgnoreMsg),
     /// Open the open room's member list.
     OpenMembers,
     /// Open a person's profile card: their name was clicked.
@@ -642,6 +646,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
@@ -1064,6 +1069,10 @@ impl<C: PhotonCore> Shell<C> {
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
                 }
+                Event::Open(Surface::IgnoredPeople) => {
+                    tracing::info!("opening the card of ignored people");
+                    tasks.push(self.ignore(IgnoreMsg::Open));
+                }
                 Event::Open(Surface::DevicePicker) => {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
@@ -1111,6 +1120,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+        } else if self.gui.profile_area().ignore.is_open() {
+            return self.ignore(IgnoreMsg::Close);
         } else if self.gui.profile_area().is_editing() {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().moderation.is_asking() {
@@ -1531,6 +1542,7 @@ impl<C: PhotonCore> Shell<C> {
             Task::perform(start, Message::RoomListStarted),
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
+            self.read_ignored(),
         ])
     }
 
@@ -1646,7 +1658,7 @@ impl<C: PhotonCore> Shell<C> {
         let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         });
-        Task::batch([fetch, place, self.presence_refresh()])
+        Task::batch([fetch, place, self.read_ignored(), self.presence_refresh()])
     }
 
     /// Fetch the open card's presence again after a while, so it stays fresh while the card

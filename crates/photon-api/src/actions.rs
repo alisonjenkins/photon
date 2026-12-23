@@ -178,6 +178,8 @@ user_actions! {
     InvitePerson,
     /// Remove, ban or unban someone, or change their role in the open room.
     ModeratePerson,
+    /// Ignore someone, or hear them again.
+    IgnorePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     // Encryption.

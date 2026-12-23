@@ -12,6 +12,7 @@ mod edit_room;
 mod emoji;
 mod events;
 mod explore;
+mod ignore;
 mod invite;
 mod join;
 mod jump;
