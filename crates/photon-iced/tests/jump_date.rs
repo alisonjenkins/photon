@@ -29,7 +29,7 @@ const DAY_MS: u64 = 86_400_000;
 /// Noon UTC on 14 November 2023.
 const LAST: u64 = 1_699_963_200_000;
 
-/// `m0` to `m29`, one a day, up to 14 November 2023, and a day heading before `m30`.
+/// `m0` to `m29`, one a day, up to 14 November 2023.
 fn a_month() -> Vec<TimelineItem> {
     (0..30_u64)
         .map(|at| {
@@ -39,13 +39,6 @@ fn a_month() -> Vec<TimelineItem> {
             }
             item
         })
-        .chain([
-            TimelineItem {
-                id: "today".to_owned(),
-                body: ItemBody::DateDivider { timestamp_ms: LAST },
-            },
-            message_from_bob("m30", "said last"),
-        ])
         .collect()
 }
 
@@ -88,7 +81,7 @@ fn the_beginning_is_the_first_message_and_a_quiet_week_the_last() {
     assert_eq!(at(&shell).as_deref(), Some("$m0"));
     send(&mut shell, Message::JumpDate(JumpDateMsg::Open));
     click(&mut shell, "Last week");
-    assert_eq!(at(&shell).as_deref(), Some("$m30"));
+    assert_eq!(at(&shell).as_deref(), Some("$m29"));
 }
 
 #[test]
@@ -117,8 +110,17 @@ fn an_answer_that_comes_after_escape_goes_nowhere() {
 
 #[test]
 fn a_day_heading_opens_the_card() {
-    let (mut shell, _client) = with_card();
-    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
+    let today = TimelineItem {
+        id: "today".to_owned(),
+        body: ItemBody::DateDivider { timestamp_ms: LAST },
+    };
+    let items = vec![today, message_from_bob("m1", "hello")];
+    let mut shell = shell(client().with_room(room(GENERAL, "General"), items));
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, TITLE));
     let day = {
         use photon_api::timeline::TimelineApi as _;
         let timeline = shell.core().timeline().snapshot();
