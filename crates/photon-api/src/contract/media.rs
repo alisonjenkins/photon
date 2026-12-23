@@ -179,6 +179,7 @@ fn saved_lands<C: MediaSubject>(subject: &C) -> Result<(), String> {
         &subject.saving_line("notes.txt"),
         &"Saving notes.txt…".to_owned(),
     )?;
+    expect_eq("files still on their way", &subject.downloads().snapshot().len(), &0)?;
     expect_eq(
         "contents",
         &std::fs::read(saved.path()).map_err(|error| error.to_string())?,

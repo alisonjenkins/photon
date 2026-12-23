@@ -65,6 +65,8 @@ impl SendQueueWatch {
         sync_status: SyncStatusReceiver,
         session_id: &CorrelationId,
     ) -> Self {
+        // The timeline then says how far each file has got.
+        client.send_queue().enable_upload_progress(true);
         // Subscribed here, not inside the task: an error before the task first runs counts.
         let errors = client.send_queue().subscribe_errors();
         let updates = client.send_queue().subscribe();

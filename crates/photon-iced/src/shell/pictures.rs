@@ -44,7 +44,8 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 Ok(work) => {
                     tracing::info!(open, "saving a file");
-                    self.file_notice = Some(self.core.saving_line(&name));
+                    // The core lists it with how far it is; what the last one said is old.
+                    self.file_notice = None;
                     Task::perform(work, move |result| {
                         Message::Files(FilesMsg::Saved { result, open })
                     })

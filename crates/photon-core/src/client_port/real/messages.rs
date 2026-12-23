@@ -8,6 +8,8 @@
 use photon_client::MessageSource;
 
 use super::*;
+use photon_client::FetchWatch;
+
 use crate::client_port::MessagesPort;
 use photon_client::NewPoll;
 use crate::client_port::OutgoingFile;
@@ -287,6 +289,23 @@ impl MessagesPort for RealPort {
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
             fetch_media(&signed_in, &media, size)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Fetching media",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            fetch_media_watched(&signed_in, &media, watch)
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Fetching media",

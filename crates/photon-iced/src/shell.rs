@@ -120,6 +120,7 @@ use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
+use crate::transfers;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
@@ -1969,6 +1970,9 @@ impl<C: PhotonCore> Shell<C> {
         }
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());
+        }
+        for file in self.core.downloads().snapshot().iter() {
+            lines = lines.push(transfers::download(file));
         }
         if let Some(notice) = &self.file_notice {
             lines = lines.push(text(notice.as_str()).boxed());

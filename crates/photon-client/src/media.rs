@@ -3,12 +3,20 @@
 //! Media comes through the SDK, never as a raw URL: homeservers require authenticated media
 //! requests, and encrypted media is decrypted on the way in.
 
+use std::sync::Arc;
+
+use futures_util::StreamExt as _;
+use futures_util::future::{Either, select};
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
 use matrix_sdk::ruma::api::client::media::get_content_thumbnail::v3::Method;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{OwnedMxcUri, UInt};
 
 use crate::SignedIn;
+
+/// Hears how much of a file has been read: the bytes so far, then the size of the whole file,
+/// which is `None` when the homeserver does not say.
+pub type FetchWatch = Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
 
 /// One piece of media in a message: the uploaded file and, when the sender made one, its
 /// thumbnail. Two values are equal when they point at the same uploaded file.
@@ -148,6 +156,39 @@ pub async fn fetch_media(
             key: media.key().to_owned(),
             source,
         })?;
+    tracing::debug!(bytes = bytes.len(), "media fetched");
+    Ok(bytes)
+}
+
+/// [`fetch_media`] for the uploaded file itself, telling `watch` as the bytes arrive. A file
+/// that is already in the SDK's store comes without a word.
+///
+/// # Errors
+/// As [`fetch_media`].
+#[tracing::instrument(name = "media.fetch_watched", skip_all, fields(key = media.key()))]
+pub async fn fetch_media_watched(
+    signed_in: &SignedIn,
+    media: &Media,
+    watch: FetchWatch,
+) -> Result<Vec<u8>, MediaError> {
+    let request = request(media, MediaSize::Full);
+    let sdk_media = signed_in.client.media();
+    let mut fetch = sdk_media.get_media_content(&request, true);
+    let mut arriving = fetch.subscribe_to_recv_progress();
+    let follow = std::pin::pin!(async move {
+        while let Some(progress) = arriving.next().await {
+            let total = u64::try_from(progress.total).ok().filter(|total| *total > 0);
+            watch(u64::try_from(progress.current).unwrap_or(u64::MAX), total);
+        }
+    });
+    let bytes = match select(fetch.into_future(), follow).await {
+        Either::Left((bytes, _)) => bytes,
+        Either::Right(((), fetch)) => fetch.await,
+    }
+    .map_err(|source| MediaError::Fetch {
+        key: media.key().to_owned(),
+        source,
+    })?;
     tracing::debug!(bytes = bytes.len(), "media fetched");
     Ok(bytes)
 }

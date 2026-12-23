@@ -5,6 +5,11 @@
 
 mod homeserver;
 
+use std::sync::Arc;
+use std::sync::Mutex;
+
+use photon_client::SignedIn;
+use photon_client::fetch_media_watched;
 use photon_client::{
     Media, MediaError, MediaSize, PasswordCredentials, fetch_media, sign_in_with_password,
 };
@@ -12,6 +17,24 @@ use photon_platform::fake::FakeSecretStore;
 use serde_json::json;
 use wiremock::matchers::method;
 use wiremock::{Mock, ResponseTemplate};
+
+async fn signed_in(
+    server: &matrix_sdk::test_utils::mocks::MatrixMockServer,
+    dir: &std::path::Path,
+) -> SignedIn {
+    sign_in_with_password(
+        &PasswordCredentials {
+            homeserver: &server.uri(),
+            username: "alice",
+            password: "hunter2",
+        },
+        "Photon",
+        &FakeSecretStore::default(),
+        &dir.join("store"),
+    )
+    .await
+    .expect("sign in")
+}
 
 #[tokio::test]
 async fn missing_media_is_an_error_naming_the_file() {
@@ -24,18 +47,7 @@ async fn missing_media_is_an_error_naming_the_file() {
         .mount(server.server())
         .await;
     let dir = tempfile::tempdir().expect("tempdir");
-    let session = sign_in_with_password(
-        &PasswordCredentials {
-            homeserver: &server.uri(),
-            username: "alice",
-            password: "hunter2",
-        },
-        "Photon",
-        &FakeSecretStore::default(),
-        &dir.path().join("store"),
-    )
-    .await
-    .expect("sign in");
+    let session = signed_in(&server, dir.path()).await;
 
     let error = fetch_media(
         &session,
@@ -47,4 +59,38 @@ async fn missing_media_is_an_error_naming_the_file() {
 
     let MediaError::Fetch { key, .. } = error;
     assert_eq!(key, "mxc://example.org/missing");
+}
+
+#[tokio::test]
+async fn a_watched_download_says_how_much_has_arrived_until_all_of_it_has() {
+    let server = homeserver::password_homeserver("syt_media_access", "MEDIADEV").await;
+    let file = vec![7; 300_000];
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(file.clone()))
+        .mount(server.server())
+        .await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let session = signed_in(&server, dir.path()).await;
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let watch = Arc::clone(&heard);
+
+    let bytes = fetch_media_watched(
+        &session,
+        &Media::plain("mxc://example.org/large"),
+        Arc::new(move |read, size| watch.lock().expect("heard").push((read, size))),
+    )
+    .await
+    .expect("fetched");
+
+    assert_eq!(bytes, file);
+    let heard = heard.lock().expect("heard").clone();
+    assert!(!heard.is_empty(), "nothing was said while it arrived");
+    assert!(
+        heard.windows(2).all(|pair| pair[0].0 <= pair[1].0),
+        "the count went back: {heard:?}"
+    );
+    assert!(
+        heard.iter().all(|(_, size)| *size == Some(300_000)),
+        "the size is wrong: {heard:?}"
+    );
 }

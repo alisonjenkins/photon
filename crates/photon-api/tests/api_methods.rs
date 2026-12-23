@@ -133,6 +133,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("LinksApi", "copy_permalink", User(&[CopyPermalink])),
     ("MarkAllReadApi", "mark_all_read", Gui(SHOWN)),
     ("MarkAllReadApi", "mark_listed_read", User(&[MarkAllRead])),
+    ("MediaApi", "downloads", Gui(SHOWN)),
     ("MediaApi", "open_saved", User(&[SaveFile])),
     ("MediaApi", "picture", User(&[ViewPicture])),
     ("MediaApi", "save_file", User(&[SaveFile])),

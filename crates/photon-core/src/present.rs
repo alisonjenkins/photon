@@ -344,6 +344,7 @@ fn thread_link(event: &EventItem) -> Option<ThreadLink> {
 fn status(event: &EventItem) -> Option<SendStatus> {
     match (event.send_state.as_ref()?, &event.event_ref) {
         (SendState::Sending, _) => Some(SendStatus::Sending),
+        (SendState::Uploading { percent }, _) => Some(SendStatus::Uploading(*percent)),
         (SendState::Failed { reason }, EventRef::LocalEcho { transaction_id }) => {
             Some(SendStatus::NotSent(Unsent {
                 message: UnsentId::new(transaction_id.as_str()),

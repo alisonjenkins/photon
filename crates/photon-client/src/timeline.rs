@@ -497,6 +497,8 @@ pub enum UtdReason {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendState {
     Sending,
+    /// A file on its way to the homeserver, with how much of it has gone, from 0 to 99.
+    Uploading { percent: u8 },
     Sent,
     Failed { reason: SendFailure },
 }
@@ -505,7 +507,10 @@ pub enum SendState {
 #[must_use]
 pub fn map_send_state(state: &EventSendState) -> SendState {
     match state {
-        EventSendState::NotSentYet { .. } => SendState::Sending,
+        EventSendState::NotSentYet { progress } => progress
+            .as_ref()
+            .and_then(|media| uploaded(media.progress.current, media.progress.total))
+            .map_or(SendState::Sending, |percent| SendState::Uploading { percent }),
         EventSendState::SendingFailed {
             error,
             is_recoverable,
@@ -514,6 +519,39 @@ pub fn map_send_state(state: &EventSendState) -> SendState {
         },
         EventSendState::Sent { .. } => SendState::Sent,
     }
+}
+
+/// How much of a file has gone, in percent. `None` when nothing is known yet and once all of it
+/// has gone: the message itself is still to be sent then.
+fn uploaded(current: usize, total: usize) -> Option<u8> {
+    let percent = current.saturating_mul(100).checked_div(total)?;
+    u8::try_from(percent).ok().filter(|percent| *percent < 100)
+}
+
+/// Leaves out the updates of a file on its way that change nothing the user can see. The SDK
+/// sends one for every 8 KB.
+#[derive(Default)]
+struct UploadSteps {
+    last: Option<TimelineItem>,
+}
+
+impl UploadSteps {
+    fn is_news(&mut self, diff: &ListDiff<TimelineItem>) -> bool {
+        let step = match diff {
+            ListDiff::Set { value, .. } if is_uploading(value) => Some(value),
+            _ => None,
+        };
+        let news = step.is_none() || self.last.as_ref() != step;
+        if news {
+            self.last = step.cloned();
+        }
+        news
+    }
+}
+
+fn is_uploading(item: &TimelineItem) -> bool {
+    matches!(&item.body, ItemBody::Event(event)
+        if matches!(event.send_state, Some(SendState::Uploading { .. })))
 }
 
 /// Map the SDK's shield state to a trust level.
@@ -1798,6 +1836,7 @@ async fn forward_timeline(
     let stream = stream.fuse();
     futures_util::pin_mut!(members, stream);
     let mut asked = key_backfill::AskedSessions::default();
+    let mut uploads = UploadSteps::default();
     request_missing_keys(&items, &mut asked, &keys);
     let mut diffs = vec![ListDiff::Reset {
         values: items
@@ -1820,12 +1859,16 @@ async fn forward_timeline(
                         return;
                     };
                     request_missing_keys(batch.iter().flat_map(inserted_items), &mut asked, &keys);
-                    break batch
+                    let news: Vec<_> = batch
                         .into_iter()
                         .map(|diff| {
                             ListDiff::from(diff.map(|item| map_timeline_item(&item, &own_user_id)))
                         })
+                        .filter(|diff| uploads.is_news(diff))
                         .collect();
+                    if !news.is_empty() {
+                        break news;
+                    }
                 }
                 () = members => {
                     let updates = namer.members_fetched().await;

@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::FetchWatch;
 use photon_client::MessageSource;
 
 use super::*;
@@ -337,6 +338,20 @@ impl MessagesPort for FakePort {
         Box::pin(async move {
             client
                 .fetch_media(&media, size)
+                .await
+                .map_err(|error| map_error("Fetching media", error))
+        })
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .fetch_media_watched(&media, watch)
                 .await
                 .map_err(|error| map_error("Fetching media", error))
         })

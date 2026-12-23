@@ -227,6 +227,20 @@ pub trait MessagesPort {
             })
         })
     }
+
+    /// [`Self::fetch_media`] for the whole file, telling `watch` how much of it has arrived.
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        let _ = (media, watch);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Fetching media",
+            })
+        })
+    }
 }
 
 impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
@@ -350,5 +364,13 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
         (**self).fetch_media(media, size)
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        (**self).fetch_media_watched(media, watch)
     }
 }

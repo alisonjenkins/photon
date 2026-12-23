@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use photon_client::{Media, MediaSize};
 use photon_api::Observable;
+use photon_api::media::Download;
 use photon_api::media::{
     MediaApi, MediaFailed, MediaKey, Picture, PictureRequest, PictureSize, PictureState, SavedFile,
 };
@@ -18,6 +19,7 @@ use tracing::Instrument as _;
 
 use crate::client_port::MessagesPort;
 use crate::download_name::{may_open, safe_name};
+use crate::downloads::Downloads;
 use crate::moving::MovingLimits;
 use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
@@ -54,6 +56,7 @@ struct Files {
 
 /// What the media area keeps: the pictures a GUI holds and where files are saved.
 pub struct MediaShared {
+    downloads: Arc<Downloads>,
     held: Mutex<Held>,
     files: Mutex<Files>,
 }
@@ -67,6 +70,7 @@ impl std::fmt::Debug for MediaShared {
 impl Default for MediaShared {
     fn default() -> Self {
         Self {
+            downloads: Arc::default(),
             held: Mutex::default(),
             files: Mutex::new(Files {
                 dir: None,
@@ -254,6 +258,10 @@ impl<P: MessagesPort> MediaApi for Core<P> {
         }
     }
 
+    fn downloads(&self) -> Arc<Observable<Vec<Download>>> {
+        self.media.downloads.list()
+    }
+
     fn saving_line(&self, requested: &str) -> String {
         saving_line(&safe_name(requested))
     }
@@ -265,8 +273,13 @@ impl<P: MessagesPort> MediaApi for Core<P> {
     ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
         let dir = self.media.downloads().ok_or(MediaFailed::NoDownloads)?;
         let name: Arc<str> = safe_name(name).into();
-        let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
+        let listed = Downloads::start(&self.media.downloads, Arc::clone(&name));
+        let fetch = self
+            .port
+            .fetch_media_watched(self.media_of(key), listed.watch());
         let work = async move {
+            // Off the list however this ends, dropped halfway too.
+            let _listed = listed;
             let bytes = fetch.await.map_err(|error| {
                 tracing::warn!(%error, "file not fetched");
                 request_ui_wake();
