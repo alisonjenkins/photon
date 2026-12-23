@@ -269,10 +269,10 @@ pub enum Message {
     Join(JoinMsg),
     /// Something about going to one message, or back to the newest.
     Jump(JumpMsg),
-    /// The drafts of the last launch came back, or those of this one are to be kept.
-    KeptDrafts(KeptDraftsMsg),
     /// Something about going to a day in the open room.
     JumpDate(JumpDateMsg),
+    /// The drafts of the last launch came back, or those of this one are to be kept.
+    KeptDrafts(KeptDraftsMsg),
     /// Changing the recovery key or exporting the room keys.
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
@@ -723,8 +723,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
-            Message::KeptDrafts(message) => self.kept_drafts(message),
             Message::JumpDate(message) => self.jump_date(message),
+            Message::KeptDrafts(message) => self.kept_drafts(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
