@@ -8,6 +8,7 @@ use std::time::Duration;
 use photon_api::events::{Event, EventSink};
 use photon_api::sounds::SoundId;
 use photon_api::timeline::NotificationVm;
+use photon_platform::do_not_disturb::DoNotDisturb;
 
 use crate::request_ui_wake;
 use crate::runtime::{KeyClock, shared_clock};
@@ -31,6 +32,8 @@ struct Gates {
     quiet: bool,
     /// What this device does in a call, which can hold notices back.
     call: OwnCall,
+    /// The desktop's own Do Not Disturb, where the platform can ask about it.
+    desktop: Option<Arc<dyn DoNotDisturb>>,
 }
 
 impl Default for Events {
@@ -58,6 +61,7 @@ impl Events {
                 sounds: Gate::default(),
                 quiet: false,
                 call: OwnCall::None,
+                desktop: None,
             }),
         }
     }
@@ -75,6 +79,11 @@ impl Events {
     /// Hold back every notice and sound while `quiet` (Do Not Disturb). One held back is gone.
     pub fn set_quiet(&self, quiet: bool) {
         self.gates().quiet = quiet;
+    }
+
+    /// Ask `desktop` before a sound that calls for attention, from now on.
+    pub fn use_desktop(&self, desktop: Arc<dyn DoNotDisturb>) {
+        self.gates().desktop = Some(desktop);
     }
 
     /// This device's part in a call is `call` from now on.
@@ -110,13 +119,35 @@ impl Events {
     }
 
     /// Push `sound` at the volume set, unless the user switched it off or it was pushed
-    /// within the repeat gap.
+    /// within the repeat gap. One that calls for attention, such as a ring, also waits for the
+    /// desktop to say that Do Not Disturb is off; its own service holds back only pop-ups.
     pub fn play(&self, sound: SoundId) {
-        let allowed = {
+        let Some(volume) = self.allowed(sound) else {
+            return;
+        };
+        let event = Event::PlaySound { sound, volume };
+        match self.desktop_to_ask(sound).zip(self.sink()) {
+            Some((desktop, sink)) => {
+                desktop.unless_on(Box::new(move || hand_over(&*sink, event)));
+            }
+            None => self.push(event),
+        }
+    }
+
+    /// Push `sound` because the user asked to hear it, whatever the desktop's Do Not Disturb.
+    pub fn play_sample(&self, sound: SoundId) {
+        if let Some(volume) = self.allowed(sound) {
+            self.push(Event::PlaySound { sound, volume });
+        }
+    }
+
+    /// The volume to play `sound` at now, or `None` when it is held back.
+    fn allowed(&self, sound: SoundId) -> Option<u8> {
+        let volume = {
             let mut gates = self.gates();
             if gates.quiet {
                 tracing::debug!(?sound, "sound held back; do not disturb");
-                return;
+                return None;
             }
             let prefs = gates.settings.value::<SoundPrefs>().unwrap_or_default();
             let now = Duration::from_millis(gates.clock.now_ms());
@@ -125,14 +156,24 @@ impl Events {
                 .allow(sound, prefs, now)
                 .map(|_| prefs.volume.min(100))
         };
-        if let Some(volume) = allowed {
-            self.push(Event::PlaySound { sound, volume });
-        } else {
+        if volume.is_none() {
             tracing::debug!(
                 ?sound,
                 "sound held back by the sound settings or repeat gap"
             );
         }
+        volume
+    }
+
+    /// The desktop whose Do Not Disturb `sound` obeys, if there is one and the user wants that.
+    fn desktop_to_ask(&self, sound: SoundId) -> Option<Arc<dyn DoNotDisturb>> {
+        // The sounds of a call the user is in tell them what happens in it.
+        if !matches!(sound, SoundId::Mention | SoundId::Ring) {
+            return None;
+        }
+        let gates = self.gates();
+        let prefs = gates.settings.value::<SoundPrefs>().unwrap_or_default();
+        gates.desktop.clone().filter(|_| prefs.follow_desktop)
     }
 
     pub fn attach(&self, sink: Arc<dyn EventSink>) {
@@ -154,9 +195,7 @@ impl Events {
             tracing::debug!(kind, "event dropped; no frontend attached");
             return;
         };
-        tracing::trace!(kind, "event pushed");
-        sink.push(event);
-        request_ui_wake();
+        hand_over(&*sink, event);
     }
 
     fn gates(&self) -> std::sync::MutexGuard<'_, Gates> {
@@ -169,6 +208,13 @@ impl Events {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+}
+
+/// Give `event` to `sink`, and ask the UI for a frame to take it in.
+fn hand_over(sink: &dyn EventSink, event: Event) {
+    tracing::trace!(kind = kind_of(&event), "event pushed");
+    sink.push(event);
+    request_ui_wake();
 }
 
 /// The event's name for logs; never its contents, which can carry message text.
@@ -259,6 +305,70 @@ mod tests {
         events.set_quiet(false);
         events.notify(notice());
         assert_eq!(sink.len(), 1);
+    }
+
+    /// A desktop whose Do Not Disturb is on or off, with an entry for each time it was asked.
+    #[derive(Default)]
+    struct Desktop {
+        on: bool,
+        asked: Mutex<Vec<()>>,
+    }
+
+    impl DoNotDisturb for Desktop {
+        fn unless_on(&self, act: Box<dyn FnOnce() + Send>) {
+            self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(());
+            if !self.on {
+                act();
+            }
+        }
+    }
+
+    /// How many of a mention, a ring and someone joining play on `desktop`.
+    fn played(desktop: &Arc<Desktop>, settings: Arc<SettingsService>) -> usize {
+        let events = Events::new(settings);
+        let sink = Arc::new(Recording::default());
+        events.attach(sink.clone());
+        events.use_desktop(Arc::<Desktop>::clone(desktop));
+        for sound in [SoundId::Mention, SoundId::Ring, SoundId::CallJoin] {
+            events.play(sound);
+        }
+        sink.len()
+    }
+
+    #[test]
+    fn the_desktops_do_not_disturb_silences_mentions_and_rings_but_not_the_call() {
+        let on = Arc::new(Desktop {
+            on: true,
+            ..Desktop::default()
+        });
+        assert_eq!(played(&on, settings(true)), 1);
+        assert_eq!(played(&Arc::new(Desktop::default()), settings(true)), 3);
+
+        let events = Events::new(settings(true));
+        let sink = Arc::new(Recording::default());
+        events.attach(sink.clone());
+        events.use_desktop(on);
+        events.play_sample(SoundId::Mention);
+        assert_eq!(sink.len(), 1, "the user asked to hear it");
+    }
+
+    #[test]
+    fn a_user_who_does_not_follow_the_desktop_hears_everything() {
+        let settings = settings(true);
+        settings.register::<SoundPrefs>();
+        settings
+            .edit(
+                SoundPrefs::PAGE.id,
+                crate::settings::sections::sounds::FOLLOW_DESKTOP,
+                &Edit::Toggle(false),
+            )
+            .expect("the row takes the edit");
+        let on = Arc::new(Desktop {
+            on: true,
+            ..Desktop::default()
+        });
+        assert_eq!(played(&on, settings), 3);
+        assert!(on.asked.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
     }
 
     #[test]

@@ -21,6 +21,7 @@ use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, Unre
 use photon_api::strings::MessageId;
 use photon_api::style;
 
+use crate::dialogs;
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
 use crate::icons;
@@ -38,6 +39,8 @@ use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
+use crate::search::MENTIONS;
+use crate::search::SearchMsg;
 use crate::shell::Message;
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
@@ -202,6 +205,13 @@ impl RoomListArea {
             list = list.push(quiet(failure.to_string()));
         } else if let Some(empty) = self.nav.empty {
             list = list.push(quiet((self.text)(empty).to_owned()));
+        }
+        if self.state.loaded {
+            list = list.push(dialogs::line(
+                Icon::AtSign,
+                MENTIONS,
+                Message::Search(SearchMsg::Mentions),
+            ));
         }
         if !self.visible.is_empty() {
             // A row is as tall with its pictures as without, so they are not in its version.

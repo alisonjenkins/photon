@@ -16,8 +16,8 @@ use photon_api::drafts::{self, MentionSpan};
 use photon_api::formatted::FormattedBody;
 use photon_api::links::LinkSpan;
 use photon_api::timeline::{
-    Attachment, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink,
-    TimelineRow, TrustIssue, Unsent,
+    Attachment, MessageActs, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus,
+    ThreadLink, TimelineRow, TrustIssue, Unsent,
 };
 use crate::local_time::Clock;
 
@@ -61,6 +61,13 @@ fn is_deletable(event: &EventItem, redact_others: bool) -> bool {
 
 fn is_redacted(event: &EventItem) -> bool {
     matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
+}
+
+/// A message the server has, that this account can read and that is not deleted.
+fn is_forwardable(event: &EventItem) -> bool {
+    remote_id(event).is_some()
+        && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
+        && !matches!(event.content, ItemContent::Unsupported { .. })
 }
 
 fn body_text(event: &EventItem, sender: &str) -> String {
@@ -653,6 +660,9 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         edit: is_editable(event).then(CanEdit::granted),
         redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
             .then(CanRedact::granted),
+        acts: MessageActs {
+            forward: is_forwardable(event) && kind == RowKind::Message,
+        },
         attachment: attachment(event),
         sender_id: UserId::new(event.sender.user_id.as_str()),
         avatar: event.sender.avatar.as_ref().map(|media| media.key().into()),

@@ -11,7 +11,7 @@ use photon_api::encryption::{
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
 
-use crate::client_port::{ClientPortError, EncryptionPort, VerificationUpdate};
+use crate::client_port::{ClientPortError, DevicesPort, EncryptionPort, VerificationUpdate};
 use crate::settings::sections::account::AccountPage;
 use crate::sign_out::SignOutShared;
 use crate::{Core, request_ui_wake};
@@ -135,7 +135,7 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> EncryptionFai
     }
 }
 
-impl<P: EncryptionPort> EncryptionApi for Core<P> {
+impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
     fn encryption(&self) -> &Observable<EncryptionVm> {
         self.encryption.vm()
     }
@@ -175,7 +175,7 @@ impl<P: EncryptionPort> EncryptionApi for Core<P> {
     fn start_verification(&self, _: &Session<SignedIn>, with: VerifyWith) -> BoxFuture<()> {
         let shared = std::sync::Arc::clone(&self.encryption);
         let room = match &with {
-            VerifyWith::OwnSessions => None,
+            VerifyWith::OwnSessions | VerifyWith::OneSession(_) => None,
             VerifyWith::DirectMessage { room_id } => Some(room_id.clone()),
         };
         let allowed = shared.with(|vm| {
@@ -198,6 +198,7 @@ impl<P: EncryptionPort> EncryptionApi for Core<P> {
         }
         let started = match with {
             VerifyWith::OwnSessions => self.port.start_verification(),
+            VerifyWith::OneSession(device) => self.port.start_device_verification(device.to_string()),
             VerifyWith::DirectMessage { room_id } => self.port.start_user_verification(room_id),
         };
         Box::pin(
