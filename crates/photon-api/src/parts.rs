@@ -442,6 +442,7 @@ mod tests {
             acts: MessageActs { forward: true },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
+                caption: None,
                 size: None,
                 key: Arc::from("k"),
             }),

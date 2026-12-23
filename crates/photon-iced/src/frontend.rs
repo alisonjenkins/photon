@@ -67,6 +67,7 @@ use crate::ringing::RingingArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
+use crate::send_files::SendFilesArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
@@ -126,6 +127,7 @@ pub struct IcedFrontend {
     /// The user's own share and its prompt; other people's shares come from the call.
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
+    pub(crate) send_files: SendFilesArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
@@ -172,6 +174,7 @@ impl IcedFrontend {
             say: S::text,
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
+            send_files: SendFilesArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
@@ -346,6 +349,9 @@ impl IcedFrontend {
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
+        }
+        if let Some(card) = self.send_files.card() {
+            return Some(card);
         }
         if let Some(card) = self.leave.card() {
             return Some(card);

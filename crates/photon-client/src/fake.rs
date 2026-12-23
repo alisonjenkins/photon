@@ -1637,8 +1637,9 @@ impl FakeClient {
         room_id: &str,
         filename: &str,
         bytes: &[u8],
+        caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes);
+        let content = Self::file_content(filename, bytes, caption);
         self.append_own(room_id, Operation::SendFile, content, None, None)
     }
 
@@ -1654,18 +1655,19 @@ impl FakeClient {
         root: &str,
         filename: &str,
         bytes: &[u8],
+        caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes);
+        let content = Self::file_content(filename, bytes, caption);
         self.append_own(room_id, Operation::SendFile, content, Some(root), None)
     }
 
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
-    fn file_content(filename: &str, bytes: &[u8]) -> ItemContent {
+    fn file_content(filename: &str, bytes: &[u8], caption: Option<&str>) -> ItemContent {
         let media = Media::plain(&format!("mxc://fake.local/sent-{filename}"));
         if crate::is_image(filename) {
             ItemContent::Image {
-                body: filename.to_owned(),
+                body: caption.unwrap_or(filename).to_owned(),
                 media,
                 width: None,
                 height: None,
@@ -1675,6 +1677,7 @@ impl FakeClient {
                 name: filename.to_owned(),
                 size: u64::try_from(bytes.len()).ok(),
                 media,
+                caption: caption.map(ToOwned::to_owned),
             }
         }
     }

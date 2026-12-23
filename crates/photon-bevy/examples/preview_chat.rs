@@ -373,6 +373,7 @@ fn media_messages() -> Vec<TimelineItem> {
             &mut file,
             ItemContent::File {
                 name: "build-notes.pdf".to_owned(),
+                caption: None,
                 size: Some(2_400_000),
                 media: Media::plain(FILE),
             },
