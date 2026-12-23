@@ -2,8 +2,8 @@
 //!
 //! A press on a picture in the timeline opens the viewer on it. It shows the timeline's
 //! thumbnail until the full-size picture is decoded, then that. `+`, `−` and `0` zoom (and
-//! the bar's buttons), Left and Right step through the timeline's pictures, Ctrl+S saves the
-//! file, and Escape or a click outside closes it. Moving to another room, or the picture
+//! the bar's buttons), Left and Right step through the timeline's pictures, Ctrl+C copies the
+//! one shown, Ctrl+S saves its file, and Escape or a click outside closes it. Moving to another room, or the picture
 //! leaving the timeline, closes it too.
 
 use iced::Widget as _;
@@ -31,6 +31,7 @@ pub const ZOOM_STEP: f32 = 1.25;
 pub const ZOOM_IN: &str = "+";
 pub const ZOOM_OUT: &str = "\u{2212}";
 pub const FIT: &str = "Fit";
+pub const COPY: &str = "Copy";
 pub const CLOSE: &str = "\u{2715}";
 pub const PREVIOUS: &str = "\u{2039}";
 pub const NEXT: &str = "\u{203a}";
@@ -54,6 +55,8 @@ pub enum ViewerMsg {
     Close,
     ZoomIn,
     ZoomOut,
+    /// Put the picture shown on the clipboard.
+    Copy,
     /// Back to the whole picture fitted to the card.
     Fit,
     Step(Step),
@@ -64,6 +67,8 @@ pub enum ViewerMsg {
 /// What the viewer asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ViewerRequest {
+    /// Copy the picture `key`, called `name`.
+    Copy { key: MediaKey, name: Arc<str> },
     /// Save the file `key` as `name`.
     Save { key: MediaKey, name: Arc<str> },
 }
@@ -175,6 +180,13 @@ impl ViewerArea {
                     self.scale = 1.0;
                 }
             }
+            ViewerMsg::Copy => {
+                let viewed = self.viewed.as_ref()?;
+                return Some(ViewerRequest::Copy {
+                    key: viewed.key.clone(),
+                    name: Arc::clone(&viewed.name),
+                });
+            }
             ViewerMsg::Save => {
                 let viewed = self.viewed.as_ref()?;
                 return Some(ViewerRequest::Save {
@@ -232,6 +244,7 @@ impl ViewerArea {
             .push(text(percent_label(self.scale)).size(12).boxed())
             .push(control(ZOOM_IN, ViewerMsg::ZoomIn))
             .push(control(FIT, ViewerMsg::Fit))
+            .push(control(COPY, ViewerMsg::Copy))
             .push(control((self.say)(MessageId::SaveFile), ViewerMsg::Save))
             .push(control(CLOSE, ViewerMsg::Close));
         let full = pictures.get(&viewed.key, viewed.size());
@@ -280,7 +293,7 @@ impl ViewerArea {
 }
 
 /// The keys the open viewer takes: `+` and `=` zoom in, `−` and `-` out, `0` fits, Left and
-/// Right step, Ctrl+S saves.
+/// Right step, Ctrl+C copies, Ctrl+S saves.
 #[must_use]
 // Subscription::filter_map hands the event by value.
 #[allow(clippy::needless_pass_by_value)]
@@ -292,6 +305,7 @@ pub fn viewer_key(event: iced::keyboard::Event) -> Option<Message> {
     let message = match key.as_ref() {
         Key::Named(Named::ArrowLeft) => ViewerMsg::Step(Step::Previous),
         Key::Named(Named::ArrowRight) => ViewerMsg::Step(Step::Next),
+        Key::Character("c" | "C") if modifiers.command() => ViewerMsg::Copy,
         Key::Character("s" | "S") if modifiers.command() => ViewerMsg::Save,
         Key::Character("+" | "=") => ViewerMsg::ZoomIn,
         Key::Character("-" | "\u{2212}") => ViewerMsg::ZoomOut,

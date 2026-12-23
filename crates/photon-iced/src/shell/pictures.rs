@@ -9,11 +9,15 @@ use super::Shell;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::ViewerRequest;
 use crate::media::FilesMsg;
+use crate::picture_menu::PictureMenuMsg;
 
 impl<C: PhotonCore> Shell<C> {
     /// Something on the picture viewer: pass it on, and load what it now shows.
     pub(super) fn viewer(&mut self, message: ViewerMsg) -> Task<Message> {
         let saving = match self.gui.viewer_area().update(message) {
+            Some(ViewerRequest::Copy { key, name }) => {
+                self.picture_menu(PictureMenuMsg::Copy { key, name })
+            }
             Some(ViewerRequest::Save { key, name }) => self.files(FilesMsg::Save {
                 key,
                 name,

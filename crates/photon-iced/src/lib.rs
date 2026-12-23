@@ -48,6 +48,7 @@ pub mod near_rows;
 pub mod own_picture;
 pub mod panels;
 pub mod people;
+pub mod picture_menu;
 pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;

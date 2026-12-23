@@ -44,6 +44,18 @@ fn preview_of(picture: &image::DynamicImage) -> Picture {
     }
 }
 
+/// `rgba` (packed, row by row) as a PNG file.
+fn png_of(rgba: &[u8], width: u32, height: u32) -> image::ImageResult<Vec<u8>> {
+    use image::ImageEncoder;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+
+    let mut bytes = Vec::new();
+    // Fast: a screenshot is mostly flat colour and still packs well, and the user is waiting.
+    PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::Adaptive)
+        .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)?;
+    Ok(bytes)
+}
+
 /// Clipboard pixels (packed RGBA, row by row) as a PNG to upload, with a preview.
 ///
 /// # Errors
@@ -55,20 +67,13 @@ pub fn from_rgba(
     rgba: Vec<u8>,
     limit: u64,
 ) -> Result<DraftAttachment, ClientPortError> {
-    use image::ImageEncoder;
-    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-
     let pixels = image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| {
         failed(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "the clipboard's pixels do not fill the picture",
         ))
     })?;
-    let mut bytes = Vec::new();
-    // Fast: a screenshot is mostly flat colour and still packs well, and the user is waiting.
-    PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::Adaptive)
-        .write_image(&pixels, width, height, image::ExtendedColorType::Rgba8)
-        .map_err(failed)?;
+    let bytes = png_of(&pixels, width, height).map_err(failed)?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
         return Err(too_large(PASTED_NAME, limit));
     }
@@ -123,6 +128,95 @@ fn read_system_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPo
     let height = u32::try_from(image.height).map_err(failed)?;
     tracing::debug!(width, height, "picture on the clipboard");
     from_rgba(width, height, image.bytes.into_owned(), limit).map(Some)
+}
+
+/// The clipboard this app last wrote a picture to. X11 asks the app that copied for the
+/// picture each time something pastes it, so it stays open.
+#[cfg(not(target_arch = "wasm32"))]
+static WRITTEN: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+
+/// Why a picture was not copied.
+fn not_copied(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
+    ClientPortError::Failed {
+        operation: "Copying a picture",
+        source: Box::new(error),
+    }
+}
+
+/// Put `picture` on the clipboard, for this app and others to paste.
+///
+/// # Errors
+/// [`ClientPortError::Failed`] when the clipboard does not take it.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn write_picture(picture: &Picture) -> Result<(), ClientPortError> {
+    let picture = picture.clone();
+    tokio::task::spawn_blocking(move || write_system_clipboard(&picture))
+        .await
+        .map_err(not_copied)?
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tracing::instrument(name = "copy.write_clipboard", skip_all)]
+fn write_system_clipboard(picture: &Picture) -> Result<(), ClientPortError> {
+    let image = arboard::ImageData {
+        width: usize::try_from(picture.width).map_err(not_copied)?,
+        height: usize::try_from(picture.height).map_err(not_copied)?,
+        bytes: std::borrow::Cow::Borrowed(&*picture.rgba),
+    };
+    let mut held = WRITTEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut clipboard = match held.take() {
+        Some(clipboard) => clipboard,
+        None => arboard::Clipboard::new().map_err(not_copied)?,
+    };
+    // A clipboard that failed is dropped, so the next copy opens a new one.
+    clipboard.set_image(image).map_err(not_copied)?;
+    *held = Some(clipboard);
+    drop(held);
+    Ok(())
+}
+
+/// Put `picture` on the page's clipboard. The browser may refuse, such as when the page is not
+/// the one in front.
+///
+/// # Errors
+/// [`ClientPortError::Failed`] when the browser refuses it.
+#[cfg(target_arch = "wasm32")]
+pub async fn write_picture(picture: &Picture) -> Result<(), ClientPortError> {
+    use wasm_bindgen_futures::JsFuture;
+
+    #[allow(clippy::needless_pass_by_value, reason = "used with map_err")]
+    fn js_failed(value: wasm_bindgen::JsValue) -> ClientPortError {
+        not_copied(std::io::Error::other(format!("{value:?}")))
+    }
+
+    let window = web_sys::window()
+        .ok_or_else(|| not_copied(std::io::Error::other("there is no page")))?;
+    let png = png_of(&picture.rgba, picture.width, picture.height).map_err(not_copied)?;
+    let kind = web_sys::BlobPropertyBag::new();
+    kind.set_type("image/png");
+    let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(png.as_slice()));
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &kind)
+        .map_err(js_failed)?;
+    let forms = js_sys::Object::new();
+    js_sys::Reflect::set(
+        &forms,
+        &"image/png".into(),
+        &js_sys::Promise::resolve(&blob),
+    )
+    .map_err(js_failed)?;
+    let item = web_sys::ClipboardItem::new_with_record_from_str_to_blob_promise(&forms)
+        .map_err(js_failed)?;
+    JsFuture::from(
+        window
+            .navigator()
+            .clipboard()
+            .write(&js_sys::Array::of1(&item)),
+    )
+    .await
+    .map_err(js_failed)?;
+    Ok(())
 }
 
 /// The files a file manager copied to the clipboard; none when it holds anything else.

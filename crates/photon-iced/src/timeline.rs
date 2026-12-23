@@ -58,6 +58,8 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::picture_menu;
+use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsArea;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
@@ -257,6 +259,8 @@ pub struct TimelineArea {
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The row whose picture has its menu open.
+    pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
     /// The folds the person opened, by the id of each one's first row.
@@ -361,6 +365,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            self.picture_menu = None;
         }
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
@@ -934,12 +939,14 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
+            picture_menu: self.picture_menu.as_ref() == Some(&message.id),
             bar: None,
             kind: RowKind::Message,
             time: None,
             sender: None,
             body: None,
             file: None,
+            copy: None,
             avatar: None,
             look,
             links: Vec::new(),
@@ -1459,6 +1466,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
+    /// The menu of the row's picture is open.
+    picture_menu: bool,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
     bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
@@ -1474,6 +1483,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// What copies that file, when it is a picture.
+    copy: Option<Message>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1679,6 +1690,8 @@ impl RowParts for RowLines<'_> {
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
+            self.copy = (!matches!(attachment, Attachment::File { .. }))
+                .then(|| picture_menu::copy(&media, name));
         }
         if let Attachment::File { caption, .. } = attachment {
             self.push(text(name.to_string()).size(12).boxed());
@@ -1723,10 +1736,15 @@ impl RowParts for RowLines<'_> {
                 .padding([4, 8])
                 .style(look::raised);
             self.push(
-                tooltip(picture, says)
-                    .position(tooltip::Position::Bottom)
-                    .gap(4)
-                    .boxed(),
+                picture_menu::under(
+                    tooltip(picture, says)
+                        .position(tooltip::Position::Bottom)
+                        .gap(4)
+                        .boxed(),
+                    self.id,
+                    (&media, name),
+                    self.picture_menu,
+                ),
             );
             return;
         }
@@ -1734,14 +1752,20 @@ impl RowParts for RowLines<'_> {
             key: Arc::clone(key),
             name: Arc::clone(name),
         });
-        self.push(
-            focusable_button(
-                column![picture, text(format!("{mark}{name}")).size(12)],
-                open,
-            )
-                .style(look::ghost)
-                .boxed(),
-        );
+        let by_key = PictureMenuMsg::OpenByKey(Arc::clone(self.id));
+        let button = focusable_button(
+            column![picture, text(format!("{mark}{name}")).size(12)],
+            open,
+        )
+        .on_menu(Message::PictureMenu(by_key))
+        .style(look::ghost)
+        .boxed();
+        self.push(picture_menu::under(
+            button,
+            self.id,
+            (&media, name),
+            self.picture_menu,
+        ));
     }
 
     fn reactions(&mut self, chips: &[ReactionChip]) {
@@ -1908,6 +1932,9 @@ impl<'a> RowLines<'a> {
             ));
         }
         if let Some((key, name)) = self.file.take() {
+            if let Some(copy) = self.copy.take() {
+                menu = menu.push(menu_line(picture_menu::COPY, copy));
+            }
             for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
                 menu = menu.push(menu_line(
                     (self.look.say)(label),
