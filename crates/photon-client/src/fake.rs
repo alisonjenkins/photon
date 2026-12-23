@@ -1948,6 +1948,7 @@ fn toggle_own_reaction(reactions: &mut Vec<Reaction>, key: &str) {
             key: key.to_owned(),
             count: 1,
             mine: true,
+            others: Vec::new(),
         });
         return;
     };

@@ -87,6 +87,16 @@ pub struct Reaction {
     pub count: u32,
     /// This account is one of them.
     pub mine: bool,
+    /// The others, in the order they reacted.
+    pub others: Vec<Reactor>,
+}
+
+/// Someone who reacted to an event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reactor {
+    pub user_id: String,
+    /// The name they set in this room, once they are known here.
+    pub display_name: Option<String>,
 }
 
 /// The message a reply answers.
@@ -731,6 +741,14 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
                     key: key.clone(),
                     count: u32::try_from(senders.len()).unwrap_or(u32::MAX),
                     mine: senders.contains_key(own_user_id),
+                    others: senders
+                        .keys()
+                        .filter(|sender| *sender != own_user_id)
+                        .map(|sender| Reactor {
+                            user_id: sender.to_string(),
+                            display_name: None,
+                        })
+                        .collect(),
                 })
                 .collect(),
         ),
