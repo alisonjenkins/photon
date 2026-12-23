@@ -518,6 +518,14 @@ impl TimelineArea {
         }
     }
 
+    /// Show the picture of `row`, or hide it, which changes what is to be fetched.
+    fn toggle_picture(&mut self, row: Arc<str>) -> TimelineRequest {
+        self.pinned = None;
+        self.menu = None;
+        self.hidden_pictures.toggle(row);
+        TimelineRequest::Pictures
+    }
+
     /// Act on a timeline message that changes only what is drawn. One for another area or the
     /// core is handed back.
     pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
@@ -583,12 +591,7 @@ impl TimelineArea {
                 self.line_above = false;
                 return self.has_line().then_some(TimelineRequest::JumpToLine);
             }
-            TimelineMsg::TogglePicture(row) => {
-                self.pinned = None;
-                self.menu = None;
-                self.hidden_pictures.toggle(row);
-                return Some(TimelineRequest::Pictures);
-            }
+            TimelineMsg::TogglePicture(row) => return Some(self.toggle_picture(row)),
             TimelineMsg::ToggleFold(first) => {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
