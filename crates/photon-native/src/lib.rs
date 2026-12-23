@@ -8,6 +8,8 @@
 
 pub mod allocator;
 #[cfg(target_os = "linux")]
+pub mod awake;
+#[cfg(target_os = "linux")]
 pub mod camera_effects;
 pub mod clipboard;
 #[cfg(target_os = "linux")]

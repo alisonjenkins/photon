@@ -14,6 +14,7 @@
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 
+mod account_notify;
 mod attachment;
 pub mod auth;
 mod call_alerts;
@@ -36,6 +37,7 @@ mod media;
 mod mention_names;
 mod join;
 mod mentions;
+mod moderation;
 mod people;
 mod permalink;
 mod pins;
@@ -58,6 +60,9 @@ mod typing;
 mod unsent;
 pub mod verification;
 
+pub use account_notify::{
+    AccountNotifyError, PushRules, account_notify, change_account_notify,
+};
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
@@ -86,6 +91,9 @@ pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
+};
+pub use moderation::{
+    MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
 };
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
@@ -120,6 +128,7 @@ pub use send_queue::SendQueueWatch;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::Reactor;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
