@@ -183,17 +183,6 @@ impl Setting for KeptCheck {
     const KEY: &'static str = "device_check";
 }
 
-/// Whether everyone in a call is brought to one loudness.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-struct KeptLoudness {
-    even: bool,
-}
-
-impl Setting for KeptLoudness {
-    const KEY: &'static str = "call_loudness";
-}
-
 /// Whether the screen is kept on through a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -217,6 +206,17 @@ fn even_loudness_row(on: bool) -> Row {
         "Turns quiet voices up and loud ones down, bit by bit. The volume you set for someone \
          counts on top of it, and shared screens are left alone.",
     )
+}
+
+/// Whether everyone in a call is brought to one loudness.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptLoudness {
+    even: bool,
+}
+
+impl Setting for KeptLoudness {
+    const KEY: &'static str = "call_loudness";
 }
 
 /// The switch for keeping the screen on.
