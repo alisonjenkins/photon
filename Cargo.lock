@@ -9644,6 +9644,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "web-sys",
+ "zbus 6.5.0",
 ]
 
 [[package]]

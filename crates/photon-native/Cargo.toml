@@ -72,7 +72,8 @@ photon-client = { path = "../photon-client" }
 libc = "0.2"
 photon-keyring = { workspace = true }
 photon-network = { workspace = true }
-# The desktop portal's file chooser for attaching a file (files.rs). async-io, not tokio: xcap
+# The desktop portal's file chooser for attaching a file (files.rs), and its zbus for keeping
+# the screen on (awake/desktop.rs). async-io, not tokio: xcap
 # turns async-io on for the same ashpd, and ashpd refuses both at once.
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
@@ -98,6 +99,9 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 # The in-memory secret store the OBS tests share (obs/mod.rs).
 photon-platform = { workspace = true, features = ["fake"] }
 tempfile = "3"
+# Plays the desktop at the other end of a socket pair (awake/desktop.rs). The same zbus as
+# ashpd's, with connections that need no bus.
+zbus = { version = "6", default-features = false, features = ["p2p"] }
 
 [lints]
 workspace = true

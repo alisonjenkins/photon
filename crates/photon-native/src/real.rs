@@ -69,6 +69,7 @@ use photon_core::device_check::CallStart;
 use photon_core::voice::VoiceControl;
 use photon_core::CallShared;
 
+use crate::awake::Awake;
 use crate::devices::{CallAudio, CallCamera, synthetic_requested};
 use crate::native_encoders::NativeCallEncoders;
 use crate::screen;
@@ -192,7 +193,9 @@ impl CallBuilder for RealCallBuilder {
             photon_media::playback_tap::set(Some(Arc::new(move |samples, rate, channels| {
                 played.played().offer(samples, rate, channels);
             })));
+            let awake = Awake::keep();
             run_call(parts, room_id, requests, status).await;
+            drop(awake);
             photon_media::playback_tap::set(None);
         })
     }
