@@ -16,7 +16,7 @@ use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
-use photon_api::{Observable, RoomId, UserId};
+use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
@@ -35,6 +35,7 @@ use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
+use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
 use crate::sounds::call_change;
 use crate::voice::VoiceControl;
@@ -361,6 +362,7 @@ impl CallShared {
         if let Some(page) = &self.page {
             page.call(&vm);
         }
+        self.events.set_call(own_call(&vm));
         self.vm.publish(vm);
         drop(obs);
         drop(publishing);
@@ -593,6 +595,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         own_camera: own_camera_of(&detail.tiles),
+        volumes: volumes_of(&detail.remote),
     }
 }
 
@@ -616,6 +619,18 @@ fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
         .collect()
 }
 
+/// Who plays at less or more than full volume. A GUI's volumes stop at full.
+fn volumes_of(remote: &RemoteMedia) -> Arc<[(UserId, Volume)]> {
+    remote
+        .volumes
+        .iter()
+        .map(|(user, percent)| {
+            let percent = u8::try_from(*percent).unwrap_or(Volume::MAX);
+            (UserId::new(user.as_str()), Volume::new(percent))
+        })
+        .collect()
+}
+
 /// The devices the controls found and the ones in use.
 fn devices_of(controls: &ControlsStatus) -> DevicesVm {
     let listed = |devices: &[MediaDevice]| -> Arc<[CallDevice]> {
@@ -635,6 +650,20 @@ fn devices_of(controls: &ControlsStatus) -> DevicesVm {
         // Chosen for the whole app, not by the call's controls; the service adds them.
         speakers: Arc::default(),
         speaker: None,
+    }
+}
+
+/// What this device does in the call `vm` shows.
+const fn own_call(vm: &CallVm) -> OwnCall {
+    // Not a full match on the status: only the front ends must answer for each one.
+    let joined = matches!(
+        vm.status,
+        CallStatus::Connected | CallStatus::Reconnecting { .. }
+    );
+    match (joined, vm.local_share.is_some()) {
+        (true, true) => OwnCall::Sharing,
+        (true, false) => OwnCall::Joined,
+        (false, _) => OwnCall::None,
     }
 }
 

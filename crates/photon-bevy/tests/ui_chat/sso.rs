@@ -673,7 +673,8 @@ pub fn the_picker_searches_every_emoji_and_enter_reacts_with_the_highlighted_one
         [Reaction {
             key: "🚀".to_owned(),
             count: 1,
-            mine: true
+            mine: true,
+            others: Vec::new(),
         }]
     );
 }

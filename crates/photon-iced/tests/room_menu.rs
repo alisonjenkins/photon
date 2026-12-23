@@ -1,0 +1,179 @@
+//! The menu of a room in the list, in the iced window (parity row R5), over the real core and
+//! its in-memory back-end.
+#![allow(clippy::panic, clippy::expect_used)]
+
+mod support;
+
+use iced::Event;
+use iced::mouse;
+use iced_test::simulator;
+use photon_api::RoomId;
+use photon_client::fake::FakeClient;
+use photon_client::fake::Operation;
+use photon_core::FakeCore;
+use photon_iced::cards::CardsMsg;
+use photon_iced::room_menu;
+use photon_iced::room_menu::RoomMenuMsg;
+use photon_iced::shell::Message;
+use photon_iced::shell::Shell;
+use support::keyboard::Key;
+use support::keyboard::Keyboard;
+use support::{click, client, room, send, shell, shows};
+
+const GENERAL: &str = "!general:example.org";
+const GAMES: &str = "!games:example.org";
+
+fn listed() -> (Shell<FakeCore>, FakeClient) {
+    let client = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room(GAMES, "Games"), Vec::new());
+    let server = client.clone();
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    (shell, server)
+}
+
+/// Press the right mouse button on the row `label`.
+fn right_click(shell: &mut Shell<FakeCore>, label: &str) {
+    let messages: Vec<Message> = {
+        let mut ui = simulator(shell.view());
+        let at = ui
+            .find(label)
+            .unwrap_or_else(|error| panic!("no row {label:?}: {error:?}"))
+            .bounds()
+            .center();
+        ui.point_at(at);
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right));
+        let _ = ui.simulate([press]);
+        ui.into_messages().collect()
+    };
+    assert!(
+        !messages.is_empty(),
+        "a right click on {label:?} did nothing"
+    );
+    for message in messages {
+        send(shell, message);
+    }
+}
+
+fn order(shell: &mut Shell<FakeCore>) -> Vec<String> {
+    let rows = shell.gui().room_list_area().rows();
+    rows.iter().map(|row| row.name.to_string()).collect()
+}
+
+#[test]
+fn a_right_click_opens_the_menu_and_a_favourite_moves_to_the_top() {
+    let (mut shell, _) = listed();
+    assert_eq!(order(&mut shell), ["General", "Games"]);
+    right_click(&mut shell, "Games");
+    for line in [
+        room_menu::MARK_UNREAD,
+        room_menu::FAVOURITE,
+        room_menu::LOW_PRIORITY,
+        room_menu::MUTE,
+        room_menu::LEAVE,
+    ] {
+        assert!(shows(&shell, line), "the menu lacks {line:?}");
+    }
+    click(&mut shell, room_menu::FAVOURITE);
+    assert!(!shows(&shell, room_menu::FAVOURITE), "the menu stayed open");
+    assert_eq!(order(&mut shell), ["Games", "General"]);
+
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::NOT_FAVOURITE));
+    click(&mut shell, room_menu::LOW_PRIORITY);
+    assert_eq!(order(&mut shell), ["General", "Games"]);
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::FAVOURITE));
+    click(&mut shell, room_menu::NOT_LOW_PRIORITY);
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::LOW_PRIORITY));
+}
+
+#[test]
+fn a_room_marked_unread_offers_to_be_marked_read() {
+    let (mut shell, server) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::MARK_UNREAD);
+    right_click(&mut shell, "Games");
+    assert!(!shows(&shell, room_menu::MARK_UNREAD));
+    click(&mut shell, room_menu::MARK_READ);
+    assert_eq!(server.receipts_sent(GAMES), 1);
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::MARK_UNREAD));
+}
+
+#[test]
+fn a_muted_room_offers_to_be_unmuted() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::MUTE);
+    assert!(!shows(&shell, room_menu::MUTE), "the menu stayed open");
+
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::UNMUTE);
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::MUTE));
+}
+
+#[test]
+fn leave_opens_its_card_and_closes_the_menu() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::LEAVE);
+    assert!(shows(&shell, "Leave Games?"));
+    assert!(!shows(&shell, room_menu::FAVOURITE), "the menu stayed open");
+}
+
+#[test]
+fn a_refused_mark_says_so_on_the_menu() {
+    let (mut shell, server) = listed();
+    server.fail_next(Operation::TagRoom, "down");
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::FAVOURITE);
+    assert!(shows(
+        &shell,
+        "Moving the room in the list failed. The log has details."
+    ));
+}
+
+#[test]
+fn escape_and_a_click_elsewhere_close_the_menu() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
+    assert!(!shows(&shell, room_menu::FAVOURITE), "Escape left it open");
+
+    right_click(&mut shell, "Games");
+    let messages: Vec<Message> = {
+        let mut ui = simulator(shell.view());
+        // The list builds its rows, and with them the menu, once it is looked at.
+        assert!(ui.find(room_menu::FAVOURITE).is_ok(), "the menu is closed");
+        ui.point_at(iced::Point::new(700.0, 20.0));
+        let _ = ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect()
+    };
+    assert!(messages.contains(&Message::RoomMenu(RoomMenuMsg::Close)));
+}
+
+#[test]
+fn the_menu_key_opens_the_menu_of_the_row_with_the_focus() {
+    let (mut shell, _) = listed();
+    let mut keys = Keyboard::new();
+    let row: &'static str = Box::leak(room_menu::row_id(&RoomId::new(GAMES)).into_boxed_str());
+    for key in [Key::Menu, Key::ShiftF10] {
+        keys.focus(shell.view(), row);
+        let pressed = keys.press(shell.view(), key);
+        let open = Message::RoomMenu(RoomMenuMsg::OpenByKey(RoomId::new(GAMES)));
+        assert_eq!(pressed, vec![open.clone()], "{key:?}");
+        send(&mut shell, open);
+        keys.focus(shell.view(), room_menu::FIRST_LINE);
+        assert_eq!(
+            keys.press(shell.view(), Key::Enter),
+            vec![Message::RoomMenu(RoomMenuMsg::MarkUnread)],
+            "the menu's first line did not take the focus"
+        );
+        send(&mut shell, Message::RoomMenu(RoomMenuMsg::Close));
+    }
+}

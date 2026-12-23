@@ -76,9 +76,11 @@ use crate::events::Inbox;
 use crate::explore::ExploreMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
+use crate::forward::ForwardMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::leave::LeaveMsg;
+use crate::moderation::ModerationMsg;
 use crate::look;
 use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
@@ -89,8 +91,10 @@ use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
 use crate::send_files::SendFilesMsg;
+use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::share_zoom::ZoomMsg;
@@ -110,6 +114,7 @@ use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
+mod account_notify;
 mod attach;
 mod camera_effects;
 mod device_check;
@@ -117,6 +122,7 @@ mod diagnostics;
 mod emoji_picker;
 mod emoji_suggestions;
 mod explore;
+mod forward;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
@@ -125,6 +131,7 @@ mod jump;
 mod leave;
 mod links;
 mod members;
+mod moderation;
 mod people;
 mod pictures;
 mod pop_out;
@@ -133,8 +140,10 @@ mod receipts;
 mod refresh;
 mod ringing;
 mod room_info;
+mod room_menu;
 mod search;
 mod send_files;
+mod sessions;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -217,6 +226,8 @@ pub enum Message {
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// Something about sending a message on to other rooms.
+    Forward(ForwardMsg),
     /// F11 in a window: its screen goes full screen, or leaves it.
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
@@ -237,6 +248,8 @@ pub enum Message {
     MembersRead,
     /// Something on the @mention picker.
     Mention(MentionMsg),
+    /// Something about the open card's person's place in the room.
+    Moderation(ModerationMsg),
     /// Open the open room's member list.
     OpenMembers,
     /// Open a person's profile card: their name was clicked.
@@ -265,6 +278,8 @@ pub enum Message {
     RoomInfo(RoomInfoMsg),
     /// The room list stream opened, or could not.
     RoomListStarted(Result<(), RoomsFailure>),
+    /// Something on the menu of a room in the list.
+    RoomMenu(RoomMenuMsg),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Write the diagnostics file now.
@@ -273,6 +288,8 @@ pub enum Message {
     Search(SearchMsg),
     /// Something about files to send.
     SendFiles(SendFilesMsg),
+    /// Something on the list of the account's sessions.
+    Sessions(SessionsMsg),
     /// Pick one's own presence from one's own card.
     SetPresence(PresenceChoice),
     /// Something on the settings screen.
@@ -423,6 +440,8 @@ pub struct Shell<C> {
     receipt_due: Option<Millis>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
+    /// The message of a clicked notice, to go to once its room is open.
+    going_to: Option<(RoomId, EventId)>,
     /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
     desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -550,6 +569,7 @@ impl<C: PhotonCore> Shell<C> {
             focused: true,
             receipt_due: None,
             alerts: Alerts::default(),
+            going_to: None,
             desktop_idle: None,
             notice: None,
             file_notice: None,
@@ -643,6 +663,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Files(message) => self.files(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
+            Message::Forward(message) => self.forward(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
             Message::Input(id, at) => self.input(id, at),
@@ -653,6 +674,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
+            Message::Moderation(message) => self.moderate(message),
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
@@ -667,10 +689,12 @@ impl<C: PhotonCore> Shell<C> {
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
+            Message::RoomMenu(message) => self.room_menu(message),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
             Message::SendFiles(message) => self.send_files(message),
+            Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
@@ -776,7 +800,10 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.drain();
         self.refresh();
-        self.load_pictures()
+        let going = result
+            .as_ref()
+            .map_or_else(|_| Task::none(), |room| self.go_on(room));
+        Task::batch([self.load_pictures(), going])
     }
 
     /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
@@ -821,15 +848,21 @@ impl<C: PhotonCore> Shell<C> {
             message,
             EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
         );
+        let closes = message == EncryptionMsg::Toggle && self.gui.encryption_area().is_open();
         let request = self.gui.encryption_area().update(message);
         if ended {
             self.drain();
             self.refresh();
         }
-        self.encryption_call(request)
+        let reread = if closes {
+            self.reread_sessions()
+        } else {
+            Task::none()
+        };
+        Task::batch([self.encryption_call(request), reread])
     }
 
-    /// The core published something: copy it in, open the rooms of clicked notices, and act
+    /// The core published something: copy it in, go to the messages of clicked notices, and act
     /// on the core's events.
     fn core_changed(&mut self) -> Task<Message> {
         // Everything published before this point is copied below; a later change must wake
@@ -847,9 +880,10 @@ impl<C: PhotonCore> Shell<C> {
             .alerts
             .take_clicked()
             .into_iter()
-            .map(|room| self.open_room(room))
+            .map(|clicked| self.open_notified(&clicked))
             .collect();
         tasks.push(ringing);
+        tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
@@ -1077,6 +1111,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
                 }
+                Event::Open(Surface::Sessions) => {
+                    tracing::info!("opening the list of sessions");
+                    tasks.push(self.sessions(SessionsMsg::Open));
+                }
                 Event::Open(Surface::SignOut) => {
                     tracing::info!("opening the sign-out card");
                     self.core.ask_sign_out();
@@ -1112,6 +1150,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.forward.is_open() {
+            return self.forward(ForwardMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.explore.is_open() {
@@ -1121,15 +1161,21 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() {
-            let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+            return self.encryption(EncryptionMsg::Toggle);
+        } else if self.gui.sessions.is_open() {
+            return self.dismiss_sessions();
         } else if self.gui.profile_area().is_editing() {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
+        } else if self.gui.profile_area().moderation.is_asking() {
+            return self.moderate(ModerationMsg::Drop);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
             self.gui.emoji.close();
+        } else if self.gui.room_list.menu().is_some() {
+            return self.dismiss_room_menu();
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
@@ -1588,6 +1634,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();
         };
+        self.going_to = None;
         // The card a public room was picked from is done.
         self.core.close_explore();
         // An invite answer's failure belongs to the invite it was about.
@@ -1605,6 +1652,7 @@ impl<C: PhotonCore> Shell<C> {
     fn profile_changed(&mut self, close: bool) -> Task<Message> {
         if close {
             self.core.close_profile();
+            self.core.close_moderation();
         }
         self.refresh();
         Task::none()
@@ -1645,12 +1693,14 @@ impl<C: PhotonCore> Shell<C> {
         };
         let room = self.core.timeline().snapshot().room.clone();
         tracing::info!(%user, "opening profile card");
-        let fetch = self.core.open_profile(session, user, room);
+        let fetch = self.core.open_profile(session, user.clone(), room.clone());
+        self.core.close_moderation();
+        let place = room.map_or_else(Task::none, |room| self.open_moderation(room, user));
         self.refresh();
         let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         });
-        Task::batch([fetch, self.presence_refresh()])
+        Task::batch([fetch, place, self.presence_refresh()])
     }
 
     /// Fetch the open card's presence again after a while, so it stays fresh while the card
@@ -1791,6 +1841,12 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(self.core.sign_in_sso(session, request), |result| {
             Message::SignInFinished(Handoff::new(result))
         })
+    }
+
+    /// How large everything is drawn, on top of the display's own scale.
+    #[must_use]
+    pub fn scale_factor(&self) -> f32 {
+        self.core.appearance().snapshot().scale()
     }
 
     #[must_use]

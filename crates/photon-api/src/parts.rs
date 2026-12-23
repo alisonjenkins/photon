@@ -13,8 +13,9 @@ use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
+use crate::room_menu::RoomTag;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
-use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
+use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
 #[derive(Debug, Clone, Copy)]
@@ -25,6 +26,8 @@ pub struct RowActions<'a> {
     pub edit: Option<&'a CanEdit>,
     /// Present when the message can be deleted.
     pub redact: Option<&'a CanRedact>,
+    /// What else can be done to it.
+    pub acts: MessageActs,
 }
 
 /// Every piece of a [`TimelineRow`]. No method has a default: a GUI draws each or says why not.
@@ -86,6 +89,7 @@ impl TimelineRow {
             edited,
             edit,
             redact,
+            acts,
             attachment,
             kind,
             mentions_me,
@@ -131,6 +135,7 @@ impl TimelineRow {
             event_id: event_id.as_ref(),
             edit: edit.as_ref(),
             redact: redact.as_ref(),
+            acts: *acts,
         });
     }
 }
@@ -149,6 +154,8 @@ pub trait RoomRowParts {
     fn call(&mut self, people: &[CallPerson]);
     /// A call rang here and was not taken. Not called when none was missed.
     fn missed_call(&mut self);
+    /// The room is a favourite or low priority. Not called when it is neither.
+    fn tag(&mut self, tag: RoomTag);
     /// What the user may do to the room.
     fn capabilities(&mut self, moderate: Option<&CanModerate>, edit_room: Option<&CanEditRoom>);
 }
@@ -164,6 +171,7 @@ impl RoomRow {
             kind,
             unread,
             mentions,
+            tag,
             avatar,
             call,
             missed_call,
@@ -184,6 +192,9 @@ impl RoomRow {
         }
         if *missed_call {
             parts.missed_call();
+        }
+        if *tag != RoomTag::None {
+            parts.tag(*tag);
         }
         parts.capabilities(moderate.as_ref(), edit_room.as_ref());
     }
@@ -345,10 +356,11 @@ mod tests {
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
-                "actions event={} edit={} redact={}",
+                "actions event={} edit={} redact={} forward={}",
                 actions.event_id.is_some(),
                 actions.edit.is_some(),
-                actions.redact.is_some()
+                actions.redact.is_some(),
+                actions.acts.forward
             ));
         }
     }
@@ -371,6 +383,7 @@ mod tests {
             edited: false,
             edit: None,
             redact: None,
+            acts: MessageActs::default(),
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
@@ -395,7 +408,7 @@ mod tests {
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
                 "body hello [] <> false",
-                "actions event=false edit=false redact=false",
+                "actions event=false edit=false redact=false forward=false",
             ]
         );
     }
@@ -417,10 +430,12 @@ mod tests {
                 key: Arc::from("+"),
                 label: Arc::from("plus 1"),
                 mine: true,
+                who: Arc::from("You reacted with +"),
             }]),
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
+            acts: MessageActs { forward: true },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
                 caption: None,
@@ -456,7 +471,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending",
                 "edited",
-                "actions event=true edit=true redact=true",
+                "actions event=true edit=true redact=true forward=true",
             ]
         );
     }
@@ -484,6 +499,9 @@ mod tests {
         }
         fn missed_call(&mut self) {
             self.0.push("missed_call".to_owned());
+        }
+        fn tag(&mut self, tag: RoomTag) {
+            self.0.push(format!("tag {tag:?}"));
         }
         fn capabilities(
             &mut self,
@@ -529,6 +547,7 @@ mod tests {
                 avatar: None,
             }]),
             missed_call: true,
+            tag: RoomTag::Favourite,
             moderate: Some(CanModerate::granted()),
             edit_room: Some(CanEditRoom::granted()),
             ..RoomRow::new(RoomId::new("!a:example.org"), "General")
@@ -542,6 +561,7 @@ mod tests {
                 "unread Count(3) 1",
                 "call 1",
                 "missed_call",
+                "tag Favourite",
                 "capabilities moderate=true edit_room=true",
             ]
         );

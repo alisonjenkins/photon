@@ -1,4 +1,5 @@
-//! The notifications page: whether new messages show desktop notifications.
+//! The notifications page: whether new messages show desktop notifications, and when they
+//! are held back.
 
 use photon_api::settings::{Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
@@ -12,17 +13,64 @@ pub const PAGE: PageInfo = PageInfo {
     order: 40,
 };
 
+const SILENCE: &str = "silence";
+
+/// When pop-ups are held back by a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Silence {
+    Never,
+    /// While this device shares its screen, where everyone watching would read them.
+    #[default]
+    Sharing,
+    /// All through a call.
+    Calls,
+}
+
+impl Silence {
+    const ALL: [(Self, &str); 3] = [
+        (Self::Never, "Never"),
+        (Self::Sharing, "While sharing my screen"),
+        (Self::Calls, "In any call"),
+    ];
+
+    /// Whether a pop-up is held back while the call stands as `call` says.
+    #[must_use]
+    pub const fn holds(self, call: OwnCall) -> bool {
+        match self {
+            Self::Never => false,
+            Self::Sharing => matches!(call, OwnCall::Sharing),
+            Self::Calls => matches!(call, OwnCall::Sharing | OwnCall::Joined),
+        }
+    }
+}
+
+/// What this device does in a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OwnCall {
+    #[default]
+    None,
+    Joined,
+    /// In a call, and sending a screen or window to it.
+    Sharing,
+}
+
 /// What the notifications page keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotificationPrefs {
     /// Show a desktop notification for new messages in rooms the user is not reading.
     pub desktop: bool,
+    /// When a call holds them back.
+    pub silence: Silence,
 }
 
 impl Default for NotificationPrefs {
     fn default() -> Self {
-        Self { desktop: true }
+        Self {
+            desktop: true,
+            silence: Silence::default(),
+        }
     }
 }
 
@@ -40,6 +88,11 @@ impl SettingsPage for NotificationPrefs {
     fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
         match (row, edit) {
             ("desktop", Edit::Toggle(on)) => Applied::of(&mut self.desktop, *on),
+            (SILENCE, Edit::Choose(index)) => Silence::ALL
+                .get(*index)
+                .map_or(Applied::NotMine, |(silence, _)| {
+                    Applied::of(&mut self.silence, *silence)
+                }),
             _ => Applied::NotMine,
         }
     }
@@ -53,6 +106,16 @@ pub fn rows(prefs: NotificationPrefs) -> Vec<Row> {
             "New messages, mentions and invites in rooms you are not reading. Your homeserver's \
              push rules decide which messages count.",
         ),
+        Row::choice(
+            SILENCE,
+            "Hold notifications back",
+            Silence::ALL.map(|(_, label)| label),
+            Silence::ALL
+                .iter()
+                .position(|(silence, _)| *silence == prefs.silence)
+                .unwrap_or_default(),
+        )
+        .hint("They still count as unread in the room list. Sounds follow their own settings."),
     ]
 }
 
@@ -65,8 +128,11 @@ mod tests {
     fn a_file_in_the_current_format_reads_unchanged() {
         let on = parse::<NotificationPrefs>(b"{\n  \"desktop\": true\n}");
         let off = parse::<NotificationPrefs>(b"{\n  \"desktop\": false\n}");
-        assert_eq!(on.ok(), Some(NotificationPrefs { desktop: true }));
-        assert_eq!(off.ok(), Some(NotificationPrefs { desktop: false }));
+        assert_eq!(on.ok(), Some(NotificationPrefs::default()));
+        assert_eq!(off.ok(), Some(NotificationPrefs {
+                desktop: false,
+                ..NotificationPrefs::default()
+            }));
         assert_eq!(
             parse::<NotificationPrefs>(b"{}").ok(),
             Some(NotificationPrefs::default())
@@ -76,6 +142,26 @@ mod tests {
     #[test]
     fn the_key_names_the_same_file_as_before() {
         assert_eq!(NotificationPrefs::KEY, "notifications");
+    }
+
+    #[test]
+    fn each_choice_holds_back_what_it_says() {
+        let held = |silence: Silence| {
+            [OwnCall::None, OwnCall::Joined, OwnCall::Sharing].map(|call| silence.holds(call))
+        };
+        assert_eq!(held(Silence::Never), [false, false, false]);
+        assert_eq!(held(Silence::Sharing), [false, false, true]);
+        assert_eq!(held(Silence::Calls), [false, true, true]);
+    }
+
+    #[test]
+    fn only_a_silence_offered_is_taken() {
+        let mut prefs = NotificationPrefs::default();
+        assert_eq!(prefs.apply(SILENCE, &Edit::Choose(1)), Applied::Unchanged);
+        assert_eq!(prefs.apply(SILENCE, &Edit::Choose(2)), Applied::Changed);
+        assert_eq!(prefs.silence, Silence::Calls);
+        assert_eq!(prefs.apply(SILENCE, &Edit::Choose(3)), Applied::NotMine);
+        assert!(prefs.desktop);
     }
 
     #[test]

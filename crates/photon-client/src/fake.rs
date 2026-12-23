@@ -16,15 +16,18 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod devices;
+pub use devices::SignOutBy;
 mod search;
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
-    FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
-    OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
+    Membership, Moderation, NewRoom, OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
-    SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
+    SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
 };
 
@@ -58,6 +61,7 @@ pub enum Operation {
     SendFile,
     RetrySend,
     DeleteUnsent,
+    Forward,
     React,
     Edit,
     Redact,
@@ -81,8 +85,15 @@ pub enum Operation {
     Members,
     RoomDetails,
     EditRoom,
+    AccountDevices,
+    RenameDevice,
+    SignOutDevice,
     SetRoomNotify,
+    ChangeAccountNotify,
     InviteUser,
+    MemberPowers,
+    Banned,
+    Moderate,
     Profile,
     MutualRooms,
     SaveProfile,
@@ -90,6 +101,8 @@ pub enum Operation {
     Presence,
     RoomName,
     LeaveRoom,
+    TagRoom,
+    MarkUnread,
     FindPeople,
     EventContext,
     PaginateForward,
@@ -193,14 +206,23 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// Who is banned from each room, by room id.
+    banned: HashMap<String, Vec<RoomMember>>,
+    /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
+    moderated: Vec<(String, String, Moderation)>,
     /// Who was invited, as (room id, user id), oldest first.
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// The account's sessions.
+    devices: Vec<crate::AccountDevice>,
+    /// How the homeserver has sessions signed out.
+    device_sign_out: devices::SignOutBy,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
+    account_notify: AccountNotify,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
     /// Each space's rooms, by the space's id.
@@ -209,6 +231,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// The newest message each room notified about, and its newest mention, by whether it is one.
+    notified: HashMap<(String, bool), String>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -298,16 +322,26 @@ impl FakeClient {
                 typing_sent: HashMap::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                banned: HashMap::new(),
+                moderated: Vec::new(),
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 topics: HashMap::new(),
                 room_notify: HashMap::new(),
+                account_notify: AccountNotify {
+                    direct: Some(NotifyMode::All),
+                    groups: Some(NotifyMode::All),
+                    keywords: Vec::new(),
+                },
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
+                devices: Vec::new(),
+                device_sign_out: devices::SignOutBy::default(),
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),
@@ -395,6 +429,22 @@ impl FakeClient {
     pub fn with_room_elsewhere(self, address: &str, room: FoundRoom) -> Self {
         self.state().elsewhere.insert(address.to_owned(), room);
         self
+    }
+
+    /// Make `event_id` the newest message `room_id` notified about, or its newest mention.
+    pub fn set_notified(&self, room_id: &str, mention: bool, event_id: &str) {
+        self.state()
+            .notified
+            .insert((room_id.to_owned(), mention), event_id.to_owned());
+    }
+
+    /// The message put there with [`Self::set_notified`].
+    #[must_use]
+    pub fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.state()
+            .notified
+            .get(&(room_id.to_owned(), mention))
+            .cloned()
     }
 
     /// Set `room_id`'s topic, as someone in the room would.
@@ -713,6 +763,25 @@ impl FakeClient {
         Ok(())
     }
 
+    /// The account's notification rules on the server.
+    #[must_use]
+    pub fn account_notify(&self) -> AccountNotify {
+        self.state().account_notify.clone()
+    }
+
+    /// Make `change` to the account's notification rules.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::ChangeAccountNotify`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn change_account_notify(&self, change: NotifyChange) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChangeAccountNotify)?;
+        Self::signed_in(&state, Operation::ChangeAccountNotify)?;
+        state.account_notify.apply(&change);
+        Ok(())
+    }
+
     /// Take the power to invite people to `room_id` from the account.
     #[must_use]
     pub fn without_inviting(self, room_id: &str) -> Self {
@@ -745,6 +814,125 @@ impl FakeClient {
         }
         state.invited.push(invite);
         Ok(Invited::Sent)
+    }
+
+    /// Ban these people from `room_id`.
+    #[must_use]
+    pub fn with_banned(self, room_id: &str, banned: Vec<RoomMember>) -> Self {
+        self.state().banned.insert(room_id.to_owned(), banned);
+        self
+    }
+
+    /// What was done with [`Self::moderate`], as (room id, user id, what), oldest first.
+    #[must_use]
+    pub fn moderated(&self) -> Vec<(String, String, Moderation)> {
+        self.state().moderated.clone()
+    }
+
+    /// `user_id`'s place in `room_id`: their level is the one [`Self::with_members`] gave them,
+    /// and a room takes level 50 to remove or ban and 100 to change a level, as rooms start out.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn member_powers(
+        &self,
+        room_id: &str,
+        user_id: &str,
+    ) -> Result<MemberPowers, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::MemberPowers)?;
+        let own = Self::signed_in(&state, Operation::MemberPowers)?
+            .user_id
+            .clone();
+        if !state.timelines.contains_key(room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        let find = |people: &HashMap<String, Vec<RoomMember>>, user: &str| {
+            let people = people.get(room_id)?;
+            let found = people.iter().find(|member| member.user_id == user)?;
+            Some(found.power_level)
+        };
+        let joined = find(&state.members, user_id);
+        let banned = find(&state.banned, user_id);
+        let invited = state
+            .invited
+            .iter()
+            .any(|(room, user)| room == room_id && user == user_id);
+        let own_level = find(&state.members, &own).unwrap_or(0);
+        let level = joined.or(banned).unwrap_or(0);
+        let moderates = own_level >= 50 && level < own_level;
+        Ok(MemberPowers {
+            standing: if joined.is_some() {
+                Standing::Joined
+            } else if banned.is_some() {
+                Standing::Banned
+            } else if invited {
+                Standing::Invited
+            } else {
+                Standing::Away
+            },
+            level,
+            own_level,
+            default_level: 0,
+            may_remove: moderates,
+            may_ban: moderates,
+            may_unban: moderates,
+            may_change_level: own_level >= 100 && (level < own_level || own == user_id),
+        })
+    }
+
+    /// The people banned from `room_id`.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::Banned`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn banned(&self, room_id: &str) -> Result<Vec<RoomMember>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Banned)?;
+        Self::signed_in(&state, Operation::Banned)?;
+        Ok(state.banned.get(room_id).cloned().unwrap_or_default())
+    }
+
+    /// Do `moderation` to `user_id` in `room_id`. Someone who is not a member of it is left as
+    /// they are.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::Moderate`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn moderate(
+        &self,
+        room_id: &str,
+        user_id: &str,
+        moderation: Moderation,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Moderate)?;
+        Self::signed_in(&state, Operation::Moderate)?;
+        state
+            .moderated
+            .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
+        let State {
+            members, banned, ..
+        } = &mut *state;
+        let members = members.entry(room_id.to_owned()).or_default();
+        let banned = banned.entry(room_id.to_owned()).or_default();
+        let at = members.iter().position(|member| member.user_id == user_id);
+        match moderation {
+            Moderation::Remove { .. } => {
+                at.map(|at| members.remove(at));
+            }
+            Moderation::Ban { .. } => banned.extend(at.map(|at| members.remove(at))),
+            Moderation::Unban => banned.retain(|member| member.user_id != user_id),
+            Moderation::SetLevel(level) => {
+                if let Some(member) = at.and_then(|at| members.get_mut(at)) {
+                    member.power_level = level;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Make `edit` to `room_id`. A picture gets a made-up address.
@@ -1125,8 +1313,48 @@ impl FakeClient {
                 room_id: room_id.to_owned(),
             })?;
         room.unread = UnreadCounts::default();
+        room.marks.unread = false;
         let sent = state.receipts.entry(room_id.to_owned()).or_default();
         *sent = sent.saturating_add(1);
+        Ok(())
+    }
+
+    /// Mark `room_id` unread, whatever has been read in it.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mark_unread(&self, room_id: &str) -> Result<(), FakeError> {
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)
+    }
+
+    /// Give `room_id` the tag `tag`, in place of the one it has.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_room_tag(&self, room_id: &str, tag: crate::RoomTag) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.tag = tag)
+    }
+
+    fn mark(
+        &self,
+        operation: Operation,
+        room_id: &str,
+        change: impl FnOnce(&mut crate::RoomMarks),
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, operation)?;
+        Self::signed_in(&state, operation)?;
+        let room = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.room_id == room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        change(&mut room.marks);
+        drop(state);
         Ok(())
     }
 
@@ -1238,6 +1466,32 @@ impl FakeClient {
                 event.send_state = Some(SendState::Sent);
             }
         })
+    }
+
+    /// Send the message `event_id` of `room_id` on to the room `to`, as this account's own.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added;
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such message.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn forward(&self, room_id: &str, event_id: &str, to: &str) -> Result<(), FakeError> {
+        let content = self
+            .state()
+            .timelines
+            .get(room_id)
+            .into_iter()
+            .flatten()
+            .find_map(|item| match &item.body {
+                ItemBody::Event(event) if remote_id(event) == Some(event_id) => {
+                    Some(event.content.clone())
+                }
+                _ => None,
+            })
+            .ok_or_else(|| FakeError::UnknownEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            })?;
+        self.append_own(to, Operation::Forward, content, None, None)
     }
 
     /// Drop the unsent message queued as `transaction_id`.
@@ -1454,6 +1708,7 @@ impl FakeClient {
         let name = room.name.trim();
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             display_name: if name.is_empty() {
@@ -1560,6 +1815,7 @@ impl FakeClient {
         found.joined = true;
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             room_id: found.room_id.clone(),
@@ -1646,6 +1902,7 @@ impl FakeClient {
         let room_id = format!("!dm-{}:fake.invalid", state.next_local);
         state.rooms.push(RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             room_id: room_id.clone(),
@@ -1985,6 +2242,7 @@ fn toggle_own_reaction(reactions: &mut Vec<Reaction>, key: &str) {
             key: key.to_owned(),
             count: 1,
             mine: true,
+            others: Vec::new(),
         });
         return;
     };

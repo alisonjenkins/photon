@@ -95,6 +95,10 @@ pub struct Ask {
     pub skip: usize,
 }
 
+/// The text that asks for the user's mentions. The space ends the filter, so that a word can be
+/// typed after it.
+const MENTIONS_ME: &str = "mentions:me ";
+
 /// The open search.
 #[derive(Debug)]
 pub struct SearchShared {
@@ -223,6 +227,18 @@ impl SearchShared {
         vm.scope = scope;
         let generation = begin(&mut state);
         self.publish(state);
+        Some(generation)
+    }
+
+    /// Search every room for messages that mention the user, whatever was searched for before.
+    /// Returns the generation to search for, or `None` when the search is closed.
+    pub fn mentions(&self, rooms: &[RoomRow]) -> Option<u64> {
+        let mut state = self.state();
+        let vm = state.open.as_mut()?;
+        vm.text = Arc::from(MENTIONS_ME);
+        vm.scope = SearchScope::Everywhere;
+        let generation = begin(&mut state);
+        self.offer(state, rooms);
         Some(generation)
     }
 

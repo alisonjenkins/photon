@@ -4,6 +4,7 @@
 //! working on different features stay out of each other's way. A new trait gets a new file,
 //! listed below in alphabetical order.
 
+mod account_notify;
 mod calls;
 mod camera_effects;
 mod device_check;
@@ -13,19 +14,23 @@ mod emoji;
 mod events;
 mod explore;
 mod invite;
+mod forward;
 mod join;
 mod jump;
 mod keymap;
 mod leave;
 mod links;
 mod members;
+mod moderation;
 mod people;
 mod profiles;
 mod ringing;
 mod room_info;
+mod room_menu;
 mod room_notify;
 mod search;
 mod session;
+mod sessions;
 mod settings;
 mod share;
 mod sounds;

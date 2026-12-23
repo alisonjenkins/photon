@@ -5,11 +5,17 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
+use photon_client::MemberPowers;
+use photon_client::Moderation;
+use photon_client::ModerationError;
+use photon_client::RoomMember;
 use photon_client::RoomPage;
 use photon_client::SpaceRoomsError;
+use photon_client::banned_members;
 use photon_client::join_room;
 use photon_client::look_up_room;
 use photon_client::EditRoomError;
@@ -18,10 +24,15 @@ use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
+use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
+use photon_client::member_powers;
+use photon_client::moderate;
 use photon_client::room_details;
+use photon_client::account_notify;
+use photon_client::change_account_notify;
 use photon_client::set_room_notify;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
@@ -50,6 +61,14 @@ impl RoomsPort for RealPort {
             }
             Ok(())
         })
+    }
+
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.inner
+            .live()
+            .as_ref()?
+            .notified
+            .message(room_id, mention)
     }
 
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
@@ -233,6 +252,48 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            member_powers(&signed_in, &room_id, &user_id)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading what you may do here", room_id))
+        })
+    }
+
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            banned_members(&signed_in, &room_id)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading who is banned", room_id))
+        })
+    }
+
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            moderate(&signed_in, &room_id, &user_id, moderation)
+                .await
+                .map_err(|error| moderation_error(&error, "Changing their place in the room", room_id))
+        })
+    }
+
     fn set_room_notify(
         &self,
         room_id: String,
@@ -251,6 +312,33 @@ impl RoomsPort for RealPort {
                         operation: "Changing the room's notifications",
                         source: cause(&error),
                     },
+                })
+        })
+    }
+
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            Ok(account_notify(&signed_in, known).await)
+        })
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            change_account_notify(&signed_in, change)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing the account's notifications",
+                    source: cause(&error),
                 })
         })
     }
@@ -466,6 +554,36 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_room_read(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_mark("Marking the room read", error))
+        })
+    }
+
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_room_unread(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_mark("Marking the room unread", error))
+        })
+    }
+
+    fn set_room_tag(&self, room_id: String, tag: photon_client::RoomTag) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_room_tag(&signed_in, &room_id, tag)
+                .await
+                .map_err(|error| map_mark("Moving the room in the list", error))
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -490,6 +608,32 @@ fn map_join(operation: &'static str, address: String, error: &JoinError) -> Clie
         JoinError::Request(_) => ClientPortError::Failed {
             operation,
             source: cause(error),
+        },
+    }
+}
+
+fn moderation_error(
+    error: &ModerationError,
+    operation: &'static str,
+    room_id: String,
+) -> ClientPortError {
+    match error {
+        ModerationError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+        ModerationError::InvalidUserId { .. }
+        | ModerationError::InvalidLevel { .. }
+        | ModerationError::Request(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
+        },
+    }
+}
+
+fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
+    match error {
+        RoomMarkError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
+        RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
+            operation,
+            source: cause(&error),
         },
     }
 }

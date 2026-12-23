@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::alignment::Vertical::Center;
-use iced::widget::{Space, column, container, row, scrollable, text};
+use iced::widget::{Space, column, container, mouse_area, row, scrollable, text};
 use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font};
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
@@ -15,12 +15,17 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry};
 use photon_api::parts::RoomRowParts;
+use photon_api::room_menu::RoomMenuVm;
+use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
 use photon_api::strings::MessageId;
 use photon_api::style;
 
+use crate::dialogs;
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
+use crate::icons;
+use crate::icons::Icon;
 use crate::media::Pictures;
 use crate::media::Shown;
 use crate::media::Wanted;
@@ -32,6 +37,10 @@ use crate::near_rows::NearRows;
 use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::room_menu;
+use crate::room_menu::RoomMenuMsg;
+use crate::search::MENTIONS;
+use crate::search::SearchMsg;
 use crate::shell::Message;
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
@@ -46,6 +55,8 @@ pub struct RoomListArea {
     /// The version of each of `rows`.
     versions: Vec<u64>,
     counter: Versions,
+    /// The menu open on one of the rows.
+    menu: Option<RoomMenuVm>,
     /// The core's on-screen text.
     text: fn(MessageId) -> &'static str,
 }
@@ -82,8 +93,20 @@ impl RoomListArea {
             visible: Vec::new(),
             versions: Vec::new(),
             counter: Versions::default(),
+            menu: None,
             text,
         }
+    }
+
+    /// Take the core's room menu: `None` while it is closed.
+    pub fn show_menu(&mut self, menu: Option<RoomMenuVm>) {
+        self.menu = menu;
+    }
+
+    /// The menu open on one of the rows.
+    #[must_use]
+    pub const fn menu(&self) -> Option<&RoomMenuVm> {
+        self.menu.as_ref()
     }
 
     /// Keep the core's rail, which picks the rows to show. Shared, not copied.
@@ -183,6 +206,13 @@ impl RoomListArea {
         } else if let Some(empty) = self.nav.empty {
             list = list.push(quiet((self.text)(empty).to_owned()));
         }
+        if self.state.loaded {
+            list = list.push(dialogs::line(
+                Icon::AtSign,
+                MENTIONS,
+                Message::Search(SearchMsg::Mentions),
+            ));
+        }
         if !self.visible.is_empty() {
             // A row is as tall with its pictures as without, so they are not in its version.
             let rows = self.visible.iter().map(|&(_, row)| row).collect();
@@ -192,7 +222,7 @@ impl RoomListArea {
                 if let Some(row) = row.and_then(|&(index, _)| self.rows.get(index)) {
                     row.draw(&mut pieces);
                 }
-                pieces.view(pictures)
+                pieces.view(pictures, self.menu.as_ref())
             };
             list = list.push(NearRows::new(rows, build).boxed());
         }
@@ -218,6 +248,7 @@ struct RowPieces {
     unread: Option<(UnreadBadge, u32)>,
     call: Vec<CallPerson>,
     missed_call: bool,
+    tag: RoomTag,
 }
 
 impl RoomRowParts for RowPieces {
@@ -245,12 +276,19 @@ impl RoomRowParts for RowPieces {
         self.missed_call = true;
     }
 
+    fn tag(&mut self, tag: RoomTag) {
+        self.tag = tag;
+    }
+
     // Nothing in iced acts on a room's powers from its row yet.
     fn capabilities(&mut self, _moderate: Option<&CanModerate>, _edit_room: Option<&CanEditRoom>) {}
 }
 
 /// The diameter of the dot that marks a call going on in a room.
 const LIVE_DOT: f32 = 7.0;
+
+/// The size of the star that marks a favourite.
+const STAR: f32 = 12.0;
 
 impl RowPieces {
     fn mentioned(&self) -> bool {
@@ -260,7 +298,7 @@ impl RowPieces {
     /// The row: the room's disc, its name (bold while anything is new), a live dot while a
     /// call is going, a word when one was missed, and the unread pill (lit when the user is mentioned); then who is in
     /// the call, one line each, so the user sees who they would join.
-    fn view<'a>(self, pictures: &Pictures) -> Element<'a, Message> {
+    fn view<'a>(self, pictures: &Pictures, menu: Option<&RoomMenuVm>) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
             return Space::new().boxed();
         };
@@ -268,7 +306,11 @@ impl RowPieces {
         let mut name = text(self.name.clone())
             .size(look::size::BODY)
             .width(Fill)
-            .color(look::TEXT_2);
+            .color(if self.tag == RoomTag::LowPriority {
+                look::TEXT_3
+            } else {
+                look::TEXT_2
+            });
         if self.unread.is_some() {
             name = name.color(look::TEXT).font(Font {
                 weight: font::Weight::Bold,
@@ -297,6 +339,9 @@ impl RowPieces {
                     .boxed(),
             );
         }
+        if self.tag == RoomTag::Favourite {
+            line = line.push(icons::icon(Icon::Star, STAR, look::TEXT_3).boxed());
+        }
         if let Some(pill) = self
             .unread
             .and_then(|(badge, mentions)| badge.pill(mentions))
@@ -308,12 +353,18 @@ impl RowPieces {
                     .boxed(),
             );
         }
-        let button = focusable_button(line, Message::OpenRoom(id))
+        let button = focusable_button(line, Message::OpenRoom(id.clone()))
+            .id(room_menu::row_id(&id))
+            .on_menu(Message::RoomMenu(RoomMenuMsg::OpenByKey(id.clone())))
             .width(Fill)
             .padding([0, 6])
             .style(look::row(false));
+        let button = mouse_area(button)
+            .on_right_press(Message::RoomMenu(RoomMenuMsg::Open(id.clone())))
+            .boxed();
+        let button = room_menu::under(button, &id, menu);
         if self.call.is_empty() {
-            return button.boxed();
+            return button;
         }
         let people = self
             .call

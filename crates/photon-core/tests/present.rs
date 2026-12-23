@@ -221,6 +221,7 @@ fn reactions_and_threads_are_worded_for_reading() {
         key: "+1".to_owned(),
         count: 2,
         mine: true,
+        others: Vec::new(),
     }];
     let mut single = text("b", "alice", "other");
     single.thread_replies = 1;
@@ -235,7 +236,8 @@ fn reactions_and_threads_are_worded_for_reading() {
         [ReactionChip {
             key: "+1".into(),
             label: "+1 2".into(),
-            mine: true
+            mine: true,
+            who: "You and 1 other reacted with +1".into(),
         }]
     );
 }

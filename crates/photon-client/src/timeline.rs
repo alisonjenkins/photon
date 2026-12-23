@@ -10,7 +10,6 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
-use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
@@ -88,6 +87,16 @@ pub struct Reaction {
     pub count: u32,
     /// This account is one of them.
     pub mine: bool,
+    /// The others, in the order they reacted.
+    pub others: Vec<Reactor>,
+}
+
+/// Someone who reacted to an event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reactor {
+    pub user_id: String,
+    /// The name they set in this room, once they are known here.
+    pub display_name: Option<String>,
 }
 
 /// The message a reply answers.
@@ -224,8 +233,10 @@ pub enum RoomChange {
     /// The main address; `None` when it was removed.
     Address(Option<String>),
     ServerAcl,
-    /// The room was replaced by a newer version.
-    Upgraded,
+    /// The room was replaced by a newer version: the room `to`, unless the event no longer says.
+    Upgraded {
+        to: Option<String>,
+    },
     SpaceChild,
     SpaceParent,
     ThirdPartyInvite,
@@ -261,7 +272,7 @@ pub enum HistoryVisibility {
 #[must_use]
 pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
     use AnyOtherStateEventContentChange as Any;
-    use matrix_sdk::ruma::events::StateEventContentChange::Original;
+    use matrix_sdk::ruma::events::StateEventContentChange::{Original, Redacted};
     use matrix_sdk::ruma::events::room::guest_access::GuestAccess;
     use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility as Sdk;
     use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkRule;
@@ -307,7 +318,12 @@ pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
             RoomChange::Address(content.alias.as_ref().map(ToString::to_string))
         }
         Any::RoomServerAcl(_) => RoomChange::ServerAcl,
-        Any::RoomTombstone(_) => RoomChange::Upgraded,
+        Any::RoomTombstone(content) => RoomChange::Upgraded {
+            to: match content {
+                Original { content, .. } => Some(content.replacement_room.to_string()),
+                Redacted(_) => None,
+            },
+        },
         Any::SpaceChild(_) => RoomChange::SpaceChild,
         Any::SpaceParent(_) => RoomChange::SpaceParent,
         Any::RoomThirdPartyInvite(_) => RoomChange::ThirdPartyInvite,
@@ -787,6 +803,14 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
                     key: key.clone(),
                     count: u32::try_from(senders.len()).unwrap_or(u32::MAX),
                     mine: senders.contains_key(own_user_id),
+                    others: senders
+                        .keys()
+                        .filter(|sender| *sender != own_user_id)
+                        .map(|sender| Reactor {
+                            user_id: sender.to_string(),
+                            display_name: None,
+                        })
+                        .collect(),
                 })
                 .collect(),
         ),
@@ -1451,6 +1475,19 @@ impl TimelineSender {
         crate::mentions::kept_mentions(body, links, &mentioned, room)
     }
 
+    /// Send the message `event_id` on to the room `to`, as it reads now: see
+    /// [`crate::forwarded_content`]. Resolves once it is queued there.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] or [`TimelineError::InvalidRoomId`] for a malformed id;
+    /// [`TimelineError::UnknownRoom`] when this account is not in `to`;
+    /// [`TimelineError::NotAMessage`] when the event is not a message in the timeline;
+    /// [`TimelineError::Forward`] when it cannot even be queued.
+    #[tracing::instrument(name = "timeline.forward", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, to))]
+    pub async fn forward(&self, event_id: &str, to: &str) -> Result<(), TimelineError> {
+        crate::forward::forward(&self.timeline, event_id, to).await
+    }
+
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
     ///
     /// # Errors
@@ -1484,32 +1521,43 @@ impl TimelineSender {
     /// [`TimelineError::MarkRead`] when the request fails.
     #[tracing::instrument(name = "timeline.mark_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
     pub async fn mark_read(&self) -> Result<bool, TimelineError> {
-        let Some(latest) = self.timeline.latest_event_id().await else {
-            // Nothing to point a receipt at; clears a "marked unread" flag, as the SDK does.
-            return self
-                .timeline
-                .mark_as_read(ReceiptType::Read)
+        let had_events =
+            read_to_end(&self.timeline)
                 .await
                 .map_err(|source| TimelineError::MarkRead {
                     room_id: self.room_id.clone(),
                     source,
-                });
-        };
+                })?;
+        tracing::debug!(had_events, "room marked read and fully read");
+        Ok(had_events)
+    }
+}
+
+/// Marks everything in `timeline`'s room read: the receipt and the `m.fully_read` marker, and
+/// the user's own unread mark. `false` when there was no event to mark.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn read_to_end(timeline: &Timeline) -> matrix_sdk::Result<bool> {
+    let latest = timeline.latest_event_id().await;
+    if let Some(latest) = latest.clone() {
         // The timeline drops either part that would not move its marker forward.
-        self.timeline
+        timeline
             .send_multiple_receipts(
                 Receipts::new()
                     .fully_read_marker(latest.clone())
                     .public_read_receipt(latest),
             )
-            .await
-            .map_err(|source| TimelineError::MarkRead {
-                room_id: self.room_id.clone(),
-                source,
-            })?;
-        tracing::debug!("room marked read and fully read");
-        Ok(true)
+            .await?;
     }
+    // The SDK clears the unread mark only along with a receipt it sends, and a room marked
+    // unread by hand has often been read to its end already.
+    timeline.room().set_unread_flag(false).await?;
+    Ok(latest.is_some())
 }
 
 /// Loads older events into one room's timeline. Independent of the [`TimelineHandle`] it came

@@ -352,7 +352,7 @@ fn room_changes_read_as_sentences() {
             RoomChange::Address(Some("#selfies:example.org".to_owned())),
             "Alison set the room address to #selfies:example.org",
         ),
-        (RoomChange::Upgraded, "Alison upgraded this room"),
+        (RoomChange::Upgraded { to: None }, "Alison upgraded this room"),
     ];
     for (change, said) in cases {
         let kind = if change == RoomChange::Created {

@@ -14,17 +14,20 @@
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 
+mod account_notify;
 mod attachment;
 pub mod auth;
 mod call_alerts;
 mod call_members;
 mod create_room;
+mod devices;
 mod diff;
 mod dm;
 mod edit_room;
 mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
+mod forward;
 mod http;
 mod invite_user;
 mod invites;
@@ -36,6 +39,8 @@ mod media;
 mod mention_names;
 mod join;
 mod mentions;
+mod moderation;
+mod notified;
 mod people;
 mod permalink;
 mod presence;
@@ -43,6 +48,7 @@ mod profile;
 mod public_rooms;
 pub mod recovery;
 mod room_info;
+mod room_marks;
 mod room_notify;
 mod rooms;
 mod search;
@@ -56,6 +62,9 @@ mod typing;
 mod unsent;
 pub mod verification;
 
+pub use account_notify::{
+    AccountNotifyError, PushRules, account_notify, change_account_notify,
+};
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
@@ -67,6 +76,10 @@ pub use call_alerts::{
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
+pub use devices::{
+    AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,
+    sign_out_device,
+};
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
@@ -81,10 +94,15 @@ pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
+pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
 };
+pub use moderation::{
+    MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
+};
+pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
 pub use presence::{
@@ -100,6 +118,7 @@ pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, set_room_tag};
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
@@ -116,6 +135,7 @@ pub use send_queue::SendQueueWatch;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::Reactor;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,

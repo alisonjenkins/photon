@@ -23,6 +23,7 @@ use iced::widget::{
     stack, text,
 };
 use iced::widget::sensor;
+use iced::widget::tooltip;
 use iced::{Element, Font, Rectangle, Size, Theme, Vector, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
@@ -41,6 +42,7 @@ use photon_api::{EventId, RoomId, UnsentId, UserId};
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
+use crate::forward::ForwardMsg;
 use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
@@ -65,6 +67,9 @@ pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢"
 
 /// The box a message's picture is drawn inside, in logical pixels.
 pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
+
+/// How wide the names of who reacted may grow before they wrap, in logical pixels.
+const WHO_WIDTH: f32 = 280.0;
 
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
@@ -113,8 +118,9 @@ pub enum TimelineMsg {
     CloseThread,
     /// Load the room's older history: the timeline is scrolled near its top, or Try again.
     LoadOlder,
-    /// The timeline scrolled with the "New messages" line in it: see where the line is now.
-    PlaceLine,
+    /// The timeline scrolled: `away` once its newest messages are out of view. A "New
+    /// messages" line in it is somewhere else now.
+    Scrolled { away: bool },
     /// Where the line is: `true` while it is scrolled out of view above.
     LinePlaced(bool),
     /// The pill: bring the "New messages" line into view.
@@ -202,6 +208,9 @@ const LOAD_AHEAD: f32 = 600.0;
 /// Room left above the "New messages" line when the pill jumps to it, in pixels.
 const JUMP_MARGIN: f32 = 8.0;
 
+/// How far above the newest message the view goes, in pixels, before the way back shows.
+const AWAY: f32 = 200.0;
+
 /// The id of the room's scrolling timeline.
 #[must_use]
 pub const fn scroll_id() -> iced::widget::Id {
@@ -210,6 +219,8 @@ pub const fn scroll_id() -> iced::widget::Id {
 
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
+/// The menu line that opens the thread of a message, or starts it.
+pub const REPLY_IN_THREAD: &str = "Reply in thread";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
 /// What a message's picture says while it is on its way.
@@ -237,6 +248,8 @@ pub struct TimelineArea {
     open_spoilers: HashSet<(Arc<str>, u32)>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
     line_above: bool,
+    /// The view is scrolled up from the newest messages, so a way back shows.
+    away: bool,
     /// The room's rows as lines, and the open thread's.
     lines: Lines,
     thread_lines: Lines,
@@ -327,6 +340,9 @@ impl TimelineView for TimelineArea {
     fn show_timeline(&mut self, timeline: &TimelineVm) {
         self.lines.show(&self.timeline.rows, &timeline.rows);
         self.landing.follow(&self.timeline, timeline);
+        if self.timeline.room != timeline.room {
+            self.away = false;
+        }
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
         self.open_landing_fold();
@@ -378,6 +394,11 @@ impl TimelineArea {
         self.landing.landed(in_thread);
     }
 
+    /// The view is on its way back to the newest messages.
+    pub const fn going_to_newest(&mut self) {
+        self.away = false;
+    }
+
     /// Newer messages are asked for: the newest row now stays in view when they come.
     pub fn keep_newest(&mut self) {
         let mut newest = self.timeline.rows.iter().rev();
@@ -407,6 +428,12 @@ impl TimelineArea {
     pub fn thread_root(&self) -> Option<&EventId> {
         let open = self.thread.room.is_some() && self.thread.room == self.timeline.room;
         self.thread.root.as_ref().filter(|_| open)
+    }
+
+    /// Close the action bar and menu that a button opened, as one of their actions is taken.
+    pub fn close_actions(&mut self) {
+        self.pinned = None;
+        self.menu = None;
     }
 
     /// Open or close a row's action bar or menu, as the pointer or a button asks.
@@ -500,7 +527,8 @@ impl TimelineArea {
                 let ask = vm.wants_older() || vm.older_failed;
                 return ask.then_some(TimelineRequest::LoadOlder);
             }
-            TimelineMsg::PlaceLine => {
+            TimelineMsg::Scrolled { away } => {
+                self.away = away;
                 return self.has_line().then_some(TimelineRequest::PlaceLine);
             }
             TimelineMsg::LinePlaced(above) => self.line_above = above,
@@ -678,13 +706,19 @@ impl TimelineArea {
         // Anchored at the bottom: the newest message shows, and older history loaded above
         // leaves the rows in view where they were.
         let has_line = self.has_line();
+        let was_away = self.away;
         let rows = scrollable(lines)
             .id(scroll_id())
             // The timeline takes the card's height, so the composer stays at its foot.
             .height(iced::Length::Fill)
             .anchor_bottom()
-            .on_scroll(move |_| has_line.then_some(Message::Timeline(TimelineMsg::PlaceLine)));
-        let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm)];
+            .on_scroll(move |view| {
+                // Anchored at the bottom, so this is how far the view is from the newest.
+                let away = view.viewport.absolute_offset().y > AWAY;
+                (has_line || away != was_away)
+                    .then_some(Message::Timeline(TimelineMsg::Scrolled { away }))
+            });
+        let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm, self.away)];
         if pills.iter().all(Option::is_none) {
             return rows.boxed();
         }
@@ -1176,6 +1210,24 @@ fn lighter(colour: iced::Color) -> iced::Color {
     colour.mix(look::TEXT, 0.35)
 }
 
+/// `pill`, a reaction's chip, which says who reacted while the pointer rests on it.
+fn who_reacted<'a>(pill: Element<'a, Message>, chip: &ReactionChip) -> Element<'a, Message> {
+    let who = column![
+        text(chip.key.to_string()).size(28),
+        text(chip.who.to_string()).size(look::size::SMALL),
+    ]
+    .spacing(4)
+    .align_x(iced::Center);
+    let card = container(who)
+        .width(iced::Fit.max(WHO_WIDTH))
+        .padding([6, 10])
+        .style(look::raised);
+    tooltip(pill, card)
+        .position(tooltip::Position::Top)
+        .gap(4)
+        .boxed()
+}
+
 /// A reaction chip: a rounded frost pill, edged in the accent when it is this account's.
 fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
@@ -1262,6 +1314,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
     kept
 }
 
+/// The menu line that sends a message on to other rooms.
+pub const FORWARD: &str = "Forward…";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1421,12 +1475,26 @@ impl RowParts for RowLines<'_> {
             } else {
                 look::size::SMALL
             };
-            self.push(
-                text(format!("{body}   {time}"))
-                    .size(size)
-                    .color(look::TEXT_2)
-                    .boxed(),
-            );
+            // A notice ends with its link, if it has one, which is a button for the keyboard.
+            let link = links.last().and_then(|link| {
+                Some((body.get(..link.start)?, body.get(link.start..link.end)?, link))
+            });
+            let words = link.map_or(body, |(words, ..)| words.trim_end());
+            let words = text(format!("{words}   {time}"))
+                .size(size)
+                .color(look::TEXT_2);
+            self.push(match link {
+                Some((_, label, link)) => {
+                    let go = TimelineMsg::OpenLink(Arc::clone(&link.href));
+                    let label = text(label.to_owned()).size(size);
+                    row![words, focusable_button(label, Message::Timeline(go)).padding([2, 8])]
+                        .spacing(8)
+                        .align_y(iced::Alignment::Center)
+                        .wrap()
+                        .boxed()
+                }
+                None => words.boxed(),
+            });
             return;
         }
         if self.bar_open {
@@ -1548,10 +1616,10 @@ impl RowParts for RowLines<'_> {
             });
             // Edged in the accent when this account is one of the reactors, so pressing takes
             // it back.
-            focusable_button(text(chip.label.to_string()).size(look::size::SMALL), press)
+            let pill = focusable_button(text(chip.label.to_string()).size(look::size::SMALL), press)
                 .padding([2, 8])
-                .style(chip_style(chip.mine))
-                .boxed()
+                .style(chip_style(chip.mine));
+            who_reacted(pill.boxed(), chip)
         });
         self.push(row(chips).spacing(4).boxed());
     }
@@ -1668,9 +1736,17 @@ impl<'a> RowLines<'a> {
             ));
         }
         menu = menu.push(menu_line(
+            REPLY_IN_THREAD,
+            Message::Timeline(TimelineMsg::OpenThread(event.clone())),
+        ));
+        menu = menu.push(menu_line(
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        if actions.acts.forward {
+            let forward = Message::Forward(ForwardMsg::Open(event.clone()));
+            menu = menu.push(menu_line(FORWARD, forward));
+        }
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
@@ -1744,6 +1820,7 @@ pub(crate) mod tests {
             edited,
             edit: None,
             redact: None,
+            acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
@@ -2060,7 +2137,7 @@ pub(crate) mod tests {
         let mut area = area_with(vec![row_with("", false)]);
         area.update(TimelineMsg::LinePlaced(true));
         assert_eq!(area.pill(), None);
-        assert_eq!(area.update(TimelineMsg::PlaceLine), None);
+        assert_eq!(area.update(TimelineMsg::Scrolled { away: false }), None);
         assert_eq!(area.update(TimelineMsg::JumpToNew), None);
     }
 
@@ -2068,9 +2145,47 @@ pub(crate) mod tests {
     fn a_scroll_with_a_line_asks_where_it_is() {
         let mut area = with_line(5, 3, 2);
         assert_eq!(
-            area.update(TimelineMsg::PlaceLine),
+            area.update(TimelineMsg::Scrolled { away: false }),
             Some(TimelineRequest::PlaceLine)
         );
+    }
+
+    /// What `area`, drawn 300 pixels tall, asks for when the wheel turns up by `pixels`.
+    fn wheeled(area: &TimelineArea, pixels: f32) -> Vec<Message> {
+        let pictures = Pictures::default();
+        let mut ui = drawn(area, &pictures, 300.0);
+        ui.draw(&Theme::Light);
+        ui.drain().for_each(drop);
+        wheel_up(&mut ui, pixels);
+        ui.draw(&Theme::Light);
+        ui.drain()
+            .filter(|message| matches!(message, Message::Timeline(TimelineMsg::Scrolled { .. })))
+            .collect()
+    }
+
+    #[test]
+    fn only_a_scroll_well_away_from_the_newest_message_says_so() {
+        let area = numbered(0..60);
+        let away = Message::Timeline(TimelineMsg::Scrolled { away: true });
+        assert_eq!(wheeled(&area, 50.0), []);
+        assert_eq!(wheeled(&area, 600.0), [away]);
+    }
+
+    #[test]
+    fn scrolled_away_from_the_newest_message_there_is_a_way_back() {
+        let mut area = numbered(0..60);
+        assert!(!shows(&area, jump::SHOW_LATEST));
+        area.update(TimelineMsg::Scrolled { away: true });
+        assert_eq!(
+            click(&area, jump::SHOW_LATEST),
+            [Message::Jump(JumpMsg::ShowLatest)]
+        );
+        let other = TimelineVm {
+            room: Some(RoomId::new("!other:example.org")),
+            ..area.timeline.clone()
+        };
+        area.show_timeline(&other);
+        assert!(!shows(&area, jump::SHOW_LATEST), "another room starts at its newest");
     }
 
     #[test]
@@ -2275,6 +2390,7 @@ pub(crate) mod tests {
                     key: Arc::from(*key),
                     label: Arc::from(format!("{key} 2")),
                     mine: *mine,
+                    who: Arc::from(format!("Bob reacted with {key}")),
                 })
                 .collect(),
             ..row_with("", false)

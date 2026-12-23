@@ -53,6 +53,7 @@ const ROOM: &str = "!a:example.org";
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -875,6 +876,7 @@ impl EncryptionPort for SilentSignIn {
     }
 }
 
+impl photon_core::client_port::DevicesPort for SilentSignIn {}
 impl photon_core::client_port::SearchPort for SilentSignIn {}
 impl TypingPort for SilentSignIn {}
 impl ProfilesPort for SilentSignIn {}

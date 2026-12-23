@@ -8,12 +8,14 @@
 // flat and read better there.
 #![allow(clippy::module_name_repetitions)]
 
+pub mod awake;
 pub mod call_encode;
 pub mod call_media;
 pub mod camera_effect;
 pub mod capture;
 pub mod codec;
 pub mod devices;
+pub mod do_not_disturb;
 pub mod encoded_share;
 #[cfg(feature = "fake")]
 pub mod fake;

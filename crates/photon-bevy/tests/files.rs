@@ -31,6 +31,7 @@ const FILE: &str = "mxc://example.org/file";
 fn room() -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: "!a:example.org".to_owned(),

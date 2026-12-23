@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
-    RoomPrivacy as PortPrivacy, RoomSummary, UnreadCounts, apply_diffs,
+    RoomMarks, RoomPrivacy as PortPrivacy, RoomSummary, RoomTag as PortTag, UnreadCounts,
+    apply_diffs,
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
@@ -17,6 +18,7 @@ use photon_api::rooms::{
     Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
     RoomsVm, UnreadBadge,
 };
+use photon_api::room_menu::RoomTag;
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, ObservableList, RoomId, UserId};
@@ -155,6 +157,21 @@ impl RoomsShared {
             navigation::open_room(&state.vm.open),
             step,
         )
+    }
+
+    /// Call `with` with the list's rows and which rooms are encrypted.
+    pub fn with_encrypted<T>(&self, with: impl FnOnce(crate::forward::Rooms<'_>) -> T) -> T {
+        let encrypted: HashSet<String> = self
+            .lock()
+            .rooms
+            .iter()
+            .filter(|summary| summary.encrypted)
+            .map(|summary| summary.room_id.clone())
+            .collect();
+        with(crate::forward::Rooms {
+            rows: &self.list.snapshot(),
+            encrypted: &encrypted,
+        })
     }
 
     /// The switcher's rows for what was typed, marked where `call` is, and who was `found`.
@@ -410,6 +427,19 @@ impl RoomsShared {
         });
     }
 
+    /// Show what the account just set about `room`, before a sync reports it.
+    pub fn mark(&self, room: &RoomId, change: impl FnOnce(&mut RoomMarks)) {
+        self.edit_rooms(|rooms| {
+            rooms
+                .iter_mut()
+                .find(|summary| summary.room_id == room.as_str())
+                .is_some_and(|summary| {
+                    change(&mut summary.marks);
+                    true
+                })
+        });
+    }
+
     /// The account left `room`: it goes from the list now, not when a later sync says so, and
     /// it is not the open room any more.
     pub fn left(&self, room: &RoomId) {
@@ -445,9 +475,18 @@ impl RoomsShared {
 }
 
 fn rows_of(rooms: &[RoomSummary], missed: &HashSet<String>) -> Vec<RoomRow> {
-    rooms
+    let mut listed: Vec<&RoomSummary> = rooms
         .iter()
         .filter(|summary| summary.membership != PortMembership::Left)
+        .collect();
+    // Stable, so rooms kept alike stay in the port's order, newest first.
+    listed.sort_by_key(|summary| match summary.marks.tag {
+        PortTag::Favourite => 0,
+        PortTag::None => 1,
+        PortTag::LowPriority => 2,
+    });
+    listed
+        .into_iter()
         .enumerate()
         .map(|(index, summary)| RoomRow {
             missed_call: missed.contains(&summary.room_id),
@@ -474,8 +513,16 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
                 children: children.iter().map(|id| RoomId::new(id.as_str())).collect(),
             },
         },
-        unread: badge_of(summary.unread),
+        unread: match badge_of(summary.unread) {
+            UnreadBadge::None if summary.marks.unread => UnreadBadge::Dot,
+            badge => badge,
+        },
         mentions: saturate(summary.unread.highlights),
+        tag: match summary.marks.tag {
+            PortTag::None => RoomTag::None,
+            PortTag::Favourite => RoomTag::Favourite,
+            PortTag::LowPriority => RoomTag::LowPriority,
+        },
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         missed_call: false,
@@ -509,6 +556,15 @@ fn badge_of(unread: UnreadCounts) -> UnreadBadge {
         UnreadBadge::Dot
     } else {
         UnreadBadge::None
+    }
+}
+
+/// `tag` as the port names it.
+pub const fn port_tag(tag: RoomTag) -> PortTag {
+    match tag {
+        RoomTag::None => PortTag::None,
+        RoomTag::Favourite => PortTag::Favourite,
+        RoomTag::LowPriority => PortTag::LowPriority,
     }
 }
 

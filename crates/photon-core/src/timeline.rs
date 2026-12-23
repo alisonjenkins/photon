@@ -35,6 +35,7 @@ use crate::client_port::{
     ClientPortError, MessagesPort, OutgoingFile, OutgoingText, ReceiptsPort, ThreadsPort,
     TimelineUpdate, TypingPort, TypingUpdate,
 };
+use crate::present::HiddenNotices;
 use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
 use crate::unread::{self, Anchor};
@@ -139,6 +140,8 @@ struct State {
     rows: present::RowCache,
     /// How the rows tell the time.
     time: TimePrefs,
+    /// The changes the user chose not to see.
+    hidden: HiddenNotices,
     /// The open room is a chat between two people, where a call rings and can be missed.
     direct: bool,
     /// The event the timeline shown is around; `None` for the live one.
@@ -205,9 +208,19 @@ impl TimelineShared {
         }
     }
 
+    /// Leave `hidden` out from now on, among the rows shown already too.
+    pub fn hide(&self, hidden: HiddenNotices) {
+        let mut state = self.lock();
+        if state.hidden != hidden {
+            state.hidden = hidden;
+            self.publish(&mut state);
+        }
+    }
+
     fn publish(&self, state: &mut State) {
         let clock = state.time.clock();
         state.rows.set_clock(clock);
+        state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct);
         // An older part of the room says nothing about what is new.
@@ -284,6 +297,7 @@ impl TimelineShared {
             outgoing: std::mem::take(&mut state.outgoing),
             asked: state.asked.saturating_add(1),
             time: std::mem::take(&mut state.time),
+            hidden: state.hidden,
             ..State::default()
         };
         self.publish(&mut state);

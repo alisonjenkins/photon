@@ -14,6 +14,7 @@ use photon_api::jump::JumpFailed;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::alerts::Clicked;
 use crate::jump::JumpMsg;
 use crate::timeline::marked_spot;
 use crate::timeline::scroll_id;
@@ -63,6 +64,30 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([shown, follow, self.land()])
     }
 
+    /// Open the room of a clicked notice, then go to the message it was about. The room opens
+    /// first, so that a message among its newest shows there with the room still live.
+    pub(super) fn open_notified(&mut self, clicked: &Clicked) -> Task<Message> {
+        let room = clicked.room.clone();
+        let event = self.core.notified_message(&room, clicked.kind);
+        if self.gui.open_room_id() == Some(&room)
+            && let Some(event) = &event
+        {
+            self.going_to = None;
+            return self.show_message(room, event);
+        }
+        let opening = self.open_room(room.clone());
+        self.going_to = event.map(|event| (room, event));
+        opening
+    }
+
+    /// Go to the message `room` was opened for, if there is one.
+    pub(super) fn go_on(&mut self, room: &RoomId) -> Task<Message> {
+        match self.going_to.take_if(|(going, _)| going == room) {
+            Some((room, event)) => self.show_message(room, &event),
+            None => Task::none(),
+        }
+    }
+
     fn message_shown(&mut self, result: Result<(), JumpFailed>) -> Task<Message> {
         if result == Err(JumpFailed::NotFound) {
             self.notice = Some(MESSAGE_NOT_FOUND);
@@ -83,15 +108,15 @@ impl<C: PhotonCore> Shell<C> {
         Task::future(loading).discard()
     }
 
-    /// Go back to the room's newest messages. Nothing while they show.
+    /// Go back to the room's newest messages, and scroll down to them.
     pub(super) fn show_latest(&mut self) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };
-        let Some(going) = self.core.show_latest(session) else {
-            return Task::none();
-        };
-        tracing::info!("going back to the newest messages");
+        // `None` while the newest messages are loaded, though the view may be scrolled up.
+        let going = self.core.show_latest(session);
+        tracing::info!(loading = going.is_some(), "going back to the newest messages");
+        self.gui.timeline_area().going_to_newest();
         self.refresh();
         // The timeline is anchored at its foot, so this holds when the newest rows come in.
         let foot = AbsoluteOffset {
@@ -99,7 +124,7 @@ impl<C: PhotonCore> Shell<C> {
             y: Some(0.0),
         };
         Task::batch([
-            Task::future(going).discard(),
+            going.map_or_else(Task::none, |going| Task::future(going).discard()),
             scrollable::scroll_to(scroll_id(), foot, Animation::Instant),
         ])
     }

@@ -11,6 +11,7 @@ use iced::{Color, Length};
 /// An icon in the set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
+    AtSign,
     ChevronUp,
     Mic,
     MicOff,
@@ -21,6 +22,7 @@ pub enum Icon {
     Radio,
     Settings,
     Sliders,
+    Star,
     Video,
     VideoOff,
     Volume,
@@ -31,6 +33,9 @@ impl Icon {
     /// The icon's shapes, inside the shared `<svg>` wrapper.
     const fn body(self) -> &'static str {
         match self {
+            Self::AtSign => {
+                r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>"#
+            }
             Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
             Self::Mic => {
                 r#"<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>"#
@@ -52,6 +57,9 @@ impl Icon {
             }
             Self::Sliders => {
                 r#"<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>"#
+            }
+            Self::Star => {
+                r#"<path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/>"#
             }
             Self::Video => {
                 r#"<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>"#
@@ -82,7 +90,8 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
+        Self::AtSign,
         Self::ChevronUp,
         Self::Mic,
         Self::MicOff,
@@ -93,6 +102,7 @@ impl Icon {
         Self::Radio,
         Self::Settings,
         Self::Sliders,
+        Self::Star,
         Self::Video,
         Self::VideoOff,
         Self::Volume,
