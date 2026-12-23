@@ -568,8 +568,8 @@ fn moves(info: &ImageInfo) -> bool {
 /// that turns out to be still shows as it is.
 fn sticker_may_move(info: &ImageInfo) -> bool {
     let kind = info.mimetype.as_deref();
-    info.is_animated
-        .unwrap_or_else(|| matches!(kind, Some("image/gif" | "image/webp" | "image/apng")))
+    let can = matches!(kind, Some("image/gif" | "image/webp" | "image/apng"));
+    info.is_animated.unwrap_or(can)
 }
 
 fn pixels(value: matrix_sdk::ruma::UInt) -> Option<u32> {
