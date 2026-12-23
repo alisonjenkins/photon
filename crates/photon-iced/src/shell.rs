@@ -114,6 +114,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod asked;
 mod attach;
 mod camera_effects;
 mod device_check;
@@ -449,6 +450,8 @@ pub struct Shell<C> {
     diagnostics: Diagnostics,
     /// Opens a link outside Photon; tests swap in one that only records.
     open_link: Arc<OpenExternal>,
+    /// What was asked from outside the window; see [`Shell::with_asks`].
+    outside: asked::Outside,
     /// Where pasted pictures and chosen files come from.
     attachments: Attachments,
 }
@@ -571,6 +574,7 @@ impl<C: PhotonCore> Shell<C> {
             file_notice: None,
             diagnostics: Diagnostics::default(),
             open_link: Arc::new(photon_native::links::open_external),
+            outside: asked::Outside::default(),
             attachments: Attachments::default(),
         };
         shell.refresh();
@@ -880,6 +884,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(ringing);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
+        tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
         tasks.push(self.gui.call_area().close_dead_windows());
