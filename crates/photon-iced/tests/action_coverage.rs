@@ -38,6 +38,7 @@ use photon_iced::polls::START;
 use photon_iced::keys::KeysMsg;
 use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::edits::EditsMsg;
 use photon_iced::source::SourceMsg;
@@ -290,7 +291,7 @@ impl GuiHarness for Iced {
                 let open = ForwardMsg::Open(photon_api::EventId::new("$said"));
                 support::send(shell, Message::Forward(open));
             }
-            UserAction::MarkRoomRead => {
+            UserAction::MarkAllRead | UserAction::MarkRoomRead => {
                 self.signed_in_shell()?;
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
             }
@@ -417,7 +418,10 @@ impl GuiHarness for Iced {
                 self.port.client().set_changed_identities(ROOM, vec![changed]);
                 self.send(Message::CoreChanged)?;
             }
-            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+            UserAction::ShowMessage
+            | UserAction::LoadNewer
+            | UserAction::ShowLatest
+            | UserAction::JumpToDate => {
                 self.show_a_reply_to_an_old_message()?;
                 if action != UserAction::ShowMessage {
                     support::click(self.shell()?, OLD_QUOTE);
@@ -449,6 +453,11 @@ impl GuiHarness for Iced {
                 let shell = self.shell()?;
                 support::click(shell, "Leave room");
                 support::click(shell, "Leave");
+            }
+            UserAction::MarkAllRead => {
+                let shell = self.shell()?;
+                support::send(shell, Message::RoomFilter(FilterMsg::Open));
+                support::click(shell, photon_iced::room_filter::MARK_ALL_READ);
             }
             UserAction::MarkRoomRead => {
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_READ)?;
@@ -493,6 +502,10 @@ impl GuiHarness for Iced {
             UserAction::CreatePoll => self.click(START)?,
             UserAction::Forward => self.click("Send")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
+            UserAction::JumpToDate => {
+                self.send(Message::JumpDate(photon_iced::jump_date::JumpDateMsg::Open))?;
+                self.click("The beginning")?;
+            }
             UserAction::ShowMessage => {
                 support::click(self.shell()?, OLD_QUOTE);
             }
@@ -630,6 +643,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SignInSso",
         "OpenRoom",
         "LeaveRoom",
+        "MarkAllRead",
         "MarkRoomRead",
         "MarkRoomUnread",
         "TagRoom",
@@ -646,6 +660,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ShowMessage",
         "LoadNewer",
         "ShowLatest",
+        "JumpToDate",
         "SearchMessages",
         "ShowMentions",
         "AnswerCall",

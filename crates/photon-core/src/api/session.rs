@@ -102,6 +102,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.join.close();
         self.room_info.close();
         self.edits.close();
+        self.mark_all_read.clear();
         self.source.close();
         self.account_notify.clear();
         self.room_menu.close();
@@ -144,6 +145,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.join.close();
                 self.room_info.close();
                 self.edits.close();
+                self.mark_all_read.clear();
                 self.source.close();
                 self.account_notify.clear();
                 self.room_menu.close();
