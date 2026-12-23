@@ -1,4 +1,4 @@
-//! Display names for mentions that arrive as a bare user id.
+//! Display names for mentions that arrive as a bare user id, and for who reacted.
 //!
 //! Some clients write `@lace:example.org` as the text of a mention. The timeline shows the
 //! name that person set in the room instead, as it does for a sender. The room's members are
@@ -88,8 +88,33 @@ async fn name_in(room: &Room, user_id: &UserId) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Shows names for the bare ids `item` mentions. Whether it still shows a bare id.
+/// The most people a room can have for its members to be fetched only to name who reacted.
+const SMALL_ROOM: u64 = 500;
+
+/// Puts names to who reacted to `item`. Whether the members should be fetched to name the rest.
+async fn name_reactors(room: &Room, item: &mut TimelineItem) -> bool {
+    let ItemBody::Event(event) = &mut item.body else {
+        return false;
+    };
+    let mut unnamed = false;
+    for reactor in event.reactions.iter_mut().flat_map(|key| &mut key.others) {
+        if let Ok(user_id) = UserId::parse(reactor.user_id.as_str()) {
+            reactor.display_name = name_in(room, &user_id).await;
+            unnamed |= reactor.display_name.is_none();
+        }
+    }
+    unnamed && room.joined_members_count() <= SMALL_ROOM
+}
+
+/// Shows names for the bare ids `item` mentions and for who reacted to it. Whether some are
+/// still missing.
 async fn name_item(room: &Room, item: &mut TimelineItem) -> bool {
+    let unnamed = name_reactors(room, item).await;
+    name_mentions(room, item).await || unnamed
+}
+
+/// Shows names for the bare ids `item` mentions. Whether it still shows a bare id.
+async fn name_mentions(room: &Room, item: &mut TimelineItem) -> bool {
     let Some((body, mentions)) = text_of(item) else {
         return false;
     };

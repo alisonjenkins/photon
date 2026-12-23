@@ -440,6 +440,7 @@ mod tests {
                 key: Arc::from("+"),
                 label: Arc::from("plus 1"),
                 mine: true,
+                who: Arc::from("You reacted with +"),
             }]),
             edited: true,
             edit: Some(CanEdit::granted()),

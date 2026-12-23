@@ -5,6 +5,7 @@
 //! with feature `implementor`, which `scripts/check-crate-boundaries.sh` allows `photon-core`
 //! alone to enable.
 
+use crate::account_notify::AccountNotifyApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
@@ -23,6 +24,7 @@ use crate::leave::LeaveApi;
 use crate::links::LinksApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
+use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::profiles::ProfilesApi;
@@ -79,6 +81,7 @@ pub trait PhotonCore:
     + SearchApi
     + ProfilesApi
     + MembersApi
+    + ModerationApi
     + RoomInfoApi
     + RoomMenuApi
     + RoomNotifyApi
@@ -91,6 +94,7 @@ pub trait PhotonCore:
     + SyncApi
     + DeviceCheckApi
     + RingingApi
+    + AccountNotifyApi
     + CallReactionsApi
 {
 }
@@ -120,6 +124,7 @@ impl<T> PhotonCore for T where
         + SearchApi
         + ProfilesApi
         + MembersApi
+        + ModerationApi
         + RoomInfoApi
         + RoomMenuApi
         + RoomNotifyApi
@@ -132,6 +137,7 @@ impl<T> PhotonCore for T where
         + SyncApi
         + DeviceCheckApi
         + RingingApi
+        + AccountNotifyApi
         + CallReactionsApi
 {
 }
