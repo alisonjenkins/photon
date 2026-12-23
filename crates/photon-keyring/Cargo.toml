@@ -41,7 +41,7 @@ tokio = { workspace = true }
 # Secret Service over zbus (pure Rust), not libdbus (C). `async-io`, not `tokio`: the sync
 # `Entry` API then runs zbus on its own executor, so it works from any thread, inside a tokio
 # runtime or not.
-zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
+zbus-secret-service-keyring-store = { version = "2", features = ["rt-async-io-crypto-rust"] }
 
 [target.'cfg(unix)'.dependencies]
 # Effective uid for the secrets-file ownership check (safe wrapper, no `unsafe`).
