@@ -473,9 +473,10 @@ pub const FOLD_AT: usize = 3;
 /// How many lines of a run its summary names before "and N more".
 const SUMMARY_NAMES: usize = 2;
 
-/// The runs of [`FOLD_AT`] or more room notices (membership, profile and room setup changes)
-/// in `rows`, each with its summary. A new day starts a new run. A call notice ends one, and so does
-/// a notice with a link, which has something to press.
+/// The runs of [`FOLD_AT`] or more room notices in `rows`, each with its summary.
+///
+/// Room notices are membership, profile and room setup changes. A new day starts a new run. A call
+/// notice ends one, and so does a notice with a link, which has something to press.
 #[must_use]
 pub fn folds(rows: &[TimelineRow]) -> Vec<NoticeFold> {
     let mut folds = Vec::new();

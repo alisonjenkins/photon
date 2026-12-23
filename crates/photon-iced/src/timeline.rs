@@ -1418,20 +1418,20 @@ impl RowParts for RowLines<'_> {
                 Some((body.get(..link.start)?, body.get(link.start..link.end)?, link))
             });
             let words = link.map_or(body, |(words, ..)| words.trim_end());
-            let line = text(format!("{words}   {time}"))
+            let words = text(format!("{words}   {time}"))
                 .size(size)
                 .color(look::TEXT_2);
             self.push(match link {
                 Some((_, label, link)) => {
                     let go = TimelineMsg::OpenLink(Arc::clone(&link.href));
                     let label = text(label.to_owned()).size(size);
-                    row![line, focusable_button(label, Message::Timeline(go)).padding([2, 8])]
+                    row![words, focusable_button(label, Message::Timeline(go)).padding([2, 8])]
                         .spacing(8)
                         .align_y(iced::Alignment::Center)
                         .wrap()
                         .boxed()
                 }
-                None => line.boxed(),
+                None => words.boxed(),
             });
             return;
         }

@@ -259,7 +259,10 @@ fn an_upgraded_rooms_notice_links_to_the_new_room_and_stands_out_of_a_run() {
         "Alison upgraded this room. Open the new room"
     );
     let link = &notice.links[0];
-    assert_eq!(&notice.body[link.start..link.end], "Open the new room");
+    assert_eq!(
+        notice.body.get(link.start..link.end),
+        Some("Open the new room")
+    );
     let to = photon_core::links::classify(&link.href);
     let new = photon_core::links::RoomRef::Id("!new:example.org".to_owned());
     assert!(

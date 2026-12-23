@@ -260,7 +260,7 @@ pub enum HistoryVisibility {
 #[must_use]
 pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
     use AnyOtherStateEventContentChange as Any;
-    use matrix_sdk::ruma::events::StateEventContentChange::Original;
+    use matrix_sdk::ruma::events::StateEventContentChange::{Original, Redacted};
     use matrix_sdk::ruma::events::room::guest_access::GuestAccess;
     use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility as Sdk;
     use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkRule;
@@ -309,7 +309,7 @@ pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
         Any::RoomTombstone(content) => RoomChange::Upgraded {
             to: match content {
                 Original { content, .. } => Some(content.replacement_room.to_string()),
-                _ => None,
+                Redacted(_) => None,
             },
         },
         Any::SpaceChild(_) => RoomChange::SpaceChild,
