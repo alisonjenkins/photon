@@ -296,6 +296,7 @@
           buildPhaseCargoCommand = ''
             cargoWithProfile test --no-run --locked -p photon-bevy --features fake
             cargoWithProfile test --no-run --locked -p photon-api
+            cargoWithProfile test --no-run --locked -p photon-iced --features fake
             cargoWithProfile check --locked -p photon-bevy --features fake --lib
             cargoWithProfile check --locked -p photon-iced --features fake --lib
           '';
@@ -308,17 +309,22 @@
           cargoArtifacts = ciDeps;
           preInstall = "cargoArtifacts=";
         });
-        # `just smoke`: every photon-bevy test over the client fake, app_assembly (start the
-        # app once, headless) included. Sound cannot reach a device: the sandbox has no sound
-        # server, D-Bus points nowhere and ALSA's default is a null sink.
-        ciSmoke = craneLib.cargoTest (ciArgs // {
+        # One GUI's tests over the client fake. Sound cannot reach a device: the sandbox has
+        # no sound server, D-Bus points nowhere and ALSA's default is a null sink.
+        ciGuiTests = gui: craneLib.cargoTest (ciArgs // {
+          pname = "photon-ci-${gui}";
           cargoArtifacts = ciPackageDeps;
           cargoExtraArgs = "--locked";
-          cargoTestExtraArgs = "-p photon-bevy --features fake";
+          cargoTestExtraArgs = "-p photon-${gui} --features fake";
           DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
           ALSA_CONFIG_PATH = "${pkgs.writeText "asound-null.conf" "pcm.!default { type null }\n"}";
           doInstallCargoArtifacts = false;
         });
+        # `just smoke`: every photon-bevy test, app_assembly (start the app once, headless)
+        # included.
+        ciSmoke = ciGuiTests "bevy";
+        # `just iced-tests`: every photon-iced test. No window opens and no GPU is needed.
+        ciIced = ciGuiTests "iced";
         # `just contracts`: photon-api on its own, so `implementor` stays off and the
         # compile-fail cases (tests/ui) build as a GUI crate would. A workspace build turns
         # `implementor` on through photon-core and that test skips itself, which let its
@@ -380,6 +386,7 @@
         checks = {
           clippy = ciClippy;
           smoke = ciSmoke;
+          iced = ciIced;
           contracts = ciContracts;
           view-contract = ciViewContract;
           web-clippy = ciWebClippy;
