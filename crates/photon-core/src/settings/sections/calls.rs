@@ -36,6 +36,7 @@ pub const DEVICES: &str = "devices";
 pub const SPEAKER: &str = "speaker";
 /// The row that turns the check of the devices before a call on and off.
 pub const DEVICE_CHECK: &str = "device_check";
+const END_DIRECT: &str = "end-direct";
 const KEEP_AWAKE: &str = "keep-awake";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
@@ -153,6 +154,23 @@ impl Default for KeptCheck {
 
 impl Setting for KeptCheck {
     const KEY: &'static str = "device_check";
+}
+
+/// Whether a direct call ends when the other person leaves it. Off until turned on.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptEnd {
+    when_left_alone: bool,
+}
+
+impl Setting for KeptEnd {
+    const KEY: &'static str = "end_direct_calls";
+}
+
+/// The switch for ending a direct call that the other person left.
+fn end_direct_row(on: bool) -> Row {
+    Row::toggle(END_DIRECT, "End a direct call when the other person leaves", on)
+        .hint("Waits 15 seconds, in case they come back. Calls in rooms go on.")
 }
 
 /// Whether the screen is kept on through a call.
@@ -392,6 +410,12 @@ impl CallsPage {
         kept.before_joining
     }
 
+    /// Whether a direct call ends when the other person leaves it.
+    pub(crate) fn ends_direct_calls(&self) -> bool {
+        let kept = self.kept_in().value::<KeptEnd>().unwrap_or_default();
+        kept.when_left_alone
+    }
+
     /// There is a device check: show its switch.
     pub(crate) fn offer_device_check(&self) {
         self.offers_check.store(true, Ordering::Relaxed);
@@ -463,6 +487,9 @@ impl CallsPage {
                     before_joining: *on,
                 })
             }
+            (END_DIRECT, Edit::Toggle(on)) => settings.set(&KeptEnd {
+                when_left_alone: *on,
+            }),
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
@@ -488,6 +515,7 @@ impl CallsPage {
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
         }
+        rows.push(end_direct_row(self.ends_direct_calls()));
         let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
         self.awake.set_wanted(awake);
         if self.awake.is_offered() {
@@ -506,6 +534,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
+    settings.keep::<KeptEnd>();
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptSpeaker>();
     settings.keep::<VideoPrefs>();
