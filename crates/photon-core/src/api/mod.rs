@@ -32,6 +32,7 @@ mod search;
 mod session;
 mod settings;
 mod share;
+mod show_media;
 mod sounds;
 mod strings;
 mod voice;

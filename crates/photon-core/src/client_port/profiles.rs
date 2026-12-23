@@ -143,6 +143,29 @@ pub trait ProfilesPort {
             })
         })
     }
+
+    /// Which pictures the account wants shown: what this device last knew, or when `ask` is set,
+    /// what the homeserver says now. Ports that keep no choice show them all.
+    fn show_media(
+        &self,
+        ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        let _ = ask;
+        Box::pin(async { Ok(photon_client::ShowMedia::Always) })
+    }
+
+    /// Choose which pictures the account wants shown.
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = choice;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing which pictures show",
+            })
+        })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -216,5 +239,19 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
 
     fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).block_invites(block)
+    }
+
+    fn show_media(
+        &self,
+        ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        (**self).show_media(ask)
+    }
+
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_show_media(choice)
     }
 }

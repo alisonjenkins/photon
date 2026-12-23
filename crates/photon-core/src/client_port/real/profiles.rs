@@ -205,6 +205,38 @@ impl ProfilesPort for RealPort {
                 })
         })
     }
+
+    fn show_media(
+        &self,
+        ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::show_media(&signed_in, ask)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Reading which pictures show",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_show_media(&signed_in, choice)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing which pictures show",
+                    source: cause(&error),
+                })
+        })
+    }
 }
 
 fn ignore_error(error: &IgnoreError, operation: &'static str) -> ClientPortError {

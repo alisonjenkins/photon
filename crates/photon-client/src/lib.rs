@@ -35,6 +35,7 @@ mod leave;
 mod legacy_keys;
 mod markdown;
 mod media;
+mod media_previews;
 mod mention_names;
 mod join;
 mod mentions;
@@ -87,6 +88,7 @@ pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
+pub use media_previews::{ShowMedia, ShowMediaError, set_show_media, show_media};
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,

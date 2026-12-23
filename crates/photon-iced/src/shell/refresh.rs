@@ -27,6 +27,7 @@ use photon_api::rooms::RoomOpenState;
 
 use super::Held;
 use super::Shell;
+use crate::timeline::Covers;
 
 /// The view-model versions the GUI last showed, one per area; `None` before the first copy.
 // Fields stay in alphabetical order, like the `show_*` calls in `refresh`.
@@ -36,6 +37,8 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     camera_effects: Seen,
+    /// The choice of pictures, the room list and the timeline.
+    covers: Seen<(u64, u64, u64)>,
     device_check: Seen,
     encryption: Seen,
     explore: Seen,
@@ -131,6 +134,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_switcher();
         self.show_tile_sights();
         self.show_timeline();
+        self.show_covers();
         self.show_vault();
         self.show_voice();
         self.show_watch();
@@ -402,6 +406,29 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Which pictures of the open room are covered. After the timeline, which names the room.
+    fn show_covers(&mut self) {
+        let (media, list) = (self.core.show_media(), self.core.room_list());
+        let timeline = self.core.timeline();
+        let versions = (media.version(), list.version(), timeline.version());
+        if !self.shown.covers.moved(versions) {
+            return;
+        }
+        let shown = timeline.snapshot();
+        let rows = list.snapshot();
+        let open = shown.room.as_ref();
+        let row = rows.iter().find(|row| Some(&row.id) == open);
+        let covers = Covers {
+            media: media.snapshot(),
+            // A room that is not listed may be anyone's.
+            public_room: row.is_none_or(|row| row.public),
+        };
+        self.gui
+            .viewer_area()
+            .show_timeline(&shown, |row| covers.covers(row));
+        self.gui.timeline_area().show_covers(covers);
+    }
+
     /// The timeline and the open thread, and the composer pointed at the draft they show.
     fn show_timeline(&mut self) {
         let (timeline, thread) = (self.core.timeline(), self.core.thread());
@@ -411,7 +438,6 @@ impl<C: PhotonCore> Shell<C> {
         }
         let shown = timeline.snapshot();
         self.gui.timeline().show_timeline(&shown);
-        self.gui.viewer_area().show_timeline(&shown);
         let thread = thread.snapshot();
         self.gui.timeline_area().show_thread(&thread);
         self.point_composer(shown.room.as_ref());

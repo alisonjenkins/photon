@@ -305,4 +305,22 @@ impl ProfilesPort for WebClientPort {
             port.block_invites(block)
         })
     }
+
+    fn show_media(
+        &self,
+        ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        self.forward("Reading which pictures show", move |port| {
+            port.show_media(ask)
+        })
+    }
+
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing which pictures show", move |port| {
+            port.set_show_media(choice)
+        })
+    }
 }

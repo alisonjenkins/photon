@@ -1,9 +1,10 @@
-//! Ignoring people, from their profile card or the card of ignored people, and refusing every
-//! invite, from the privacy settings.
+//! Ignoring people, from their profile card or the card of ignored people, and the choices
+//! of the privacy settings.
 
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::UserId;
+use photon_api::show_media::ShowMedia;
 
 use super::Held;
 use super::Message;
@@ -73,6 +74,30 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let change = self.core.block_invites(session, block);
+        self.refresh();
+        change.map_or_else(Task::none, |change| {
+            Task::perform(change, |()| Message::CoreChanged)
+        })
+    }
+
+    /// Read which pictures show without asking: from this device, or when `ask` is set, from the
+    /// homeserver.
+    pub(super) fn read_show_media(&self, ask: bool) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        Task::perform(self.core.read_show_media(session, ask), |()| {
+            Message::CoreChanged
+        })
+    }
+
+    /// Change which pictures show without asking.
+    pub(super) fn set_show_media(&mut self, choice: ShowMedia) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("the choice of pictures ignored: nobody is signed in");
+            return Task::none();
+        };
+        let change = self.core.set_show_media(session, choice);
         self.refresh();
         change.map_or_else(Task::none, |change| {
             Task::perform(change, |()| Message::CoreChanged)

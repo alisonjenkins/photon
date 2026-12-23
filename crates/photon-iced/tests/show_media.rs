@@ -1,0 +1,163 @@
+//! Covering pictures until they are pressed, in the iced window (spec 021 S9), over the real
+//! core and its in-memory back-end.
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use std::io::Cursor;
+
+use photon_api::media::{MediaKey, PictureSize};
+use photon_api::settings::{Control, Edit, SettingsApi};
+use photon_api::show_media::ShowMediaApi;
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{ItemBody, ItemContent, Media, ShowMedia, TimelineItem};
+use photon_core::FakeCore;
+use photon_iced::settings::SettingsMsg;
+use photon_iced::shell::{Message, Shell};
+use photon_iced::timeline::SHOW_PICTURE;
+use support::{click, client, message_from_bob, room, send, shell, shows};
+
+const CAT: &str = "mxc://example.org/cat";
+const PRIVATE: usize = 1;
+
+fn png() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::RgbaImage::from_pixel(32, 16, image::Rgba([40, 120, 220, 255]))
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .expect("encode test png");
+    bytes
+}
+
+fn cat(sender: &str) -> TimelineItem {
+    let mut item = message_from_bob("p1", "");
+    if let ItemBody::Event(event) = &mut item.body {
+        sender.clone_into(&mut event.sender);
+        event.content = ItemContent::Image {
+            body: "cat.png".to_owned(),
+            media: Media::plain(CAT),
+            width: Some(32),
+            height: Some(16),
+        };
+    }
+    item
+}
+
+/// An account that chose `choice`, with `sender`'s picture in a room that is `public` or not.
+fn account(choice: ShowMedia, public: bool, sender: &str) -> FakeClient {
+    let mut general = room("!general:example.org", "General");
+    general.public = public;
+    let client = client()
+        .with_room(general, vec![cat(sender)])
+        .with_show_media(choice);
+    client.set_media(CAT, png());
+    client
+}
+
+/// Signed in, with the room open.
+fn opened(client: FakeClient) -> Shell<FakeCore> {
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    shell
+}
+
+fn fetched(shell: &mut Shell<FakeCore>) -> bool {
+    let cat = MediaKey::new(CAT);
+    let sizes = [PictureSize::Thumbnail, PictureSize::Full];
+    sizes
+        .into_iter()
+        .any(|size| shell.gui().pictures().get(&cat, size).is_some())
+}
+
+fn choose(shell: &mut Shell<FakeCore>, at: usize) {
+    let edit = SettingsMsg::Edit {
+        page: "privacy",
+        row: "show-media",
+        edit: Edit::Choose(at),
+    };
+    send(shell, Message::Settings(edit));
+}
+
+/// The choice's control and the line under it.
+fn row(shell: &Shell<FakeCore>) -> (Control, String) {
+    let settings = shell.core().settings().snapshot();
+    let page = settings.pages.iter().find(|page| page.info.id == "privacy");
+    let rows = page.map(|page| page.rows.as_slice()).unwrap_or_default();
+    let row = rows.iter().find(|row| row.id == "show-media");
+    let row = row.unwrap_or_else(|| panic!("the privacy page has no choice of pictures"));
+    (row.control.clone(), row.hint.clone().unwrap_or_default())
+}
+
+fn picked(shell: &Shell<FakeCore>) -> usize {
+    match row(shell).0 {
+        Control::Choice { selected, .. } => selected,
+        other => panic!("not a choice: {other:?}"),
+    }
+}
+
+const BOB: &str = "@bob:example.org";
+
+#[test]
+fn a_covered_picture_is_not_fetched_until_it_is_pressed() {
+    let mut shell = opened(account(ShowMedia::Never, false, BOB));
+    assert!(shows(&shell, "cat.png"), "the picture's name is not shown");
+    assert!(shows(&shell, SHOW_PICTURE), "the picture is not covered");
+    assert!(!fetched(&mut shell), "a covered picture was fetched");
+
+    click(&mut shell, SHOW_PICTURE);
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, SHOW_PICTURE), "the picture is still covered");
+    assert!(fetched(&mut shell), "the uncovered picture was not fetched");
+}
+
+#[test]
+fn private_rooms_only_covers_the_pictures_of_a_public_room() {
+    for public in [true, false] {
+        let mut shell = opened(account(ShowMedia::Private, public, BOB));
+        assert_eq!(shows(&shell, SHOW_PICTURE), public);
+        assert_eq!(fetched(&mut shell), !public);
+    }
+}
+
+#[test]
+fn my_own_pictures_are_never_covered() {
+    let shell = opened(account(ShowMedia::Never, true, "@alice:example.org"));
+    assert!(!shows(&shell, SHOW_PICTURE));
+}
+
+#[test]
+fn the_settings_change_which_pictures_show() {
+    let mut shell = opened(account(ShowMedia::Always, true, BOB));
+    assert!(!shows(&shell, SHOW_PICTURE));
+    assert_eq!(picked(&shell), 0);
+    choose(&mut shell, PRIVATE);
+    assert_eq!(picked(&shell), PRIVATE);
+    assert!(shows(&shell, SHOW_PICTURE), "the choice did not hold");
+}
+
+#[test]
+fn a_refused_change_goes_back_and_says_why() {
+    let client = account(ShowMedia::Always, true, BOB);
+    let server = client.clone();
+    let mut shell = opened(client);
+    server.fail_next(Operation::SetShowMedia, "no");
+    choose(&mut shell, PRIVATE);
+    assert_eq!(picked(&shell), 0);
+    assert!(!shows(&shell, SHOW_PICTURE));
+    let hint = row(&shell).1;
+    assert!(hint.starts_with("Changing which pictures show failed"), "{hint}");
+}
+
+#[test]
+fn a_choice_that_could_not_be_read_is_read_again_as_a_room_opens() {
+    let client = account(ShowMedia::Always, true, BOB);
+    client.fail_next(Operation::ShowMedia, "unreachable");
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    assert_eq!(shell.core().show_media().snapshot().choice, None);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, SHOW_PICTURE));
+}

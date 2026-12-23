@@ -156,6 +156,8 @@ pub struct RoomSummary {
     /// account included. Empty when no call is going.
     pub call: Vec<CallMember>,
     pub powers: RoomPowers,
+    /// Anyone can join it.
+    pub public: bool,
     /// What the account has set about the room for itself.
     pub marks: RoomMarks,
 }
@@ -189,6 +191,7 @@ impl RoomSummary {
             avatar: None,
             call: Vec::new(),
             powers: RoomPowers::default(),
+            public: false,
             marks: RoomMarks::default(),
         }
     }
@@ -233,6 +236,7 @@ impl RoomSummary {
             avatar,
             call: call_members(room).await,
             powers: room_powers(room).await,
+            public: room.is_public().unwrap_or_default(),
             marks: RoomMarks::of(room),
             ..summary
         }

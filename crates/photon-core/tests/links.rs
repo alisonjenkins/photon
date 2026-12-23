@@ -30,6 +30,7 @@ fn summary(id: &str, membership: PortMembership) -> RoomSummary {
         kind: PortKind::Room,
         powers: RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        public: false,
     }
 }
 

@@ -809,6 +809,7 @@ impl<C: PhotonCore> Shell<C> {
             Task::batch([
                 self.search_index(C::read_search_index),
                 self.read_invite_block(),
+                self.read_show_media(true),
             ])
         } else {
             Task::none()
@@ -1100,6 +1101,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.refresh();
                 }
                 Event::BlockInvites(block) => tasks.push(self.block_invites(block)),
+                Event::ShowMedia(choice) => tasks.push(self.set_show_media(choice)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
@@ -1440,6 +1442,11 @@ impl<C: PhotonCore> Shell<C> {
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
             }
+            Some(TimelineRequest::ShowPicture { key }) => {
+                self.core.show_picture(key);
+                self.refresh();
+                return Task::none();
+            }
             Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
             Some(TimelineRequest::CopyPermalink { room, event }) => {
                 return self.copy_permalink(&room, &event);
@@ -1564,6 +1571,7 @@ impl<C: PhotonCore> Shell<C> {
             self.index_messages(),
             self.read_ignored(),
             self.read_invite_block(),
+            self.read_show_media(false),
         ])
     }
 
@@ -1624,7 +1632,13 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
         let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
-        Task::batch([opened, self.follow_side()])
+        // Asked for at sign-in, when the homeserver may have been out of reach.
+        let pictures = if self.core.show_media().snapshot().choice.is_none() {
+            self.read_show_media(false)
+        } else {
+            Task::none()
+        };
+        Task::batch([opened, self.follow_side(), pictures])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.

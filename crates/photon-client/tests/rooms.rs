@@ -44,6 +44,7 @@ fn summary_carries_every_field() {
         RoomSummary {
             powers: photon_client::RoomPowers::default(),
             marks: photon_client::RoomMarks::default(),
+            public: false,
             call: Vec::new(),
             avatar: None,
             room_id: "!r:example.org".into(),

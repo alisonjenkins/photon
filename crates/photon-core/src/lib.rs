@@ -67,6 +67,7 @@ mod session;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
+mod show_media;
 pub mod sign_out;
 pub mod sounds;
 pub mod speakers;
@@ -157,6 +158,7 @@ pub struct Core<P> {
     leave: Arc<leave::LeaveShared>,
     ignore: Arc<ignore::IgnoreShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
+    show_media: Arc<show_media::ShowMediaShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
@@ -247,6 +249,7 @@ impl<P> Core<P> {
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
             invite_block: Arc::default(),
+            show_media: Arc::new(show_media::ShowMediaShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,

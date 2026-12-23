@@ -13,6 +13,7 @@ fn row(id: &str, name: &str, kind: RoomKind) -> RoomRow {
         &RoomSummary {
             powers: RoomPowers::default(),
             marks: photon_client::RoomMarks::default(),
+            public: false,
             call: Vec::new(),
             avatar: None,
             room_id: id.to_owned(),

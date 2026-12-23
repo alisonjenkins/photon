@@ -152,4 +152,31 @@ impl ProfilesPort for FakePort {
                 .map_err(|error| map_error("Changing who may invite you", error))
         })
     }
+
+    fn show_media(
+        &self,
+        _ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .show_media()
+                .await
+                .map_err(|error| map_error("Reading which pictures show", error))
+        })
+    }
+
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_show_media");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_show_media(choice)
+                .await
+                .map_err(|error| map_error("Changing which pictures show", error))
+        })
+    }
 }

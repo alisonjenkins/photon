@@ -31,6 +31,7 @@ fn summary(id: &str, name: &str, kind: RoomKind, notifying: u64, mentions: u64) 
     RoomSummary {
         powers: RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        public: false,
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

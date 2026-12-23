@@ -48,6 +48,7 @@ pub mod session;
 pub mod settings;
 pub mod share;
 pub mod share_zoom;
+pub mod show_media;
 pub mod sounds;
 pub mod strings;
 pub mod style;

@@ -3,7 +3,7 @@
 use crate::Core;
 use crate::client_port::ProfilesPort;
 use crate::rooms::failure_of;
-use crate::settings::sections::privacy as privacy_page;
+use crate::settings::sections::privacy::PrivacyPage;
 use photon_api::invite_block::InviteBlockApi;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
@@ -16,7 +16,7 @@ impl<P: ProfilesPort> InviteBlockApi for Core<P> {
         let generation = self.invite_block.reading();
         let read = self.port.invites_blocked();
         let shared = Arc::clone(&self.invite_block);
-        let settings = Arc::clone(&self.settings);
+        let page = self.privacy_page();
         Box::pin(
             async move {
                 let answer = read.await;
@@ -24,7 +24,7 @@ impl<P: ProfilesPort> InviteBlockApi for Core<P> {
                     generation,
                     answer.map_err(|error| failure_of(&error, "Reading who may invite you")),
                 );
-                settings.show(privacy_page::page(&shared.shown()));
+                page.show();
             }
             .instrument(tracing::info_span!("invite_block.read")),
         )
@@ -32,11 +32,10 @@ impl<P: ProfilesPort> InviteBlockApi for Core<P> {
 
     fn block_invites(&self, _: &Session<SignedIn>, block: bool) -> Option<BoxFuture<()>> {
         let generation = self.invite_block.changing(block)?;
-        self.settings
-            .show(privacy_page::page(&self.invite_block.shown()));
+        let page = self.privacy_page();
+        page.show();
         let change = self.port.block_invites(block);
         let shared = Arc::clone(&self.invite_block);
-        let settings = Arc::clone(&self.settings);
         Some(Box::pin(
             async move {
                 let failure = change
@@ -44,9 +43,20 @@ impl<P: ProfilesPort> InviteBlockApi for Core<P> {
                     .err()
                     .map(|error| failure_of(&error, "Changing who may invite you"));
                 shared.changed(generation, block, failure);
-                settings.show(privacy_page::page(&shared.shown()));
+                page.show();
             }
             .instrument(tracing::info_span!("invite_block.set", block)),
         ))
+    }
+}
+
+impl<P> Core<P> {
+    /// The privacy page, to show again as a part of it changes.
+    pub(crate) fn privacy_page(&self) -> PrivacyPage {
+        PrivacyPage {
+            settings: Arc::clone(&self.settings),
+            invites: Arc::clone(&self.invite_block),
+            pictures: Arc::clone(&self.show_media),
+        }
     }
 }

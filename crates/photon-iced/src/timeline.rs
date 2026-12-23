@@ -31,6 +31,7 @@ use photon_api::frontend::TimelineView;
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
+use photon_api::show_media::ShowMediaVm;
 use photon_api::strings::MessageId;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
@@ -105,6 +106,8 @@ pub enum TimelineMsg {
     ConfirmDelete,
     /// The delete card's Cancel, Escape, or a click outside it.
     CancelDelete,
+    /// Show the covered picture `key`.
+    ShowPicture(Arc<str>),
     /// Open the thread that starts at this message.
     OpenThread(EventId),
     /// Open the emoji picker to react to this message with any emoji.
@@ -168,6 +171,8 @@ pub enum TimelineRequest {
     OpenThread { root: EventId },
     /// Close the open thread, in the core.
     CloseThread,
+    /// Uncover the picture `key`, in the core.
+    ShowPicture { key: Arc<str> },
     /// Open `href`, which the core classifies: a room this account is in, or outside.
     OpenLink { href: Arc<str> },
     /// Put a permalink to `event` in `room` on the clipboard, from the core.
@@ -216,6 +221,8 @@ pub const fn scroll_id() -> iced::widget::Id {
 pub const MORE_REACTIONS: &str = "+";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
+/// What the button in a covered picture's place says.
+pub const SHOW_PICTURE: &str = "Show picture";
 /// What a message's picture says while it is on its way.
 pub const LOADING_PICTURE: &str = "Loading the picture…";
 /// What a thread says while its messages are on their way.
@@ -225,6 +232,8 @@ pub const LOADING_THREAD: &str = "Loading the thread…";
 #[derive(Debug, Default)]
 pub struct TimelineArea {
     timeline: TimelineVm,
+    /// Which pictures are covered; `None`, until the shell says, covers none.
+    covers: Option<Covers>,
     /// The row under the pointer, whose action bar shows.
     hovered: Option<Arc<str>>,
     /// The row whose action bar was opened with its button; it stays open until closed.
@@ -529,6 +538,9 @@ impl TimelineArea {
                 }
                 self.place_lines();
             }
+            TimelineMsg::ShowPicture(key) => {
+                return Some(TimelineRequest::ShowPicture { key });
+            }
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
                 self.menu = None;
@@ -635,7 +647,7 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. }) => {
+                    Some(Attachment::Image { key, .. }) if !self.covered(row) => {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     _ => None,
@@ -811,6 +823,15 @@ impl TimelineArea {
         lines.push(NearRows::new(sized, build).mark(mark).boxed())
     }
 
+    /// Take which pictures are covered.
+    pub fn show_covers(&mut self, covers: Covers) {
+        self.covers = Some(covers);
+    }
+
+    fn covered(&self, row: &TimelineRow) -> bool {
+        self.covers.as_ref().is_some_and(|covers| covers.covers(row))
+    }
+
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
     /// action bar, and its picture's state.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
@@ -827,10 +848,10 @@ impl TimelineArea {
         };
         let bar = acts && self.bar_open(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
-        if acts && !bar && picture.is_none() {
+        if acts && !bar && picture.is_none() && !self.covered(row) {
             return placed;
         }
-        placed.with((acts, bar, picture))
+        placed.with((acts, bar, picture, self.covered(row)))
     }
 
     /// One row, lit when it mentions this account.
@@ -853,6 +874,7 @@ impl TimelineArea {
             body: None,
             file: None,
             avatar: None,
+            covered: self.covered(message),
             look,
             links: Vec::new(),
             open_spoilers: &self.open_spoilers,
@@ -1303,6 +1325,21 @@ pub fn link_label(href: &str) -> String {
     format!("Open {label}")
 }
 
+/// Which pictures of the open room are covered.
+#[derive(Debug, Clone)]
+pub struct Covers {
+    pub media: Arc<ShowMediaVm>,
+    /// Anyone can join the room.
+    pub public_room: bool,
+}
+
+impl Covers {
+    #[must_use]
+    pub fn covers(&self, row: &TimelineRow) -> bool {
+        self.media.covers(row, self.public_room)
+    }
+}
+
 /// What drawing a row needs from outside the timeline.
 #[derive(Clone, Copy)]
 struct Look<'a> {
@@ -1339,6 +1376,8 @@ struct RowLines<'a> {
     file: Option<(MediaKey, Arc<str>)>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
+    /// Its picture is covered.
+    covered: bool,
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
@@ -1521,6 +1560,12 @@ impl RowParts for RowLines<'_> {
         }
         if matches!(attachment, Attachment::File { .. }) {
             self.push(text(name.to_string()).size(12).boxed());
+            return;
+        }
+        if self.covered {
+            let show = Message::Timeline(TimelineMsg::ShowPicture(Arc::clone(key)));
+            let words = column![text(SHOW_PICTURE), text(name.to_string()).size(12)];
+            self.push(focusable_button(words, show).boxed());
             return;
         }
         let picture: Element<'_, Message> =

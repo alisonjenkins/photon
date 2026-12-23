@@ -166,6 +166,7 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::Open(_) => "open",
         Event::SaveDiagnostics => "save-diagnostics",
         Event::BlockInvites(_) => "block-invites",
+        Event::ShowMedia(_) => "show-media",
         Event::ClearSearchIndex => "clear-search-index",
         Event::Copy(_) => "copy",
     }

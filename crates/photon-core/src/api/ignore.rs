@@ -3,7 +3,6 @@
 use crate::Core;
 use crate::client_port::ProfilesPort;
 use crate::rooms::failure_of;
-use crate::settings::sections::privacy as privacy_page;
 use photon_api::Observable;
 use photon_api::UserId;
 use photon_api::ignore::IgnoreApi;
@@ -21,7 +20,7 @@ impl<P: ProfilesPort> IgnoreApi for Core<P> {
 
     fn read_ignored(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
         // Here and not with the core's other pages: its button needs a GUI that has the card.
-        self.settings.show(privacy_page::page(&self.invite_block.shown()));
+        self.privacy_page().show();
         let generation = self.ignore.reading();
         let read = self.port.ignored_people();
         let shared = Arc::clone(&self.ignore);

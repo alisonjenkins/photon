@@ -63,6 +63,13 @@ impl<P> SettingsApi for Core<P> {
             return Ok(());
         }
         if page == privacy_page::PAGE.id
+            && row == privacy_page::SHOW_MEDIA
+            && let Some(choice) = privacy_page::picked(&edit)
+        {
+            self.events.push(Event::ShowMedia(choice));
+            return Ok(());
+        }
+        if page == privacy_page::PAGE.id
             && row == privacy_page::BLOCK_INVITES
             && let Edit::Toggle(block) = edit
         {
