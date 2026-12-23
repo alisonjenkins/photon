@@ -31,9 +31,14 @@ use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
 use photon_iced::encryption::EncryptionMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::polls::END_NOW;
+use photon_iced::polls::END_POLL;
+use photon_iced::polls::PollsMsg;
+use photon_iced::polls::START;
 use photon_iced::keys::KeysMsg;
 use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
@@ -285,9 +290,33 @@ impl GuiHarness for Iced {
                 let open = ForwardMsg::Open(photon_api::EventId::new("$said"));
                 support::send(shell, Message::Forward(open));
             }
-            UserAction::MarkRoomRead => {
+            UserAction::MarkAllRead | UserAction::MarkRoomRead => {
                 self.signed_in_shell()?;
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
+            }
+            UserAction::VotePoll | UserAction::EndPoll => {
+                let poll = support::own_poll("poll", "Lunch?", &["Noodles", "Soup"]);
+                drop(self.port.client().clone().with_history(ROOM, vec![poll]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+                if action == UserAction::EndPoll {
+                    support::click(shell, END_POLL);
+                }
+            }
+            UserAction::CreatePoll => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                for message in [
+                    PollsMsg::Open,
+                    PollsMsg::Question("Lunch?".to_owned()),
+                    PollsMsg::Answer(0, "Noodles".to_owned()),
+                    PollsMsg::Answer(1, "Soup".to_owned()),
+                ] {
+                    support::send(shell, Message::Polls(message));
+                }
             }
             UserAction::JoinRoom => {
                 self.signed_in_shell()?;
@@ -328,6 +357,11 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
                 support::click(shell, "Invite");
+            }
+            UserAction::IgnorePerson => {
+                self.signed_in_shell()?;
+                let bob = photon_api::UserId::new("@bob:example.org");
+                self.send(Message::OpenProfile(bob))?;
             }
             UserAction::ModeratePerson => {
                 let member = |user_id: &str, power_level| photon_client::RoomMember {
@@ -383,7 +417,10 @@ impl GuiHarness for Iced {
                 self.port.client().set_changed_identities(ROOM, vec![changed]);
                 self.send(Message::CoreChanged)?;
             }
-            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+            UserAction::ShowMessage
+            | UserAction::LoadNewer
+            | UserAction::ShowLatest
+            | UserAction::JumpToDate => {
                 self.show_a_reply_to_an_old_message()?;
                 if action != UserAction::ShowMessage {
                     support::click(self.shell()?, OLD_QUOTE);
@@ -415,6 +452,11 @@ impl GuiHarness for Iced {
                 let shell = self.shell()?;
                 support::click(shell, "Leave room");
                 support::click(shell, "Leave");
+            }
+            UserAction::MarkAllRead => {
+                let shell = self.shell()?;
+                support::send(shell, Message::RoomFilter(FilterMsg::Open));
+                support::click(shell, photon_iced::room_filter::MARK_ALL_READ);
             }
             UserAction::MarkRoomRead => {
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_READ)?;
@@ -454,8 +496,15 @@ impl GuiHarness for Iced {
                 let space = RoomId::new(SPACE);
                 self.send(Message::Explore(ExploreMsg::Space(space)))?;
             }
+            UserAction::VotePoll => self.click("Noodles")?,
+            UserAction::EndPoll => self.click(END_NOW)?,
+            UserAction::CreatePoll => self.click(START)?,
             UserAction::Forward => self.click("Send")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
+            UserAction::JumpToDate => {
+                self.send(Message::JumpDate(photon_iced::jump_date::JumpDateMsg::Open))?;
+                self.click("The beginning")?;
+            }
             UserAction::ShowMessage => {
                 support::click(self.shell()?, OLD_QUOTE);
             }
@@ -476,6 +525,7 @@ impl GuiHarness for Iced {
                 self.send(Message::RoomInfo(pick))?;
             }
             UserAction::ModeratePerson => self.click("Remove")?,
+            UserAction::IgnorePerson => self.click("Ignore")?,
             UserAction::ManageSessions => self.send(Message::Sessions(SessionsMsg::Open))?,
             UserAction::RenameSession => {
                 let shell = self.shell()?;
@@ -526,6 +576,7 @@ impl GuiHarness for Iced {
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
             | UserAction::EditDraft
+            | UserAction::PickCommand
             | UserAction::PickEmoji
             | UserAction::PickMention
             | UserAction::Send
@@ -588,6 +639,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SignInSso",
         "OpenRoom",
         "LeaveRoom",
+        "MarkAllRead",
         "MarkRoomRead",
         "MarkRoomUnread",
         "TagRoom",
@@ -598,9 +650,13 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "JoinRoom",
         "RetrySend",
         "DeleteUnsent",
+        "VotePoll",
+        "EndPoll",
+        "CreatePoll",
         "ShowMessage",
         "LoadNewer",
         "ShowLatest",
+        "JumpToDate",
         "SearchMessages",
         "ShowMentions",
         "AnswerCall",
@@ -614,6 +670,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SetRoomNotify",
         "InvitePerson",
         "ModeratePerson",
+        "IgnorePerson",
         "ManageSessions",
         "RenameSession",
         "EndSession",

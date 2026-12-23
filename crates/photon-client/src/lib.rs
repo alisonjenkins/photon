@@ -27,11 +27,13 @@ mod diff;
 mod dm;
 mod edit_room;
 mod error;
+mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
 mod http;
 mod identity_changes;
+mod ignore;
 mod invite_user;
 mod invites;
 mod key_backfill;
@@ -46,6 +48,7 @@ mod moderation;
 mod notified;
 mod people;
 mod permalink;
+mod polls;
 mod pins;
 mod presence;
 mod profile;
@@ -105,14 +108,16 @@ pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
 };
+pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
+pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
-    MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
+    MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
@@ -120,6 +125,11 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use polls::NewPoll;
+pub use polls::Poll;
+pub use polls::PollAnswer;
+pub use polls::map_poll;
+pub use polls::poll_content;
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,

@@ -71,6 +71,7 @@ use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
 use crate::dialogs::USER_FIELD;
 use crate::emoji_picker::EmojiPickerMsg;
+use crate::commands::CommandMsg;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
@@ -81,8 +82,10 @@ use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
+use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
 use crate::media::FilesMsg;
@@ -93,6 +96,7 @@ use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::own_picture::OwnPictureMsg;
 use crate::pins::PinsMsg;
+use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
@@ -125,6 +129,7 @@ mod account_notify;
 mod asked;
 mod attach;
 mod camera_effects;
+mod commands;
 mod device_check;
 mod diagnostics;
 mod emoji_picker;
@@ -134,8 +139,10 @@ mod forward;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
+mod ignore;
 mod join;
 mod jump;
+mod jump_date;
 mod keys;
 mod leave;
 mod links;
@@ -145,6 +152,7 @@ mod own_picture;
 mod people;
 mod pictures;
 mod pins;
+mod polls;
 mod pop_out;
 mod presence;
 mod receipts;
@@ -209,6 +217,8 @@ pub enum Message {
     CloseProfile,
     /// The user asked a window to close, with its close button or the window manager.
     CloseRequested(window::Id),
+    /// Something on the list a typed `/` opens, or the line about a command not done.
+    Command(CommandMsg),
     /// Something in the composer.
     Composer(ComposerMsg),
     /// The core published something new.
@@ -247,6 +257,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Something about who is ignored.
+    Ignore(IgnoreMsg),
     /// The mouse or a key moved in a window, at this time: its hidden controls come back.
     Input(window::Id, Instant),
     /// An invite answer ended, or could not.
@@ -255,6 +267,8 @@ pub enum Message {
     Join(JoinMsg),
     /// Something about going to one message, or back to the newest.
     Jump(JumpMsg),
+    /// Something about going to a day in the open room.
+    JumpDate(JumpDateMsg),
     /// Changing the recovery key or exporting the room keys.
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
@@ -281,6 +295,8 @@ pub enum Message {
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Something about pinned messages.
     Pins(PinsMsg),
+    /// Something about polls.
+    Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -675,6 +691,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::CloseMembers => self.members_changed(true),
             Message::CloseProfile => self.profile_changed(true),
             Message::CloseRequested(id) => self.close_requested(id),
+            Message::Command(message) => self.command(message),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
             Message::DeclineCall(room) => self.decline_call(&room),
@@ -694,10 +711,12 @@ impl<C: PhotonCore> Shell<C> {
             Message::Forward(message) => self.forward(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
+            Message::JumpDate(message) => self.jump_date(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
@@ -711,6 +730,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::Pins(message) => self.pins(message),
+            Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
@@ -1169,6 +1189,10 @@ impl<C: PhotonCore> Shell<C> {
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
                 }
+                Event::Open(Surface::IgnoredPeople) => {
+                    tracing::info!("opening the card of ignored people");
+                    tasks.push(self.ignore(IgnoreMsg::Open));
+                }
                 Event::Open(Surface::DevicePicker) => {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
@@ -1212,12 +1236,16 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.polls.is_open() {
+            self.gui.polls.close();
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
         } else if self.gui.source.is_open() {
             return self.source(SourceMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
+        } else if self.gui.jump_date.is_open() {
+            return self.jump_date(JumpDateMsg::Close);
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
         } else if self.gui.dialogs().is_open() {
@@ -1230,6 +1258,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.encryption(EncryptionMsg::Toggle);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
+        } else if self.gui.profile_area().ignore.is_open() {
+            return self.ignore(IgnoreMsg::Close);
         } else if self.gui.profile_area().is_editing() {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().moderation.is_asking() {
@@ -1346,6 +1376,7 @@ impl<C: PhotonCore> Shell<C> {
         if typed_colon {
             self.finish_emoji();
         }
+        self.suggest_commands();
         self.suggest_emoji();
         let caret = self.gui.composer_area().caret();
         Task::batch([self.typing(), self.mention_caret(draft, caret)])
@@ -1422,6 +1453,12 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(editing) = self.gui.composer_area().editing().cloned() {
             return self.send_edit(editing);
         }
+        self.do_command().unwrap_or_else(|| self.send_written())
+    }
+
+    /// Send what the shown draft holds.
+    fn send_written(&mut self) -> Task<Message> {
+        self.gui.commands.close();
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };
@@ -1657,6 +1694,7 @@ impl<C: PhotonCore> Shell<C> {
             Task::perform(start, Message::RoomListStarted),
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
+            self.read_ignored(),
         ])
     }
 
@@ -1776,7 +1814,7 @@ impl<C: PhotonCore> Shell<C> {
         let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         });
-        Task::batch([fetch, place, self.presence_refresh()])
+        Task::batch([fetch, place, self.read_ignored(), self.presence_refresh()])
     }
 
     /// Fetch the open card's presence again after a while, so it stays fresh while the card

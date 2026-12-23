@@ -15,6 +15,7 @@ pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
 pub mod client_port;
+mod commands;
 pub mod device_check;
 pub mod download_name;
 mod drafts;
@@ -25,6 +26,7 @@ mod explore;
 pub mod file_uri;
 pub mod formatted;
 mod forward;
+mod ignore;
 mod join;
 mod keep_awake;
 pub mod keymap;
@@ -33,6 +35,7 @@ mod leave;
 pub mod links;
 pub mod local_time;
 pub mod media;
+mod mark_all_read;
 mod members;
 mod mentions;
 mod moderation;
@@ -47,6 +50,7 @@ pub mod paths;
 mod people;
 mod pins;
 pub mod picture;
+pub mod polls;
 mod presence;
 pub mod present;
 mod reactors;
@@ -162,6 +166,7 @@ pub struct Core<P> {
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
+    mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     search: Arc<search::SearchShared>,
@@ -174,6 +179,7 @@ pub struct Core<P> {
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
+    ignore: Arc<ignore::IgnoreShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
@@ -183,6 +189,17 @@ pub struct Core<P> {
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
+}
+
+/// What tries out and picks the devices a call uses.
+fn call_devices(
+    page: &Arc<CallsPage>,
+    calls: &Arc<CallShared>,
+) -> (Arc<speakers::Speakers>, Arc<device_check::DeviceCheck>) {
+    (
+        Arc::new(speakers::Speakers::new(Arc::clone(page), Arc::clone(calls))),
+        Arc::new(device_check::DeviceCheck::new(Arc::clone(page), Arc::clone(calls))),
+    )
 }
 
 impl<P> Core<P> {
@@ -216,14 +233,7 @@ impl<P> Core<P> {
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let rooms = Arc::new(RoomsShared::new());
-        let speakers = Arc::new(speakers::Speakers::new(
-            Arc::clone(&calls_page),
-            Arc::clone(&calls),
-        ));
-        let device_check = Arc::new(device_check::DeviceCheck::new(
-            Arc::clone(&calls_page),
-            Arc::clone(&calls),
-        ));
+        let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
@@ -266,6 +276,7 @@ impl<P> Core<P> {
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
+            mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
@@ -276,6 +287,7 @@ impl<P> Core<P> {
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
+            ignore: Arc::new(ignore::IgnoreShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),

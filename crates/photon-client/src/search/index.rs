@@ -8,6 +8,7 @@ use std::time::Duration;
 use futures_util::future::join_all;
 use futures_util::stream::Peekable;
 use futures_util::{Stream, StreamExt as _};
+use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::event_cache::SearchBackfillStrategy;
 use matrix_sdk::message_search::SearchError;
 use matrix_sdk::ruma::events::room::message::{
@@ -16,7 +17,7 @@ use matrix_sdk::ruma::events::room::message::{
 };
 use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, Mentions};
 use matrix_sdk::ruma::{
-    EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedRoomId, RoomId,
+    EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedRoomId, RoomId, UserId,
 };
 use matrix_sdk::search_index::SearchIndexStoreKind;
 use matrix_sdk::{Client, Room};
@@ -26,14 +27,14 @@ use super::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope};
 use crate::{Sender, SignedIn};
 
 /// The hits one page aims for. A page holds a few more when its last batch has several.
-const PAGE_HITS: usize = 20;
+pub(super) const PAGE_HITS: usize = 20;
 
 /// How many messages are read at once to check them.
-const BATCH: usize = 10;
+pub(super) const BATCH: usize = 10;
 
 /// The most messages read for one page. A rare filter over a long history gives a page with
 /// few hits, and the rest on request, instead of a search without an end.
-const PAGE_READS: usize = 400;
+pub(super) const PAGE_READS: usize = 400;
 
 /// Why a search gave nothing.
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +43,8 @@ pub enum SearchMessagesError {
     Index(#[source] SearchError),
     #[error("the direct messages could not be told from the other rooms")]
     DirectMessages(#[source] matrix_sdk::Error),
+    #[error("the messages kept on this device could not be read")]
+    Events(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// Why the index was not deleted.
@@ -52,7 +55,7 @@ pub struct ClearIndexError(#[source] std::io::Error);
 type Found = (OwnedRoomId, MilliSecondsSinceUnixEpoch, OwnedEventId);
 type FoundStream = Pin<Box<dyn Stream<Item = Result<Found, SearchError>> + Send>>;
 
-/// The messages matching `query`, newest first, leaving out the first `skip` the index gives.
+/// The messages matching `query`, or the reactions when it asks for those, newest first, leaving out the first `skip` the index gives.
 /// The next page's `skip` is [`SearchPage::next`].
 ///
 /// # Errors
@@ -64,6 +67,9 @@ pub async fn search_messages(
     skip: usize,
 ) -> Result<SearchPage, SearchMessagesError> {
     let client = &signed_in.client;
+    if !query.reacted_to.is_empty() {
+        return super::reactions::search(client, query, skip).await;
+    }
     let Some(asked) = words::index_query(query) else {
         return Ok(SearchPage::default());
     };
@@ -191,26 +197,28 @@ async fn hit(client: &Client, query: &SearchQuery, found: &Found) -> Option<Sear
     if !matches(query, &original, &content) || client.is_user_ignored(&original.sender).await {
         return None;
     }
-    let profile = room
-        .get_member_no_sync(&original.sender)
-        .await
-        .ok()
-        .flatten();
     Some(SearchHit {
         room_id: room_id.to_string(),
         event_id: original.event_id.to_string(),
         thread_root: thread_root(&original).map(ToString::to_string),
-        sender: Sender {
-            user_id: original.sender.to_string(),
-            display_name: profile
-                .as_ref()
-                .and_then(|member| member.display_name())
-                .map(ToOwned::to_owned),
-            avatar: None,
-        },
+        sender: name_in(&room, &original.sender).await,
         sent_ms: original.origin_server_ts.get().into(),
         text: content.msgtype.body().to_owned(),
+        reaction: None,
     })
+}
+
+/// `user` by the name they set in `room`, as far as it is known here.
+pub(super) async fn name_in(room: &Room, user: &UserId) -> Sender {
+    let member = room.get_member_no_sync(user).await.ok().flatten();
+    Sender {
+        user_id: user.to_string(),
+        display_name: member
+            .as_ref()
+            .and_then(|member| member.display_name())
+            .map(ToOwned::to_owned),
+        avatar: None,
+    }
 }
 
 /// The message `event_id`, from the store or, when it is not there, from the server.
@@ -222,6 +230,11 @@ async fn load(room: &Room, event_id: &EventId) -> Option<OriginalSyncRoomMessage
             return None;
         }
     };
+    message_of(&event)
+}
+
+/// The message `event` is, unless it is something else, deleted or cannot be decrypted.
+pub(super) fn message_of(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
     match event.raw().deserialize().ok()? {
         AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
             SyncRoomMessageEvent::Original(message),
@@ -230,7 +243,7 @@ async fn load(room: &Room, event_id: &EventId) -> Option<OriginalSyncRoomMessage
     }
 }
 
-fn thread_root(message: &OriginalSyncRoomMessageEvent) -> Option<&EventId> {
+pub(super) fn thread_root(message: &OriginalSyncRoomMessageEvent) -> Option<&EventId> {
     match &message.content.relates_to {
         Some(Relation::Thread(thread)) => Some(&thread.event_id),
         _ => None,
@@ -238,7 +251,7 @@ fn thread_root(message: &OriginalSyncRoomMessageEvent) -> Option<&EventId> {
 }
 
 /// The filters the index knows nothing about. `content` is what the message says now.
-fn matches(
+pub(super) fn matches(
     query: &SearchQuery,
     original: &OriginalSyncRoomMessageEvent,
     content: &RoomMessageEventContentWithoutRelation,

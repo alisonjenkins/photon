@@ -45,11 +45,13 @@ pub(super) struct Shown {
     encryption: Seen,
     explore: Seen,
     forward: Seen,
+    ignored: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
     keys: Seen,
     leave: Seen,
+    mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
     moderation: Seen,
@@ -120,10 +122,12 @@ impl<C: PhotonCore> Shell<C> {
         self.show_encryption();
         self.show_explore();
         self.show_forward();
+        self.show_ignored();
         self.show_join();
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_mark_all_read();
         self.show_members();
         self.show_mentions();
         self.show_moderation();
@@ -156,9 +160,11 @@ impl<C: PhotonCore> Shell<C> {
     fn show_appearance(&mut self) {
         let appearance = *self.core.appearance().snapshot();
         let before = self.shown.appearance.0;
-        if self.shown.appearance.moved(appearance)
-            && let Some(before) = before
-        {
+        if !self.shown.appearance.moved(appearance) {
+            return;
+        }
+        self.gui.timeline_area().show_compact(appearance.compact);
+        if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
@@ -267,6 +273,16 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.keymap.moved(version) {
             self.gui.keymap().show_keymap(&keymap.snapshot());
             tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    fn show_ignored(&mut self) {
+        let ignored = self.core.ignored();
+        let version = ignored.version();
+        if self.shown.ignored.moved(version) {
+            let area = &mut self.gui.profile_area_mut().ignore;
+            area.show(&ignored.snapshot());
+            tracing::debug!(version, "showed who is ignored");
         }
     }
 
@@ -398,8 +414,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// The room list, and the person a direct chat open on screen is with, whom the
-    /// encryption panel verifies.
+    fn show_mark_all_read(&mut self) {
+        let marking = self.core.mark_all_read();
+        if self.shown.mark_all_read.moved(marking.version()) {
+            self.gui
+                .room_list
+                .show_marking(marking.snapshot().as_ref().clone());
+        }
+    }
+
     fn show_room_menu(&mut self) {
         let menu = self.core.room_menu();
         let version = menu.version();
@@ -409,6 +432,8 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// The room list, and the person a direct chat open on screen is with, whom the
+    /// encryption panel verifies.
     fn show_rooms(&mut self) {
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         if !self.shown.rooms.moved((list.version(), rooms.version())) {
