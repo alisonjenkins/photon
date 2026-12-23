@@ -12,9 +12,11 @@ use photon_api::Observable;
 use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, DeviceKind, SpeakingLook};
 use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_platform::awake::StayAwake;
 use serde::{Deserialize, Serialize};
 
 use crate::device_check::CallStart;
+use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::speakers::SpeakerChoice;
@@ -32,6 +34,7 @@ pub const DEVICES: &str = "devices";
 pub const SPEAKER: &str = "speaker";
 /// The row that turns the check of the devices before a call on and off.
 pub const DEVICE_CHECK: &str = "device_check";
+const KEEP_AWAKE: &str = "keep-awake";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
 
@@ -139,6 +142,29 @@ impl Setting for KeptCheck {
     const KEY: &'static str = "device_check";
 }
 
+/// Whether the screen is kept on through a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptAwake {
+    in_calls: bool,
+}
+
+impl Default for KeptAwake {
+    fn default() -> Self {
+        Self { in_calls: true }
+    }
+}
+
+impl Setting for KeptAwake {
+    const KEY: &'static str = "keep_awake";
+}
+
+/// The switch for keeping the screen on.
+fn keep_awake_row(on: bool) -> Row {
+    Row::toggle(KEEP_AWAKE, "Keep the screen on in a call", on)
+        .hint("The screen does not dim, turn off or lock by itself until you leave.")
+}
+
 /// The switch for the check before a call.
 fn device_check_row(on: bool) -> Row {
     Row::toggle(DEVICE_CHECK, "Check devices before joining", on)
@@ -221,6 +247,8 @@ pub struct CallsPage {
     speakers: Mutex<SpeakerChoice>,
     /// Whether the check before a call is there to switch.
     offers_check: AtomicBool,
+    /// Keeps the screen on through a call.
+    awake: KeepAwake,
 }
 
 impl CallsPage {
@@ -234,6 +262,7 @@ impl CallsPage {
             held: Mutex::new(false),
             speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
+            awake: KeepAwake::default(),
         };
         page.show(false);
         page
@@ -350,6 +379,12 @@ impl CallsPage {
         kept.map(|_| ())
     }
 
+    /// Keep the screen on through calls with `desktop`, and show the switch for it.
+    pub(crate) fn use_stay_awake(&self, desktop: Arc<dyn StayAwake>) {
+        self.awake.use_desktop(desktop);
+        self.show_again();
+    }
+
     fn show_again(&self) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         self.show(*held);
@@ -360,6 +395,9 @@ impl CallsPage {
     pub fn call(&self, call: &CallVm) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let now = holds_call(call);
+        // A call that failed waits to be left, perhaps all night.
+        let failed = matches!(call.status, CallStatus::Failed(_));
+        self.awake.set_in_call(now && !failed);
         if *held != now {
             *held = now;
             self.show(*held);
@@ -394,6 +432,9 @@ impl CallsPage {
                     before_joining: *on,
                 })
             }
+            (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
+                settings.set(&KeptAwake { in_calls: *on })
+            }
             (DEVICES, Edit::Action(DEVICES)) if *held => {
                 tracing::debug!("calls page asked for the device picker");
                 return Ok(Some(Surface::DevicePicker));
@@ -416,6 +457,11 @@ impl CallsPage {
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
         }
+        let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
+        self.awake.set_wanted(awake);
+        if self.awake.is_offered() {
+            rows.push(keep_awake_row(awake));
+        }
         settings.show(Page { info: PAGE, rows });
         if *self.prefs.snapshot() != prefs {
             self.prefs.publish(prefs);
@@ -426,6 +472,7 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
+    settings.keep::<KeptAwake>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
     settings.keep::<KeptSpeaker>();

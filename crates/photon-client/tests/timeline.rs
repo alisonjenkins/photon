@@ -262,7 +262,8 @@ fn room_state_changes_map_to_room_changes() {
     use matrix_sdk::ruma::events::StateEventContentChange;
     use matrix_sdk::ruma::events::room::{
         encryption::RoomEncryptionEventContent, join_rules::RoomJoinRulesEventContent,
-        name::RoomNameEventContent, topic::RoomTopicEventContent,
+        name::RoomNameEventContent, tombstone::RoomTombstoneEventContent,
+        topic::RoomTopicEventContent,
     };
     use matrix_sdk_ui::timeline::AnyOtherStateEventContentChange as Any;
     fn original<C>(content: C) -> StateEventContentChange<C>
@@ -289,6 +290,15 @@ fn room_state_changes_map_to_room_changes() {
         (
             Any::RoomTopic(original(RoomTopicEventContent::new("pics".to_owned()))),
             RoomChange::Topic(Some("pics".to_owned())),
+        ),
+        (
+            Any::RoomTombstone(original(RoomTombstoneEventContent::new(
+                "Moved".to_owned(),
+                room_id!("!new:example.org").to_owned(),
+            ))),
+            RoomChange::Upgraded {
+                to: Some("!new:example.org".to_owned()),
+            },
         ),
         (
             Any::RoomEncryption(original(
