@@ -5,6 +5,7 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
+//! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -20,7 +21,7 @@ use photon_client::fake::FakeClient;
 use photon_client::{
     AccountDevice, Decryption, DeviceTrust, EventItem, EventRef, ItemBody, ItemContent, Membership,
     QuotedEvent, Reaction, ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender,
-    TimelineItem, UnreadCounts,
+    TimelineItem, Trust, TrustDoubt, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
@@ -258,6 +259,23 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let doubted = std::env::var_os("PREVIEW_TRUST").map(|_| {
+        let mark = |index, from, body, decryption| {
+            let mut item = message(index, from, body);
+            if let ItemBody::Event(event) = &mut item.body {
+                event.decryption = decryption;
+            }
+            item
+        };
+        let doubted = |doubt| Decryption::Decrypted {
+            trust: Trust::Doubted(doubt),
+        };
+        [
+            mark(32, "Grace", "Sent from my new laptop.", doubted(TrustDoubt::UnsignedDevice)),
+            mark(33, "Linus", "An old one from the backup.", doubted(TrustDoubt::KeySource)),
+            mark(34, "Grace", "This one was not encrypted.", Decryption::SentInClear),
+        ]
+    });
     let unsent = std::env::var_os("PREVIEW_UNSENT").map(|_| {
         let mut item = message(30, "Ada", "Here is the recording.");
         if let ItemBody::Event(event) = &mut item.body {
@@ -274,6 +292,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(messages)
         .chain(replies)
         .chain(formatted)
+        .chain(doubted.into_iter().flatten())
         .chain(unsent)
         .collect()
 }

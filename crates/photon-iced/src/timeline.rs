@@ -34,7 +34,7 @@ use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
-    TimelineRow, TimelineVm, folded, new_messages_pill, typing_line,
+    TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
@@ -57,6 +57,7 @@ use crate::near_rows::key;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
+use crate::trust;
 use crate::unsent;
 
 /// The reactions a message's action bar offers, one press each.
@@ -1378,6 +1379,13 @@ impl RowParts for RowLines<'_> {
         ]);
     }
 
+    fn trust(&mut self, issue: TrustIssue) {
+        // Only a message has a name line, and only a message carries an issue.
+        if let Some(head) = &mut self.head {
+            head.push(trust::mark(issue));
+        }
+    }
+
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
         let line = row![
             container(iced::widget::Space::new())
@@ -1739,6 +1747,7 @@ pub(crate) mod tests {
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
+            trust: None,
         }
     }
 
@@ -1750,6 +1759,17 @@ pub(crate) mod tests {
     fn shows(area: &TimelineArea, text: &str) -> bool {
         let pictures = Pictures::default();
         simulator(area.view(&pictures, say)).find(text).is_ok()
+    }
+
+    #[test]
+    fn a_message_in_doubt_says_why_beside_its_name() {
+        let doubted = TimelineRow {
+            trust: Some(TrustIssue::UnsignedDevice),
+            ..row_with("", false)
+        };
+        assert!(shows(&area_with(vec![doubted]), "⚠ Unverified device"));
+        let plain = area_with(vec![row_with("", false)]);
+        assert!(!shows(&plain, "⚠ Unverified device"));
     }
 
     #[test]

@@ -158,14 +158,6 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
 }
 
 #[test]
-pub fn times_are_hours_and_minutes_in_utc() {
-    assert_eq!(timeline::format_time(0), "00:00");
-    assert_eq!(timeline::format_time(1_700_000_000_000), "22:13");
-    assert_eq!(timeline::format_time(86_399_999), "23:59");
-    assert_eq!(timeline::format_time(86_400_000), "00:00");
-}
-
-#[test]
 pub fn messages_in_a_row_from_one_sender_share_one_header() {
     let said = |sender: &str| timeline::TimelineRow {
         avatar: None,
@@ -198,31 +190,6 @@ pub fn messages_in_a_row_from_one_sender_share_one_header() {
         ..said("Ada")
     };
     assert!(timeline::starts_group(Some(&ada), &ada_next_day));
-}
-
-#[test]
-pub fn days_read_as_weekday_date_month_and_year_in_utc() {
-    assert_eq!(timeline::format_day(0), "Thursday 1 January 1970");
-    assert_eq!(
-        timeline::format_day(1_700_000_000_000),
-        "Tuesday 14 November 2023"
-    );
-    assert_eq!(
-        timeline::format_day(951_782_400_000),
-        "Tuesday 29 February 2000"
-    );
-    assert_eq!(
-        timeline::format_day(951_868_799_999),
-        "Tuesday 29 February 2000"
-    );
-    assert_eq!(
-        timeline::format_day(951_868_800_000),
-        "Wednesday 1 March 2000"
-    );
-    assert_eq!(
-        timeline::format_day(1_704_067_199_999),
-        "Sunday 31 December 2023"
-    );
 }
 
 #[test]

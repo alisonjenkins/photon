@@ -145,6 +145,8 @@ user_actions! {
     DeclineCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
+    /// Hold a key to be heard, while push to talk is on.
+    PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Open the device picker.
@@ -174,6 +176,8 @@ user_actions! {
     ToggleRoomInfo,
     /// Change the open room's name, topic or picture.
     EditRoom,
+    /// Choose which of a room's messages notify.
+    SetRoomNotify,
     /// Invite someone to the open room.
     InvitePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.

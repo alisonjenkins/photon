@@ -364,8 +364,10 @@ impl Frontend for BevyFrontend {
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::PushToTalk
             | UserAction::ToggleRoomInfo
             | UserAction::EditRoom
+            | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
