@@ -14,6 +14,7 @@ use crate::ids::RoomId;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
+use crate::timeline::NotificationKind;
 
 /// The message to bring into view and light up.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +74,10 @@ pub trait JumpApi: Sized {
         room: RoomId,
         event: &EventId,
     ) -> BoxFuture<Result<(), JumpFailed>>;
+
+    /// The message that a notification of `kind` in `room` was about: the newest mention, or the
+    /// newest message that notified. `None` when it was not about a message, or is not known.
+    fn notified_message(&self, room: &RoomId, kind: NotificationKind) -> Option<EventId>;
 
     /// Load the messages after the newest one shown. Reaching the newest of the room makes the
     /// timeline live again. `None` while the timeline is live or already loading.
