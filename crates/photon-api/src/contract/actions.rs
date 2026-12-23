@@ -86,6 +86,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
         UserAction::JoinRoom => Ok("join_room"),
+        UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
@@ -103,6 +104,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSwitcher
         | UserAction::PickEmoji
         | UserAction::PickSpace
+        | UserAction::FilterRooms
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
@@ -346,6 +348,7 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
