@@ -32,6 +32,15 @@ pub enum SaveProfileError {
     Save(#[source] matrix_sdk::Error),
 }
 
+/// Why the signed-in user's own picture was not changed.
+#[derive(Debug, thiserror::Error)]
+pub enum OwnPictureError {
+    #[error("the file is not a picture")]
+    NotAPicture,
+    #[error("the homeserver did not take the picture")]
+    Request(#[source] matrix_sdk::Error),
+}
+
 /// Why the rooms shared with someone were not read.
 #[derive(Debug, thiserror::Error)]
 pub enum MutualRoomsError {
@@ -162,6 +171,39 @@ pub async fn save_own_profile_field(
     }
     .map_err(SaveProfileError::Save)?;
     tracing::debug!("profile field saved");
+    Ok(())
+}
+
+/// Upload `picture`, the bytes of a file in a format [`crate::picture_type`] knows, and make it
+/// the signed-in user's own picture; `None` takes their picture away.
+///
+/// # Errors
+/// [`OwnPictureError::NotAPicture`] before anything is sent; [`OwnPictureError::Request`] when
+/// the homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "profile.set_picture", skip_all, fields(session_id = %signed_in.session_id))]
+pub async fn set_own_picture(
+    signed_in: &SignedIn,
+    picture: Option<Vec<u8>>,
+) -> Result<(), OwnPictureError> {
+    let account = signed_in.client.account();
+    match picture {
+        Some(bytes) => {
+            let kind = crate::picture_type(&bytes)
+                .and_then(|kind| kind.parse().ok())
+                .ok_or(OwnPictureError::NotAPicture)?;
+            account.upload_avatar(&kind, bytes).await.map(|_| ())
+        }
+        None => account.set_avatar_url(None).await,
+    }
+    .map_err(OwnPictureError::Request)?;
+    tracing::info!("own picture changed");
     Ok(())
 }
 

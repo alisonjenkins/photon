@@ -60,6 +60,7 @@ pub enum Operation {
     PaginateBack,
     SendMessage,
     SendFile,
+    Source,
     RetrySend,
     DeleteUnsent,
     Forward,
@@ -1629,6 +1630,23 @@ impl FakeClient {
         self.append_own(to, Operation::Forward, content, None, None)
     }
 
+    /// A stand-in for the source of the message `event_id` of `room_id`: only its id.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn message_source(
+        &self,
+        _room_id: &str,
+        event_id: &str,
+    ) -> Result<crate::MessageSource, FakeError> {
+        Self::check(&mut self.state(), Operation::Source)?;
+        Ok(crate::MessageSource {
+            original: format!("{{\n  \"event_id\": \"{event_id}\"\n}}"),
+            edit: None,
+        })
+    }
+
     /// Drop the unsent message queued as `transaction_id`.
     ///
     /// # Errors
@@ -1723,6 +1741,7 @@ impl FakeClient {
                 media,
                 width: None,
                 height: None,
+                moves: filename.to_lowercase().ends_with(".gif"),
             }
         } else {
             ItemContent::File {

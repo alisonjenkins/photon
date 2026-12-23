@@ -8,7 +8,8 @@
 use photon_client::{
     IgnoreError, MutualRoomsError, OwnPresence, PresenceError, ProfileError, RoomNameError,
     SaveProfileError, SeenPresence, fetch_presence, fetch_profile, find_people, ignored_people,
-    mutual_rooms, room_name_of, save_own_profile_field, set_ignored, set_own_presence,
+    mutual_rooms, room_name_of, save_own_profile_field, set_ignored, set_own_picture,
+    set_own_presence,
 };
 use serde_json::{Map, Value};
 
@@ -97,6 +98,22 @@ impl ProfilesPort for RealPort {
                             source: cause(&error),
                         }
                     }
+                })
+        })
+    }
+
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_own_picture(&signed_in, picture)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing your picture",
+                    source: cause(&error),
                 })
         })
     }
