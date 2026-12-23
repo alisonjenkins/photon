@@ -58,6 +58,7 @@ mod search;
 mod send_queue;
 mod session;
 mod session_watch;
+mod source;
 mod space_rooms;
 mod timeline;
 mod to_device;
@@ -118,8 +119,8 @@ pub use presence::{
     presence_to_send, set_own_presence,
 };
 pub use profile::{
-    MutualRoomsError, ProfileError, RoomNameError, SaveProfileError, fetch_profile, mutual_rooms,
-    room_name_of, save_own_profile_field,
+    MutualRoomsError, OwnPictureError, ProfileError, RoomNameError, SaveProfileError,
+    fetch_profile, mutual_rooms, room_name_of, save_own_profile_field, set_own_picture,
 };
 pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
@@ -140,6 +141,7 @@ pub use search::{
 };
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
+pub use source::MessageSource;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};

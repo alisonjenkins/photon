@@ -503,6 +503,8 @@ pub enum Attachment {
         key: Arc<str>,
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it.
+        moves: bool,
     },
     /// A sticker: a small picture that is the whole message, so a row with one has no body to
     /// draw.
