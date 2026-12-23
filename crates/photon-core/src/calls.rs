@@ -16,7 +16,7 @@ use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
-use photon_api::{Observable, RoomId, UserId};
+use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
@@ -595,6 +595,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         own_camera: own_camera_of(&detail.tiles),
+        volumes: volumes_of(&detail.remote),
     }
 }
 
@@ -614,6 +615,18 @@ fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
         .map(|user| RemoteShareVm {
             user: UserId::new(user.as_str()),
             watching: remote.is_watching(user),
+        })
+        .collect()
+}
+
+/// Who plays at less or more than full volume. A GUI's volumes stop at full.
+fn volumes_of(remote: &RemoteMedia) -> Arc<[(UserId, Volume)]> {
+    remote
+        .volumes
+        .iter()
+        .map(|(user, percent)| {
+            let percent = u8::try_from(*percent).unwrap_or(Volume::MAX);
+            (UserId::new(user.as_str()), Volume::new(percent))
         })
         .collect()
 }

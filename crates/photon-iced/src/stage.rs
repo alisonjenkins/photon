@@ -197,12 +197,24 @@ impl Stage {
             .map_or((FULL, false), |level| (level.volume, level.muted))
     }
 
-    /// Forget everyone: the call ended, and the next one starts every person at full volume.
+    /// Forget everyone: the call ended, and the next one says how loud each person starts.
     pub fn reset(&mut self) {
         *self = Self {
             look: self.look,
             ..Self::default()
         };
+    }
+
+    /// The volumes the call plays people at. One already set here stands: the call's may still
+    /// be on its way to it.
+    pub fn show_volumes(&mut self, volumes: &[(UserId, Volume)]) {
+        for (user, volume) in volumes {
+            let muted = volume.percent() == 0;
+            self.levels.entry(user.clone()).or_insert(Level {
+                volume: if muted { FULL } else { *volume },
+                muted,
+            });
+        }
     }
 
     /// The tile of this device's own camera preview, which is drawn flipped like a mirror.
@@ -778,7 +790,24 @@ mod tests {
     }
 
     #[test]
-    fn a_new_call_starts_everyone_at_full_volume() {
+    fn a_new_call_starts_people_at_the_volumes_it_says() {
+        let (alice, bob) = (user("alice"), user("bob"));
+        let mut stage = Stage::default();
+        let kept = [
+            (alice.clone(), Volume::new(40)),
+            (bob.clone(), Volume::new(0)),
+        ];
+        stage.show_volumes(&kept);
+        assert_eq!(stage.level(&alice), (Volume::new(40), false));
+        assert_eq!(stage.level(&bob), (Volume::new(100), true));
+
+        stage.update(StageMsg::SetVolume(alice.clone(), 70));
+        stage.show_volumes(&kept);
+        assert_eq!(stage.level(&alice), (Volume::new(70), false));
+    }
+
+    #[test]
+    fn a_reset_forgets_every_volume() {
         let alice = user("alice");
         let mut stage = Stage::default();
         stage.update(StageMsg::SetVolume(alice.clone(), 10));

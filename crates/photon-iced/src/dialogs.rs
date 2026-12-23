@@ -16,6 +16,7 @@ use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
 use crate::explore::ExploreMsg;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_radio;
+use crate::icons::Icon;
 use crate::join::JoinMsg;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -207,8 +208,13 @@ impl DialogsArea {
 
 /// A quiet row under the room list that opens a card: a plus sign and its `label`.
 fn opener(label: &'static str, message: Message) -> Element<'static, Message> {
+    line(Icon::Plus, label, message)
+}
+
+/// A quiet row of the room list that is not a room: an icon and its `label`.
+pub fn line(icon: Icon, label: &'static str, message: Message) -> Element<'static, Message> {
     let line = iced::widget::row![
-        crate::icons::icon(crate::icons::Icon::Plus, 14.0, crate::look::TEXT_3),
+        crate::icons::icon(icon, 14.0, crate::look::TEXT_3),
         text(label).size(crate::look::size::BODY),
     ]
     .spacing(10)

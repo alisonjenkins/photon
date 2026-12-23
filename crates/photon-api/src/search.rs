@@ -130,6 +130,10 @@ pub trait SearchApi: Sized {
     /// is one, must be run by the GUI: it searches the new room for the text there is.
     fn open_search(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
 
+    /// Open the search, or use the open one, on the messages of every room that mention the
+    /// user. A reply to them counts as one.
+    fn open_mentions(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
+
     /// Search for `text`, replacing the search before it. `None` when it asks for nothing.
     fn type_search(&self, session: &Session<SignedIn>, text: &str) -> Option<BoxFuture<()>>;
 

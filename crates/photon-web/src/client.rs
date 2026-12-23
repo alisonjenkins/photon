@@ -25,6 +25,7 @@ use photon_core::client_port::{
     TypingUpdate, VerificationCommand, VerificationUpdate,
 };
 mod calls;
+mod devices;
 mod encryption;
 mod messages;
 mod receipts;

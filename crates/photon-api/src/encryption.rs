@@ -10,6 +10,7 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
+use crate::DeviceId;
 use crate::Observable;
 use crate::rooms::{RoomKind, RoomRow};
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -147,6 +148,8 @@ pub enum VerificationCommand {
 pub enum VerifyWith {
     /// This account's other sessions.
     OwnSessions,
+    /// One of this account's other sessions.
+    OneSession(DeviceId),
     /// The other person in this direct message.
     DirectMessage { room_id: String },
 }
