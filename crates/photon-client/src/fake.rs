@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod devices;
+pub use devices::SignOutBy;
 mod search;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -60,6 +62,7 @@ pub enum Operation {
     SendFile,
     RetrySend,
     DeleteUnsent,
+    Forward,
     React,
     Edit,
     Redact,
@@ -83,6 +86,9 @@ pub enum Operation {
     Members,
     RoomDetails,
     EditRoom,
+    AccountDevices,
+    RenameDevice,
+    SignOutDevice,
     SetRoomNotify,
     ChangeAccountNotify,
     InviteUser,
@@ -219,6 +225,10 @@ struct State {
     no_invites: Vec<String>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// The account's sessions.
+    devices: Vec<crate::AccountDevice>,
+    /// How the homeserver has sessions signed out.
+    device_sign_out: devices::SignOutBy,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -230,6 +240,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// The newest message each room notified about, and its newest mention, by whether it is one.
+    notified: HashMap<(String, bool), String>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -326,6 +338,7 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 topics: HashMap::new(),
@@ -338,6 +351,8 @@ impl FakeClient {
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
+                devices: Vec::new(),
+                device_sign_out: devices::SignOutBy::default(),
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),
@@ -497,6 +512,22 @@ impl FakeClient {
     pub fn with_room_elsewhere(self, address: &str, room: FoundRoom) -> Self {
         self.state().elsewhere.insert(address.to_owned(), room);
         self
+    }
+
+    /// Make `event_id` the newest message `room_id` notified about, or its newest mention.
+    pub fn set_notified(&self, room_id: &str, mention: bool, event_id: &str) {
+        self.state()
+            .notified
+            .insert((room_id.to_owned(), mention), event_id.to_owned());
+    }
+
+    /// The message put there with [`Self::set_notified`].
+    #[must_use]
+    pub fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.state()
+            .notified
+            .get(&(room_id.to_owned(), mention))
+            .cloned()
     }
 
     /// Set `room_id`'s topic, as someone in the room would.
@@ -1518,6 +1549,32 @@ impl FakeClient {
                 event.send_state = Some(SendState::Sent);
             }
         })
+    }
+
+    /// Send the message `event_id` of `room_id` on to the room `to`, as this account's own.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added;
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such message.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn forward(&self, room_id: &str, event_id: &str, to: &str) -> Result<(), FakeError> {
+        let content = self
+            .state()
+            .timelines
+            .get(room_id)
+            .into_iter()
+            .flatten()
+            .find_map(|item| match &item.body {
+                ItemBody::Event(event) if remote_id(event) == Some(event_id) => {
+                    Some(event.content.clone())
+                }
+                _ => None,
+            })
+            .ok_or_else(|| FakeError::UnknownEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            })?;
+        self.append_own(to, Operation::Forward, content, None, None)
     }
 
     /// Drop the unsent message queued as `transaction_id`.
