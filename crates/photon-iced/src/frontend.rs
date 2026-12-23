@@ -331,6 +331,21 @@ impl IcedFrontend {
         self.ringing.over(cards::layer(base, card), &self.pictures)
     }
 
+    /// Whether the composer is drawn, with nothing over it: a card, the room drawer or a side
+    /// panel that covers the chat.
+    #[must_use]
+    pub fn composer_on_screen(&self) -> bool {
+        let placed = self
+            .panels
+            .place_folded(self.call.held(), self.watch.chat_folded());
+        self.composer.draft().is_some()
+            && !self.has_card()
+            && crate::invite::card(self.room_list.rows(), self.room_list.state()).is_none()
+            && !matches!(placed.stage, Some(crate::panels::Stage::Alone))
+            && !matches!(placed.rooms, crate::panels::Rooms::Drawer)
+            && (self.side_page().is_none() || self.panels.side_fits(&placed))
+    }
+
     /// The side panel's page, if one is open. A lane that adds a page adds its area here.
     fn side_page(&self) -> Option<Element<'_, Message>> {
         self.search

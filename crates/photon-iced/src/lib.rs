@@ -82,6 +82,7 @@ pub mod tile;
 pub mod tile_chrome;
 pub mod timeline;
 pub mod trust;
+pub mod typed;
 pub mod unsent;
 pub mod vault_gate;
 pub mod video;
