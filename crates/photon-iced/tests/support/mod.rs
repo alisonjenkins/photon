@@ -6,6 +6,9 @@ pub mod keyboard;
 
 use std::sync::{Arc, OnceLock};
 
+use photon_client::Poll;
+use photon_client::PollAnswer;
+use photon_client::SendState;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
@@ -223,6 +226,34 @@ pub fn room(id: &str, name: &str) -> RoomSummary {
         membership: Membership::Joined,
         kind: RoomKind::Room,
     }
+}
+
+/// A running poll with the event id `$<id>` that the account under test started, with one vote,
+/// someone else's, for its first answer.
+#[must_use]
+pub fn own_poll(id: &str, question: &str, answers: &[&str]) -> TimelineItem {
+    let mut item = message_from_bob(id, "");
+    if let ItemBody::Event(event) = &mut item.body {
+        event.send_state = Some(SendState::Sent);
+        event.content = ItemContent::Poll(Poll {
+            question: question.to_owned(),
+            answers: answers
+                .iter()
+                .enumerate()
+                .map(|(index, answer)| PollAnswer {
+                    id: index.to_string(),
+                    text: (*answer).to_owned(),
+                    votes: u32::from(index == 0),
+                    mine: false,
+                })
+                .collect(),
+            max_choices: 1,
+            disclosed: true,
+            voters: 1,
+            ended: false,
+        });
+    }
+    item
 }
 
 /// A text message from Bob, delivered.

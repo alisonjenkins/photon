@@ -19,6 +19,7 @@ mod account_notify;
 mod attachment;
 pub mod auth;
 mod call_alerts;
+mod call_reactions;
 mod call_members;
 mod create_room;
 mod devices;
@@ -48,6 +49,7 @@ mod moderation;
 mod notified;
 mod people;
 mod permalink;
+mod polls;
 mod pins;
 mod presence;
 mod profile;
@@ -79,6 +81,10 @@ pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
     retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
+};
+pub use call_reactions::{
+    CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,
+    react_in_call,
 };
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
@@ -121,6 +127,11 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use polls::NewPoll;
+pub use polls::Poll;
+pub use polls::PollAnswer;
+pub use polls::map_poll;
+pub use polls::poll_content;
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,

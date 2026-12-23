@@ -11,6 +11,7 @@ use crate::jump::Jump;
 use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
+use crate::polls::PollRow;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
@@ -606,6 +607,8 @@ pub struct TimelineRow {
     /// What else the user may do to the message.
     pub acts: MessageActs,
     pub attachment: Option<Attachment>,
+    /// The poll, drawn in place of [`Self::body`], which only names it.
+    pub poll: Option<PollRow>,
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
     pub mentions_me: bool,
@@ -924,6 +927,7 @@ mod tests {
             redact: None,
             acts: MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

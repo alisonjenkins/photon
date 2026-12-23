@@ -23,6 +23,7 @@ use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::NotificationView;
 use photon_api::frontend::ProfileView;
+use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::RingingView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::ScreenShareView;
@@ -63,6 +64,7 @@ use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
+use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::ringing::RingingArea;
@@ -122,6 +124,7 @@ pub struct IcedFrontend {
     pub(crate) panels: PanelsArea,
     /// The pictures the timeline and the viewer show.
     pub(crate) pictures: Pictures,
+    pub(crate) polls: PollsArea,
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
@@ -174,6 +177,7 @@ impl IcedFrontend {
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
+            polls: PollsArea::default(),
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
@@ -259,6 +263,10 @@ impl IcedFrontend {
                 "Ringing",
                 <<Self as Frontend>::Ringing as RingingView>::SUPPORTED,
             ),
+            (
+                "Call reactions",
+                <<Self as Frontend>::CallReactions as CallReactionsView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -326,6 +334,7 @@ impl IcedFrontend {
                         self.call_room(),
                         self.voice.shown(),
                         self.camera_effects.shown(),
+                        self.call.reactions(),
                         self.call.bar_menu(),
                     ),
                 ]
@@ -376,6 +385,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.leave.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.polls.card() {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
@@ -653,6 +665,8 @@ impl Frontend for IcedFrontend {
     type CameraEffects = CameraEffectsArea;
     type DeviceCheck = DeviceCheckArea;
     type Ringing = RingingArea;
+    // The tiles and the bar show them, so the call area holds them.
+    type CallReactions = CallArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -712,6 +726,10 @@ impl Frontend for IcedFrontend {
 
     fn device_check(&mut self) -> &mut Self::DeviceCheck {
         &mut self.device_check
+    }
+
+    fn call_reactions(&mut self) -> &mut Self::CallReactions {
+        &mut self.call
     }
 
     fn ringing(&mut self) -> &mut Self::Ringing {
@@ -788,6 +806,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::DeleteUnsent => control("timeline.delete_unsent"),
         // A reaction chip, or a quick reaction in the message's action bar.
         UserAction::React => control("timeline.react"),
+        // An answer of the poll in its message.
+        UserAction::VotePoll => control("timeline.poll_answer"),
+        // End poll under the poll, and on the card it opens.
+        UserAction::EndPoll => control("timeline.end_poll"),
+        // The Poll button beside the composer.
+        UserAction::CreatePoll => control("composer.poll"),
         // Reply in the message's action bar.
         UserAction::Reply => control("timeline.reply"),
         // Edit in the message's action bar, or Up in the empty composer.
@@ -825,6 +849,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The card that shows over everything while a call rings.
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
+        UserAction::RaiseHand => control("call_bar.hand"),
+        UserAction::ReactInCall => control("call_bar.react"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
