@@ -35,6 +35,7 @@ use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
+use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
 use crate::sounds::call_change;
 use crate::voice::VoiceControl;
@@ -361,6 +362,7 @@ impl CallShared {
         if let Some(page) = &self.page {
             page.call(&vm);
         }
+        self.events.set_call(own_call(&vm));
         self.vm.publish(vm);
         drop(obs);
         drop(publishing);
@@ -640,6 +642,22 @@ fn devices_of(controls: &ControlsStatus) -> DevicesVm {
 
 /// The live share, as the user is told. An indicator outlives its share by a moment while
 /// the controls tear it down, so only a live share is shown.
+/// What this device does in the call `vm` shows.
+const fn own_call(vm: &CallVm) -> OwnCall {
+    match vm.status {
+        CallStatus::Connected | CallStatus::Reconnecting { .. } => {
+            if vm.local_share.is_some() {
+                OwnCall::Sharing
+            } else {
+                OwnCall::Joined
+            }
+        }
+        CallStatus::Idle | CallStatus::Joining | CallStatus::Failed(_) | CallStatus::Leaving => {
+            OwnCall::None
+        }
+    }
+}
+
 fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
     let indicator = controls
         .screen_indicator
