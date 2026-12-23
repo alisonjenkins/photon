@@ -21,6 +21,8 @@ use photon_client::look_up_room;
 use photon_client::EditRoomError;
 use photon_client::InviteUserError;
 use photon_client::Invited;
+use photon_client::Pins;
+use photon_client::PinsError;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
@@ -28,12 +30,14 @@ use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
+use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
 use photon_client::room_details;
 use photon_client::account_notify;
 use photon_client::change_account_notify;
 use photon_client::set_room_notify;
+use photon_client::set_pinned;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
 
@@ -119,6 +123,7 @@ impl RoomsPort for RealPort {
                 opened.map_err(|error| map_timeline("Opening the room", &room_id, &error))?;
             let sender = handle.sender();
             let typing = handle.typing();
+            let identities = handle.identity_changes();
             if let Some(live) = inner.live().as_mut() {
                 // Checked under the lock the install happens under. A room asked for after
                 // this one owns the slot, even while it is still opening: installing this
@@ -133,6 +138,7 @@ impl RoomsPort for RealPort {
                     handle,
                     sender,
                     typing,
+                    identities,
                 });
                 live.thread = None;
             }
@@ -167,6 +173,7 @@ impl RoomsPort for RealPort {
                     .map_err(|error| map_timeline("Going to a message", &room_id, &error))?;
             let sender = handle.sender();
             let typing = handle.typing();
+            let identities = handle.identity_changes();
             if let Some(live) = inner.live().as_mut() {
                 if !inner.room_opens.is_latest(ticket) {
                     tracing::debug!(%room_id, "message found after another room was asked for; dropped");
@@ -178,6 +185,7 @@ impl RoomsPort for RealPort {
                     handle,
                     sender,
                     typing,
+                    identities,
                 });
             }
             Ok(OpenedAt {
@@ -362,6 +370,35 @@ impl RoomsPort for RealPort {
                         }
                     }
                 })
+        })
+    }
+
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            pins(&signed_in, &room_id, known)
+                .await
+                .map_err(|error| pins_failed("Reading the pinned messages", room_id, &error))
+        })
+    }
+
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_pinned(&signed_in, &room_id, &event_id, pinned)
+                .await
+                .map_err(|error| pins_failed("Pinning a message", room_id, &error))
         })
     }
 
@@ -609,6 +646,18 @@ fn map_join(operation: &'static str, address: String, error: &JoinError) -> Clie
             operation,
             source: cause(error),
         },
+    }
+}
+
+fn pins_failed(operation: &'static str, room_id: String, error: &PinsError) -> ClientPortError {
+    match error {
+        PinsError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+        PinsError::NotAMessage { .. } | PinsError::Closed { .. } | PinsError::Change(_) => {
+            ClientPortError::Failed {
+                operation,
+                source: cause(error),
+            }
+        }
     }
 }
 

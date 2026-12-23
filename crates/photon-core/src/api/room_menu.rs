@@ -87,6 +87,25 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         )
     }
 
+    fn mark_notified_read(&self, _: &Session<SignedIn>, room: &RoomId) -> Option<BoxFuture<()>> {
+        let rows = self.rooms.list().snapshot();
+        rows.iter()
+            .find(|row| row.id == *room && row.membership == Membership::Joined)?;
+        let span = tracing::info_span!("notification.mark_read", %room);
+        let asked = self.port.mark_room_read(room.to_string());
+        let rooms = Arc::clone(&self.rooms);
+        let room = room.clone();
+        Some(Box::pin(
+            async move {
+                match asked.await {
+                    Ok(()) => rooms.mark(&room, |marks| marks.unread = false),
+                    Err(error) => tracing::warn!(%error, "the room is still unread"),
+                }
+            }
+            .instrument(span),
+        ))
+    }
+
     fn mark_room_read(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
         self.mark_room(
             "Marking the room read",
