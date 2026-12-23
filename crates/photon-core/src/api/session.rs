@@ -92,13 +92,16 @@ impl<P: SessionPort> SessionApi for Core<P> {
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
+        self.keys.forget();
         self.leave.clear();
         self.moderation.close();
+        self.ignore.clear();
         self.people.forget();
         self.pins.close();
         self.forward.close();
         self.join.close();
         self.room_info.close();
+        self.source.close();
         self.account_notify.clear();
         self.room_menu.close();
         self.explore.close();
@@ -130,13 +133,16 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.keys.forget();
                 self.leave.clear();
                 self.moderation.close();
+                self.ignore.clear();
                 self.people.forget();
                 self.pins.close();
                 self.forward.close();
                 self.join.close();
                 self.room_info.close();
+                self.source.close();
                 self.account_notify.clear();
                 self.room_menu.close();
                 self.explore.close();

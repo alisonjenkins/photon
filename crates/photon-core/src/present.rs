@@ -15,6 +15,7 @@ use photon_api::{EventId, UnsentId, UserId};
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::formatted::FormattedBody;
 use photon_api::links::LinkSpan;
+use photon_api::polls::PollRow;
 use photon_api::timeline::{
     Attachment, MessageActs, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus,
     ThreadLink, TimelineRow, TrustIssue, Unsent,
@@ -63,11 +64,15 @@ fn is_redacted(event: &EventItem) -> bool {
     matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
 }
 
-/// A message the server has, that this account can read and that is not deleted.
+/// A message the server has, that this account can read and that is not deleted. A poll stays
+/// where its votes are.
 fn is_forwardable(event: &EventItem) -> bool {
     remote_id(event).is_some()
         && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
-        && !matches!(event.content, ItemContent::Unsupported { .. })
+        && !matches!(
+            event.content,
+            ItemContent::Poll(_) | ItemContent::Unsupported { .. }
+        )
 }
 
 fn body_text(event: &EventItem, sender: &str) -> String {
@@ -89,6 +94,7 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
         } => format!("{name}: {caption}"),
         ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
         ItemContent::File { name, .. } => format!("File: {name}"),
+        ItemContent::Poll(poll) => crate::polls::poll_text(poll),
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
             "Message deleted.".to_owned()
         }
@@ -113,7 +119,6 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
 /// quiet line. The event type goes nowhere near the reader.
 fn unsupported_text(event_type: &str, sender: &str) -> String {
     match event_type {
-        "m.poll.start" => format!("{sender} started a poll"),
         "m.beacon_info" => format!("{sender} shared their live location"),
         "m.call.invite" => format!("{sender} called"),
         _ => format!("{sender} sent something Photon can't show yet"),
@@ -369,11 +374,13 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
             media,
             width,
             height,
+            moves,
         } => Some(Attachment::Image {
             name: body.as_str().into(),
             key: media.key().into(),
             width: *width,
             height: *height,
+            moves: *moves,
         }),
         ItemContent::Sticker { body, media } => Some(Attachment::Sticker {
             name: body.as_str().into(),
@@ -392,6 +399,14 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
         }),
         _ => None,
     }
+}
+
+fn poll(event: &EventItem) -> Option<PollRow> {
+    let ItemContent::Poll(poll) = &event.content else {
+        return None;
+    };
+    let own = event.send_state.is_some();
+    Some(crate::polls::poll_row(poll, remote_id(event).is_some(), own))
 }
 
 fn chip(reaction: &Reaction) -> ReactionChip {
@@ -679,6 +694,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
             forward: is_forwardable(event) && kind == RowKind::Message,
         },
         attachment: attachment(event),
+        poll: poll(event),
         sender_id: UserId::new(event.sender.user_id.as_str()),
         avatar: event.sender.avatar.as_ref().map(|media| media.key().into()),
         day: None,

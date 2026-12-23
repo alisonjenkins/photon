@@ -25,3 +25,4 @@ pub mod status;
 pub mod tiles;
 pub mod unsupported;
 mod waiting;
+pub mod weak_links;

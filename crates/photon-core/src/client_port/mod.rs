@@ -11,8 +11,9 @@
 
 use photon_client::CallAccount;
 use photon_client::{
-    ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention, NewRoom, RecoveryKey,
-    RoomMember, RoomSummary, SyncStatus, TimelineItem, VerificationState,
+    ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
+    MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
+    VerificationState,
 };
 use photon_platform::{BoxError, MaybeSend, MaybeSync};
 
@@ -250,6 +251,7 @@ pub struct OutgoingText {
     pub in_reply_to: Option<String>,
     /// The people mentioned, by where their names sit in `body`.
     pub mentions: Vec<Mention>,
+    pub style: MessageStyle,
 }
 
 /// Everything the UI asks of the Matrix client.

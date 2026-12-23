@@ -9,6 +9,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+pub use photon_types::LinkQuality;
+
 use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -135,6 +137,8 @@ pub struct ParticipantRow {
     pub microphone_muted: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
+    /// How their connection to the call holds up; this user's own on their row.
+    pub connection: LinkQuality,
 }
 
 /// The local controls, as they stand.

@@ -7,6 +7,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::observable::Observable;
 use crate::session::BoxFuture;
@@ -52,6 +53,9 @@ pub enum PictureSize {
     Thumbnail,
     /// The whole uploaded picture, as large as a viewer can use.
     Full,
+    /// Every frame of a picture that moves, to play. One that does not move comes as
+    /// [`PictureState::Ready`].
+    Moving,
 }
 
 /// A decoded picture: RGBA, 8 bits a channel, rows top to bottom with no padding.
@@ -73,12 +77,40 @@ impl fmt::Debug for Picture {
     }
 }
 
+/// One frame of a [`MovingPicture`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct MovingFrame {
+    /// The whole picture as it looks in this frame, laid out as [`Picture::rgba`].
+    pub rgba: Arc<[u8]>,
+    /// How long it is shown.
+    pub shown: Duration,
+}
+
+// The pixels stay out of logs.
+impl fmt::Debug for MovingFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MovingFrame")
+            .field("shown", &self.shown)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A decoded picture that moves. It has two frames or more, and starts over after the last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovingPicture {
+    pub width: u32,
+    pub height: u32,
+    pub frames: Arc<[MovingFrame]>,
+}
+
 /// Where one picture is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureState {
     /// Being fetched or decoded.
     Loading,
     Ready(Picture),
+    /// Every frame, for [`PictureSize::Moving`].
+    Moving(MovingPicture),
     /// Could not be fetched or decoded. It stays so while the GUI holds the request, so a
     /// failed picture is not asked for again.
     Failed(MediaFailed),
