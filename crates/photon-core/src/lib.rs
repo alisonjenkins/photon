@@ -141,6 +141,7 @@ pub struct Core<P> {
     appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    backup: Arc<settings::sections::backup::BackupPage>,
     startup: settings::sections::startup::StartupPage,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
@@ -239,6 +240,7 @@ impl<P> Core<P> {
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
+            backup: Arc::default(),
             startup: settings::sections::startup::StartupPage::default(),
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
@@ -391,6 +393,14 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn device_checks(&self) -> &Arc<device_check::DeviceCheck> {
         &self.device_check
+    }
+
+    /// Offer to save the settings to a file and to take them from one, through `files`.
+    pub fn use_settings_files(
+        &self,
+        files: Arc<dyn settings::sections::backup::SettingsFiles>,
+    ) {
+        self.backup.use_files(files, &self.settings);
     }
 
     /// Offer the switch that starts Photon at login, which `desktop` keeps.

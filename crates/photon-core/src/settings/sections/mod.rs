@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod appearance;
+pub mod backup;
 pub mod calls;
 pub mod camera;
 pub mod notifications;

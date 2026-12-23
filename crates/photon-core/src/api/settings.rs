@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
+use crate::settings::sections::backup as backup_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::notifications as notifications_page;
@@ -101,6 +102,9 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == camera_page::PAGE.id {
             return self.camera_page.edit(row, &edit);
+        }
+        if page == backup_page::PAGE.id {
+            return self.backup.edit(row, &edit, &self.settings);
         }
         if page == startup_page::PAGE.id {
             return self.startup.edit(row, &edit, &self.settings);

@@ -20,6 +20,7 @@ use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::device_check::CallStart;
 use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
+use crate::settings::transfer::Moved;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::speakers::SpeakerChoice;
 
@@ -196,6 +197,16 @@ impl Default for KeptAwake {
 
 impl Setting for KeptAwake {
     const KEY: &'static str = "keep_awake";
+}
+
+/// What of this page travels to another computer: not its devices, nor how loud each person is.
+pub(crate) const fn moved() -> [Moved; 4] {
+    [
+        Moved::whole::<CallLook>(),
+        Moved::whole::<KeptOn>(),
+        Moved::whole::<KeptCheck>(),
+        Moved::whole::<KeptAwake>(),
+    ]
 }
 
 /// The switch for keeping the screen on.

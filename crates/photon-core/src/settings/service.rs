@@ -8,6 +8,7 @@ use photon_api::Observable;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError, SettingsVm};
 
 use super::store::{MemoryStorage, Setting, SettingsError, SettingsStorage, read, write};
+use super::transfer::{self, TransferError};
 
 /// What a page did with an edit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,9 +125,13 @@ impl std::fmt::Debug for SettingsService {
 
 impl SettingsService {
     /// A service keeping its files in `dir` of `storage`. With no `dir` nothing is kept.
-    /// `wake` asks the UI for a frame after every publish.
+    /// `wake` asks the UI for a frame after every publish. Settings waiting there from a file
+    /// ([`Self::keep_for_next_start`]) are put in place first.
     #[must_use]
     pub fn new(storage: Arc<dyn SettingsStorage>, dir: Option<PathBuf>, wake: fn()) -> Self {
+        if let Some(dir) = &dir {
+            transfer::take_waiting(storage.as_ref(), dir);
+        }
         Self {
             storage,
             dir,
@@ -200,6 +205,24 @@ impl SettingsService {
         }
         tracing::info!(key = S::KEY, "settings.saved");
         Ok(Applied::Changed)
+    }
+
+    /// The settings that mean the same on every computer, as a file to take to another one.
+    ///
+    /// # Errors
+    /// [`TransferError::Storage`] when they can't be read, or are not kept at all.
+    pub(crate) fn gather(&self) -> Result<Vec<u8>, TransferError> {
+        let dir = self.dir.as_deref().ok_or(TransferError::Storage)?;
+        transfer::gather(self.storage.as_ref(), dir)
+    }
+
+    /// Use the settings in `file`, as [`Self::gather`] made it, from the next start.
+    ///
+    /// # Errors
+    /// [`TransferError`]; nothing changes then.
+    pub(crate) fn keep_for_next_start(&self, file: &[u8]) -> Result<(), TransferError> {
+        let dir = self.dir.as_deref().ok_or(TransferError::Storage)?;
+        transfer::keep_for_next_start(self.storage.as_ref(), dir, file)
     }
 
     /// `S` as kept in storage, or its default when there is none or it cannot be read.
