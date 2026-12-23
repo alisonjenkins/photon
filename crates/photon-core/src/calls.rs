@@ -640,24 +640,22 @@ fn devices_of(controls: &ControlsStatus) -> DevicesVm {
     }
 }
 
-/// The live share, as the user is told. An indicator outlives its share by a moment while
-/// the controls tear it down, so only a live share is shown.
 /// What this device does in the call `vm` shows.
 const fn own_call(vm: &CallVm) -> OwnCall {
-    match vm.status {
-        CallStatus::Connected | CallStatus::Reconnecting { .. } => {
-            if vm.local_share.is_some() {
-                OwnCall::Sharing
-            } else {
-                OwnCall::Joined
-            }
-        }
-        CallStatus::Idle | CallStatus::Joining | CallStatus::Failed(_) | CallStatus::Leaving => {
-            OwnCall::None
-        }
+    // Not a full match on the status: only the front ends must answer for each one.
+    let joined = matches!(
+        vm.status,
+        CallStatus::Connected | CallStatus::Reconnecting { .. }
+    );
+    match (joined, vm.local_share.is_some()) {
+        (true, true) => OwnCall::Sharing,
+        (true, false) => OwnCall::Joined,
+        (false, _) => OwnCall::None,
     }
 }
 
+/// The live share, as the user is told. An indicator outlives its share by a moment while
+/// the controls tear it down, so only a live share is shown.
 fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
     let indicator = controls
         .screen_indicator
