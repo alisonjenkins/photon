@@ -5,6 +5,7 @@
 
 pub mod account_notify;
 pub mod actions;
+pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
@@ -41,6 +42,7 @@ pub mod observable;
 pub mod parity;
 pub mod parts;
 pub mod people;
+pub mod polls;
 pub mod pins;
 pub mod profiles;
 pub mod ringing;

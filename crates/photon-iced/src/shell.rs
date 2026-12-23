@@ -95,6 +95,7 @@ use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::own_picture::OwnPictureMsg;
 use crate::pins::PinsMsg;
+use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
@@ -149,10 +150,12 @@ mod own_picture;
 mod people;
 mod pictures;
 mod pins;
+mod polls;
 mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
+mod call_reactions;
 mod ringing;
 mod room_filter;
 mod room_info;
@@ -288,6 +291,8 @@ pub enum Message {
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Something about pinned messages.
     Pins(PinsMsg),
+    /// Something about polls.
+    Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -720,6 +725,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::Pins(message) => self.pins(message),
+            Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
@@ -923,6 +929,7 @@ impl<C: PhotonCore> Shell<C> {
     fn copy_core(&mut self) -> Task<Message> {
         self.drain();
         let ringing = self.poll_ringing();
+        let reactions = self.poll_call_reactions();
         self.refresh();
         let mut tasks: Vec<_> = self
             .alerts
@@ -931,6 +938,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|clicked| self.notice_pressed(&clicked))
             .collect();
         tasks.push(ringing);
+        tasks.push(reactions);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_asks());
@@ -1005,6 +1013,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_profile(profile);
             }
+            CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::React(emoji) => {
+                self.gui.call_area().close_bar_menu();
+                return self.react_in_call(emoji);
+            }
             CallBarMsg::PushToTalk(on) => {
                 self.gui.call_area().close_bar_menu();
                 return self.set_push_to_talk(on);
@@ -1054,6 +1067,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Leave
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
+            | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::React(_)
             | CallBarMsg::Profile(_)
             | CallBarMsg::PushToTalk(_)
             | CallBarMsg::Start(_) => {}
@@ -1212,6 +1227,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.polls.is_open() {
+            self.gui.polls.close();
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
         } else if self.gui.source.is_open() {

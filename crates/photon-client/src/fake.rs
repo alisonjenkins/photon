@@ -25,10 +25,11 @@ use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
-    Membership, Moderation, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, QuotedEvent,
-    Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers, RoomEntry,
-    RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary, SendFailure, SendState, Sender,
-    Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState, dm_target,
+    Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
+    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
+    SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
+    VerificationState, dm_target,
 };
 
 /// The two of `rooms` that the page `since` names, or the first two.
@@ -63,6 +64,9 @@ pub enum Operation {
     Source,
     RetrySend,
     DeleteUnsent,
+    VotePoll,
+    EndPoll,
+    CreatePoll,
     Forward,
     React,
     Edit,
@@ -1471,6 +1475,100 @@ impl FakeClient {
         Ok(())
     }
 
+    /// Change the poll `event_id` of `room_id` with `change`.
+    fn change_poll(
+        &self,
+        operation: Operation,
+        room_id: &str,
+        event_id: &str,
+        change: impl FnOnce(&mut Poll),
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, operation)?;
+        Self::signed_in(&state, operation)?;
+        let poll = state
+            .timelines
+            .get_mut(room_id)
+            .into_iter()
+            .flatten()
+            .find_map(|item| match &mut item.body {
+                ItemBody::Event(event) if remote_id(event) == Some(event_id) => {
+                    match &mut event.content {
+                        ItemContent::Poll(poll) => Some(poll),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .ok_or_else(|| FakeError::UnknownEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            })?;
+        change(poll);
+        Ok(())
+    }
+
+    /// Vote for `answers` in the poll `event_id`, in place of any earlier vote.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such poll.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn vote(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        answers: &[String],
+    ) -> Result<(), FakeError> {
+        self.change_poll(Operation::VotePoll, room_id, event_id, |poll| {
+            let voted = poll.answers.iter().any(|answer| answer.mine);
+            for answer in &mut poll.answers {
+                if std::mem::take(&mut answer.mine) {
+                    answer.votes = answer.votes.saturating_sub(1);
+                }
+                if answers.contains(&answer.id) {
+                    answer.mine = true;
+                    answer.votes = answer.votes.saturating_add(1);
+                }
+            }
+            let others = poll.voters.saturating_sub(u32::from(voted));
+            poll.voters = others.saturating_add(u32::from(!answers.is_empty()));
+        })
+    }
+
+    /// End the poll `event_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such poll.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn end_poll(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+        self.change_poll(Operation::EndPoll, room_id, event_id, |poll| {
+            poll.ended = true;
+        })
+    }
+
+    /// Start `poll` in `room_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn create_poll(&self, room_id: &str, poll: &NewPoll) -> Result<(), FakeError> {
+        let answers = (1_u32..).zip(&poll.answers).map(|(id, text)| PollAnswer {
+            id: id.to_string(),
+            text: text.clone(),
+            votes: 0,
+            mine: false,
+        });
+        let content = ItemContent::Poll(Poll {
+            question: poll.question.clone(),
+            answers: answers.collect(),
+            max_choices: poll.max_choices,
+            disclosed: poll.disclosed,
+            voters: 0,
+            ended: false,
+        });
+        self.append_own(room_id, Operation::CreatePoll, content, None, None)
+    }
+
     /// Send a read receipt for `room_id`: its unread counts go back to zero.
     ///
     /// # Errors
@@ -2216,6 +2314,13 @@ impl FakeClient {
         state.flow_active = true;
         state.verification = VerificationState::Requested;
         state.incoming = Some(user_id.to_owned());
+    }
+
+    /// Who is signed in, by user id.
+    #[must_use]
+    pub fn signed_in_as(&self) -> Option<String> {
+        let state = self.state();
+        state.session.as_ref().map(|session| session.user_id.clone())
     }
 
     /// Test helper: the homeserver ends the session, as when a token refresh is refused. The
