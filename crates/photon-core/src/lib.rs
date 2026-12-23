@@ -338,6 +338,11 @@ impl<P> Core<P> {
         self
     }
 
+    /// Let the user choose sound files of their own through `files`, and play those they chose.
+    pub fn use_sound_files(&self, files: Arc<dyn sounds::own::SoundFiles>) {
+        self.own_sounds.use_files(files);
+    }
+
     /// The one place this core's call lives. A frontend wires it to run call tasks, and
     /// drives a call it starts itself through it, so the view model has one writer.
     #[must_use]
@@ -360,11 +365,6 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
-    }
-
-    /// Let the user choose sound files of their own through `files`, and play those they chose.
-    pub fn use_sound_files(&self, files: Arc<dyn sounds::own::SoundFiles>) {
-        self.own_sounds.use_files(files);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

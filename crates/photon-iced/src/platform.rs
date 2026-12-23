@@ -142,13 +142,13 @@ fn assemble(
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),
     );
+    core.use_sound_files(Arc::new(sound_files));
     let core = Arc::new(core);
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
-    core.use_sound_files(Arc::new(sound_files));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();
