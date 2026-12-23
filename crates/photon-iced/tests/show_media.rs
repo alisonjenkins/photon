@@ -31,7 +31,7 @@ fn png() -> Vec<u8> {
 fn cat(sender: &str) -> TimelineItem {
     let mut item = message_from_bob("p1", "");
     if let ItemBody::Event(event) = &mut item.body {
-        sender.clone_into(&mut event.sender);
+        sender.clone_into(&mut event.sender.user_id);
         event.content = ItemContent::Image {
             body: "cat.png".to_owned(),
             media: Media::plain(CAT),
