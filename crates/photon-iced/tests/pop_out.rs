@@ -81,11 +81,10 @@ fn popping_out_a_screen_opens_one_window_for_it() {
 }
 
 #[test]
-fn only_a_screen_with_a_picture_is_popped_out() {
+fn only_what_has_a_picture_is_popped_out() {
     let mut area = area(&[VideoTrack::Camera]);
 
     assert_eq!(area.pop_out(&screen()).units(), 0, "a screen nobody shares");
-    assert_eq!(area.pop_out(&target(VideoTrack::Camera)).units(), 0);
     assert!(!area.windows().is_popped(&screen()));
 }
 
@@ -201,4 +200,61 @@ fn the_window_closes_when_the_call_ends() {
 
     assert!(area.close_dead_windows().units() > 0);
     assert!(!area.windows().is_popped(&screen()));
+}
+
+/// Alice's camera on the stage, with her tile's card open.
+fn camera_area() -> CallArea {
+    let mut area = area(&[VideoTrack::Camera]);
+    let _ = area.stage_update(StageMsg::ToggleMenu(alice()));
+    area
+}
+
+#[test]
+fn a_camera_pops_out_from_its_tiles_card_and_comes_back() {
+    let camera = target(VideoTrack::Camera);
+    let mut area = camera_area();
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
+    assert!(ui.click("Pop out").is_ok());
+    let messages: Vec<Message> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::Stage(StageMsg::PopOut(camera.clone()))]);
+
+    assert!(area.pop_out(&camera).units() > 0);
+    assert!(shows(&area, "Popped out into its own window"));
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
+    assert!(ui.click("Bring back").is_ok());
+    let messages: Vec<Message> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::Stage(StageMsg::PutBack(camera.clone()))]);
+    assert!(area.put_back(&camera).units() > 0);
+    assert!(!shows(&area, "Popped out into its own window"));
+}
+
+#[test]
+fn a_cameras_window_is_named_for_it_has_no_zoom_and_closes_with_the_camera() {
+    let camera = target(VideoTrack::Camera);
+    let mut area = camera_area();
+    let _ = area.pop_out(&camera);
+    let id = area.windows().id_of(&camera).expect("a window");
+    assert_eq!(
+        area.window_title(id).as_deref(),
+        Some("alice's camera \u{b7} Photon")
+    );
+    let mut ui = simulator(area.window_view(id).expect("a pop-out has a view"));
+    assert!(ui.find("Fit").is_err(), "a camera is not zoomed");
+    assert!(ui.find("Bring back").is_ok());
+    drop(ui);
+
+    area.frames().clear(&camera);
+    assert!(area.close_dead_windows().units() > 0);
+}
+
+#[test]
+fn a_camera_goes_full_screen_only_in_a_window_of_its_own() {
+    let camera = target(VideoTrack::Camera);
+    let mut area = area(&[VideoTrack::Camera]);
+    area.set_main_window(window::Id::unique());
+    assert_eq!(area.fullscreen(&camera).units(), 0);
+    let _ = area.pop_out(&camera);
+    assert!(area.fullscreen(&camera).units() > 0);
+    let id = area.windows().id_of(&camera).expect("a window");
+    assert!(area.windows().is_fullscreen(id));
 }
