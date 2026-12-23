@@ -64,6 +64,7 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 ///
 /// The reason there is no request to look for.
 #[deny(clippy::wildcard_enum_match_arm)]
+#[allow(clippy::too_many_lines, reason = "one line for each action")]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
         UserAction::SignInPassword => Ok("sign_in_password"),
