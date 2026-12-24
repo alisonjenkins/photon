@@ -187,12 +187,20 @@ fn only_the_users_own_delivered_messages_can_be_deleted() {
         transaction_id: "t".to_owned(),
     };
     echo.send_state = Some(SendState::Sending);
-    let rows = rows(&[item("a", own), item("b", theirs), item("c", echo)]);
+    let mut upload = echo.clone();
+    upload.send_state = Some(SendState::Uploading { percent: 40 });
+    let rows = rows(&[
+        item("a", own),
+        item("b", theirs),
+        item("c", echo),
+        item("d", upload),
+    ]);
     assert!(rows[0].redact.is_some() && rows[0].edit.is_some());
     assert!(rows[1].redact.is_none() && rows[1].edit.is_none());
     assert!(rows[2].redact.is_none());
     assert_eq!(rows[2].status, Some(SendStatus::Sending));
     assert_eq!(rows[2].cancel, Some(UnsentId::new("t")));
+    assert_eq!(rows[3].cancel, Some(UnsentId::new("t")));
     assert!(rows[0].cancel.is_none() && rows[1].cancel.is_none());
     assert_eq!(rows[2].event_id, None);
 }
