@@ -248,7 +248,7 @@ fn row_kind(event: &EventItem) -> RowKind {
         return RowKind::Message;
     }
     match &event.content {
-        ItemContent::Unsupported { event_type } if event_type == "redacted" => RowKind::Message,
+        _ if is_redacted(event) => RowKind::Deleted,
         ItemContent::Room {
             change: RoomChange::Created { .. },
         } => RowKind::Created,
@@ -344,6 +344,16 @@ fn thread_link(event: &EventItem) -> Option<ThreadLink> {
         root: EventId::new(event_id.as_str()),
         label: replies_label(event.thread_replies).into(),
     })
+}
+
+/// What calls `event` off while it is on its way.
+fn cancel(event: &EventItem) -> Option<UnsentId> {
+    match (event.send_state.as_ref()?, &event.event_ref) {
+        (SendState::Sending, EventRef::LocalEcho { transaction_id }) => {
+            Some(UnsentId::new(transaction_id.as_str()))
+        }
+        _ => None,
+    }
 }
 
 fn status(event: &EventItem) -> Option<SendStatus> {
@@ -480,27 +490,35 @@ pub fn rows_for(items: &[TimelineItem], redact_others: bool) -> Vec<TimelineRow>
     rows_reusing(items, &mut cache)
 }
 
-/// A run of this many room notices or more folds into one summary line.
+/// A run of this many room notices or deleted messages, or more, folds into one summary line.
 pub const FOLD_AT: usize = 3;
 
 /// How many lines of a run its summary names before "and N more".
 const SUMMARY_NAMES: usize = 2;
 
-/// The runs of [`FOLD_AT`] or more room notices in `rows`, each with its summary.
+/// The runs of [`FOLD_AT`] or more room notices, or deleted messages, in `rows`, each with its
+/// summary.
 ///
 /// Room notices are membership, profile and room setup changes. A new day starts a new run. A call
-/// notice ends one, and so does a notice with a link, which has something to press.
+/// notice ends one, and so does a notice with a link, or a deleted message with a thread, which
+/// have something to press.
 #[must_use]
 pub fn folds(rows: &[TimelineRow]) -> Vec<NoticeFold> {
     let mut folds = Vec::new();
     let mut at = 0;
     while let Some(rest) = rows.get(at..).filter(|rest| !rest.is_empty()) {
+        let deleted = rest.first().is_some_and(|row| row.kind == RowKind::Deleted);
+        let folds_away = |row: &TimelineRow| {
+            if deleted {
+                row.kind == RowKind::Deleted && row.thread.is_none()
+            } else {
+                row.kind.is_state() && row.links.is_empty()
+            }
+        };
         let length = rest
             .iter()
             .enumerate()
-            .take_while(|(index, row)| {
-                row.kind.is_state() && row.links.is_empty() && (*index == 0 || row.day.is_none())
-            })
+            .take_while(|(index, row)| folds_away(row) && (*index == 0 || row.day.is_none()))
             .count();
         if length < FOLD_AT {
             at = at.saturating_add(1);
@@ -521,8 +539,19 @@ pub fn folds(rows: &[TimelineRow]) -> Vec<NoticeFold> {
 
 /// "Lace joined, rodji left and 3 more", or "Alison created and configured the room" for a
 /// run that opens with the room's creation and is all one person's doing. A change made
-/// several times in a row is said once, with how many times.
+/// several times in a row is said once, with how many times. Deleted messages are counted, and
+/// whose they were is said when they were all one person's.
 fn summary(run: &[TimelineRow]) -> String {
+    if let Some(first) = run.first()
+        && first.kind == RowKind::Deleted
+    {
+        let count = run.len();
+        return if run.iter().all(|row| row.sender_id == first.sender_id) {
+            format!("{count} messages from {} were deleted", first.sender)
+        } else {
+            format!("{count} messages were deleted")
+        };
+    }
     if let Some(first) = run.first()
         && first.kind == RowKind::Created
         && run.iter().all(|row| row.sender == first.sender)
@@ -634,7 +663,7 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
                         continue;
                     }
                     last_call = Some((Arc::clone(&row.sender), timestamp_ms));
-                } else if row.kind == RowKind::Message || day.is_some() {
+                } else if matches!(row.kind, RowKind::Message | RowKind::Deleted) || day.is_some() {
                     last_call = None;
                 }
                 let opens = day.take();
@@ -673,7 +702,12 @@ fn keep(
 fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) -> TimelineRow {
     let sender = sender_name(event);
     let kind = row_kind(event);
-    let body = body_text(event, &sender);
+    let body = if kind == RowKind::Deleted {
+        // Said without a header, so the line names whose it was.
+        format!("A message from {sender} was deleted")
+    } else {
+        body_text(event, &sender)
+    };
     // Notices are the core's own sentences; only what people wrote can hold links, and the one
     // the core adds itself.
     let links = if kind == RowKind::Message {
@@ -687,6 +721,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         links,
         time: clock.time(event.timestamp_ms).into(),
         status: status(event),
+        cancel: cancel(event),
         thread: thread_link(event),
         event_id: remote_id(event).map(EventId::new),
         quote: event
@@ -749,7 +784,13 @@ fn trust_issue(event: &EventItem) -> Option<TrustIssue> {
     if is_redacted(event) {
         return None;
     }
-    let doubt = match &event.decryption {
+    doubt_about(&event.decryption)
+}
+
+/// What to say of where a message sent like `decryption` came from.
+#[must_use]
+pub const fn doubt_about(decryption: &Decryption) -> Option<TrustIssue> {
+    let doubt = match decryption {
         Decryption::SentInClear => return Some(TrustIssue::NotEncrypted),
         Decryption::Decrypted {
             trust: Trust::Doubted(doubt),
