@@ -137,6 +137,7 @@ mod videos;
 mod visits;
 pub mod voice;
 pub mod watch_calm;
+mod webm;
 
 use std::sync::Arc;
 

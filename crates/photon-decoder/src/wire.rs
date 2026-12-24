@@ -84,6 +84,8 @@ pub enum TrackCodec {
     /// The sound of a video in a file, each packet with its header (ADTS). It comes out in
     /// stereo, at the rate that header names.
     Aac,
+    /// The pictures of a video in a file, one a packet.
+    Vp9,
     /// A song, each packet with its header. It comes out as [`Self::Aac`] does.
     Mp3,
     /// The pictures of a video in a file. They come out in the order they are shown, at most
@@ -96,7 +98,7 @@ impl TrackCodec {
     pub const fn kind(self) -> MediaKind {
         match self {
             Self::Opus | Self::Aac | Self::Mp3 => MediaKind::Audio,
-            Self::Vp8 | Self::H264 | Self::H264File => MediaKind::Video,
+            Self::Vp8 | Self::Vp9 | Self::H264 | Self::H264File => MediaKind::Video,
         }
     }
 
@@ -108,6 +110,7 @@ impl TrackCodec {
             Self::Aac => 4,
             Self::H264File => 5,
             Self::Mp3 => 6,
+            Self::Vp9 => 7,
         }
     }
 
@@ -119,6 +122,7 @@ impl TrackCodec {
             Self::Aac,
             Self::H264File,
             Self::Mp3,
+            Self::Vp9,
         ]
         .into_iter()
         .find(|codec| codec.code() == code)
@@ -444,6 +448,7 @@ mod tests {
             TrackCodec::Aac,
             TrackCodec::H264File,
             TrackCodec::Mp3,
+            TrackCodec::Vp9,
         ] {
             requests.push(Request::Decode {
                 seq: 1,
