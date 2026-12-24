@@ -60,6 +60,7 @@ use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::link_device::LinkDeviceArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
@@ -117,6 +118,7 @@ pub struct IcedFrontend {
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) link_device: LinkDeviceArea,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
@@ -175,6 +177,7 @@ impl IcedFrontend {
             keymap: ShortcutsArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            link_device: LinkDeviceArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
             notifications: NoticesArea,
@@ -432,6 +435,9 @@ impl IcedFrontend {
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys));
+        }
+        if let Some(card) = self.link_device.card() {
+            return Some(card);
         }
         if let Some(card) = self.sessions.card() {
             return Some(card);
@@ -895,6 +901,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
         UserAction::RenameSession => control("sessions.rename"),
+        // Show code… beside Link another device on the settings' account page.
+        UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),

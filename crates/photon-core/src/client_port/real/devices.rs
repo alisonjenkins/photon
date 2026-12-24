@@ -5,15 +5,22 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::LinkCommand;
+use photon_client::LinkStep;
 use photon_client::account_devices;
+use photon_client::link_device;
 use photon_client::rename_device;
 use photon_client::sign_out_device;
 
 use super::*;
 use crate::client_port::DevicesPort;
+use crate::client_port::LinkEnd;
 use crate::client_port::Password;
+use crate::client_port::devices::link_end;
 
 impl DevicesPort for RealPort {
     fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
@@ -88,6 +95,20 @@ impl DevicesPort for RealPort {
             })?;
             inner.track_verification(handle, String::new(), true);
             Ok(())
+        })
+    }
+
+    fn link_device(
+        &self,
+        steps: UnboundedSender<LinkStep>,
+        commands: UnboundedReceiver<LinkCommand>,
+    ) -> BoxFuture<'static, Result<LinkEnd, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            let linked =
+                link_device(&signed_in.client, &signed_in.session_id, steps, commands).await;
+            link_end(linked)
         })
     }
 }

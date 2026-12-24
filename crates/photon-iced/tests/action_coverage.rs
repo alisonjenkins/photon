@@ -42,6 +42,7 @@ use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
+use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
@@ -267,6 +268,7 @@ impl GuiHarness for Iced {
             | UserAction::BrowseRooms
             | UserAction::ExploreSpace
             | UserAction::FindPeople
+            | UserAction::LinkDevice
             | UserAction::ManageSessions
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom
@@ -528,6 +530,10 @@ impl GuiHarness for Iced {
             UserAction::ModeratePerson => self.click("Remove")?,
             UserAction::IgnorePerson => self.click("Ignore")?,
             UserAction::ManageSessions => self.send(Message::Sessions(SessionsMsg::Open))?,
+            UserAction::LinkDevice => {
+                // Asked, but not run on: it would wait for a phone.
+                let _ = self.shell()?.update(Message::LinkDevice(LinkMsg::Start));
+            }
             UserAction::RenameSession => {
                 let shell = self.shell()?;
                 support::click(shell, "Rename");
@@ -674,6 +680,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "IgnorePerson",
         "ManageSessions",
         "RenameSession",
+        "LinkDevice",
         "EndSession",
         "VerifySession",
         "AcceptIdentity",

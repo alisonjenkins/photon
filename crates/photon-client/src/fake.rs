@@ -18,6 +18,8 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 mod devices;
 pub use devices::SignOutBy;
+mod link_device;
+pub use link_device::{LINK_DIGITS, LINK_PAGE};
 mod search;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -96,6 +98,7 @@ pub enum Operation {
     SetPinned,
     EditRoom,
     AccountDevices,
+    LinkDevice,
     RenameDevice,
     SignOutDevice,
     SetRoomNotify,
@@ -241,6 +244,7 @@ struct State {
     devices: Vec<crate::AccountDevice>,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
+    linking: link_device::Linking,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -367,6 +371,7 @@ impl FakeClient {
                 busy_presence: true,
                 devices: Vec::new(),
                 device_sign_out: devices::SignOutBy::default(),
+                linking: link_device::Linking::default(),
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),

@@ -70,6 +70,8 @@ pub enum Surface {
     Recovery,
     /// The list of the account's sessions.
     Sessions,
+    /// The card that signs another device in with a QR code.
+    LinkDevice,
     /// The card that confirms signing out.
     SignOut,
     /// The card of ignored people.

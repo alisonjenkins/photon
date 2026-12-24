@@ -26,6 +26,7 @@ use crate::jump_date::JumpDateApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
+use crate::link_device::LinkDeviceApi;
 use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
@@ -110,6 +111,7 @@ pub trait PhotonCore:
     + JumpApi
     + JumpDateApi
     + LeaveApi
+    + LinkDeviceApi
     + LinksApi
     + EmojiApi
     + SyncApi
@@ -164,6 +166,7 @@ impl<T> PhotonCore for T where
         + JumpApi
         + JumpDateApi
         + LeaveApi
+        + LinkDeviceApi
         + LinksApi
         + EmojiApi
         + SyncApi

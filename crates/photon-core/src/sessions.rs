@@ -298,7 +298,7 @@ impl SessionsShared {
 }
 
 /// Whether the browser can open `url`. The homeserver chose it, so it is checked here.
-fn is_web_page(url: &str) -> bool {
+pub fn is_web_page(url: &str) -> bool {
     let web = url.starts_with("https://") || url.starts_with("http://");
     web && matches!(classify(url), Some(LinkTarget::Web(_)))
 }

@@ -24,6 +24,7 @@ mod jump_date;
 mod keymap;
 mod keys;
 mod leave;
+mod link_device;
 mod links;
 mod mark_all_read;
 mod members;

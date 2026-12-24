@@ -32,6 +32,7 @@ mod keep_awake;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_device;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -58,6 +59,7 @@ mod reactors;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+mod qr;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
@@ -146,6 +148,7 @@ pub struct Core<P> {
     speakers: Arc<speakers::Speakers>,
     startup: settings::sections::startup::StartupPage,
     session: Arc<SessionShared>,
+    link_device: Arc<link_device::LinkShared>,
     sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
@@ -248,6 +251,7 @@ impl<P> Core<P> {
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
+            link_device: Arc::new(link_device::LinkShared::new()),
             sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,

@@ -5,12 +5,18 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::LinkCommand;
+use photon_client::LinkStep;
 
 use super::*;
 use crate::client_port::DevicesPort;
+use crate::client_port::LinkEnd;
 use crate::client_port::Password;
+use crate::client_port::devices::link_end;
 
 impl DevicesPort for FakePort {
     fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
@@ -73,6 +79,19 @@ impl DevicesPort for FakePort {
             });
             port.push_verification(VerificationUpdate::State(state));
             Ok(())
+        })
+    }
+
+    fn link_device(
+        &self,
+        steps: UnboundedSender<LinkStep>,
+        commands: UnboundedReceiver<LinkCommand>,
+    ) -> BoxFuture<'static, Result<LinkEnd, ClientPortError>> {
+        self.log_request("link_device");
+        let client = self.client.clone();
+        Box::pin(async move {
+            let linked = client.link_device(steps, commands).await;
+            link_end(linked.map_err(|error| map_error("Linking a device", error))?)
         })
     }
 }

@@ -396,6 +396,7 @@ impl Frontend for BevyFrontend {
             | UserAction::IgnorePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
+            | UserAction::LinkDevice
             | UserAction::EndSession
             | UserAction::TellWhenOnline
             | UserAction::VerifySession

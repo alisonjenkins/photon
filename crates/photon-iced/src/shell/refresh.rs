@@ -51,6 +51,7 @@ pub(super) struct Shown {
     keymap: Seen,
     keys: Seen,
     leave: Seen,
+    link_device: Seen,
     mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
@@ -127,6 +128,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_link_device();
         self.show_mark_all_read();
         self.show_members();
         self.show_mentions();
@@ -309,6 +311,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.leave.moved(version) {
             self.gui.leave.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the leave card");
+        }
+    }
+
+    fn show_link_device(&mut self) {
+        let card = self.core.link_device();
+        let version = card.version();
+        if self.shown.link_device.moved(version) {
+            self.gui.link_device.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the card that links a device");
         }
     }
 
