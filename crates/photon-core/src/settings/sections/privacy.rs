@@ -1,11 +1,20 @@
-//! The privacy page: who may reach the user, and who at this computer may read along.
+//! The privacy page: what other people learn about this account, who may reach it, and who at
+//! this computer may read along.
 //!
-//! Who is ignored is kept by the homeserver, so that button asks the frontend to open a card
+//! Who is ignored is kept by the homeserver, so its button asks the frontend to open a card
 //! that talks to it. The rows of the lock are [`crate::app_lock`]'s, shown below it.
 
 use photon_api::app_lock::PinChange;
 use photon_api::events::Surface;
-use photon_api::settings::{Page, PageInfo, Row};
+use photon_api::settings::Edit;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use serde::Deserialize;
+use serde::Serialize;
+
+use crate::settings::Applied;
+use crate::settings::Setting;
+use crate::settings::SettingsPage;
 
 /// The page's place in the list: after the account.
 pub const PAGE: PageInfo = PageInfo {
@@ -39,15 +48,57 @@ pub fn surface_of(action: &str) -> Option<Surface> {
     }
 }
 
-/// The page.
+/// The row of ignored people, for a GUI that has their card.
 #[must_use]
-pub fn page() -> Page {
-    Page {
-        info: PAGE,
-        rows: vec![
-            Row::note("ignored", "Ignored people")
-                .hint("You see none of their messages or invites. Ignore someone from their profile.")
-                .action(OPEN_IGNORED, "Manage…"),
-        ],
+pub fn ignored_rows() -> Vec<Row> {
+    vec![
+        Row::note("ignored", "Ignored people")
+            .hint("You see none of their messages or invites. Ignore someone from their profile.")
+            .action(OPEN_IGNORED, "Manage…"),
+    ]
+}
+
+/// What the privacy page keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrivacyPrefs {
+    /// Other people see how far this account has read.
+    pub read_receipts: bool,
+}
+
+impl Default for PrivacyPrefs {
+    fn default() -> Self {
+        Self {
+            read_receipts: true,
+        }
+    }
+}
+
+impl Setting for PrivacyPrefs {
+    const KEY: &'static str = "privacy";
+}
+
+impl SettingsPage for PrivacyPrefs {
+    const PAGE: PageInfo = PAGE;
+
+    fn rows(&self) -> Vec<Row> {
+        vec![
+            Row::toggle(
+                "read_receipts",
+                "Show others what you have read",
+                self.read_receipts,
+            )
+            .hint(
+                "When off, only your homeserver knows, so your own devices still agree on what \
+                 is unread. You still see what others have read.",
+            ),
+        ]
+    }
+
+    fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
+        match (row, edit) {
+            ("read_receipts", Edit::Toggle(on)) => Applied::of(&mut self.read_receipts, *on),
+            _ => Applied::NotMine,
+        }
     }
 }

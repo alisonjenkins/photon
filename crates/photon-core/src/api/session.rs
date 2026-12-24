@@ -93,7 +93,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
         self.keys.forget();
+        self.identity_reset.close();
         self.leave.clear();
+        self.report.close();
         self.moderation.close();
         self.ignore.clear();
         self.people.forget();
@@ -140,7 +142,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 let unlock = self.events.lock().forget();
                 self.rooms.clear();
                 self.keys.forget();
+                self.identity_reset.close();
                 self.leave.clear();
+                self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
                 self.people.forget();
