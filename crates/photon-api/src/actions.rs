@@ -38,6 +38,8 @@ macro_rules! user_actions {
 
 user_actions! {
     // Session.
+    /// Say which server the account is on, or a user ID to find it from.
+    FindServer,
     /// Send the sign-in form with a password.
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
@@ -67,12 +69,16 @@ user_actions! {
     PickSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
+    /// Order the room list by newest message or by name.
+    SortRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Report a message to whoever runs the homeserver.
+    ReportMessage,
     /// Mark every room the list shows read.
     MarkAllRead,
     /// Mark a room in the list read, without opening it.
@@ -138,6 +144,8 @@ user_actions! {
     PastePicture,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Show a saved file in its folder.
+    ShowSavedFile,
     /// View a picture full size.
     ViewPicture,
     /// Copy a message's permalink.
@@ -246,6 +254,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Give the account a new identity, after the card says what is lost.
+    ResetIdentity,
     // App.
     /// Open the settings.
     OpenSettings,

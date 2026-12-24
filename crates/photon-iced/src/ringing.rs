@@ -1,5 +1,5 @@
 //! The calls that ring: a card each, at the top right over everything else, with Join and
-//! Decline (spec 021 T010).
+//! Decline (spec 021 T010), and one for the call Photon closed in, with Rejoin and Not now.
 //!
 //! The cards are not modal: what the user was doing keeps working under them.
 
@@ -20,9 +20,11 @@ use iced::widget::text;
 use photon_api::frontend::RingingView;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_api::ringing::CutOffCallVm;
 use photon_api::ringing::IncomingCallVm;
 use photon_api::ringing::RingingVm;
 
+use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::Pictures;
@@ -32,6 +34,9 @@ use crate::shell::Message;
 
 const CARD_WIDTH: f32 = 300.0;
 const FACE: f32 = 40.0;
+/// Goes back into the call Photon closed in.
+pub const REJOIN: &str = "Rejoin";
+const NOT_NOW: &str = "Not now";
 
 /// The calls that ring, as the core last showed them.
 #[derive(Debug, Default)]
@@ -63,10 +68,12 @@ impl RingingArea {
         base: Element<'a, Message>,
         pictures: &Pictures,
     ) -> Element<'a, Message> {
-        let cards: Element<'a, Message> = if self.shown.calls.is_empty() {
+        let nothing = self.shown.calls.is_empty() && self.shown.cut_off.is_none();
+        let cards: Element<'a, Message> = if nothing {
             Space::new().boxed()
         } else {
-            let cards = self.shown.calls.iter().map(|call| card(call, pictures));
+            let calls = self.shown.calls.iter().map(|call| card(call, pictures));
+            let cards = calls.chain(self.shown.cut_off.as_ref().map(cut_off_card));
             container(column(cards).spacing(8))
                 .width(Fill)
                 .height(Fill)
@@ -103,22 +110,42 @@ fn card<'a>(call: &IncomingCallVm, pictures: &Pictures) -> Element<'a, Message> 
     .spacing(12)
     .align_y(Vertical::Center);
     let answers = row![
-        focusable_button(
-            text("Join").width(Fill).align_x(Horizontal::Center),
-            Message::AnswerCall(call.room.clone(), call.kind),
-        )
-        .width(Fill)
-        .style(look::primary),
-        focusable_button(
-            text("Decline").width(Fill).align_x(Horizontal::Center),
-            Message::DeclineCall(call.room.clone()),
-        )
-        .width(Fill)
-        .style(look::danger),
+        answer("Join", Message::AnswerCall(call.room.clone(), call.kind)).style(look::primary),
+        answer("Decline", Message::DeclineCall(call.room.clone())).style(look::danger),
     ]
     .spacing(8);
+    raised(who.boxed(), answers.boxed())
+}
+
+/// The call Photon closed in, who is still there, and the way back.
+fn cut_off_card<'a>(call: &CutOffCallVm) -> Element<'a, Message> {
+    let still_in = match call.others {
+        1 => "1 person is still in the call you were in.".to_owned(),
+        others => format!("{others} people are still in the call you were in."),
+    };
+    let what = column![
+        text(call.room_name.to_string())
+            .size(look::size::TITLE)
+            .color(look::TEXT),
+        text(still_in).size(look::size::SMALL).color(look::TEXT_2),
+    ]
+    .spacing(2);
+    let answers = row![
+        answer(REJOIN, Message::AnswerCall(call.room.clone(), call.kind)).style(look::primary),
+        answer(NOT_NOW, Message::DismissCutOffCall).style(look::secondary),
+    ]
+    .spacing(8);
+    raised(what.boxed(), answers.boxed())
+}
+
+fn answer<'a>(label: &'static str, message: Message) -> FocusableButton<'a, Message> {
+    focusable_button(text(label).width(Fill).align_x(Horizontal::Center), message).width(Fill)
+}
+
+/// A card of `what` over `answers`, which takes the clicks on it.
+fn raised<'a>(what: Element<'a, Message>, answers: Element<'a, Message>) -> Element<'a, Message> {
     opaque(
-        container(column![who, answers].spacing(12))
+        container(column![what, answers].spacing(12))
             .width(CARD_WIDTH)
             .padding(16)
             .style(look::raised),
