@@ -4,6 +4,10 @@
 //! people who asked for it: the desktop shows the microphone in use while they are muted.
 //! What it hears is measured and dropped, frame by frame.
 
+#[cfg(target_arch = "wasm32")]
+use std::rc::Rc as Shared;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc as Shared;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -49,7 +53,7 @@ impl Overheard {
     #[must_use]
     pub fn sink(&self) -> AudioFrameSink {
         let talking = Arc::clone(&self.talking);
-        Arc::new(move |frame: AudioFrame| {
+        Shared::new(move |frame: AudioFrame| {
             if is_talking(&frame) {
                 let mut heard = talking.lock().unwrap_or_else(PoisonError::into_inner);
                 *heard = heard.saturating_add(lasting(&frame));

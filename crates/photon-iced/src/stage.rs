@@ -922,19 +922,7 @@ impl Stage {
         let mut card = column![card]
             .extend(ask_to_mute(person, self.asked))
             .spacing(6);
-        if let Slot::Video(target) = slot
-            && target.track == VideoTrack::Camera
-        {
-            let (label, message) = if windows.is_popped(target) {
-                (BRING_BACK, StageMsg::PutBack(target.clone()))
-            } else {
-                (POP_OUT, StageMsg::PopOut(target.clone()))
-            };
-            let window = focusable_button(text(label).size(look::size::SMALL), message)
-                .padding([4, 8])
-                .style(look::ghost);
-            card = card.push(window.boxed());
-        }
+        card = card.extend(window_button(slot, windows));
         let size = match slot {
             Slot::Video(target) => frames.picture(target),
             Slot::Person(_) => None,
@@ -999,6 +987,25 @@ impl Stage {
         }
         Some(line.boxed())
     }
+}
+
+/// The card's button that gives a camera its own window, or brings it back.
+fn window_button<'a>(slot: &Slot, windows: &Windows) -> Option<Element<'a, StageMsg>> {
+    let Slot::Video(target) = slot else {
+        return None;
+    };
+    if target.track != VideoTrack::Camera {
+        return None;
+    }
+    let (label, message) = if windows.is_popped(target) {
+        (BRING_BACK, StageMsg::PutBack(target.clone()))
+    } else {
+        (POP_OUT, StageMsg::PopOut(target.clone()))
+    };
+    let window = focusable_button(text(label).size(look::size::SMALL), message)
+        .padding([4, 8])
+        .style(look::ghost);
+    Some(window.boxed())
 }
 
 #[cfg(test)]
@@ -1173,10 +1180,10 @@ mod tests {
         stage.update(StageMsg::AlsoLarge(bob.clone()));
         assert_eq!(stage.shown_large(&cells, &[]), [alice.clone(), bob.clone()]);
         // One who left makes no gap, and is back when they are.
-        assert_eq!(stage.shown_large(&cells[1..], &[]), [bob.clone()]);
+        assert_eq!(stage.shown_large(&cells[1..], &[]), std::slice::from_ref(&bob));
 
         stage.update(StageMsg::Focus(alice));
-        assert_eq!(stage.shown_large(&cells, &[]), [bob.clone()]);
+        assert_eq!(stage.shown_large(&cells, &[]), std::slice::from_ref(&bob));
         stage.update(StageMsg::AlsoLarge(bob.clone()));
         assert!(stage.shown_large(&cells, &[]).is_empty());
 

@@ -395,20 +395,7 @@ pub fn view<'a>(
         };
         controls = controls.push(key_tip(share, keys, Action::ToggleScreenShare));
     }
-    if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
-        let style = if stream { Style::On } else { Style::Quiet };
-        let button = control(
-            Icon::Radio,
-            obs_label(call),
-            CallBarMsg::ToggleObsShare,
-            style,
-        );
-        // Where to point OBS shows on hover, not as a line of its own over the bar.
-        controls = controls.push(match &call.obs_endpoint {
-            Some(endpoint) if call.local_share.is_none() => tip(button, obs_line(endpoint)),
-            _ => button,
-        });
-    }
+    controls = controls.extend(obs_control(call, stream));
     controls = controls.extend(call.local_share.iter().flat_map(share_controls));
     if call.local_share.is_some() {
         controls = controls.push(watchers(&call.share_watchers));
@@ -459,6 +446,25 @@ pub fn view<'a>(
         .boxed(),
     )
     .boxed()
+}
+
+/// The button that shares a picture from OBS, while no other share runs.
+fn obs_control<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
+    if call.obs_endpoint.is_none() || (!stream && call.local_share.is_some()) {
+        return None;
+    }
+    let style = if stream { Style::On } else { Style::Quiet };
+    let button = control(
+        Icon::Radio,
+        obs_label(call),
+        CallBarMsg::ToggleObsShare,
+        style,
+    );
+    // Where to point OBS shows on hover, not as a line of its own over the bar.
+    Some(match &call.obs_endpoint {
+        Some(endpoint) if call.local_share.is_none() => tip(button, obs_line(endpoint)),
+        _ => button,
+    })
 }
 
 /// The controls the small call window keeps: the microphone, the camera and Leave.
