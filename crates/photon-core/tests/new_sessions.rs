@@ -48,7 +48,8 @@ impl Notices {
 fn watched(client: &FakeClient) -> (FakeCore, Session<SignedIn>, Arc<Notices>) {
     let (core, session) = signed_in_core(client);
     let notices = Arc::new(Notices::default());
-    core.attach_events(Arc::clone(&notices) as Arc<dyn EventSink>);
+    let sink: Arc<Notices> = Arc::clone(&notices);
+    core.attach_events(sink);
     (core, session, notices)
 }
 

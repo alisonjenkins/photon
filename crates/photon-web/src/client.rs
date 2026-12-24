@@ -19,6 +19,7 @@ use photon_client::{EncryptionStatus, ListDiff, Media, MediaSize, RecoveryKey, R
 use photon_platform::BoxFuture;
 use photon_platform::local_actor::{LocalActor, LocalFuture};
 
+use photon_core::client_port::DevicesPort;
 use photon_core::client_port::{
     AccountInfo, ClientPortError, EncryptionPort, IdentitiesUpdate, MessagesPort, OpenedRoom, PasswordSignIn,
     RealPort, RoomsPort, SsoSignIn, ThreadUpdate, ThreadsPort, TimelineUpdate, TypingPort,

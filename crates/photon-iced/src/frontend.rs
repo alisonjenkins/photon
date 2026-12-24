@@ -120,6 +120,8 @@ pub struct IcedFrontend {
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
+    /// The sign-ins to the account that the user has not said are theirs.
+    pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
@@ -140,8 +142,6 @@ pub struct IcedFrontend {
     pub(crate) search: SearchArea,
     pub(crate) send_files: SendFilesArea,
     pub(crate) sessions: SessionsArea,
-    /// The sign-ins to the account that the user has not said are theirs.
-    pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
@@ -179,6 +179,7 @@ impl IcedFrontend {
             leave: LeaveArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
@@ -194,7 +195,6 @@ impl IcedFrontend {
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
             sessions: SessionsArea::default(),
-            new_sessions: std::sync::Arc::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),

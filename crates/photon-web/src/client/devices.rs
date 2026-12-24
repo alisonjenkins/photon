@@ -8,7 +8,6 @@
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
 use photon_client::NewDevice;
-use photon_core::client_port::DevicesPort;
 use photon_core::client_port::Password;
 
 use super::*;
