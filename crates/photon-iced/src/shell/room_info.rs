@@ -57,17 +57,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
-            RoomInfoMsg::ChoosePicture => {
-                let Some(room) = self.gui.room_info.room().cloned() else {
-                    return Task::none();
-                };
-                self.attachments.choose().map_or_else(Task::none, |choose| {
-                    tracing::info!("choosing a room picture");
-                    Task::perform(choose, move |chosen| {
-                        Message::RoomInfo(RoomInfoMsg::Chosen(room, chosen))
-                    })
-                })
-            }
+            RoomInfoMsg::ChoosePicture => self.choose_room_picture(),
             RoomInfoMsg::Chosen(room, chosen) => self.room_picture_chosen(&room, chosen),
             RoomInfoMsg::RemovePicture => {
                 self.save_room(vec![RoomEdit::NoPicture], |_| RoomInfoMsg::PanelSaved)
@@ -122,6 +112,18 @@ impl<C: PhotonCore> Shell<C> {
                 }
             }
         }
+    }
+
+    fn choose_room_picture(&mut self) -> Task<Message> {
+        let Some(room) = self.gui.room_info.room().cloned() else {
+            return Task::none();
+        };
+        self.attachments.choose().map_or_else(Task::none, |choose| {
+            tracing::info!("choosing a room picture");
+            Task::perform(choose, move |chosen| {
+                Message::RoomInfo(RoomInfoMsg::Chosen(room, chosen))
+            })
+        })
     }
 
     fn room_picture_chosen(&mut self, room: &RoomId, chosen: Chosen) -> Task<Message> {
