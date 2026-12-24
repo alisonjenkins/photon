@@ -2114,7 +2114,9 @@ impl<C: PhotonCore> Shell<C> {
             } else {
                 Subscription::none()
             },
-            iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
+            window::resize_events()
+                .with(self.gui.call.windows().main())
+                .filter_map(panels::resized),
             drag,
             zoom,
             watch,
