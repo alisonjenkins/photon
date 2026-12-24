@@ -18,6 +18,7 @@
 use iced::Widget as _;
 use std::collections::HashMap;
 use std::fmt;
+use std::iter;
 use std::sync::Arc;
 
 use iced::advanced::text::Position;
@@ -78,6 +79,10 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// The Screenshot button: ask the desktop for a picture of the screen.
+    Screenshot,
+    /// The desktop answered: the picture goes to `draft`, which was shown when it was asked.
+    ScreenshotTaken { draft: DraftId, taken: Pasted },
     /// Escape or Remove: drop the shown draft's attachment.
     RemoveAttachment,
 }
@@ -128,6 +133,8 @@ pub const EDITED_DELETED: &str =
     "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
+/// The button that takes a picture of the screen.
+pub const SCREENSHOT: &str = "Screenshot";
 /// The attachment's button that drops it.
 pub const REMOVE: &str = "Remove";
 /// The widest a pasted picture's preview is drawn, in logical pixels.
@@ -456,24 +463,8 @@ impl ComposerArea {
                     .boxed(),
             );
         }
-        let attach = focusable_button(
-            text(ATTACH).size(look::size::SMALL),
-            Message::Composer(ComposerMsg::Attach),
-        )
-        .padding([8, 12])
-        .style(look::secondary);
-        let poll = focusable_button(
-            text(POLL).size(look::size::SMALL),
-            Message::Polls(PollsMsg::Open),
-        )
-        .padding([8, 12])
-        .style(look::secondary);
-        let mut lines = lines.push(
-            row![editor, attach, poll]
-                .spacing(8)
-                .align_y(iced::Center)
-                .boxed(),
-        );
+        let field = Row::new().push(editor.boxed()).extend(tools());
+        let mut lines = lines.push(field.spacing(8).align_y(iced::Center).boxed());
         if self.sending {
             lines = lines.push(
                 text("Sending…")
@@ -491,6 +482,23 @@ impl ComposerArea {
         }
         lines.boxed()
     }
+}
+
+/// The buttons beside the field.
+fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
+    let screenshot = photon_native::screenshot::AVAILABLE
+        .then_some((SCREENSHOT, Message::Composer(ComposerMsg::Screenshot)));
+    let attach = (ATTACH, Message::Composer(ComposerMsg::Attach));
+    let poll = (POLL, Message::Polls(PollsMsg::Open));
+    iter::once(attach)
+        .chain(screenshot)
+        .chain(iter::once(poll))
+        .map(|(label, message)| {
+            focusable_button(text(label).size(look::size::SMALL), message)
+                .padding([8, 12])
+                .style(look::secondary)
+                .boxed()
+        })
 }
 
 /// The composer's field: the shared text field's frost and accent edge.

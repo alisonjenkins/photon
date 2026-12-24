@@ -41,6 +41,7 @@ pub mod real;
 pub mod running;
 #[cfg(target_os = "linux")]
 pub mod screen;
+pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod secrets;
 #[cfg(not(target_arch = "wasm32"))]

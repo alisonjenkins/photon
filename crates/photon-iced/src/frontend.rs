@@ -842,6 +842,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickMention => control("composer.mention"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
         UserAction::AttachFile => control("composer.attach"),
+        UserAction::TakeScreenshot => control("composer.screenshot"),
         // Copy above a block of code.
         UserAction::CopyCode => control("timeline.copy_code"),
         // The spoiler itself, or Show spoiler in the message's action menu.
@@ -1063,6 +1064,7 @@ mod tests {
             (UserAction::PickMention, control("composer.mention")),
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
+            (UserAction::TakeScreenshot, control("composer.screenshot")),
             (UserAction::SaveFile, control("timeline.save_file")),
             (UserAction::ViewPicture, control("timeline.picture")),
             (

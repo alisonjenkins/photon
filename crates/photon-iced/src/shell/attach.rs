@@ -2,6 +2,7 @@
 //! the draft until it is sent or removed.
 
 use iced::Task;
+use photon_api::DraftId;
 use photon_api::PhotonCore;
 use photon_api::frontend::ComposerView;
 
@@ -10,6 +11,7 @@ use super::Message;
 use super::Shell;
 use crate::attach::Pasted;
 use crate::composer::ComposerMsg;
+use crate::composer::FIELD_ID;
 use crate::send_files::SendFilesMsg;
 
 impl<C: PhotonCore> Shell<C> {
@@ -61,6 +63,43 @@ impl<C: PhotonCore> Shell<C> {
         let shown = self.core.attach(&draft, attachment);
         self.gui.composer_area().show_draft(&draft, &shown);
         Task::none()
+    }
+
+    /// The Screenshot button: ask the desktop for a picture of the screen, unless it is asking.
+    pub(super) fn take_screenshot(&mut self) -> Task<Message> {
+        let Some(draft) = self.gui.composer_area().draft().cloned() else {
+            return Task::none();
+        };
+        self.attachments
+            .take_screenshot()
+            .map_or_else(Task::none, |take| {
+                tracing::info!("asking the desktop for a screenshot");
+                Task::perform(take, move |taken| {
+                    Message::Composer(ComposerMsg::ScreenshotTaken {
+                        draft,
+                        taken,
+                    })
+                })
+            })
+    }
+
+    /// Attach the picture to `draft`, whichever room is open by now.
+    pub(super) fn screenshot_taken(&mut self, draft: &DraftId, taken: Pasted) -> Task<Message> {
+        self.attachments.screenshot_ended();
+        match taken {
+            Ok(Some(picture)) => {
+                tracing::info!(bytes = picture.bytes.len(), "screenshot attached");
+                let shown = self.core.attach(draft, picture);
+                self.gui.composer_area().show_draft(draft, &shown);
+                iced::widget::operation::focus(FIELD_ID)
+            }
+            Ok(None) => Task::none(),
+            Err(why) => {
+                tracing::warn!(%why, "no screenshot was taken");
+                self.gui.composer_area().fail(why);
+                Task::none()
+            }
+        }
     }
 
     /// Remove or Escape: drop the shown draft's attachment.

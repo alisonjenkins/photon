@@ -63,7 +63,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("DeviceCheckApi", "open_device_check", User(&[CheckDevices, JoinOrLeaveCall])),
     ("DeviceCheckApi", "skip_device_check", User(&[CheckDevices])),
     ("DeviceCheckApi", "turn_checked_device", User(&[CheckDevices])),
-    ("DraftsApi", "attach", User(&[AttachFile, PastePicture])),
+    ("DraftsApi", "attach", User(&[AttachFile, PastePicture, TakeScreenshot])),
     ("DraftsApi", "cancel_reply", Gui(CLOSES)),
     ("DraftsApi", "clear_draft", Gui(CLOSES)),
     ("DraftsApi", "composer_draft_id", Gui(PARSES)),
