@@ -379,6 +379,22 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
+            UserAction::JoinListedRooms => {
+                let listed = |name: &str| photon_client::ListedRoom {
+                    room_id: format!("!{name}:example.org"),
+                    alias: Some(format!("#{name}:example.org")),
+                    name: Some(name.to_owned()),
+                    topic: None,
+                    avatar: None,
+                    people: 3,
+                    via: Vec::new(),
+                };
+                let rooms = vec![listed("one"), listed("two")];
+                drop(self.port.client().clone().with_space_rooms(SPACE, rooms));
+                self.signed_in_shell()?;
+                let open = Message::Explore(ExploreMsg::Space(RoomId::new(SPACE)));
+                support::send(self.shell()?, open);
+            }
             UserAction::ExportChat => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -594,6 +610,9 @@ impl GuiHarness for Iced {
             UserAction::ExploreSpace => {
                 let space = RoomId::new(SPACE);
                 self.send(Message::Explore(ExploreMsg::Space(space)))?;
+            }
+            UserAction::JoinListedRooms => {
+                support::click(self.shell()?, "Join these 2 rooms");
             }
             UserAction::VotePoll => self.click("Noodles")?,
             UserAction::EndPoll => self.click(END_NOW)?,
@@ -819,6 +838,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",
+        "JoinListedRooms",
         "Forward",
         "JoinRoom",
         "AskToJoin",
