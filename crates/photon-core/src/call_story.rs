@@ -3,7 +3,8 @@
 //! A caller's notification does not change when the call is missed or answered, so that is read
 //! off what followed it in the room: who declined, and whose devices joined. Only a chat
 //! between two people rings, so only there can a call be missed; in a larger room the line
-//! says no more than that the call started.
+//! says no more than that the call started. Once a call that took place is over, the line also
+//! says how long it lasted, in any room.
 
 use std::collections::HashMap;
 
@@ -19,8 +20,9 @@ const MEMBER_TYPES: [&str; 4] = [
 ];
 
 /// Say on the call lines of `rows`, made from `items`, how each call ended. `direct` is
-/// whether the room is a chat between two people.
-pub fn tell(rows: &mut [TimelineRow], items: &[TimelineItem], direct: bool) {
+/// whether the room is a chat between two people, `to_now` whether `items` reach to now: in an
+/// older part of the room, the end of the last call may not be there.
+pub fn tell(rows: &mut [TimelineRow], items: &[TimelineItem], direct: bool, to_now: bool) {
     let mut lines: Vec<&mut TimelineRow> = rows
         .iter_mut()
         .filter(|row| row.kind == RowKind::Call)
@@ -40,8 +42,11 @@ pub fn tell(rows: &mut [TimelineRow], items: &[TimelineItem], direct: bool) {
         let Some(start) = places.get(&*line.id).copied() else {
             continue;
         };
-        if let Some(ending) = ending(items.get(start..end).unwrap_or_default(), direct, last) {
+        let story = items.get(start..end).unwrap_or_default();
+        if let Some(ending) = ending(story, direct, last) {
             line.body = ending.words(&line.sender).into();
+        } else if let Some(minutes) = lasted(story).filter(|_| to_now || !last) {
+            line.body = format!("{} that lasted {}", line.body, length(minutes)).into();
         }
         end = start;
         last = false;
@@ -129,6 +134,35 @@ fn ending(items: &[TimelineItem], direct: bool, last: bool) -> Option<Ending> {
     } else {
         Ending::Missed(intent)
     })
+}
+
+/// Whether the call `events` tell of goes on.
+fn goes_on<'a>(mut events: impl Iterator<Item = &'a EventItem>) -> bool {
+    events.any(|event| matches!(event.content, ItemContent::CallNotice { live: true, .. }))
+}
+
+/// How many whole minutes the call that opens `items` lasted, which reach to the next call:
+/// until the last device left it. `None` when nobody took it or it goes on.
+fn lasted(items: &[TimelineItem]) -> Option<u64> {
+    let events = || items.iter().filter_map(event_of);
+    let first = events().next()?;
+    let caller = &first.sender.user_id;
+    let taken = events().any(|event| is_membership(event) && event.sender.user_id != *caller);
+    if !taken || goes_on(events()) {
+        return None;
+    }
+    let left = events().rfind(|event| is_membership(event))?;
+    Some(left.timestamp_ms.saturating_sub(first.timestamp_ms) / 60_000)
+}
+
+/// `minutes` in words: "12 min", or "1 h 5 min" from an hour on.
+fn length(minutes: u64) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => "less than a minute".to_owned(),
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
 }
 
 fn event_of(item: &TimelineItem) -> Option<&EventItem> {
@@ -219,7 +253,7 @@ mod tests {
 
     fn told(items: &[TimelineItem], direct: bool) -> Vec<String> {
         let mut rows = present::rows(items);
-        tell(&mut rows, items, direct);
+        tell(&mut rows, items, direct, true);
         rows.iter().map(|row| row.body.to_string()).collect()
     }
 
@@ -232,7 +266,7 @@ mod tests {
     #[test]
     fn a_call_i_joined_or_that_goes_on_was_not_missed() {
         let joined = [call("1", ANA), member("2", ME), member("3", ANA)];
-        assert_eq!(told(&joined, true), ["ana started a voice call"]);
+        assert_eq!(told(&joined, true), ["ana started a voice call that lasted 2 h"]);
         let live = [item("1", ANA, notice(true, false, false)), member("2", ANA)];
         assert_eq!(told(&live, true), ["ana started a voice call"]);
         // Nothing has followed yet.
@@ -244,7 +278,10 @@ mod tests {
         let items = [call("1", ANA), call("2", ANA), member("3", ME)];
         assert_eq!(
             told(&items, true),
-            ["Missed voice call from ana", "ana started a voice call"]
+            [
+                "Missed voice call from ana",
+                "ana started a voice call that lasted 1 h"
+            ]
         );
     }
 
@@ -262,13 +299,50 @@ mod tests {
         let alone = [call("1", ME), member("2", ME)];
         assert_eq!(told(&alone, true), ["Your voice call was not answered"]);
         let taken = [call("1", ME), member("2", ANA), member("3", ME)];
-        assert_eq!(told(&taken, true), [present::rows(&taken)[0].body.to_string()]);
+        let line = format!("{} that lasted 2 h", present::rows(&taken)[0].body);
+        assert_eq!(told(&taken, true), [line]);
+    }
+
+    #[test]
+    fn a_call_that_goes_on_or_whose_end_is_not_here_has_no_length() {
+        let live = [
+            item("1", ANA, notice(true, false, false)),
+            member("2", ME),
+            member("3", ANA),
+        ];
+        assert_eq!(told(&live, true), ["ana started a voice call"]);
+        // An older part of the room, which stops during the second call.
+        let items = [
+            call("1", ANA),
+            member("2", ME),
+            call("5", ANA),
+            member("6", ME),
+        ];
+        let mut rows = present::rows(&items);
+        tell(&mut rows, &items, true, false);
+        let bodies: Vec<&str> = rows.iter().map(|row| &*row.body).collect();
+        assert_eq!(
+            bodies,
+            ["ana started a voice call that lasted 1 h", "ana started a voice call"]
+        );
+    }
+
+    #[test]
+    fn a_length_is_told_in_hours_and_minutes() {
+        let told = [0, 1, 59, 60, 65, 120].map(length);
+        assert_eq!(
+            told,
+            ["less than a minute", "1 min", "59 min", "1 h", "1 h 5 min", "2 h"]
+        );
     }
 
     #[test]
     fn a_group_call_is_never_missed() {
         let items = [call("1", ANA), member("2", BOB), member("3", ANA)];
-        assert_eq!(told(&items, false), ["ana started a voice call"]);
+        assert_eq!(
+            told(&items, false),
+            ["ana started a voice call that lasted 2 h"]
+        );
         let alone = [call("1", ANA), member("2", ANA)];
         assert_eq!(told(&alone, false), ["ana started a voice call"]);
     }
