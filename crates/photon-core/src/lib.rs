@@ -14,16 +14,19 @@ mod calls;
 pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
+pub mod chat_log;
 pub mod client_port;
 mod commands;
 pub mod device_check;
 pub mod download_name;
+mod downloads;
 mod drafts;
 pub mod emoji;
 mod encryption;
 mod events;
 mod explore;
 pub mod file_uri;
+mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
@@ -33,6 +36,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod low_light;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -55,6 +59,7 @@ pub mod picture;
 pub mod polls;
 mod presence;
 pub mod present;
+mod private_file;
 mod reactors;
 mod readers;
 pub mod profile;
@@ -74,6 +79,7 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 mod call_reactions;
+mod ring_in;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -85,6 +91,7 @@ pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
+mod snooze;
 pub mod sounds;
 mod source;
 pub mod speakers;
@@ -160,7 +167,9 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
+    cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
@@ -185,6 +194,7 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
+    find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
@@ -211,9 +221,25 @@ fn call_devices(
     )
 }
 
+/// The call service, following the settings pages that shape a call.
+fn call_service(
+    events: &Arc<Events>,
+    calls: &Arc<CallsPage>,
+    voice: &settings::sections::voice::VoicePage,
+    camera: &settings::sections::camera::CameraPage,
+) -> Arc<CallShared> {
+    Arc::new(CallShared::with_events(
+        Arc::clone(events),
+        Some(Arc::clone(calls)),
+        Arc::clone(voice.control()),
+        Arc::clone(camera.control()),
+    ))
+}
+
 impl<P> Core<P> {
     /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one line for each service")]
     pub fn new(port: P) -> (Self, Session<SignedOut>) {
         let settings = Arc::new(SettingsService::in_memory(request_ui_wake));
         register_core_pages(&settings);
@@ -233,12 +259,7 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
-        let calls = Arc::new(CallShared::with_events(
-            Arc::clone(&events),
-            Some(Arc::clone(&calls_page)),
-            Arc::clone(voice_page.control()),
-            Arc::clone(camera_page.control()),
-        ));
+        let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let rooms = Arc::new(RoomsShared::new());
@@ -257,6 +278,7 @@ impl<P> Core<P> {
             sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,
+            cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),
             encryption: Arc::new(EncryptionShared::new(
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
@@ -269,6 +291,7 @@ impl<P> Core<P> {
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
@@ -295,6 +318,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
@@ -309,12 +333,17 @@ impl<P> Core<P> {
             #[cfg(target_os = "linux")]
             obs_page,
         };
-        let (account, sessions) = (Arc::clone(&core.account), Arc::clone(&core.sessions));
-        core.events.streamer().tell(Box::new(move |hidden| {
+        core.hide_details_while_streaming();
+        (core, Session::signed_out())
+    }
+
+    /// Streamer mode hides the user's own details on the pages that show them.
+    fn hide_details_while_streaming(&self) {
+        let (account, sessions) = (Arc::clone(&self.account), Arc::clone(&self.sessions));
+        self.events.streamer().tell(Box::new(move |hidden| {
             account.hide(hidden);
             sessions.hide(hidden);
         }));
-        (core, Session::signed_out())
     }
 
     /// The core with its recent emoji kept in `file` between launches, read from it now,
@@ -333,7 +362,9 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
-        self.rooms.filter(room_filter::kept_in(&settings));
+        let (filter, sort) = room_filter::kept_in(&settings);
+        self.rooms.filter(filter);
+        self.rooms.sort(sort);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -380,11 +411,13 @@ impl<P> Core<P> {
         self
     }
 
-    /// The core timing the sounds' repeat gap, ringing calls and the waits between restarts of a
-    /// failed sync by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap, ringing calls, the wait for someone who left a
+    /// direct call and the waits between restarts of a failed sync by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
+        self.ring_in.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
@@ -401,6 +434,17 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn calls(&self) -> &Arc<CallShared> {
         &self.calls
+    }
+
+    /// Have the last run end during `user`'s call in `room`, as a restart in a call would.
+    #[cfg(feature = "fake")]
+    pub fn cut_off_from(
+        &self,
+        user: &photon_api::UserId,
+        room: &photon_api::RoomId,
+        kind: photon_api::ringing::CallKind,
+    ) {
+        self.cut_off.joined(user, room, kind);
     }
 
     /// The device check before a call. A frontend hands it the devices, or none is offered.

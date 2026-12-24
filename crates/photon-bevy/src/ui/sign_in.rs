@@ -138,6 +138,7 @@ pub fn validate_sso(homeserver: &str) -> Result<SsoSignIn, FormError> {
     }
     Ok(SsoSignIn {
         homeserver: homeserver.to_owned(),
+        create_account: false,
     })
 }
 

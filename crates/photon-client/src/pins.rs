@@ -234,6 +234,7 @@ async fn words(signed_in: &SignedIn, room: &Room, event_id: &EventId) -> Option<
     let encrypted = is_encrypted(room).await;
     let edits = edits
         .iter()
+        .filter(|edit| is_valid_edit(&event, edit))
         .filter_map(|edit| Some((message_of(edit)?, sent_as(edit, encrypted))))
         .collect();
     let (text, decryption) = latest(&message, sent_as(&event, encrypted), edits);

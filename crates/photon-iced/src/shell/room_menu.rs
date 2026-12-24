@@ -21,6 +21,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.core.close_room_menu();
                 Task::none()
             }
+            RoomMenuMsg::CopyLink(room) => {
+                self.core.close_room_menu();
+                self.copy_room_link(&room)
+            }
             RoomMenuMsg::MarkRead => self.ask_room_menu(C::mark_room_read),
             RoomMenuMsg::MarkUnread => self.ask_room_menu(C::mark_room_unread),
             RoomMenuMsg::Marked => Task::none(),
@@ -37,6 +41,10 @@ impl<C: PhotonCore> Shell<C> {
                     self.ask_room_menu(C::read_room_menu),
                     focus(room_menu::FIRST_LINE),
                 ])
+            }
+            RoomMenuMsg::Snooze(snooze) => {
+                self.core.snooze_room(snooze);
+                Task::none()
             }
             RoomMenuMsg::Tag(tag) => {
                 self.ask_room_menu(|core, session| core.tag_room(session, tag))

@@ -135,13 +135,17 @@ fn recovery_actions(app: &App) -> Vec<RecoveryAction> {
     recovery::view_model(app.world().resource::<RecoveryFlow>()).actions
 }
 
+/// Waits for the state and for the step that led to it to end: the state can show a moment
+/// before, and the panel ignores a press while a step is under way.
 fn wait_for_state(app: &mut App, wanted: impl Fn(&VerificationState) -> bool) {
     assert!(
         run_until(app, |w| {
-            w.resource::<VerificationFlow>()
+            let flow = w.resource::<VerificationFlow>();
+            let reached = flow
                 .session
                 .as_ref()
-                .is_some_and(|session| wanted(&session.state))
+                .is_some_and(|session| wanted(&session.state));
+            reached && !flow.busy
         }),
         "state was {:?}",
         state(app)
@@ -226,7 +230,7 @@ fn done_and_cancelled_say_so_and_offer_a_restart() {
 
     let cancelled = verification::view_model(&flow_in(
         VerificationState::Cancelled {
-            reason: "The emoji did not match.".to_owned(),
+            reason: photon_client::CancelReason::Mismatch,
             by_us: true,
         },
         true,
@@ -235,7 +239,7 @@ fn done_and_cancelled_say_so_and_offer_a_restart() {
         cancelled
             .lines
             .iter()
-            .any(|line| line.contains("The emoji did not match."))
+            .any(|line| line.contains("is not verified"))
     );
 }
 
@@ -443,7 +447,8 @@ fn an_enabled_backup_with_readable_history_says_so() {
     let view = recovery::view_model(&flow_with(Some(status(
         RecoveryStatus::Enabled,
         BackupStatus::Enabled {
-            version: Some("3".to_owned()),
+            saved: Some(3),
+            left: Some(0),
         },
         OlderHistory::Available,
     ))));
@@ -707,7 +712,7 @@ fn recovery_open(app: &App) -> bool {
 const fn enabled() -> EncryptionStatus {
     status(
         RecoveryStatus::Enabled,
-        BackupStatus::Enabled { version: None },
+        BackupStatus::Enabled { saved: Some(12_345), left: Some(0) },
         OlderHistory::Available,
     )
 }

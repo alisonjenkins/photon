@@ -1,5 +1,5 @@
-//! Display names for mentions that arrive as a bare user id, and for who reacted and who has
-//! read a message.
+//! Display names for mentions that arrive as a bare user id, for who reacted or voted, and for
+//! who has read a message.
 //!
 //! Some clients write `@lace:example.org` as the text of a mention. The timeline shows the
 //! name that person set in the room instead, as it does for a sender. The room's members are
@@ -91,16 +91,24 @@ async fn name_in(room: &Room, user_id: &UserId) -> Option<String> {
 }
 
 /// The most people a room can have for its members to be fetched only to name who reacted or
-/// read a message.
+/// The most people a room can have for its members to be fetched only to name who reacted,
+/// voted or read a message.
 const SMALL_ROOM: u64 = 500;
 
-/// Puts names to who reacted to `item`. Whether the members should be fetched to name the rest.
+/// Puts names to who reacted to `item`, or voted in it. Whether the members should be fetched to name the rest.
 async fn name_reactors(room: &Room, item: &mut TimelineItem) -> bool {
     let ItemBody::Event(event) = &mut item.body else {
         return false;
     };
+    let voters = match &mut event.content {
+        ItemContent::Poll(poll) => poll.answers.as_mut_slice(),
+        _ => &mut [],
+    }
+    .iter_mut()
+    .flat_map(|answer| &mut answer.others);
+    let reactors = event.reactions.iter_mut().flat_map(|key| &mut key.others);
     let mut unnamed = false;
-    for reactor in event.reactions.iter_mut().flat_map(|key| &mut key.others) {
+    for reactor in reactors.chain(voters) {
         if let Ok(user_id) = UserId::parse(reactor.user_id.as_str()) {
             reactor.display_name = name_in(room, &user_id).await;
             unnamed |= reactor.display_name.is_none();
