@@ -262,6 +262,8 @@ user_actions! {
     ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
+    /// Ask again for the key of a message that will not decrypt.
+    AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.

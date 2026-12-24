@@ -129,6 +129,7 @@ pub mod timeline;
 mod tray;
 mod typing;
 mod unread;
+pub mod unreadable;
 mod vault;
 pub mod verify_user;
 mod visits;

@@ -145,6 +145,7 @@ use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
 use crate::typed::TypedMsg;
+use crate::unreadable::UnreadableMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
@@ -219,6 +220,7 @@ mod suggestions;
 mod switcher;
 mod thread_list;
 mod typed;
+mod unreadable;
 mod unsent;
 mod visibility;
 mod visits;
@@ -477,6 +479,8 @@ pub enum Message {
     },
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
+    /// Something about a message that will not decrypt.
+    Unreadable(UnreadableMsg),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
     /// The mouse's back or forward button, and the window it was pressed in.
@@ -919,6 +923,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::Unreadable(message) => self.unreadable(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),

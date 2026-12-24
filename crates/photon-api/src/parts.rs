@@ -515,6 +515,7 @@ mod tests {
                     kind: CallKind::Voice,
                     again: false,
                 }),
+                unlock: None,
                 report: true,
             },
             attachment: Some(Attachment::File {

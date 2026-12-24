@@ -382,6 +382,10 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
+            UserAction::AskForKey => {
+                self.signed_in_shell()?;
+                self.send(Message::OpenRoom(RoomId::new(ROOM)))?;
+            }
             UserAction::JoinListedRooms => {
                 let listed = |name: &str| photon_client::ListedRoom {
                     room_id: format!("!{name}:example.org"),
@@ -646,6 +650,10 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::AskForKey => {
+                let ask = photon_iced::unreadable::UnreadableMsg::Ask(photon_api::EventId::new("$locked"));
+                self.send(Message::Unreadable(ask))?;
+            }
             UserAction::SaveMessage => {
                 let event = photon_api::EventId::new("$said");
                 // The change waits its turn, so what this starts is run.
@@ -881,6 +889,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SeeEdits",
         "ToggleRoomFiles",
         "ViewSource",
+        "AskForKey",
         "EditRoom",
         "SetRoomNotify",
         "CreateSpace",
