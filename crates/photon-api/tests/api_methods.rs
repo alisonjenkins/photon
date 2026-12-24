@@ -182,6 +182,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RoomInfoApi", "follow_room_info", Gui(LOOP)),
     ("RoomInfoApi", "open_room_info", User(&[ToggleRoomInfo])),
     ("RoomInfoApi", "room_info", Gui(SHOWN)),
+    ("RoomMenuApi", "archive_room", User(&[ArchiveRoom])),
     ("RoomMenuApi", "close_room_menu", Gui(CLOSES)),
     ("RoomMenuApi", "mark_notified_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_read", User(&[MarkRoomRead])),
@@ -190,7 +191,13 @@ const METHODS: &[(&str, &str, By)] = &[
     (
         "RoomMenuApi",
         "open_room_menu",
-        User(&[MarkRoomRead, MarkRoomUnread, SetRoomNotify, TagRoom]),
+        User(&[
+            ArchiveRoom,
+            MarkRoomRead,
+            MarkRoomUnread,
+            SetRoomNotify,
+            TagRoom,
+        ]),
     ),
     ("RoomMenuApi", "read_room_menu", Gui(SHOWN)),
     ("RoomMenuApi", "room_menu", Gui(SHOWN)),

@@ -58,16 +58,19 @@ pub enum RoomFilter {
     Favourites,
     /// Rooms where someone mentioned the user, and invites.
     Mentions,
+    /// The rooms the user archived, which no other filter lists.
+    Archived,
 }
 
 impl RoomFilter {
     /// The filters in the order a picker lists them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::All,
         Self::Unread,
         Self::People,
         Self::Favourites,
         Self::Mentions,
+        Self::Archived,
     ];
 
     /// What a picker calls it.
@@ -79,6 +82,7 @@ impl RoomFilter {
             Self::People => "People",
             Self::Favourites => "Favourites",
             Self::Mentions => "Mentions",
+            Self::Archived => "Archived",
         }
     }
 }

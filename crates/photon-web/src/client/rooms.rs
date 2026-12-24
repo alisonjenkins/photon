@@ -270,6 +270,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Archiving the room", move |port| {
+            port.set_room_archived(room_id, archived)
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }

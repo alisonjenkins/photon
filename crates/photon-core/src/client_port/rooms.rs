@@ -407,6 +407,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// Archive `room_id` until something new is said in it, or bring it back.
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, archived));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Archiving a room",
+            })
+        })
+    }
+
     /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         drop(room_id);
@@ -541,6 +555,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         tag: RoomTag,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).set_room_tag(room_id, tag)
+    }
+
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_room_archived(room_id, archived)
     }
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

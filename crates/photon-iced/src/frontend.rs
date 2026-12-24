@@ -795,6 +795,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A line of the menu a right click, or the Menu key, opens on a room's row.
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),
+        UserAction::ArchiveRoom => control("room_menu.archive"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.

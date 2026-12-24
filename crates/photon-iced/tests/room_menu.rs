@@ -8,10 +8,12 @@ use iced::Event;
 use iced::mouse;
 use iced_test::simulator;
 use photon_api::RoomId;
+use photon_api::navigation::RoomFilter;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
+use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::shell::Message;
@@ -176,4 +178,20 @@ fn the_menu_key_opens_the_menu_of_the_row_with_the_focus() {
         );
         send(&mut shell, Message::RoomMenu(RoomMenuMsg::Close));
     }
+}
+
+#[test]
+fn an_archived_room_leaves_the_list_and_comes_back_from_the_archived_one() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::ARCHIVE);
+    assert!(!shows(&shell, "Games"));
+
+    let pick = |filter| Message::RoomFilter(FilterMsg::Pick(filter));
+    send(&mut shell, pick(RoomFilter::Archived));
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::UNARCHIVE);
+    assert!(!shows(&shell, "Games"));
+    send(&mut shell, pick(RoomFilter::All));
+    assert!(shows(&shell, "Games"));
 }

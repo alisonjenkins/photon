@@ -16,6 +16,7 @@ enum SavedFilter {
     People,
     Favourites,
     Mentions,
+    Archived,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +38,7 @@ pub fn kept_in(settings: &SettingsService) -> RoomFilter {
         SavedFilter::People => RoomFilter::People,
         SavedFilter::Favourites => RoomFilter::Favourites,
         SavedFilter::Mentions => RoomFilter::Mentions,
+        SavedFilter::Archived => RoomFilter::Archived,
     }
 }
 
@@ -49,6 +51,7 @@ impl<P> Core<P> {
             RoomFilter::People => SavedFilter::People,
             RoomFilter::Favourites => SavedFilter::Favourites,
             RoomFilter::Mentions => SavedFilter::Mentions,
+            RoomFilter::Archived => SavedFilter::Archived,
         };
         if let Err(error) = self.settings.set(&RoomListChoice { filter }) {
             tracing::warn!(%error, "room filter not kept for the next launch");

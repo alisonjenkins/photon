@@ -1,13 +1,21 @@
-//! What the account has set about a room for itself: favourite, low priority, and read or
-//! unread. The homeserver keeps each as the account's own data, so its other clients share it
+//! What the account has set about a room for itself: favourite, low priority, archived, and read
+//! or unread. The homeserver keeps each as the account's own data, so its other clients share it
 //! and nobody else sees it.
 
 use matrix_sdk::Room;
+use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
 use matrix_sdk::ruma::RoomId;
+use matrix_sdk::ruma::events::tag::TagInfo;
+use matrix_sdk::ruma::events::tag::TagName;
 use matrix_sdk_ui::timeline::RoomExt as _;
 
 use crate::SignedIn;
 use crate::timeline::read_to_end;
+
+/// How the tag of an archived room starts; the rest is the time of its newest message then, in
+/// milliseconds. Matrix has no tag for this. With the time in the name, archiving is one
+/// request, and a room archived again gets another tag, which the room list notices.
+const ARCHIVED: &str = "u.com.alisonjenkins.photon.archived.";
 
 /// Where the account keeps a room in its list: at most one of the two tags is set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,12 +34,15 @@ pub struct RoomMarks {
     pub tag: RoomTag,
     /// Marked unread by hand (`m.marked_unread`), whatever has been read in it.
     pub unread: bool,
+    /// Put away until something new is said in it: no newer message has come since.
+    pub archived: bool,
 }
 
 impl RoomMarks {
     /// `room`'s marks, from the SDK's store. Another client may have set both tags; the
     /// favourite one wins.
-    pub(crate) fn of(room: &Room) -> Self {
+    pub(crate) async fn of(room: &Room) -> Self {
+        let newest = room.latest_event_timestamp().map_or(0, |at| at.get().into());
         Self {
             tag: if room.is_favourite() {
                 RoomTag::Favourite
@@ -41,8 +52,28 @@ impl RoomMarks {
                 RoomTag::None
             },
             unread: room.is_marked_unread(),
+            archived: archived_tags(room)
+                .await
+                .iter()
+                .any(|(_, until)| *until >= newest),
         }
     }
+}
+
+/// The tags that say `room` was archived, each with the time of the newest message then. A
+/// store failure gives none and a warning.
+async fn archived_tags(room: &Room) -> Vec<(TagName, u64)> {
+    let tags = room.tags().await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "cannot read a room's tags");
+        None
+    });
+    tags.unwrap_or_default()
+        .into_keys()
+        .filter_map(|tag| {
+            let until = tag.as_ref().strip_prefix(ARCHIVED)?.parse().ok()?;
+            Some((tag, until))
+        })
+        .collect()
 }
 
 /// Why a room was not marked.
@@ -160,5 +191,46 @@ pub async fn mark_room_unread(signed_in: &SignedIn, room_id: &str) -> Result<(),
         .await
         .map_err(RoomMarkError::Request)?;
     tracing::info!("room marked unread");
+    Ok(())
+}
+
+/// Archive the room `room_id` until something new is said in it, or bring it back.
+///
+/// # Errors
+/// [`RoomMarkError::UnknownRoom`] before anything is sent; [`RoomMarkError::Request`] when the
+/// homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.archive", skip(signed_in), fields(session_id = %signed_in.session_id))]
+pub async fn set_room_archived(
+    signed_in: &SignedIn,
+    room_id: &str,
+    archived: bool,
+) -> Result<(), RoomMarkError> {
+    let room = room_of(signed_in, room_id)?;
+    let before = archived_tags(&room).await;
+    let kept = if archived {
+        let until = room
+            .latest_event_timestamp()
+            .unwrap_or_else(MilliSecondsSinceUnixEpoch::now);
+        let tag = TagName::from(format!("{ARCHIVED}{}", until.get()));
+        room.set_tag(tag.clone(), TagInfo::new())
+            .await
+            .map_err(RoomMarkError::Request)?;
+        Some(tag)
+    } else {
+        None
+    };
+    for (tag, _) in before {
+        if Some(&tag) != kept.as_ref() {
+            room.remove_tag(tag).await.map_err(RoomMarkError::Request)?;
+        }
+    }
+    tracing::info!("room archived or brought back");
     Ok(())
 }

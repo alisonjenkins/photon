@@ -638,6 +638,16 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn set_room_archived(&self, room_id: String, archived: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_room_archived(&signed_in, &room_id, archived)
+                .await
+                .map_err(|error| map_mark("Archiving the room", error))
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {

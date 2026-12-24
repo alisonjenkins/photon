@@ -81,6 +81,8 @@ pub struct RoomRow {
     pub mentions: u32,
     /// Where the user keeps the room in the list. The list is already in that order.
     pub tag: RoomTag,
+    /// Put away until something new is said in it: only the archived filter lists it.
+    pub archived: bool,
     /// The room's picture's `mxc://` URI, if it has one.
     pub avatar: Option<Arc<str>>,
     /// The people in the room's call, each once, this account included. Empty when no call is

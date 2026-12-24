@@ -1604,6 +1604,15 @@ impl FakeClient {
         self.mark(Operation::TagRoom, room_id, |marks| marks.tag = tag)
     }
 
+    /// Archive `room_id`, or bring it back.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_room_archived(&self, room_id: &str, archived: bool) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.archived = archived)
+    }
+
     fn mark(
         &self,
         operation: Operation,

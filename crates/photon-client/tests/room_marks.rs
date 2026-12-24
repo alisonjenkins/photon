@@ -14,7 +14,7 @@ use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
     PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, RoomVersions, SignedIn,
     mark_room_read,
-    mark_room_unread, set_room_tag, sign_in_with_password,
+    mark_room_unread, set_room_archived, set_room_tag, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::json;
@@ -270,4 +270,39 @@ async fn an_upgraded_room_names_the_rooms_before_and_after_it() {
             after: Some("!after:example.org".to_owned()),
         }
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_archived_room_is_tagged_with_a_time_and_brought_back_without_it() {
+    let f = EventFactory::new();
+    let far = "u.com.alisonjenkins.photon.archived.99999999999999";
+    let alice = alice(|room| room.add_account_data(f.tag(tags(&[TagName::from(far)])))).await;
+    assert!(alice.marks().await.archived);
+
+    set_room_archived(&alice.session, ROOM, false)
+        .await
+        .expect("brought back");
+    assert_eq!(steps(&alice.asked().await), [("DELETE", far)]);
+
+    set_room_archived(&alice.session, ROOM, true)
+        .await
+        .expect("archived");
+    let asked = alice.asked().await;
+    let [_, (put, tag, _), (delete, old, _)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!((put.as_str(), delete.as_str(), old.as_str()), ("PUT", "DELETE", far));
+    let at = tag.strip_prefix("u.com.alisonjenkins.photon.archived.");
+    assert!(at.is_some_and(|at| at.parse::<u64>().is_ok()), "{tag}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_whose_archive_tag_is_not_a_time_is_not_archived() {
+    let f = EventFactory::new();
+    let odd = tags(&[
+        TagName::from("u.com.alisonjenkins.photon.archived.soon"),
+        TagName::from("u.work"),
+    ]);
+    let alice = alice(|room| room.add_account_data(f.tag(odd))).await;
+    assert!(!alice.marks().await.archived);
 }

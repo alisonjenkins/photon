@@ -571,6 +571,20 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn set_room_archived(&self, room_id: String, archived: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Archiving the room";
+        self.log_request("set_room_archived");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .set_room_archived(&room_id, archived)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.log_request("leave_room");
         let client = self.client.clone();
