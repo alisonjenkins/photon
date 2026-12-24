@@ -439,34 +439,7 @@ impl ComposerArea {
             );
         }
         if let Some(attachment) = self.attachment() {
-            let remove = Message::Composer(ComposerMsg::RemoveAttachment);
-            let mut pill = Row::<Element<'_, Message>>::new()
-                .spacing(8)
-                .align_y(iced::Center);
-            if let Some(preview) = &attachment.preview {
-                pill = pill.push(
-                    image(handle_of(preview))
-                        .width(preview.width.min(PREVIEW_SHOWN))
-                        .boxed(),
-                );
-            }
-            pill = pill.push(text(attachment.label()).size(12).boxed());
-            if attachment.pasted_text().is_some() {
-                let as_text = Message::Composer(ComposerMsg::PasteAsText);
-                pill = pill.push(
-                    focusable_button(text(PASTE_AS_TEXT).size(look::size::SMALL), as_text)
-                        .style(look::ghost)
-                        .boxed(),
-                );
-            }
-            lines = lines.push(
-                pill.push(
-                    focusable_button(text(REMOVE).size(look::size::SMALL), remove)
-                        .style(look::ghost)
-                        .boxed(),
-                )
-                .boxed(),
-            );
+            lines = lines.push(attachment_line(attachment));
         }
         let attach = focusable_button(
             text(ATTACH).size(look::size::SMALL),
@@ -503,6 +476,36 @@ impl ComposerArea {
         }
         lines.boxed()
     }
+}
+
+/// What waits to be sent before the text: its preview, its name, and what to do with it.
+fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
+    let remove = Message::Composer(ComposerMsg::RemoveAttachment);
+    let mut pill = Row::<Element<'_, Message>>::new()
+        .spacing(8)
+        .align_y(iced::Center);
+    if let Some(preview) = &attachment.preview {
+        pill = pill.push(
+            image(handle_of(preview))
+                .width(preview.width.min(PREVIEW_SHOWN))
+                .boxed(),
+        );
+    }
+    pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.pasted_text().is_some() {
+        let as_text = Message::Composer(ComposerMsg::PasteAsText);
+        pill = pill.push(
+            focusable_button(text(PASTE_AS_TEXT).size(look::size::SMALL), as_text)
+                .style(look::ghost)
+                .boxed(),
+        );
+    }
+    pill.push(
+        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
+            .style(look::ghost)
+            .boxed(),
+    )
+    .boxed()
 }
 
 /// The composer's field: the shared text field's frost and accent edge.
