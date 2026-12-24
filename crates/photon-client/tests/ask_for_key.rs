@@ -1,6 +1,6 @@
 //! Asking again for the key of a message, over a mocked homeserver.
 #![recursion_limit = "256"]
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 #![cfg(not(target_arch = "wasm32"))]
 
 mod homeserver;
@@ -95,7 +95,7 @@ async fn without_a_backup_every_other_session_is_asked_each_time_anew() {
             .expect("sent to every session of the account")
     };
     let [first, second] = asked.as_slice() else {
-        unreachable!("asked twice: {asked:?}");
+        panic!("asked twice: {asked:?}");
     };
     let (first, second) = (content(first), content(second));
     assert_eq!(first.get("action"), Some(&json!("request")));
