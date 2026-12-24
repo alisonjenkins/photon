@@ -43,6 +43,7 @@ use photon_api::links::PermalinkFailed;
 use photon_api::media::SavedFile;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RoomStep;
+use photon_api::navigation::Visit;
 use photon_api::profiles::PresenceChoice;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
@@ -203,6 +204,7 @@ mod switcher;
 mod typed;
 mod unsent;
 mod visibility;
+mod visits;
 mod voice;
 mod watch;
 mod woken;
@@ -441,6 +443,10 @@ pub enum Message {
     Typed(TypedMsg),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
+    /// The mouse's back or forward button, and the window it was pressed in.
+    VisitButton(Visit, window::Id),
+    /// Go back or forward through the rooms opened before.
+    VisitRoom(Visit),
     /// Something in the watch party around a watched screen.
     Watch(WatchMsg),
     /// A window is gone, closed by us or by the window system.
@@ -860,6 +866,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
             Message::Viewer(message) => self.viewer(message),
+            Message::VisitButton(visit, window) => self.visit_button(visit, window),
+            Message::VisitRoom(visit) => self.visit_room(visit),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
@@ -2148,6 +2156,7 @@ impl<C: PhotonCore> Shell<C> {
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
+            iced::event::listen_with(visits::mouse_button),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             crate::sign_out::deadline(self.sign_out.wait),
