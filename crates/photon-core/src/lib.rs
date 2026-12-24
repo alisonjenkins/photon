@@ -25,6 +25,7 @@ mod encryption;
 mod events;
 mod explore;
 pub mod file_uri;
+mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
@@ -34,6 +35,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod low_light;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -187,6 +189,7 @@ pub struct Core<P> {
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
+    find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
@@ -309,6 +312,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
