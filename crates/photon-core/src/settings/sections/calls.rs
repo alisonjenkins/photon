@@ -229,7 +229,6 @@ impl Setting for KeptAwake {
     const KEY: &'static str = "keep_awake";
 }
 
-<<<<<<< HEAD
 /// The switch for hearing people from where they are on screen.
 fn voice_places_row(on: bool) -> Row {
     Row::toggle(VOICE_PLACES, "Hear people from where they are on screen", on).hint(
@@ -249,7 +248,6 @@ impl Setting for KeptVoicePlaces {
     const KEY: &'static str = "voice_places";
 }
 
-=======
 /// Whether the user is told when they talk while muted. Off until asked for, as it keeps the
 /// microphone open.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -270,7 +268,6 @@ fn talking_muted_row(on: bool) -> Row {
     )
 }
 
->>>>>>> res-9013
 /// The switch for bringing everyone to one loudness.
 fn even_loudness_row(on: bool) -> Row {
     Row::toggle(EVEN_LOUDNESS, "Even out how loud people are", on).hint(
