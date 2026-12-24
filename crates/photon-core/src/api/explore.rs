@@ -41,6 +41,31 @@ impl<P: RoomsPort> ExploreApi for Core<P> {
         self.explore.more().map(|ask| read(self, ask))
     }
 
+    fn join_listed(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        let (generation, rooms) = self.explore.begin_join()?;
+        let span = tracing::info_span!("explore.join_listed", rooms = rooms.len());
+        // Each request is only sent once it is awaited, so the homeserver gets one at a time.
+        let asked: Vec<_> = rooms
+            .into_iter()
+            .map(|(room, address)| (room, self.port.join_room(address.room, address.via)))
+            .collect();
+        let shared = Arc::clone(&self.explore);
+        Some(Box::pin(
+            async move {
+                for (room, asked) in asked {
+                    let joined = asked.await;
+                    if let Err(error) = &joined {
+                        tracing::warn!(%error, %room, "a room of the space not joined");
+                    }
+                    if !shared.tried(generation, &room, joined.is_ok()) {
+                        return;
+                    }
+                }
+            }
+            .instrument(span),
+        ))
+    }
+
     fn close_explore(&self) {
         self.explore.close();
     }
