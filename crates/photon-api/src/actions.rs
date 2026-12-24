@@ -298,6 +298,10 @@ user_actions! {
     RestoreRecovery,
     /// Replace the recovery key with a new one.
     ChangeRecoveryKey,
+    /// Check that the recovery key the user kept is the right one.
+    CheckRecoveryKey,
+    /// Put away the reminder to check the recovery key.
+    PutOffKeyCheck,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
     /// Read room keys from a file another session or app saved.

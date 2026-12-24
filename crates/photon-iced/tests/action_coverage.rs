@@ -469,6 +469,7 @@ impl GuiHarness for Iced {
                 support::send(self.shell()?, Message::Sessions(SessionsMsg::Open));
             }
             UserAction::ChangeRecoveryKey
+            | UserAction::CheckRecoveryKey
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys => {
                 let status = photon_client::EncryptionStatus {
@@ -688,6 +689,14 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Keys(KeysMsg::Passphrase(typed)));
                 support::click(shell, photon_iced::keys::IMPORT);
             }
+            UserAction::CheckRecoveryKey => {
+                let shell = self.shell()?;
+                support::click(shell, photon_iced::key_check::ASK);
+                let typed = photon_api::encryption::RecoveryKey::new("key".to_owned());
+                let typed = photon_iced::key_check::KeyCheckMsg::Typed(Handoff::new(typed));
+                support::send(shell, Message::KeyCheck(typed));
+                support::click(shell, photon_iced::key_check::CHECK);
+            }
             UserAction::ExportRoomKeys => {
                 let shell = self.shell()?;
                 support::click(shell, photon_iced::keys::ASK_EXPORT);
@@ -768,6 +777,7 @@ impl GuiHarness for Iced {
             | UserAction::EditProfile
             | UserAction::ToggleMemberList
             | UserAction::SetPresence
+            | UserAction::PutOffKeyCheck
             | UserAction::TellWhenOnline
             // It runs for as long as they ring.
             | UserAction::RingPerson
@@ -852,6 +862,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "VerifySession",
         "AcceptIdentity",
         "ChangeRecoveryKey",
+        "CheckRecoveryKey",
         "ExportRoomKeys",
         "ImportRoomKeys",
         "ResetIdentity",

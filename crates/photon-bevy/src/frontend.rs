@@ -425,6 +425,8 @@ impl Frontend for BevyFrontend {
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::CheckRecoveryKey
+            | UserAction::PutOffKeyCheck
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys

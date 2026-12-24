@@ -122,6 +122,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
+        UserAction::CheckRecoveryKey => Ok("check_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
         UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
@@ -147,6 +148,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyCode
         | UserAction::CopyMessages
         | UserAction::RevealSpoiler
+        | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
         | UserAction::RoomBack
         | UserAction::RoomForward
@@ -428,6 +430,7 @@ mod tests {
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
+                UserAction::CheckRecoveryKey,
                 UserAction::ExportRoomKeys,
                 UserAction::ImportRoomKeys,
                 UserAction::ResetIdentity

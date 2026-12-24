@@ -61,6 +61,7 @@ use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
+use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::link_device::LinkDeviceArea;
@@ -127,6 +128,7 @@ pub struct IcedFrontend {
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
     pub(crate) jump_date: JumpDateArea,
+    pub(crate) key_check: KeyCheckArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
@@ -197,6 +199,7 @@ impl IcedFrontend {
             join: JoinArea::default(),
             jump_date: JumpDateArea::default(),
             keymap: ShortcutsArea::default(),
+            key_check: KeyCheckArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
             link_device: LinkDeviceArea::default(),
@@ -319,6 +322,7 @@ impl IcedFrontend {
             banner: column![
                 self.banner.view(),
                 crate::new_sessions::line(&self.new_sessions),
+                self.key_check.line(),
             ]
             .boxed(),
             sign_in: self.sign_in.view(),
@@ -498,7 +502,7 @@ impl IcedFrontend {
             return Some(card);
         }
         if self.encryption.is_open() {
-            return Some(self.encryption.view(&self.keys));
+            return Some(self.encryption.view(&self.keys, &self.key_check));
         }
         if let Some(card) = self.link_device.card() {
             return Some(card);
@@ -1019,6 +1023,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RestoreRecovery => control("encryption.restore"),
         // Each opens a form under the key backup, whose last button does it.
         UserAction::ChangeRecoveryKey => control("keys.change"),
+        UserAction::CheckRecoveryKey => control("key_check.check"),
+        // On the line at the top of the window that asks about the key.
+        UserAction::PutOffKeyCheck => control("key_check.later"),
         UserAction::ExportRoomKeys => control("keys.export"),
         UserAction::ImportRoomKeys => control("keys.import"),
         UserAction::ResetIdentity => control("identity_reset.confirm"),
