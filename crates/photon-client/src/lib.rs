@@ -46,8 +46,10 @@ mod markdown;
 mod media;
 mod mention_names;
 mod join;
+mod join_requests;
 mod mentions;
 mod moderation;
+mod new_devices;
 mod notified;
 mod people;
 mod permalink;
@@ -63,6 +65,7 @@ mod profile;
 mod proxy;
 mod public_rooms;
 pub mod recovery;
+mod removed;
 mod room_access;
 mod room_info;
 #[cfg(not(target_arch = "wasm32"))]
@@ -75,6 +78,7 @@ mod send_queue;
 mod server_page;
 mod session;
 mod session_watch;
+mod sign_in_refusal;
 mod slow_join;
 mod source;
 mod space_rooms;
@@ -107,7 +111,7 @@ pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
 pub use devices::{
     AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,
-    sign_out_device,
+    sign_out_devices,
 };
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
@@ -131,6 +135,7 @@ pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
+pub use join_requests::JoinRequest;
 pub use join::{
     FoundRoom, JoinError, JoinRequests, RoomEntry, ask_to_join, join_room, look_up_room, take_back_request,
 };
@@ -140,9 +145,13 @@ pub use mentions::{
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
 };
+pub use new_devices::NewDevice;
+pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
+pub use removed::Removed;
+pub use removed::RemovedWatch;
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;
@@ -177,6 +186,7 @@ pub use search::{
 };
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
+pub use sign_in_refusal::SignInRefusal;
 pub use source::MessageSource;
 pub use server_page::ServerPageError;
 pub use server_page::ServerPageFor;
