@@ -134,6 +134,33 @@ fn a_call_that_ends_forgets_the_volumes() {
 }
 
 #[test]
+fn the_open_card_says_how_its_person_reaches_this_device_and_nobody_elses() {
+    let mut area = area(&["alice", "bob"]);
+    let of = |name: &str| ConnectionVm {
+        user: UserId::new(format!("@{name}:example.org")),
+        own: false,
+        unmeasured: false,
+        tracks: vec![TrackConnection {
+            carries: Carries::Voice,
+            kbps: 32,
+            fps: None,
+            lost_percent: Some(0.4),
+            jitter_ms: None,
+        }],
+        round_trip_ms: Some(24.0),
+    };
+    assert!(!shows(&area, MEASURING), "no card is open");
+
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(shows(&area, MEASURING));
+    area.show_connection(Some(&of("bob")));
+    assert!(shows(&area, MEASURING), "Bob's figures on Alice's card");
+    area.show_connection(Some(&of("alice")));
+    assert!(shows(&area, "Voice: 32 kb/s, 0.4% lost"));
+    assert!(shows(&area, "Call server: 24 ms there and back"));
+}
+
+#[test]
 fn focusing_a_cell_moves_it_to_the_front_of_a_focused_view() {
     let mut area = area(&["alice", "bob"]);
     area.stage_update(StageMsg::Focus(Slot::Person(alice())));
@@ -199,31 +226,4 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         ..photon_api::calls::CallPrefs::default()
     });
     assert!(shows(&area, "alice"));
-}
-
-#[test]
-fn the_open_card_says_how_its_person_reaches_this_device_and_nobody_elses() {
-    let mut area = area(&["alice", "bob"]);
-    let of = |name: &str| ConnectionVm {
-        user: UserId::new(format!("@{name}:example.org")),
-        own: false,
-        unmeasured: false,
-        tracks: vec![TrackConnection {
-            carries: Carries::Voice,
-            kbps: 32,
-            fps: None,
-            lost_percent: Some(0.4),
-            jitter_ms: None,
-        }],
-        round_trip_ms: Some(24.0),
-    };
-    assert!(!shows(&area, MEASURING), "no card is open");
-
-    area.stage_update(StageMsg::ToggleMenu(alice()));
-    assert!(shows(&area, MEASURING));
-    area.show_connection(Some(&of("bob")));
-    assert!(shows(&area, MEASURING), "Bob's figures on Alice's card");
-    area.show_connection(Some(&of("alice")));
-    assert!(shows(&area, "Voice: 32 kb/s, 0.4% lost"));
-    assert!(shows(&area, "Call server: 24 ms there and back"));
 }
