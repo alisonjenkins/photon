@@ -11,6 +11,8 @@ use photon_api::contract::events::Recorder;
 use photon_api::events::Event;
 use photon_api::events::EventsApi;
 use photon_api::jump::JumpApi;
+use photon_api::room_notify::RoomAlerts;
+use photon_api::room_notify::RoomNotifyApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -132,6 +134,18 @@ fn a_reaction_in_the_room_being_read_is_not_told() {
     let world = World::new(true);
     world.core.focus_changed(true);
     world.core.show_room(Some(GAMES));
+    world.react(GAMES, "Ana", Some("👍"));
+    assert_eq!(world.notices(), []);
+}
+
+#[test]
+fn a_reaction_in_a_room_that_does_not_pop_up_is_not_told() {
+    let world = World::new(true);
+    let quiet = RoomAlerts {
+        pop_ups: false,
+        ..RoomAlerts::default()
+    };
+    world.core.set_room_alerts(&RoomId::new(GAMES), quiet);
     world.react(GAMES, "Ana", Some("👍"));
     assert_eq!(world.notices(), []);
 }
