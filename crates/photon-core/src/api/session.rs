@@ -113,6 +113,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.events.snoozer().forget_rooms();
         self.room_menu.close();
         self.explore.close();
+        self.saved.clear();
         self.export.close();
         self.search.clear();
         self.sessions.close();
@@ -170,6 +171,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.events.snoozer().forget_rooms();
                 self.room_menu.close();
                 self.explore.close();
+                self.saved.clear();
                 self.export.close();
                 self.search.clear();
                 self.sessions.close();

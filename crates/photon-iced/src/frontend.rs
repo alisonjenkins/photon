@@ -481,6 +481,9 @@ impl IcedFrontend {
         if let Some(card) = self.explore.card(&self.pictures) {
             return Some(card);
         }
+        if let Some(card) = self.timeline.saved.card() {
+            return Some(card);
+        }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
@@ -1022,6 +1025,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
+        UserAction::SaveMessage => control("timeline.save_for_later"),
+        UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),

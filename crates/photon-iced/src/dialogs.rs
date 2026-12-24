@@ -23,6 +23,8 @@ use crate::icons::Icon;
 use crate::join::JoinMsg;
 use crate::media::Pictures;
 use crate::media::Wanted;
+use crate::saved::SAVED_MESSAGES;
+use crate::saved::SavedMsg;
 use crate::shell::Message;
 use crate::shortcuts::with_keys;
 
@@ -211,6 +213,7 @@ impl DialogsArea {
             .push(opener("Public rooms", Message::Explore(ExploreMsg::Open)))
             .push(opener("Join room", Message::Join(JoinMsg::Open)))
             .push(with_keys(start_chat, keys, Action::StartChat))
+            .push(line(Icon::Star, SAVED_MESSAGES, Message::Saved(SavedMsg::Open)))
             .spacing(2)
             .boxed()
     }

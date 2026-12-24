@@ -69,6 +69,7 @@ pub mod room_menu;
 pub mod room_notify;
 pub mod room_rules;
 pub mod rooms;
+pub mod saved;
 pub mod search;
 pub mod server_page;
 pub mod session;

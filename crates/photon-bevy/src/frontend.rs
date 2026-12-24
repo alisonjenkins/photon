@@ -402,6 +402,8 @@ impl Frontend for BevyFrontend {
             | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
             | UserAction::ToggleRoomInfo
+            | UserAction::SaveMessage
+            | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom

@@ -73,6 +73,7 @@ pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
+mod saved;
 mod search;
 mod send_queue;
 mod server_page;
@@ -181,6 +182,9 @@ pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
     RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
+};
+pub use saved::{
+    MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::{

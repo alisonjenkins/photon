@@ -238,6 +238,10 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Save a message for later, or take it off the list.
+    SaveMessage,
+    /// List the messages saved for later.
+    ListSaved,
     /// Save a chat to a file.
     ExportChat,
     /// See what an edited message said before.

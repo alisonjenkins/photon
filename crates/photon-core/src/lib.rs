@@ -96,6 +96,7 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod saved;
 mod search;
 mod session;
 mod sessions;
@@ -201,6 +202,7 @@ pub struct Core<P> {
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
     pins: Arc<pins::PinsShared>,
+    saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
@@ -347,6 +349,7 @@ impl<P> Core<P> {
             people: Arc::new(people::PeopleShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
+            saved: Arc::new(saved::SavedShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_files: Arc::new(room_files::RoomFilesShared::new()),

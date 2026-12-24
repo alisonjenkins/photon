@@ -84,6 +84,7 @@ pub mod room_info;
 pub mod room_rules;
 pub mod room_list;
 pub mod room_menu;
+pub mod saved;
 pub mod saved_line;
 pub mod search;
 pub mod selection;

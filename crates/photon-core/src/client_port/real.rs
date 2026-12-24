@@ -40,6 +40,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod saved;
 mod search;
 mod server_page;
 mod session;
