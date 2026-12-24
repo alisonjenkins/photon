@@ -8,6 +8,7 @@ use crate::RoomId;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
+use crate::timeline::TrustIssue;
 
 /// The open list of a room's threads.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +45,10 @@ pub struct ThreadRow {
     pub when: Arc<str>,
     /// Somebody answered in it since this account, which took part, last read it.
     pub unread: bool,
+    /// Why the first message may not be from who it says, or was not private.
+    pub trust: Option<TrustIssue>,
+    /// The same of the newest reply.
+    pub latest_trust: Option<TrustIssue>,
 }
 
 /// Listing a room's threads.

@@ -15,6 +15,7 @@ use crate::look;
 use crate::shell::Message;
 use crate::side;
 use crate::timeline::TimelineMsg;
+use crate::trust;
 
 /// The button that lists every thread of the room.
 pub const EVERYONES: &str = "All";
@@ -140,8 +141,11 @@ fn thread(thread: &ThreadRow) -> Element<'_, Message> {
                 .boxed(),
         )
         .spacing(2);
+    lines = lines.extend(thread.trust.map(trust::mark));
     if let Some(latest) = &thread.latest {
-        lines = lines.push(small(latest.to_string()));
+        lines = lines
+            .push(small(latest.to_string()))
+            .extend(thread.latest_trust.map(trust::mark));
     }
     lines = lines.push(small(format!("{}, {}", thread.replies, thread.when)));
     if thread.unread {

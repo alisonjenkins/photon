@@ -2,6 +2,7 @@
 
 mod support;
 
+use photon_client::Decryption;
 use photon_client::ItemBody;
 use photon_client::TimelineItem;
 use photon_client::fake::FakeClient;
@@ -103,4 +104,14 @@ fn a_list_that_fails_can_be_asked_for_again() {
     let mut shell = opened(client);
     click(&mut shell, RETRY_THREADS);
     assert!(shows(&shell, "Bob: friday"));
+}
+
+#[test]
+fn a_reply_sent_in_the_clear_has_the_chats_mark() {
+    let mut items = threads();
+    if let Some(ItemBody::Event(event)) = items.last_mut().map(|item| &mut item.body) {
+        event.decryption = Decryption::SentInClear;
+    }
+    let shell = opened(client().with_room(room(GENERAL, "General"), items));
+    assert!(shows(&shell, "⚠ Not encrypted"));
 }

@@ -61,7 +61,13 @@ fn is_deletable(event: &EventItem, redact_others: bool) -> bool {
 }
 
 fn is_redacted(event: &EventItem) -> bool {
-    matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
+    is_deleted(&event.content)
+}
+
+/// Whether `content` is what is left of a deleted message.
+#[must_use]
+pub fn is_deleted(content: &ItemContent) -> bool {
+    matches!(content, ItemContent::Unsupported { event_type } if event_type == "redacted")
 }
 
 /// Who wrote `message`, and what it says.
@@ -763,7 +769,13 @@ fn trust_issue(event: &EventItem) -> Option<TrustIssue> {
     if is_redacted(event) {
         return None;
     }
-    let doubt = match &event.decryption {
+    doubt_about(&event.decryption)
+}
+
+/// What to say of where a message sent like `decryption` came from.
+#[must_use]
+pub const fn doubt_about(decryption: &Decryption) -> Option<TrustIssue> {
+    let doubt = match decryption {
         Decryption::SentInClear => return Some(TrustIssue::NotEncrypted),
         Decryption::Decrypted {
             trust: Trust::Doubted(doubt),

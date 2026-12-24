@@ -20,6 +20,8 @@ use crate::ItemContent;
 use crate::Sender;
 use crate::SignedIn;
 use crate::map_content;
+use crate::origin::is_encrypted;
+use crate::origin::sent_as;
 
 /// One page of a room's threads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -98,7 +100,11 @@ pub async fn threads(
         })
         .await
         .map_err(ThreadsError::List)?;
-    let threads = listed.chunk.into_iter().map(|root| thread(&room, root));
+    let encrypted = is_encrypted(&room).await;
+    let threads = listed
+        .chunk
+        .into_iter()
+        .map(|root| thread(&room, encrypted, root));
     let threads: Vec<_> = join_all(threads).await.into_iter().flatten().collect();
     tracing::debug!(threads = threads.len(), "threads listed");
     Ok(ThreadsPage {
@@ -107,7 +113,7 @@ pub async fn threads(
     })
 }
 
-async fn thread(room: &Room, first: TimelineEvent) -> Option<RoomThread> {
+async fn thread(room: &Room, encrypted: bool, first: TimelineEvent) -> Option<RoomThread> {
     let root_id = first.event_id()?.to_owned();
     let (summary, latest) = first.thread_summary_with_latest_event()?;
     let mine = first.sender().is_some_and(|sender| sender == room.own_user_id());
@@ -126,8 +132,8 @@ async fn thread(room: &Room, first: TimelineEvent) -> Option<RoomThread> {
     };
     Some(RoomThread {
         root_id: root_id.to_string(),
-        root: message(room, first).await?,
-        latest: message(room, latest).await,
+        root: message(room, encrypted, first).await?,
+        latest: message(room, encrypted, latest).await,
         replies: summary.num_replies,
         unread: took_part && newest.is_unread(&read),
     })
@@ -175,11 +181,21 @@ async fn last_read(
     read
 }
 
-async fn message(room: &Room, event: TimelineEvent) -> Option<ThreadMessage> {
+async fn message(
+    room: &Room,
+    encrypted: bool,
+    event: TimelineEvent,
+) -> Option<ThreadMessage> {
     let user = event.sender()?;
     let sent_ms = event.timestamp()?.get().into();
+    let sent = sent_as(&event, encrypted);
     let content = TimelineItemContent::from_event(room, event).await?;
-    let (content, decryption) = map_content(&content, None);
+    let (content, unread) = map_content(&content, None);
+    let decryption = if matches!(unread, Decryption::UnableToDecrypt { .. }) {
+        unread
+    } else {
+        sent
+    };
     let member = room.get_member_no_sync(&user).await.ok().flatten();
     Some(ThreadMessage {
         sender: Sender {

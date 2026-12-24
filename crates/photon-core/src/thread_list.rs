@@ -13,11 +13,15 @@ use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::thread_list::ThreadListVm;
 use photon_api::thread_list::ThreadRow;
+use photon_api::timeline::TrustIssue;
 use photon_client::RoomThread;
+use photon_client::ThreadMessage;
 use photon_client::ThreadsPage;
 
 use crate::client_port::ClientPortError;
 use crate::local_time::Clock;
+use crate::present::doubt_about;
+use crate::present::is_deleted;
 use crate::present::preview;
 use crate::present::replies_label;
 use crate::present::said;
@@ -209,5 +213,16 @@ fn row(thread: &RoomThread, clock: &Clock) -> ThreadRow {
         }),
         when: Arc::from(format!("{day}, {time}")),
         unread: thread.unread,
+        trust: doubt(&thread.root),
+        latest_trust: thread.latest.as_ref().and_then(doubt),
+    }
+}
+
+/// What to say of where `message` came from. A deleted one has nothing left to doubt.
+fn doubt(message: &ThreadMessage) -> Option<TrustIssue> {
+    if is_deleted(&message.content) {
+        None
+    } else {
+        doubt_about(&message.decryption)
     }
 }

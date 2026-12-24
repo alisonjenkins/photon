@@ -10,7 +10,10 @@ use photon_api::session::SessionApi;
 use photon_api::session::SignedIn;
 use photon_api::thread_list::ThreadListApi;
 use photon_api::thread_list::ThreadListVm;
+use photon_api::timeline::TrustIssue;
+use photon_client::Decryption;
 use photon_client::ItemBody;
+use photon_client::ItemContent;
 use photon_client::TimelineItem;
 use photon_core::FakeCore;
 use support::block_on;
@@ -86,4 +89,35 @@ fn signing_out_closes_the_list() {
     block_on(core.list_threads(&session, RoomId::new(GAMES), false));
     let _ended = block_on(core.sign_out(session));
     assert!(core.thread_list().snapshot().is_none());
+}
+
+#[test]
+fn messages_sent_in_the_clear_are_marked_as_the_chat_marks_them() {
+    let clear = |mut item: TimelineItem| {
+        if let ItemBody::Event(event) = &mut item.body {
+            event.decryption = Decryption::SentInClear;
+        }
+        item
+    };
+    let mut deleted = clear(message_from_other("b", ""));
+    if let ItemBody::Event(event) = &mut deleted.body {
+        event.content = ItemContent::Unsupported {
+            event_type: "redacted".to_owned(),
+        };
+    }
+    let items = vec![
+        message_from_other("a", "first"),
+        deleted,
+        reply("b1", "to second", "$b"),
+        clear(reply("a1", "to first", "$a")),
+    ];
+    let client = fake_client().with_room(room_summary(GAMES), items);
+    let (core, session) = signed_in_core(&client);
+    block_on(core.list_threads(&session, RoomId::new(GAMES), false));
+    let marks: Vec<_> = list(&core)
+        .threads
+        .iter()
+        .map(|row| (row.trust, row.latest_trust))
+        .collect();
+    assert_eq!(marks, [(None, Some(TrustIssue::NotEncrypted)), (None, None)]);
 }
