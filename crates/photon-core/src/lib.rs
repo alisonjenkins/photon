@@ -41,6 +41,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_device;
 mod link_disguise;
 mod low_light;
 pub mod links;
@@ -73,6 +74,7 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+mod qr;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
@@ -177,6 +179,7 @@ pub struct Core<P> {
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
+    link_device: Arc<link_device::LinkShared>,
     sessions: Arc<sessions::SessionsShared>,
     new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
@@ -314,6 +317,7 @@ impl<P> Core<P> {
                 Arc::clone(&playing),
                 Arc::clone(&sign_out),
             )),
+            link_device: Arc::new(link_device::LinkShared::new()),
             sessions: Arc::new(sessions::SessionsShared::new()),
             new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,

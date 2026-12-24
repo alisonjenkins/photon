@@ -19,6 +19,8 @@ use matrix_sdk::ruma::events::room::MediaSource;
 mod server_page;
 mod devices;
 pub use devices::SignOutBy;
+mod link_device;
+pub use link_device::{LINK_DIGITS, LINK_PAGE};
 mod identity_reset;
 pub use identity_reset::ResetBy;
 mod search;
@@ -148,6 +150,7 @@ pub enum Operation {
     SetSaved,
     EditRoom,
     AccountDevices,
+    LinkDevice,
     RenameDevice,
     SignOutDevice,
     ServerPage,
@@ -325,6 +328,7 @@ struct State {
     new_devices: devices::NewDevices,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
+    linking: link_device::Linking,
     /// The homeserver's account page, if it has one.
     server_page: Option<String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
@@ -473,6 +477,7 @@ impl FakeClient {
                 devices: Vec::new(),
                 new_devices: devices::NewDevices::default(),
                 device_sign_out: devices::SignOutBy::default(),
+                linking: link_device::Linking::default(),
                 server_page: None,
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),

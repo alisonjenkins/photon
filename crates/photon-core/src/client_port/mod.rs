@@ -41,6 +41,7 @@ mod typing;
 
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
+pub use devices::LinkEnd;
 pub use drafts::DraftsPort;
 pub use encryption::EncryptionPort;
 pub use encryption::ImportedKeys;

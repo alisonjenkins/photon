@@ -116,6 +116,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.saved.clear();
         self.export.close();
         self.search.clear();
+        self.link_device.close();
         self.sessions.close();
         self.new_sessions.clear();
         // Before the account is let go: its status goes first.
@@ -174,6 +175,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.saved.clear();
                 self.export.close();
                 self.search.clear();
+                self.link_device.close();
                 self.sessions.close();
                 self.new_sessions.clear();
                 self.calls.follow_room(None);

@@ -46,6 +46,7 @@ use photon_iced::edits::EditsMsg;
 use photon_iced::saved::SavedMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
+use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
@@ -285,6 +286,7 @@ impl GuiHarness for Iced {
             | UserAction::ListSaved
             | UserAction::ExploreSpace
             | UserAction::FindPeople
+            | UserAction::LinkDevice
             | UserAction::ManageSessions
             | UserAction::OpenServerPage
             | UserAction::MarkRoomUnread
@@ -638,6 +640,10 @@ impl GuiHarness for Iced {
             }
             UserAction::ManageSessions => self.send(Message::Sessions(SessionsMsg::Open))?,
             UserAction::AcceptSession => self.click(photon_iced::new_sessions::MINE)?,
+            UserAction::LinkDevice => {
+                // Asked, but not run on: it would wait for a phone.
+                let _ = self.shell()?.update(Message::LinkDevice(LinkMsg::Start));
+            }
             UserAction::RenameSession => {
                 let shell = self.shell()?;
                 support::click(shell, "Rename");
@@ -833,6 +839,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ManageSessions",
         "AcceptSession",
         "RenameSession",
+        "LinkDevice",
         "EndSession",
         "OpenServerPage",
         "VerifySession",

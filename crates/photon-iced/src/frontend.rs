@@ -63,6 +63,7 @@ use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
 use crate::report::ReportArea;
 use crate::media::Pictures;
@@ -129,6 +130,7 @@ pub struct IcedFrontend {
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) link_device: LinkDeviceArea,
     pub(crate) link_warning: LinkWarning,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
@@ -197,6 +199,7 @@ impl IcedFrontend {
             keymap: ShortcutsArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            link_device: LinkDeviceArea::default(),
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
@@ -496,6 +499,9 @@ impl IcedFrontend {
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys));
+        }
+        if let Some(card) = self.link_device.card() {
+            return Some(card);
         }
         if let Some(card) = self.sessions.card() {
             return Some(card);
@@ -997,6 +1003,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // On the line at the top of the window about a new sign-in.
         UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
+        // Show code… beside Link another device on the settings' account page.
+        UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
         UserAction::OpenServerPage => control("settings.server_page"),

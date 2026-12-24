@@ -275,6 +275,8 @@ user_actions! {
     AcceptSession,
     /// Change the name of one of the account's sessions.
     RenameSession,
+    /// Sign another device in with a QR code that this window shows.
+    LinkDevice,
     /// Sign another of the account's sessions out, after the list asks.
     EndSession,
     /// Open the homeserver's own page for the password and email, or to close the account.

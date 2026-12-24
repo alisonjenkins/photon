@@ -91,6 +91,7 @@ use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
 use crate::ignore::IgnoreMsg;
@@ -170,6 +171,7 @@ mod kept_drafts;
 mod jump_date;
 mod keys;
 mod leave;
+mod link_device;
 mod links;
 mod members;
 mod moderation;
@@ -329,6 +331,8 @@ pub enum Message {
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
+    /// Something on the card that signs another device in.
+    LinkDevice(LinkMsg),
     /// Something about a link that is not what it says.
     LinkWarning(LinkWarningMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -828,6 +832,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::KeptDrafts(message) => self.kept_drafts(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
+            Message::LinkDevice(message) => self.link_device(message),
             Message::LinkWarning(message) => self.link_warning(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -1080,6 +1085,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_idle());
         tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
+        tasks.push(self.follow_link());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
@@ -1354,6 +1360,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
                 }
+                Event::Open(Surface::LinkDevice) => {
+                    tracing::info!("opening the card that links a device");
+                    tasks.push(self.link_device(LinkMsg::Start));
+                }
                 Event::Open(Surface::Sessions) => {
                     tracing::info!("opening the list of sessions");
                     tasks.push(self.sessions(SessionsMsg::Open));
@@ -1430,6 +1440,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
+        } else if self.gui.link_device.is_open() {
+            return self.link_device(LinkMsg::Close);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
         } else if self.gui.profile_area().ignore.is_open() {

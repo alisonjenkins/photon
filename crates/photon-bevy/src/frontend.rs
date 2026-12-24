@@ -418,6 +418,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::RenameSession
+            | UserAction::LinkDevice
             | UserAction::EndSession
             | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
