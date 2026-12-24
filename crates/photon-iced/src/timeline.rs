@@ -20,7 +20,7 @@ use iced::advanced::widget::operation;
 use iced::advanced::widget::operation::Outcome;
 use iced::widget::{
     Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable, span,
-    stack, text,
+    stack, text, text_input,
 };
 use iced::widget::sensor;
 use iced::widget::tooltip;
@@ -73,6 +73,9 @@ use crate::pins::PinsArea;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
+use crate::selection::SELECT;
+use crate::selection::SelectionArea;
+use crate::selection::SelectionMsg;
 use crate::shell::Message;
 use crate::shortcuts::with_keys;
 use crate::transfers;
@@ -134,6 +137,8 @@ pub enum TimelineMsg {
     },
     /// The delete card's Delete: delete the message it shows.
     ConfirmDelete,
+    /// The reason on the delete card was edited.
+    DeleteReason(String),
     /// The delete card's Cancel, Escape, or a click outside it.
     CancelDelete,
     /// Open the thread that starts at this message.
@@ -173,12 +178,19 @@ struct PendingDelete {
     event: EventId,
     preview: Arc<str>,
     cap: CanRedact,
+    /// Why, as typed so far.
+    reason: String,
 }
 
 /// The delete card's title.
 pub const DELETE_TITLE: &str = "Delete this message?";
 /// The line under the delete card's buttons.
-pub const DELETE_HINT: &str = "Deleting cannot be undone.";
+pub const DELETE_HINT: &str =
+    "Deleting cannot be undone. Hold Shift when you choose Delete to skip this question.";
+/// What the menu's Delete is called while Shift is held: it does not ask.
+pub const DELETE_NOW: &str = "Delete now";
+/// What the empty field for the reason says.
+pub const DELETE_REASON_HINT: &str = "Why? (optional, others can read it)";
 
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,7 +206,12 @@ pub enum TimelineRequest {
         cap: CanEdit,
     },
     /// Delete `event`, which the user may delete and said yes to.
-    Delete { event: EventId, cap: CanRedact },
+    Delete {
+        event: EventId,
+        cap: CanRedact,
+        /// Why, which the room can read; empty for no reason.
+        reason: String,
+    },
     /// Open the thread that starts at `root`, in the core.
     OpenThread { root: EventId },
     /// Close the open thread, in the core.
@@ -255,6 +272,10 @@ pub const LOADING_PICTURE: &str = "Loading the picture…";
 pub const LOADING_THREAD: &str = "Loading the thread…";
 
 /// The timeline as the iced GUI draws it.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the view, each read on its own"
+)]
 #[derive(Debug, Default)]
 pub struct TimelineArea {
     timeline: TimelineVm,
@@ -268,12 +289,16 @@ pub struct TimelineArea {
     pub quick: Option<QuickReactions>,
     /// The message the delete card asks about, while it is open.
     deleting: Option<PendingDelete>,
+    /// Shift is held, so Delete does not ask first.
+    shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
     /// The row whose picture has its menu open.
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The messages picked to copy together.
+    pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -379,6 +404,7 @@ impl TimelineView for TimelineArea {
         if self.timeline.room != timeline.room {
             self.away = false;
             self.picture_menu = None;
+            let _ = self.selection.stop();
         }
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
@@ -524,6 +550,28 @@ impl TimelineArea {
         }
     }
 
+    /// Ask on a card whether to delete `event`, or delete it at once while Shift is held.
+    fn ask_delete(
+        &mut self,
+        event: EventId,
+        preview: Arc<str>,
+        cap: CanRedact,
+    ) -> Option<TimelineRequest> {
+        self.pinned = None;
+        self.menu = None;
+        let reason = String::new();
+        if self.shift {
+            return Some(TimelineRequest::Delete { event, cap, reason });
+        }
+        self.deleting = Some(PendingDelete {
+            event,
+            preview,
+            cap,
+            reason,
+        });
+        None
+    }
+
     /// Act on a timeline message that changes only what is drawn. One for another area or the
     /// core is handed back.
     pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
@@ -550,18 +598,15 @@ impl TimelineArea {
                 event,
                 preview,
                 cap,
-            } => {
-                self.pinned = None;
-                self.menu = None;
-                self.deleting = Some(PendingDelete {
-                    event,
-                    preview,
-                    cap,
-                });
-            }
+            } => return self.ask_delete(event, preview, cap),
             TimelineMsg::ConfirmDelete => {
-                let PendingDelete { event, cap, .. } = self.deleting.take()?;
-                return Some(TimelineRequest::Delete { event, cap });
+                let PendingDelete {
+                    event, cap, reason, ..
+                } = self.deleting.take()?;
+                return Some(TimelineRequest::Delete { event, cap, reason });
+            }
+            TimelineMsg::DeleteReason(reason) => {
+                self.deleting.as_mut()?.reason = reason;
             }
             TimelineMsg::CancelDelete => self.deleting = None,
             TimelineMsg::OpenThread(root) => {
@@ -646,6 +691,11 @@ impl TimelineArea {
         })
     }
 
+    /// Whether Shift is held: Delete asks nothing while it is.
+    pub const fn shift_held(&mut self, held: bool) {
+        self.shift = held;
+    }
+
     /// Whether the delete card is open.
     #[must_use]
     pub const fn is_deleting(&self) -> bool {
@@ -661,6 +711,9 @@ impl TimelineArea {
         let card = column![
             text(DELETE_TITLE).size(18),
             text(pending.preview.to_string()),
+            text_input(DELETE_REASON_HINT, &pending.reason)
+                .on_input(|reason| Message::Timeline(TimelineMsg::DeleteReason(reason)))
+                .on_submit(delete.clone()),
             row![
                 focusable_button(text("Delete"), delete).style(look::danger),
                 focusable_button(text("Cancel"), cancel).style(look::secondary),
@@ -672,6 +725,7 @@ impl TimelineArea {
         Some(
             iced::widget::container(card)
                 .padding(16)
+                .width(420)
                 .style(iced::widget::container::rounded_box)
                 .boxed(),
         )
@@ -776,6 +830,7 @@ let look = Look {
             pins: &self.pins,
             say,
             compact: self.compact,
+            shift: self.shift,
         };
         if self.thread_root().is_some() {
             return self.thread_view(look);
@@ -829,7 +884,7 @@ let look = Look {
         } else {
             stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
         };
-        let Some(banner) = self.pins.banner() else {
+        let Some(banner) = self.selection.bar().or_else(|| self.pins.banner()) else {
             return rows;
         };
         column![banner, rows].spacing(6).boxed()
@@ -950,10 +1005,11 @@ let look = Look {
         };
         let bar = acts && self.bar_open(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
-        if acts && !bar && picture.is_none() && !look.compact {
+        let picking = acts && self.selection.is_on();
+        if acts && !bar && picture.is_none() && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture, look.compact))
+        placed.with((acts, bar, picture, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -1033,6 +1089,15 @@ let look = Look {
             // A notice is set in past the messages' words, as a quiet aside.
             _ if look.compact => words.boxed(),
             _ => container(words).padding([0, 58]).boxed(),
+        };
+        let tick = message
+            .event_id
+            .as_ref()
+            .filter(|_| acts && kind == RowKind::Message)
+            .and_then(|event| self.selection.tick(event));
+        let drawn = match tick {
+            Some(tick) => row![tick, drawn].spacing(8).boxed(),
+            None => drawn,
         };
         let drawn = Column::<Element<'_, Message>>::new()
             .extend(day_line)
@@ -1492,6 +1557,8 @@ struct Look<'a> {
     pins: &'a PinsArea,
     say: Words,
     compact: bool,
+    /// Shift is held, so Delete does not ask first.
+    shift: bool,
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
@@ -1974,6 +2041,8 @@ impl<'a> RowLines<'a> {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
         }
+        let select = Message::Selection(SelectionMsg::Start(event.clone()));
+        menu = menu.push(menu_line(SELECT, select));
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
@@ -2012,7 +2081,7 @@ impl<'a> RowLines<'a> {
         menu = menu.push(menu_line(VIEW_SOURCE, source));
         if let Some(cap) = actions.redact {
             menu = menu.push(menu_line(
-                "Delete",
+                if self.look.shift { DELETE_NOW } else { "Delete" },
                 Message::Timeline(TimelineMsg::AskDelete {
                     event: event.clone(),
                     preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
@@ -2499,6 +2568,7 @@ pub(crate) mod tests {
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
                 compact: false,
+                shift: false,
                 pictures,
                 pins: &area.pins,
                 say,
@@ -2578,7 +2648,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact };
+            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
@@ -2898,14 +2968,44 @@ pub(crate) mod tests {
         );
 
         let _ = area.update(ask);
+        let _ = area.update(TimelineMsg::DeleteReason("wrong room".to_owned()));
         assert_eq!(
             area.update(TimelineMsg::ConfirmDelete),
             Some(TimelineRequest::Delete {
                 event: EventId::new("$e1"),
                 cap: CanRedact::granted(),
+                reason: "wrong room".to_owned(),
             })
         );
         assert!(!area.is_deleting(), "the card outlived its Delete");
+    }
+
+    #[test]
+    fn delete_asks_nothing_while_shift_is_held() {
+        let mut area = area_with(vec![own("e1")]);
+        let _ = area.update(TimelineMsg::ToggleMenu(Arc::from("item-e1")));
+        area.shift_held(true);
+        let ask = TimelineMsg::AskDelete {
+            event: EventId::new("$e1"),
+            preview: Arc::from("oops, wrong room"),
+            cap: CanRedact::granted(),
+        };
+        assert_eq!(
+            click(&area, DELETE_NOW),
+            vec![Message::Timeline(ask.clone())]
+        );
+        assert_eq!(
+            area.update(ask.clone()),
+            Some(TimelineRequest::Delete {
+                event: EventId::new("$e1"),
+                cap: CanRedact::granted(),
+                reason: String::new(),
+            })
+        );
+        assert!(!area.is_deleting(), "the card opened");
+        area.shift_held(false);
+        assert_eq!(area.update(ask), None, "Shift let go still skips the card");
+        assert!(area.is_deleting());
     }
 
     #[test]

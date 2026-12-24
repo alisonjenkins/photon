@@ -9,6 +9,7 @@ pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
+pub mod chat_log;
 pub mod commands;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
@@ -58,6 +59,7 @@ pub mod room_menu;
 pub mod room_notify;
 pub mod rooms;
 pub mod search;
+pub mod server_page;
 pub mod session;
 pub mod sessions;
 pub mod settings;
@@ -72,6 +74,7 @@ pub mod style;
 pub mod sync;
 pub mod timeline;
 pub mod vault;
+pub mod verification_ended;
 pub mod voice;
 pub mod watch_calm;
 
