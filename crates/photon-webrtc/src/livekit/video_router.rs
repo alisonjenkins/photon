@@ -96,6 +96,8 @@ pub struct InboundTrack {
     pub mid: String,
     /// The `LiveKit` identity, `None` until the offer and roster name the owner.
     pub identity: Option<String>,
+    /// What it carries, `None` until the roster says.
+    pub source: Option<TrackSource>,
     pub count: InboundCount,
 }
 
@@ -424,6 +426,11 @@ impl RemoteVideoRouter {
                     .get(mid)
                     .and_then(|(participant, _)| inner.identities.get(participant))
                     .cloned(),
+                source: inner
+                    .mids
+                    .get(mid)
+                    .and_then(|(_, track)| inner.tracks.get(track))
+                    .map(|track| track.source),
                 count: *count,
             })
             .collect()
@@ -664,10 +671,15 @@ mod tests {
         let before = router.inbound_tracks();
         assert_eq!(before.len(), 1);
         assert_eq!(before.first().and_then(|t| t.identity.clone()), None);
+        assert_eq!(before.first().and_then(|t| t.source), None);
 
         router.note_mid("0", Some("PA_a|TR_a"));
         router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", camera())]));
         let after = router.inbound_tracks();
+        assert_eq!(
+            after.first().and_then(|t| t.source),
+            Some(TrackSource::Camera)
+        );
         let seen: Vec<_> = after
             .iter()
             .map(|t| {

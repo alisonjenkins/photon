@@ -24,6 +24,7 @@ use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::left_alone::{LeftAlone, Round};
 use crate::call::missing_servers;
+use crate::call::connection::ConnectionWatch;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
@@ -110,6 +111,8 @@ pub struct CallShared {
     camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
     /// How the running call sends its pictures, as the Calls page says.
     video_quality: Arc<VideoQualityControl>,
+    /// Whose connection the GUI shows, and how it is.
+    connection: Arc<ConnectionWatch>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
     /// The backdrop every call's camera follows.
@@ -181,10 +184,17 @@ impl CallShared {
                 .as_ref()
                 .map(|page| Arc::clone(page.quality()))
                 .unwrap_or_default(),
+            connection: Arc::default(),
             voice,
             camera_effects,
             page,
         }
+    }
+
+    /// Whose connection is shown: the running call reads it and answers there.
+    #[must_use]
+    pub const fn connection(&self) -> &Arc<ConnectionWatch> {
+        &self.connection
     }
 
     /// The voice choices each call's microphone follows: the media pipeline is started with

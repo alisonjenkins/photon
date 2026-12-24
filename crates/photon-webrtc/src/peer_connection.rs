@@ -2495,6 +2495,12 @@ fn record_egress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Med
     }
 }
 
+/// The jitter of an inbound track, once a receiver report has measured it. str0m sets it with
+/// the loss, and holds it at a plain zero until then.
+fn measured_jitter(stats: &str0m::stats::MediaIngressStats) -> Option<u32> {
+    stats.loss.map(|_| stats.jitter)
+}
+
 /// Feed what our own receiver reports say about one inbound track into the counters.
 fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::MediaIngressStats) {
     let mid = stats.mid.to_string();
@@ -2502,7 +2508,7 @@ fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Me
         let link = crate::video_pipeline::LinkHealth::from_rtcp(
             stats.loss,
             stats.rtt,
-            Some(stats.jitter),
+            measured_jitter(stats),
             AUDIO_CLOCK_HZ,
         );
         pc.diagnostics.inbound_audio(&mid).set_link(link);
@@ -2510,7 +2516,7 @@ fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Me
         let link = crate::video_pipeline::LinkHealth::from_rtcp(
             stats.loss,
             stats.rtt,
-            Some(stats.jitter),
+            measured_jitter(stats),
             VIDEO_CLOCK_HZ,
         );
         pc.diagnostics.inbound(&mid).set_link(link);
@@ -2697,6 +2703,75 @@ pub fn transport_stats_snapshot(pc: &PeerConnectionInner) -> TransportStatsSnaps
         inbound,
         candidate_pair,
     }
+}
+
+/// How one track travels, by the receiver reports of the side it arrives at.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TrackLink {
+    pub bytes: u64,
+    pub health: crate::video_pipeline::LinkHealth,
+}
+
+/// The connection's own round trip, whatever it carries.
+fn connection_rtt(pc: &PeerConnectionInner) -> Option<Duration> {
+    let stats = pc.peer_stats.as_ref()?;
+    stats
+        .rtt
+        .or_else(|| stats.selected_candidate_pair.as_ref()?.current_round_trip_time)
+}
+
+/// How each of our own tracks on `pc` reaches the far side.
+#[must_use]
+pub fn outbound_links(pc: &PeerConnectionInner) -> Vec<(MediaTrackKey, TrackLink)> {
+    let connection = connection_rtt(pc);
+    pc.send_mids
+        .iter()
+        .filter_map(|(key, mid)| {
+            let stats = pc.egress_stats.get(mid)?;
+            let clock = if mid_kind(pc, *mid) == Some("audio") {
+                AUDIO_CLOCK_HZ
+            } else {
+                VIDEO_CLOCK_HZ
+            };
+            let link = TrackLink {
+                bytes: stats.bytes,
+                health: crate::video_pipeline::LinkHealth::from_rtcp(
+                    stats.loss,
+                    stats.rtt.or(connection),
+                    stats.remote.as_ref().map(|remote| remote.jitter),
+                    clock,
+                ),
+            };
+            Some((*key, link))
+        })
+        .collect()
+}
+
+/// How every inbound track of `pc` arrives, by `mid`. The round trip is the track's own where
+/// the sender reports it, and otherwise the connection's.
+#[must_use]
+pub fn inbound_links(pc: &PeerConnectionInner) -> HashMap<String, TrackLink> {
+    let connection = connection_rtt(pc);
+    pc.ingress_stats
+        .values()
+        .map(|stats| {
+            let clock = if mid_kind(pc, stats.mid) == Some("audio") {
+                AUDIO_CLOCK_HZ
+            } else {
+                VIDEO_CLOCK_HZ
+            };
+            let link = TrackLink {
+                bytes: stats.bytes,
+                health: crate::video_pipeline::LinkHealth::from_rtcp(
+                    stats.loss,
+                    stats.rtt.or(connection),
+                    measured_jitter(stats),
+                    clock,
+                ),
+            };
+            (stats.mid.to_string(), link)
+        })
+        .collect()
 }
 
 /// Lock the PC handle, recovering from poisoned locks.
@@ -3154,6 +3229,45 @@ mod tests {
         assert_eq!(unwrap_red_primary(&[0xEF, 0x00]), None);
     }
 
+    /// What the track `mid` received so far, one report of its loss included.
+    fn audio_ingress(mid: Mid, timestamp: Instant) -> str0m::stats::MediaIngressStats {
+        str0m::stats::MediaIngressStats {
+            mid,
+            rid: None,
+            bytes: 2_000,
+            packets: 25,
+            firs: 0,
+            plis: 0,
+            nacks: 1,
+            rtt: None,
+            loss: Some(0.02),
+            jitter: 0,
+            timestamp,
+            remote: None,
+        }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_link_has_no_jitter_until_a_report_measured_it() {
+        let mut pc = create_peer_connection("link-test-pc".to_string());
+        let mid = Mid::from("0");
+        pc.audio_mid = Some(mid);
+        let mut stats = audio_ingress(mid, Instant::now());
+        pc.ingress_stats.insert(mid, stats.clone());
+        let links = inbound_links(&pc);
+        let link = links.get(&mid.to_string()).expect("the audio track");
+        assert_eq!(link.bytes, 2_000);
+        assert_eq!(link.health.packet_loss_pct, Some(2.0));
+        assert!(link.health.jitter_ms.is_some());
+
+        stats.loss = None;
+        pc.ingress_stats.insert(mid, stats);
+        let links = inbound_links(&pc);
+        let link = links.get(&mid.to_string()).expect("the audio track");
+        assert_eq!(link.health.jitter_ms, None, "no report has measured it yet");
+    }
+
     /// `transport_stats_snapshot` must carry every real number str0m gave it through
     /// unchanged (bytes, packets, RTCP counters, the peer's own loss/RTT/jitter
     /// measurements) and must resolve `kind` from the tracks this side actually
@@ -3209,23 +3323,7 @@ mod tests {
                 remote: None,
             },
         );
-        pc.ingress_stats.insert(
-            audio_mid,
-            str0m::stats::MediaIngressStats {
-                mid: audio_mid,
-                rid: None,
-                bytes: 2_000,
-                packets: 25,
-                firs: 0,
-                plis: 0,
-                nacks: 1,
-                rtt: None,
-                loss: Some(0.02),
-                jitter: 0,
-                timestamp: now,
-                remote: None,
-            },
-        );
+        pc.ingress_stats.insert(audio_mid, audio_ingress(audio_mid, now));
 
         let snapshot = transport_stats_snapshot(&pc);
 
