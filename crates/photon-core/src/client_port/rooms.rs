@@ -14,6 +14,7 @@ use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -105,6 +106,21 @@ pub trait RoomsPort {
             .into_iter()
             .collect();
         let link = crate::links::permalink(&room_id, &event_id, &via);
+        Box::pin(async move { Ok(link) })
+    }
+
+    /// A `matrix.to` permalink to `room_id`, for others to open or join the room. The default
+    /// routes as [`Self::event_permalink`]'s does; the real client uses the room's address, if
+    /// it has one.
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let via: Vec<String> = crate::links::server_of(&room_id)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let link = crate::links::room_link(&room_id, &via);
         Box::pin(async move { Ok(link) })
     }
 
@@ -304,6 +320,12 @@ pub trait RoomsPort {
     /// newest mention when `mention` is set. `None` where the port does not keep them.
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         let _ = (room_id, mention);
+        None
+    }
+
+    /// The next room someone else removed the account from. `None` when nothing waits. Never
+    /// blocks.
+    fn poll_removed(&self) -> Option<Removed> {
         None
     }
 
@@ -525,6 +547,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).event_permalink(room_id, event_id)
     }
 
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).room_permalink(room_id)
+    }
+
     fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).create_room(room)
     }
@@ -640,6 +669,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         (**self).notified_message(room_id, mention)
+    }
+
+    fn poll_removed(&self) -> Option<Removed> {
+        (**self).poll_removed()
     }
 
     fn set_room_notify(

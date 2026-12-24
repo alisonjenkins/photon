@@ -12,6 +12,7 @@ use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -20,7 +21,24 @@ use photon_client::RoomTag;
 use super::*;
 use crate::client_port::RoomsPort;
 
+impl FakePort {
+    /// Deliver `removed` with the next poll, as sync does when someone removes the account.
+    pub fn deliver_removed(&self, removed: Removed) {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(removed);
+    }
+}
+
 impl RoomsPort for FakePort {
+    fn poll_removed(&self) -> Option<Removed> {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
     fn room_members(
         &self,
         room_id: String,
@@ -583,6 +601,19 @@ impl RoomsPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await
         })
+    }
+
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("room_permalink");
+        let via: Vec<String> = crate::links::server_of(&room_id)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let link = crate::links::room_link(&room_id, &via);
+        Box::pin(async move { Ok(link) })
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

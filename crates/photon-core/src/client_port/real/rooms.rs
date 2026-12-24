@@ -78,6 +78,10 @@ impl RoomsPort for RealPort {
             .message(room_id, mention)
     }
 
+    fn poll_removed(&self) -> Option<photon_client::Removed> {
+        self.inner.live().as_mut()?.removed.try_next()
+    }
+
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
         self.inner
             .live()
@@ -486,15 +490,20 @@ impl RoomsPort for RealPort {
             let signed_in = inner.signed_in()?;
             event_permalink(&signed_in, &room_id, &event_id)
                 .await
-                .map_err(|error| match error {
-                    PermalinkError::InvalidId { .. } | PermalinkError::UnknownRoom { .. } => {
-                        ClientPortError::UnknownRoom { room_id }
-                    }
-                    PermalinkError::Routing(_) => ClientPortError::Failed {
-                        operation: "Copying the message link",
-                        source: cause(&error),
-                    },
-                })
+                .map_err(|error| map_permalink("Copying the message link", room_id, &error))
+        })
+    }
+
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::room_permalink(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_permalink("Copying the room's link", room_id, &error))
         })
     }
 
@@ -746,6 +755,22 @@ fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
         RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
             operation,
             source: cause(&error),
+        },
+    }
+}
+
+fn map_permalink(
+    operation: &'static str,
+    room_id: String,
+    error: &PermalinkError,
+) -> ClientPortError {
+    match error {
+        PermalinkError::InvalidId { .. } | PermalinkError::UnknownRoom { .. } => {
+            ClientPortError::UnknownRoom { room_id }
+        }
+        PermalinkError::Routing(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
         },
     }
 }
