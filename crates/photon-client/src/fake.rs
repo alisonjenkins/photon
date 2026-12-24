@@ -3157,6 +3157,7 @@ fn said_in(state: &State, room_id: &str, event_id: &str) -> Option<PinnedWords> 
             ItemContent::Text { body } => Some(PinnedWords {
                 sender: event.sender.clone(),
                 text: body.clone(),
+                decryption: event.decryption.clone(),
             }),
             _ => None,
         })
