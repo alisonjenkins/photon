@@ -88,6 +88,21 @@ fn a_choice_shows_at_once_and_is_saved_for_its_kind_of_room() {
 }
 
 #[test]
+fn mentions_of_everyone_can_be_turned_off_and_on() {
+    let (core, session, client) = signed_in();
+    work(&core, &session);
+    assert_eq!(control(&core, "account-everyone"), Some(Control::Toggle(true)));
+    for on in [false, true] {
+        edit(&core, "account-everyone", Edit::Toggle(on));
+        assert_eq!(control(&core, "account-everyone"), Some(Control::Toggle(on)));
+        work(&core, &session);
+        assert_eq!(client.account_notify().everyone, Some(on));
+    }
+    edit(&core, "account-everyone", Edit::Toggle(true));
+    assert!(core.poll_account_notify(&session).is_none(), "nothing to save");
+}
+
+#[test]
 fn keywords_are_added_and_removed_as_the_text_says() {
     let (core, session, client) = signed_in();
     work(&core, &session);
