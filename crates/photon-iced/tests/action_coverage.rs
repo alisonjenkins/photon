@@ -798,6 +798,7 @@ impl GuiHarness for Iced {
             | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
+            | UserAction::TakeScreenshot
             | UserAction::SaveFile
             | UserAction::ShowSavedFile
             | UserAction::ViewPicture
