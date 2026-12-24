@@ -8,11 +8,16 @@ use std::time::Duration;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::ringing::CallKind;
-use photon_client::{CallAlert, CallIntent, CallMember, CallNotification, RoomKind, RoomSummary};
+use photon_client::{
+    CallAlert, CallIntent, CallMember, CallNotification, ItemBody, ItemContent, RoomKind, RoomSummary,
+};
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
 use support::keyboard::{Key, Keyboard};
-use support::{USER, click, client, room, send, settle_until, shell_with_port, shows, sign_in};
+use support::{
+    USER, click, client, message_from_bob, room, send, settle_shows, settle_until, shell_with_port,
+    shows, sign_in,
+};
 
 const DM: &str = "!dm:example.org";
 const TEAM: &str = "!team:example.org";
@@ -176,6 +181,28 @@ fn cut_off() -> (Shell<FakeCore>, FakePort) {
     (shell, port)
 }
 
+/// Signed in, with a voice call from Bob in [`DM`] that this account declined.
+fn after_a_declined_call() -> (Shell<FakeCore>, FakePort) {
+    let mut chat = room(DM, "Bob Smith");
+    chat.kind = photon_client::RoomKind::Direct;
+    let mut declined = message_from_bob("1", "");
+    if let ItemBody::Event(event) = &mut declined.body {
+        event.content = ItemContent::CallNotice {
+            intent: CallIntent::Audio,
+            live: false,
+            declined: true,
+            declined_by_me: true,
+        };
+    }
+    let client = client()
+        .with_room(chat, vec![declined])
+        .with_room(room(TEAM, "Team"), Vec::new());
+    let (mut shell, port) = shell_with_port(client);
+    sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    (shell, port)
+}
+
 const STILL_IN: &str = "1 person is still in the call you were in.";
 
 #[test]
@@ -225,4 +252,31 @@ fn a_call_to_someone_says_that_it_rings_and_that_they_declined() {
     });
     drop(shell.update(Message::CoreChanged));
     assert!(shows(&shell, "Bob Smith declined the call."));
+}
+
+#[test]
+fn a_call_nobody_took_is_called_back_from_its_line_as_what_it_was() {
+    let (mut shell, port) = after_a_declined_call();
+    send(&mut shell, Message::OpenRoom(RoomId::new(DM)));
+    settle_shows(&mut shell, "Call back");
+    click(&mut shell, "Call back");
+    settle_until(&mut shell, "the call is joined", |_| {
+        joins(&port) == [join(DM)]
+    });
+    assert_eq!(shell.core().calls().call_start().kind, CallKind::Voice);
+}
+
+#[test]
+fn calling_back_during_another_call_leaves_that_one_first() {
+    let (mut shell, port) = after_a_declined_call();
+    click(&mut shell, "Team");
+    click(&mut shell, "Video call");
+    settle_until(&mut shell, "the first call is joined", |_| {
+        joins(&port) == [join(TEAM)]
+    });
+    send(&mut shell, Message::OpenRoom(RoomId::new(DM)));
+    send(&mut shell, Message::CallBack(CallKind::Voice));
+    settle_until(&mut shell, "the second call is joined", |_| {
+        joins(&port) == [join(TEAM), FakeCallCommand::Leave, join(DM)]
+    });
 }

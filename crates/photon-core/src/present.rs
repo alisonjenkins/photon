@@ -703,6 +703,8 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
             .then(CanRedact::granted),
         acts: MessageActs {
             forward: is_forwardable(event) && kind == RowKind::Message,
+            // The call story knows, which reads the rows together.
+            call_back: None,
             report: is_reportable(event) && kind == RowKind::Message,
         },
         attachment: attachment(event),

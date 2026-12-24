@@ -8,7 +8,8 @@
 
 use std::collections::HashMap;
 
-use photon_api::timeline::{RowKind, TimelineRow};
+use photon_api::ringing::CallKind;
+use photon_api::timeline::{CallBack, RowKind, TimelineRow};
 use photon_client::{CallIntent, EventItem, ItemBody, ItemContent, RoomChange, TimelineItem};
 
 /// The state a device joins and leaves a call with, under each name it has had.
@@ -45,6 +46,11 @@ pub fn tell(rows: &mut [TimelineRow], items: &[TimelineItem], direct: bool, to_n
         let story = items.get(start..end).unwrap_or_default();
         if let Some(ending) = ending(story, direct, last) {
             line.body = ending.words(&line.sender).into();
+            // Only the newest call offers it, and only in a chat between two people, where a
+            // call rings the other one.
+            if last && direct {
+                line.acts.call_back = Some(ending.call_back());
+            }
         } else if let Some(minutes) = lasted(story).filter(|_| to_now || !last) {
             line.body = format!("{} that lasted {}", line.body, length(minutes)).into();
         }
@@ -67,6 +73,17 @@ enum Ending {
 }
 
 impl Ending {
+    const fn call_back(self) -> CallBack {
+        let (Self::Declined(intent)
+        | Self::Missed(intent)
+        | Self::TheyDeclined(intent)
+        | Self::NoAnswer(intent)) = self;
+        CallBack {
+            kind: call_kind(intent),
+            again: matches!(self, Self::TheyDeclined(_) | Self::NoAnswer(_)),
+        }
+    }
+
     fn words(self, caller: &str) -> String {
         match self {
             Self::Declined(intent) => format!("You declined {caller}'s {}", kind(intent)),
@@ -74,6 +91,14 @@ impl Ending {
             Self::TheyDeclined(intent) => format!("Your {} was declined", kind(intent)),
             Self::NoAnswer(intent) => format!("Your {} was not answered", kind(intent)),
         }
+    }
+}
+
+/// What a call made for `intent` is; one that did not say is a video call, as when joining.
+const fn call_kind(intent: CallIntent) -> CallKind {
+    match intent {
+        CallIntent::Audio => CallKind::Voice,
+        CallIntent::Video | CallIntent::Unspecified => CallKind::Video,
     }
 }
 
@@ -333,6 +358,63 @@ mod tests {
         assert_eq!(
             told,
             ["less than a minute", "1 min", "59 min", "1 h", "1 h 5 min", "2 h"]
+        );
+    }
+
+    /// What each line of `items` offers to do about its call.
+    fn offered(items: &[TimelineItem], direct: bool) -> Vec<Option<CallBack>> {
+        let mut rows = present::rows(items);
+        tell(&mut rows, items, direct, true);
+        rows.iter().map(|row| row.acts.call_back).collect()
+    }
+
+    const fn voice(again: bool) -> CallBack {
+        CallBack {
+            kind: CallKind::Voice,
+            again,
+        }
+    }
+
+    #[test]
+    fn the_last_call_offers_to_call_back_or_again_when_nobody_took_it() {
+        let missed = [call("1", ANA), member("2", ANA)];
+        assert_eq!(offered(&missed, true), [Some(voice(false))]);
+        let declined = [item("1", ANA, notice(false, true, true)), member("2", ANA)];
+        assert_eq!(offered(&declined, true), [Some(voice(false))]);
+        assert_eq!(offered(&declined, false), [None], "a group does not ring");
+        let unanswered = [call("1", ME), member("2", ME)];
+        assert_eq!(offered(&unanswered, true), [Some(voice(true))]);
+        let turned_down = [item("1", ME, notice(false, true, false)), member("2", ME)];
+        assert_eq!(offered(&turned_down, true), [Some(voice(true))]);
+    }
+
+    #[test]
+    fn a_call_that_took_place_goes_on_or_has_one_after_it_offers_nothing() {
+        let joined = [call("1", ANA), member("2", ME), member("3", ANA)];
+        assert_eq!(offered(&joined, true), [None]);
+        let earlier = [call("1", ANA), call("2", ANA), member("3", ME)];
+        assert_eq!(offered(&earlier, true), [None, None]);
+        assert_eq!(offered(&[call("1", ANA)], true), [None]);
+    }
+
+    #[test]
+    fn a_call_that_named_no_kind_is_called_back_with_video() {
+        let kinds = [CallIntent::Audio, CallIntent::Unspecified, CallIntent::Video].map(|intent| {
+            offered(
+                &[
+                    item("1", ANA, ItemContent::call_notice(intent)),
+                    member("2", ANA),
+                ],
+                true,
+            )
+            .into_iter()
+            .flatten()
+            .map(|call| call.kind)
+            .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            kinds,
+            [[CallKind::Voice], [CallKind::Video], [CallKind::Video]]
         );
     }
 

@@ -13,6 +13,7 @@ use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::readers::ReadersRow;
 use crate::polls::PollRow;
+use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
@@ -566,8 +567,27 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// Ring the other person of a call that nobody took ([`CallBack`]).
+    pub call_back: Option<CallBack>,
     /// Report it to whoever runs the homeserver ([`crate::report`]).
     pub report: bool,
+}
+
+/// A way to call from the line of the chat's last call, when that call did not take place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallBack {
+    /// What the call that did not take place was for, so this one is for the same.
+    pub kind: CallKind,
+    /// This account made that call too.
+    pub again: bool,
+}
+
+impl CallBack {
+    /// The words on its button.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        if self.again { "Call again" } else { "Call back" }
+    }
 }
 
 /// One line of the conversation, formatted and ready to draw.
