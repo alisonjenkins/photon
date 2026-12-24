@@ -592,6 +592,7 @@ mod tests {
             rules: Arc::default(),
             addresses: AddressesVm::default(),
             people: Some(3),
+            bots: 0,
             direct: false,
             loading: false,
             failed: false,

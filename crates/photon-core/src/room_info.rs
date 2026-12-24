@@ -560,6 +560,7 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.access = Some(details.access);
     vm.rules = rules(&details.levels, details.may.rules);
     vm.people = Some(details.people);
+    vm.bots = details.bots;
     vm.direct = details.direct;
     vm.may_invite = details.may_invite;
     vm.requests.people = details.requests.iter().map(request).collect();

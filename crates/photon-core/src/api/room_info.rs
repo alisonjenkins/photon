@@ -42,6 +42,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             rules: Arc::default(),
             addresses: AddressesVm::default(),
             people: None,
+            bots: 0,
             direct: row.kind == RoomKind::Direct,
             loading: true,
             failed: false,
