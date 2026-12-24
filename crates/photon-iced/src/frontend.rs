@@ -61,8 +61,10 @@ use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
+use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
 use crate::report::ReportArea;
 use crate::media::Pictures;
@@ -74,6 +76,7 @@ use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::ringing::RingingArea;
+use crate::room_files::RoomFilesArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
@@ -125,9 +128,11 @@ pub struct IcedFrontend {
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
     pub(crate) jump_date: JumpDateArea,
+    pub(crate) key_check: KeyCheckArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) link_device: LinkDeviceArea,
     pub(crate) link_warning: LinkWarning,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
@@ -146,6 +151,7 @@ pub struct IcedFrontend {
     /// The cards of the calls that ring, over everything else.
     pub(crate) report: ReportArea,
     pub(crate) ringing: RingingArea,
+    pub(crate) room_files: RoomFilesArea,
     pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
     /// The core's on-screen text.
@@ -193,8 +199,10 @@ impl IcedFrontend {
             join: JoinArea::default(),
             jump_date: JumpDateArea::default(),
             keymap: ShortcutsArea::default(),
+            key_check: KeyCheckArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            link_device: LinkDeviceArea::default(),
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
@@ -208,6 +216,7 @@ impl IcedFrontend {
             rail: RailArea::default(),
             report: ReportArea::default(),
             ringing: RingingArea::default(),
+            room_files: RoomFilesArea::default(),
             room_info: RoomInfoArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
@@ -313,6 +322,7 @@ impl IcedFrontend {
             banner: column![
                 self.banner.view(),
                 crate::new_sessions::line(&self.new_sessions),
+                self.key_check.line(),
             ]
             .boxed(),
             sign_in: self.sign_in.view(),
@@ -411,6 +421,7 @@ impl IcedFrontend {
         self.search
             .view()
             .or_else(|| self.members.view())
+            .or_else(|| self.room_files.view(&self.pictures))
             .or_else(|| self.room_info.view(&self.pictures))
     }
 
@@ -477,6 +488,9 @@ impl IcedFrontend {
         if let Some(card) = self.explore.card(&self.pictures) {
             return Some(card);
         }
+        if let Some(card) = self.timeline.saved.card() {
+            return Some(card);
+        }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
@@ -488,7 +502,10 @@ impl IcedFrontend {
             return Some(card);
         }
         if self.encryption.is_open() {
-            return Some(self.encryption.view(&self.keys));
+            return Some(self.encryption.view(&self.keys, &self.key_check));
+        }
+        if let Some(card) = self.link_device.card() {
+            return Some(card);
         }
         if let Some(card) = self.sessions.card() {
             return Some(card);
@@ -534,6 +551,7 @@ impl IcedFrontend {
         wanted.extend(self.forward.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
+        wanted.extend(self.room_files.wanted_pictures());
         wanted.extend(self.profile.wanted_picture());
         wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(
@@ -861,6 +879,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
+        // The plus under the spaces.
+        UserAction::CreateSpace => control("rail.new_space"),
         UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
         // A line of the open room's menu in the list.
@@ -874,12 +894,14 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A line of the menu a right click, or the Menu key, opens on a room's row.
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),
+        UserAction::ArchiveRoom => control("room_menu.archive"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
         UserAction::BrowseRooms => control("room_list.browse"),
         // Rooms in this space, under a space's rooms.
         UserAction::ExploreSpace => control("room_list.explore_space"),
+        UserAction::JoinListedRooms => control("explore.join_all"),
         // Forward in the message's action menu, then Send beside a room.
         UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.
@@ -991,6 +1013,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // On the line at the top of the window about a new sign-in.
         UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
+        // Show code… beside Link another device on the settings' account page.
+        UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
         UserAction::OpenServerPage => control("settings.server_page"),
@@ -1003,6 +1027,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RestoreRecovery => control("encryption.restore"),
         // Each opens a form under the key backup, whose last button does it.
         UserAction::ChangeRecoveryKey => control("keys.change"),
+        UserAction::CheckRecoveryKey => control("key_check.check"),
+        // On the line at the top of the window that asks about the key.
+        UserAction::PutOffKeyCheck => control("key_check.later"),
         UserAction::ExportRoomKeys => control("keys.export"),
         UserAction::ImportRoomKeys => control("keys.import"),
         UserAction::ResetIdentity => control("identity_reset.confirm"),
@@ -1019,8 +1046,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
+        UserAction::SaveMessage => control("timeline.save_for_later"),
+        UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.
+        UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
