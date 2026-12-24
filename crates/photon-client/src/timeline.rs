@@ -721,7 +721,7 @@ fn map_video(video: &VideoMessageEventContent) -> ItemContent {
     }
 }
 
-fn map_message(msgtype: &MessageType) -> ItemContent {
+pub fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
             body: shown_text(&text.body, text.formatted.as_ref()),
@@ -781,7 +781,7 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
 }
 
 /// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
-fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+pub fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
     ItemContent::Sticker {
         body: sticker.body.clone(),
         media: Media::new(sticker.source.clone().into(), None),

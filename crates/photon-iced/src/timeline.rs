@@ -35,6 +35,7 @@ use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
+use photon_api::timeline::CallBack;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
@@ -49,10 +50,17 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
+use crate::long_message::SHOW_ALL;
+use crate::long_message::SHOW_LESS;
+use crate::long_message::long_message;
+use crate::long_message::may_be_long;
 use crate::report::ReportMsg;
 use crate::look;
 use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
+use crate::hidden_pictures::HIDE;
+use crate::hidden_pictures::HiddenPictures;
+use crate::hidden_pictures::show_label;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
 use crate::jump_date::JumpDateMsg;
@@ -159,8 +167,12 @@ pub enum TimelineMsg {
     LinePlaced(bool),
     /// The pill: bring the "New messages" line into view.
     JumpToNew,
+    /// Show all of the long message in the row with this id, or fold it again.
+    ToggleLong(Arc<str>),
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
+    /// Show the picture of the row with this id, or hide it.
+    TogglePicture(Arc<str>),
     /// A link in a message was pressed: open it in Photon or outside.
     OpenLink(Arc<str>),
     /// Copy a permalink to `event` of the open room.
@@ -200,6 +212,8 @@ pub const DELETE_REASON_HINT: &str = "Why? (optional, others can read it)";
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineRequest {
+    /// Fetch the pictures shown now, and let go of the others.
+    Pictures,
     /// Toggle this account's `key` reaction on `event`, in the core.
     React { event: EventId, key: Arc<str> },
     /// Point the composer's reply at `event`, from `sender`.
@@ -225,6 +239,8 @@ pub enum TimelineRequest {
     OpenLink { href: Arc<str> },
     /// Put a permalink to `event` in `room` on the clipboard, from the core.
     CopyPermalink { room: RoomId, event: EventId },
+    /// Bring the row that changed its height into view.
+    Land,
     /// Put `text` on the clipboard.
     CopyText { text: Arc<str> },
     /// Send a message whose send failed again, in the core.
@@ -294,6 +310,8 @@ pub struct TimelineArea {
     shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The pictures left out until they are asked for.
+    pub hidden_pictures: HiddenPictures,
     /// The row whose picture has its menu open.
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
@@ -306,6 +324,8 @@ pub struct TimelineArea {
     pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
+    /// The long messages shown whole, by their row's id.
+    open_long: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
     open_spoilers: HashSet<(Arc<str>, u32)>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
@@ -569,6 +589,14 @@ impl TimelineArea {
         }
     }
 
+    /// Show the picture of `row`, or hide it, which changes what is to be fetched.
+    fn toggle_picture(&mut self, row: Arc<str>) -> TimelineRequest {
+        self.pinned = None;
+        self.menu = None;
+        self.hidden_pictures.toggle(row);
+        TimelineRequest::Pictures
+    }
+
     /// Ask on a card whether to delete `event`, or delete it at once while Shift is held.
     fn ask_delete(
         &mut self,
@@ -653,11 +681,15 @@ impl TimelineArea {
                 self.line_above = false;
                 return self.has_line().then_some(TimelineRequest::JumpToLine);
             }
+            TimelineMsg::TogglePicture(row) => return Some(self.toggle_picture(row)),
             TimelineMsg::ToggleFold(first) => {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
                 }
                 self.place_lines();
+            }
+            TimelineMsg::ToggleLong(row) => {
+                return self.toggle_long(row);
             }
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
@@ -688,6 +720,26 @@ impl TimelineArea {
             }
         }
         None
+    }
+
+    /// Show all of the long message in `row`, or fold it again.
+    fn toggle_long(&mut self, row: Arc<str>) -> Option<TimelineRequest> {
+        let in_thread = self.thread_root().is_some();
+        let rows = if in_thread {
+            &self.thread.rows
+        } else {
+            &self.timeline.rows
+        };
+        let event = rows
+            .iter()
+            .find(|shown| shown.id == row)
+            .and_then(|row| row.event_id.clone());
+        if !self.open_long.remove(&row) {
+            self.open_long.insert(row);
+        }
+        // The timeline holds on to its foot, which would leave the end of the message in view.
+        self.landing.read_from(in_thread, event?);
+        Some(TimelineRequest::Land)
     }
 
     /// Whether the open room has a "New messages" line, so where it is drawn matters.
@@ -770,6 +822,9 @@ impl TimelineArea {
 
     /// The animated picture or sticker of `row`, while its actions are open.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
+        if self.hidden_pictures.hides(&row.id) {
+            return None;
+        }
         match &row.attachment {
             Some(
                 Attachment::Image {
@@ -807,7 +862,9 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
+                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. })
+                        if !self.hidden_pictures.hides(&row.id) =>
+                    {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     Some(Attachment::Video { key, pictured: true, .. }) if self.videos.can_play => {
@@ -1019,9 +1076,14 @@ let look = Look {
     }
 
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
-    /// action bar, and its picture's state.
+    /// action bar, its picture's state, and whether it is a long message shown whole.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
+            Some(Attachment::Image { .. } | Attachment::Sticker { .. })
+                if self.hidden_pictures.hides(&row.id) =>
+            {
+                Some((0, u32::MAX))
+            }
             Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                 let key = MediaKey::new(Arc::clone(key));
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
@@ -1041,13 +1103,14 @@ let look = Look {
             _ => None,
         };
         let bar = acts && self.bar_open(&row.id);
+        let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
         let picking = acts && self.selection.is_on();
-        let plain = picture.is_none() && voice.is_none() && video.is_none();
+        let plain = picture.is_none() && voice.is_none() && video.is_none() && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture, voice, video, look.compact, picking))
+        placed.with((acts, bar, picture, voice, video, long, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -1063,6 +1126,7 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
+            hidden_pictures: &self.hidden_pictures,
             picture_menu: self.picture_menu.as_ref(),
             quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
@@ -1071,10 +1135,12 @@ let look = Look {
             sender: None,
             body: None,
             file: None,
+            hide: None,
             copy: None,
             avatar: None,
             look,
             links: Vec::new(),
+            open_long: self.open_long.contains(&message.id),
             open_spoilers: &self.open_spoilers,
             closed_spoiler: None,
             day_line: None,
@@ -1629,6 +1695,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
+    /// The pictures left out until they are asked for.
+    hidden_pictures: &'a HiddenPictures,
     /// The row whose picture has its menu open.
     picture_menu: Option<&'a Arc<str>>,
     /// The reactions the bar offers.
@@ -1648,6 +1716,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// What hides the row's picture, while it shows.
+    hide: Option<Message>,
     /// What copies that file, when it is a picture.
     copy: Option<Message>,
     /// Who has read up to the message, at the name line's end.
@@ -1657,6 +1727,8 @@ struct RowLines<'a> {
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
+    /// The person asked to see all of the row's long message.
+    open_long: bool,
     /// The spoilers the person opened, in every row.
     open_spoilers: &'a HashSet<(Arc<str>, u32)>,
     /// The row's first spoiler still closed, kept only while the bar shows; the bar opens it.
@@ -1670,8 +1742,19 @@ struct RowLines<'a> {
 }
 
 impl RowLines<'_> {
-    /// A video where it can play, and otherwise its name, as for any file.
-    fn clip_or_file(&mut self, attachment: &Attachment, name: &str, caption: Option<&Arc<str>>) {
+    /// A voice message or a video where it can play, and otherwise its name, as for any file.
+    fn clip_or_file(&mut self, attachment: &Attachment, name: &str) {
+        if let Attachment::Voice {
+            key,
+            length,
+            loudness,
+            ..
+        } = attachment
+            && self.look.voice.can_play
+        {
+            self.push(self.look.voice.view(key, *length, loudness));
+            return;
+        }
         let videos = self.look.videos;
         if videos.can_play
             && let Some(video) = videos.view(attachment, self.look.pictures)
@@ -1680,7 +1763,9 @@ impl RowLines<'_> {
             return;
         }
         self.push(text(name.to_owned()).size(12).boxed());
-        if let Some(caption) = caption {
+        if let Attachment::File { caption, .. } | Attachment::Video { caption, .. } = attachment
+            && let Some(caption) = caption
+        {
             self.push(text(caption.to_string()).size(look::size::BODY).boxed());
         }
     }
@@ -1886,7 +1971,8 @@ impl RowParts for RowLines<'_> {
         // A message's words can be selected with the mouse, across messages too, and copied
         // with Ctrl+C (Cmd+C on macOS): iced's own text selection (spec 017 R2).
         if mentions.is_empty() && links.is_empty() {
-            self.push(
+            self.push_words(
+                body,
                 text(body.to_owned())
                     .size(look::size::MESSAGE)
                     .color(look::TEXT)
@@ -1908,7 +1994,8 @@ impl RowParts for RowLines<'_> {
                 }
             })
             .collect();
-        self.push(
+        self.push_words(
+            body,
             rich_text(spans)
                 .size(look::size::MESSAGE)
                 .color(look::TEXT)
@@ -1938,7 +2025,7 @@ impl RowParts for RowLines<'_> {
             self.closed_spoiler = formatted::next_closed(formatted, open);
         }
         let spoilers = formatted::Spoilers { row, open: &open };
-        self.push(formatted::view(formatted, spoilers));
+        self.push_words(body, formatted::view(formatted, spoilers));
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
@@ -1956,22 +2043,28 @@ impl RowParts for RowLines<'_> {
             )
             .then(|| picture_menu::copy(&media, name));
         }
-        match attachment {
-            Attachment::Image { .. } | Attachment::Sticker { .. } => {
-                self.sight(attachment, name, key, &media);
-            }
-            Attachment::Video { caption, .. }
-            | Attachment::File { caption, .. } => self.clip_or_file(attachment, name, caption.as_ref()),
-            Attachment::Voice {
-                key,
-                length,
-                loudness,
-                ..
-            } if self.look.voice.can_play => {
-                self.push(self.look.voice.view(key, *length, loudness));
-            }
-            Attachment::Voice { .. } => self.push(text(name.to_string()).size(12).boxed()),
+        if matches!(
+            attachment,
+            Attachment::File { .. } | Attachment::Video { .. } | Attachment::Voice { .. }
+        ) {
+            self.clip_or_file(attachment, name);
+            return;
         }
+        if self.hidden_pictures.hides(self.id) {
+            let show = Message::Timeline(TimelineMsg::TogglePicture(Arc::clone(self.id)));
+            self.push(
+                focusable_button(text(show_label(name)).size(look::size::SMALL), show)
+                    .padding([4, 10])
+                    .style(look::secondary)
+                    .boxed(),
+            );
+            return;
+        }
+        if self.bar_open {
+            let hide = TimelineMsg::TogglePicture(Arc::clone(self.id));
+            self.hide = Some(Message::Timeline(hide));
+        }
+        self.sight(attachment, name, key, &media);
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -2001,6 +2094,17 @@ impl RowParts for RowLines<'_> {
             who_reacted(pill.boxed(), chip)
         });
         self.push(row(chips).spacing(4).boxed());
+    }
+
+    fn call_back(&mut self, call: CallBack) {
+        let button = focusable_button(
+            text(call.label()).size(look::size::SMALL),
+            Message::CallBack(call.kind),
+        )
+        .padding([2, 8])
+        .style(look::secondary)
+        .boxed();
+        self.push(button);
     }
 
     fn thread(&mut self, link: &ThreadLink) {
@@ -2109,6 +2213,22 @@ impl<'a> RowLines<'a> {
         self.lines.push(line.into());
     }
 
+    /// Add a message's `words`, which say `body`, folded when they are very long.
+    fn push_words(&mut self, body: &str, words: Element<'a, Message>) {
+        if !may_be_long(body) {
+            return self.push(words);
+        }
+        let label = if self.open_long { SHOW_LESS } else { SHOW_ALL };
+        let toggle = TimelineMsg::ToggleLong(Arc::clone(self.id));
+        let toggle = focusable_button(
+            text(label).size(look::size::SMALL),
+            Message::Timeline(toggle),
+        )
+        .style(look::ghost)
+        .boxed();
+        self.push(long_message(words, toggle, self.open_long));
+    }
+
     /// The actions past the bar's, as a menu card under its "⋯": edit, copy link, the
     /// message's next spoiler and links, delete, and save or open its file.
     fn menu(&mut self, event: &EventId, actions: &RowActions<'_>) -> Element<'a, Message> {
@@ -2169,6 +2289,9 @@ impl<'a> RowLines<'a> {
                     }),
                 ));
             }
+        }
+        if let Some(hide) = self.hide.take() {
+            menu = menu.push(menu_line(HIDE, hide));
         }
         if actions.acts.report {
             let report = Message::Report(ReportMsg::Open(event.clone()));
@@ -2667,6 +2790,7 @@ pub(crate) mod tests {
                 event: EventId::new("$e1"),
                 sender: None,
                 text: Arc::from("pinned words"),
+                trust: None,
             }]),
             may_pin: false,
         }));
