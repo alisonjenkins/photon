@@ -26,6 +26,7 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::frontend::VoiceView;
 use photon_api::rooms::RoomOpenState;
+use photon_api::session::SessionState;
 use photon_api::settings::Appearance;
 
 use super::Held;
@@ -91,6 +92,7 @@ pub(super) struct Shown {
     source: Seen,
     status_end: Seen,
     text_file: Seen,
+    thread_list: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -184,6 +186,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
+        self.show_thread_list();
         self.show_timeline();
         self.show_vault();
         self.show_voice();
@@ -198,6 +201,7 @@ impl<C: PhotonCore> Shell<C> {
         if !self.shown.appearance.moved(appearance) {
             return;
         }
+        self.theme = crate::look::theme_with(appearance.accent);
         self.gui.timeline_area().show_compact(appearance.compact);
         self.gui
             .timeline_area()
@@ -653,7 +657,15 @@ impl<C: PhotonCore> Shell<C> {
         let session = self.core.session();
         let version = session.version();
         if self.shown.session.moved(version) {
-            self.gui.sign_in().show_session(&session.snapshot());
+            let session = session.snapshot();
+            self.gui.sign_in().show_session(&session);
+            let form = matches!(
+                session.state,
+                SessionState::SignedOut | SessionState::Failed(_)
+            );
+            if form && let Some(server) = self.core.last_server() {
+                self.gui.sign_in_area().offer_server(&server);
+            }
             tracing::debug!(version, "showed session");
         }
     }
@@ -702,6 +714,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.sign_out.show(*card.snapshot());
             self.gui.sign_out.show_user(user.as_deref());
             tracing::debug!(version, "showed the sign-out card");
+        }
+    }
+
+    fn show_thread_list(&mut self) {
+        let list = self.core.thread_list();
+        if self.shown.thread_list.moved(list.version()) {
+            self.gui.thread_list.show(list.snapshot().as_ref().as_ref());
         }
     }
 
