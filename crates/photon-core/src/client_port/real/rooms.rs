@@ -29,16 +29,20 @@ use photon_client::PinsError;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesError;
+use photon_client::RoomFilesPart;
 use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
 use photon_client::chat_history;
+use photon_client::invited_members;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
 use photon_client::room_bots;
 use photon_client::room_details;
+use photon_client::room_files;
 use photon_client::account_notify;
 use photon_client::change_account_notify;
 use photon_client::set_room_notify;
@@ -339,6 +343,19 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            invited_members(&signed_in, &room_id)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading who is invited", room_id))
+        })
+    }
+
     fn moderate(
         &self,
         room_id: String,
@@ -421,6 +438,28 @@ impl RoomsPort for RealPort {
                             source: cause(&error),
                         }
                     }
+                })
+        })
+    }
+
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            room_files(&signed_in, &room_id, from)
+                .await
+                .map_err(|error| match error {
+                    RoomFilesError::UnknownRoom { room_id } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    RoomFilesError::Read { .. } => ClientPortError::Failed {
+                        operation: "Reading the room's files",
+                        source: cause(&error),
+                    },
                 })
         })
     }
@@ -552,15 +591,17 @@ impl RoomsPort for RealPort {
             let signed_in = inner.signed_in()?;
             create_room(&signed_in, &room)
                 .await
-                .map_err(|error| match error {
-                    CreateRoomError::InvalidUserId { user_id, .. } => {
-                        ClientPortError::InvalidUserId { user_id }
-                    }
-                    CreateRoomError::Request { .. } => ClientPortError::Failed {
-                        operation: "Creating the room",
-                        source: cause(&error),
-                    },
-                })
+                .map_err(|error| not_created(error, "Creating the room"))
+        })
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::create_space(&signed_in, &space)
+                .await
+                .map_err(|error| not_created(error, "Creating the space"))
         })
     }
 
@@ -736,6 +777,16 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn set_room_archived(&self, room_id: String, archived: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_room_archived(&signed_in, &room_id, archived)
+                .await
+                .map_err(|error| map_mark("Archiving the room", error))
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -796,6 +847,18 @@ fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
     match error {
         RoomMarkError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
         RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
+            operation,
+            source: cause(&error),
+        },
+    }
+}
+
+fn not_created(error: CreateRoomError, operation: &'static str) -> ClientPortError {
+    match error {
+        CreateRoomError::InvalidUserId { user_id, .. } => {
+            ClientPortError::InvalidUserId { user_id }
+        }
+        CreateRoomError::Request { .. } => ClientPortError::Failed {
             operation,
             source: cause(&error),
         },

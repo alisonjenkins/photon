@@ -6,10 +6,12 @@ use crate::client_port::ProfilesPort;
 use crate::client_port::RoomsPort;
 use crate::members::RefreshEnds;
 use crate::runtime;
+use photon_client::RoomMember;
 use photon_client::SeenPresence;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::UserId;
+use photon_api::members::MemberGroup;
 use photon_api::members::MembersApi;
 use photon_api::members::MembersVm;
 use photon_api::session::BoxFuture;
@@ -36,27 +38,30 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
             .any(|row| row.id == room && row.moderate.is_some())
             .then(|| self.port.banned_members(room.as_str().to_owned()));
         let bots = self.port.room_bots(room.as_str().to_owned());
+        let invited = self.port.invited_members(room.as_str().to_owned());
         let generation = self.members.open(room);
         let own = session.user().user_id.clone();
         let shared = Arc::clone(&self.members);
         let port = self.port.clone();
         Some(Box::pin(
             async move {
-                let answer = read.await;
-                let banned = match banned {
-                    Some(banned) => banned.await.unwrap_or_else(|error| {
-                        tracing::warn!(%error, "banned people not read; the list leaves them out");
-                        Vec::new()
-                    }),
-                    None => Vec::new(),
+                let banned = async {
+                    match banned {
+                        Some(banned) => under(MemberGroup::Banned, banned.await),
+                        None => Vec::new(),
+                    }
                 };
-                let bots = bots.await.unwrap_or_else(|error| {
+                let (answer, bots, invited, banned) =
+                    futures_util::join!(read, bots, invited, banned);
+                let bots = bots.unwrap_or_else(|error| {
                     tracing::debug!(%error, "bots not read; the list takes them for people");
                     Vec::new()
                 });
                 let bots = bots.iter().map(|id| UserId::new(id.as_str())).collect();
                 shared.bots_arrived(generation, bots);
-                shared.arrived(generation, answer, banned, &own);
+                let mut others = under(MemberGroup::Invited, invited);
+                others.extend(banned);
+                shared.arrived(generation, answer, others, &own);
                 // Then the presences of the members at the top of the list.
                 if let Some(targets) = shared.presence_targets(generation) {
                     let answers = ask_presences(&port, targets).await;
@@ -91,6 +96,18 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
             .instrument(tracing::info_span!("members.presence_refresh")),
         ))
     }
+}
+
+/// The people of `answer`, to list under `group`; nobody when they could not be read.
+fn under(
+    group: MemberGroup,
+    answer: Result<Vec<RoomMember>, ClientPortError>,
+) -> Vec<(MemberGroup, RoomMember)> {
+    let people = answer.unwrap_or_else(|error| {
+        tracing::warn!(%error, ?group, "people not read; the list leaves them out");
+        Vec::new()
+    });
+    people.into_iter().map(|person| (group, person)).collect()
 }
 
 /// Ask `users`' servers for their presence, all at once.

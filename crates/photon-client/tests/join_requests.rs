@@ -1,7 +1,8 @@
 #![recursion_limit = "256"]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 #![cfg(not(target_arch = "wasm32"))]
-//! People who ask to join a room: what an open panel reads, and that it follows them.
+//! People who ask to join a room: what an open panel reads, and that it follows them. And
+//! those who were invited and have not answered.
 
 mod homeserver;
 
@@ -14,7 +15,8 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
-    JoinRequest, PasswordCredentials, SignedIn, room_details, sign_in_with_password,
+    JoinRequest, PasswordCredentials, SignedIn, invited_members, room_details,
+    sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::{Value, json};
@@ -128,4 +130,25 @@ async fn an_account_that_cannot_answer_is_shown_nobody() {
     alice.carol_is("knock").await;
     let read = room_details(&alice.session, ROOM, None).await.unwrap();
     assert!(read.requests.is_empty() && !read.may_refuse && !read.may_invite);
+}
+
+#[tokio::test]
+async fn the_invited_are_read_until_they_answer() {
+    let alice = alice(0).await;
+    for (membership, listed) in [
+        ("knock", false),
+        ("invite", true),
+        ("join", false),
+        ("invite", true),
+        ("leave", false),
+    ] {
+        alice.carol_is(membership).await;
+        let invited = invited_members(&alice.session, ROOM).await.unwrap();
+        let names: Vec<_> = invited
+            .iter()
+            .filter_map(|person| person.display_name.as_deref())
+            .collect();
+        let expected: &[&str] = if listed { &["Carol"] } else { &[] };
+        assert_eq!(names, expected, "after {membership}");
+    }
 }

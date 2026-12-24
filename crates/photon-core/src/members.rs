@@ -89,13 +89,13 @@ impl MembersShared {
         }
     }
 
-    /// The members of the list opened as `generation` arrived, or could not be read. `banned` are
-    /// the people kept out of the room, when the user may let them back in.
+    /// The members of the list opened as `generation` arrived, or could not be read. `others` are
+    /// the people listed who are not in the room, each with the group to list them under.
     pub fn arrived(
         &self,
         generation: u64,
         answer: Result<Vec<RoomMember>, ClientPortError>,
-        banned: Vec<RoomMember>,
+        others: Vec<(MemberGroup, RoomMember)>,
         own: &UserId,
     ) {
         let mut state = self.state();
@@ -109,7 +109,7 @@ impl MembersShared {
         list.loading = false;
         match answer {
             Ok(members) => {
-                place(list, rows_of(members, &bots, banned, own));
+                place(list, rows_of(members, &bots, others, own));
                 list.failed = false;
             }
             Err(error) => {
@@ -132,7 +132,7 @@ impl MembersShared {
         let targets = state.open.as_ref().map(|list| {
             list.groups
                 .iter()
-                .filter(|group| is_people(group.group))
+                .filter(|group| group.group.is_joined())
                 .flat_map(|group| group.members.iter())
                 .filter(|row| !row.is_me)
                 .take(PRESENCE_LIMIT)
@@ -291,17 +291,11 @@ const fn group_of(power_level: i64) -> MemberGroup {
     }
 }
 
-/// Whether `group` holds people who are in the room.
-const fn is_people(group: MemberGroup) -> bool {
-    !matches!(group, MemberGroup::Bots | MemberGroup::Banned)
-}
-
-/// A row for each of `members`, in the group their role puts them in or among the `bots`, and of
-/// `banned`.
+/// A row for each of `members`, in the group their role puts them in or among the `bots`, and of `others`.
 fn rows_of(
     members: Vec<RoomMember>,
     bots: &[UserId],
-    banned: Vec<RoomMember>,
+    others: Vec<(MemberGroup, RoomMember)>,
     own: &UserId,
 ) -> Vec<(MemberGroup, MemberRow)> {
     let row = |member: RoomMember| {
@@ -329,9 +323,9 @@ fn rows_of(
             (if is_bot { MemberGroup::Bots } else { role }, row)
         })
         .chain(
-            banned
+            others
                 .into_iter()
-                .map(|member| (MemberGroup::Banned, row(member))),
+                .map(|(group, member)| (group, row(member))),
         )
         .collect()
 }
@@ -341,7 +335,7 @@ fn place(list: &mut MembersVm, rows: Vec<(MemberGroup, MemberRow)>) {
     let groups = group(rows);
     list.count = groups
         .iter()
-        .filter(|group| is_people(group.group))
+        .filter(|group| group.group.is_joined())
         .map(|group| group.members.len())
         .sum();
     list.groups = groups.into();
@@ -480,16 +474,21 @@ mod tests {
     }
 
     #[test]
-    fn the_banned_are_listed_last_and_neither_counted_nor_asked_about() {
+    fn the_invited_and_the_banned_are_listed_last_and_neither_counted_nor_asked_about() {
         let shared = MembersShared::new();
         let generation = shared.open(room());
         let members = vec![member("@bob:example.org", Some("Bob"), 0)];
-        let banned = vec![member("@al:example.org", Some("Al"), 0)];
-        shared.arrived(generation, Ok(members), banned, &me());
+        let others = vec![
+            (MemberGroup::Banned, member("@al:example.org", Some("Al"), 0)),
+            (MemberGroup::Invited, member("@cy:example.org", Some("Cy"), 0)),
+        ];
+        shared.arrived(generation, Ok(members), others, &me());
         let shown = list(&shared);
         assert_eq!(shown.count, 1);
-        assert_eq!(shown.groups[1].group, MemberGroup::Banned);
-        assert_eq!(names(&shown.groups[1]), ["Al"]);
+        assert_eq!(shown.groups[1].group, MemberGroup::Invited);
+        assert_eq!(names(&shown.groups[1]), ["Cy"]);
+        assert_eq!(shown.groups[2].group, MemberGroup::Banned);
+        assert_eq!(names(&shown.groups[2]), ["Al"]);
         assert_eq!(
             shared.presence_targets(generation),
             Some(vec![UserId::new("@bob:example.org")])

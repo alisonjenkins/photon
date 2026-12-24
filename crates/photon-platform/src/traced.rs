@@ -350,6 +350,15 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         self.inner.take_unsupported_media()
     }
 
+    fn paused_media(&self) -> Vec<crate::call_media::PausedMedia> {
+        self.inner.paused_media()
+    }
+
+    fn retry_paused(&self, participant: &ParticipantId, track: crate::call_media::TrackKind) {
+        tracing::info!(user_id = participant.user_id, ?track, "call.retry_paused");
+        self.inner.retry_paused(participant, track);
+    }
+
     fn media_writer(&self) -> Option<std::sync::Arc<dyn crate::call_media::MediaWriter>> {
         self.inner.media_writer()
     }

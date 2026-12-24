@@ -21,6 +21,8 @@ pub enum MemberGroup {
     Members,
     /// Not people: the bots that keep the room going, such as a bridge's to another network.
     Bots,
+    /// Not members yet: they have not answered their invite.
+    Invited,
     /// Not members: the people kept out, listed for who may let them back in.
     Banned,
 }
@@ -34,7 +36,17 @@ impl MemberGroup {
             Self::Moderators => "Moderators",
             Self::Members => "Members",
             Self::Bots => "Bots",
+            Self::Invited => "Invited",
             Self::Banned => "Banned",
+        }
+    }
+
+    /// Whether it holds people who are in the room.
+    #[must_use]
+    pub const fn is_joined(self) -> bool {
+        match self {
+            Self::Admins | Self::Moderators | Self::Members => true,
+            Self::Bots | Self::Invited | Self::Banned => false,
         }
     }
 }
@@ -81,7 +93,7 @@ pub struct MembersVm {
     pub room: RoomId,
     /// In [`MemberGroup`] order; empty groups are left out.
     pub groups: Arc<[MemberGroupVm]>,
-    /// How many people the groups hold together, without the bots and the banned.
+    /// How many people the groups hold together, without the bots, the invited and the banned.
     pub count: usize,
     /// The members have not been read yet.
     pub loading: bool,
