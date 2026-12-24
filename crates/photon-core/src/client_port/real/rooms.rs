@@ -608,11 +608,15 @@ impl RoomsPort for RealPort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
-            photon_client::mark_room_read(&signed_in, &room_id)
+            photon_client::mark_room_read(&signed_in, &room_id, private)
                 .await
                 .map_err(|error| map_mark("Marking the room read", error))
         })

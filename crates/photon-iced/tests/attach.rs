@@ -11,7 +11,9 @@ use photon_client::fake::{FakeClient, Operation};
 use photon_client::{ItemBody, ItemContent, TimelineItem};
 use iced::futures::executor::block_on;
 use iced::widget::text_editor::{Action, Edit};
+use photon_api::EventId;
 use photon_api::drafts::DraftAttachment;
+use photon_api::drafts::DraftsApi;
 use photon_api::drafts::LONG_PASTE_CHARS;
 use photon_api::drafts::MOST_MESSAGE_BYTES;
 use photon_api::drafts::PASTED_TEXT_NAME;
@@ -23,6 +25,7 @@ use photon_iced::send_files::LEAVE_OUT;
 use photon_iced::send_files::SEND_FILES;
 use photon_iced::send_files::SendFilesMsg;
 use photon_iced::shell::{Message, Shell};
+use photon_iced::timeline::TimelineMsg;
 use support::{click, client, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
@@ -388,4 +391,83 @@ fn a_short_paste_goes_in_the_field() {
     paste_text(&mut shell, &short);
     assert_eq!(shell.gui().composer_area().text(), short);
     assert_eq!(shell.gui().composer_area().attachment(), None);
+}
+
+/// The message each item in General answers, oldest first.
+fn answers(client: &FakeClient) -> Vec<Option<String>> {
+    items(client, GENERAL)
+        .iter()
+        .filter_map(|item| match &item.body {
+            ItemBody::Event(event) => Some(
+                event
+                    .in_reply_to
+                    .as_ref()
+                    .map(|quote| quote.event_id.clone()),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+/// General open, holding one message from Bob that the composer answers.
+fn replying(desk: &Arc<Desk>) -> (Shell<FakeCore>, FakeClient) {
+    let asked = support::message_from_bob("ask", "Have you got the notes?");
+    let client = client().with_room(room(GENERAL, "General"), vec![asked]);
+    let mut shell = shell(client.clone()).with_attachments(desk.attachments());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    let reply = TimelineMsg::Reply {
+        event: EventId::new("$ask"),
+        sender: "Bob".into(),
+    };
+    send(&mut shell, Message::Timeline(reply));
+    assert!(shows(&shell, "Cancel reply"));
+    (shell, client)
+}
+
+#[test]
+fn a_picture_alone_answers_the_message_being_replied_to() {
+    let desk = Arc::new(Desk::default());
+    desk.holds_picture();
+    let (mut shell, client) = replying(&desk);
+
+    send(&mut shell, Message::Composer(ComposerMsg::Paste));
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+
+    assert_eq!(answers(&client), [None, Some("$ask".to_owned())]);
+    assert!(!shows(&shell, "Cancel reply"), "the reply was not ended");
+}
+
+#[test]
+fn the_first_file_of_several_answers_the_message_being_replied_to() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let desk = Arc::new(Desk::default());
+    *desk.chooser.lock().expect("chooser") = Some(Ok(files(&folder, &["notes.pdf", "plan.txt"])));
+    let (mut shell, client) = replying(&desk);
+
+    click(&mut shell, ATTACH);
+    click(&mut shell, SEND_FILES);
+
+    assert_eq!(answers(&client), [None, Some("$ask".to_owned()), None]);
+    assert!(!shows(&shell, "Cancel reply"), "the reply was not ended");
+}
+
+#[test]
+fn a_file_that_was_not_sent_keeps_the_reply() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let desk = Arc::new(Desk::default());
+    *desk.chooser.lock().expect("chooser") = Some(Ok(files(&folder, &["notes.pdf"])));
+    let (mut shell, client) = replying(&desk);
+
+    click(&mut shell, ATTACH);
+    client.fail_next(Operation::SendFile, "offline");
+    click(&mut shell, SEND_FILES);
+    let draft = shell.core().composer_draft_id(GENERAL, None);
+    assert!(shell.core().reply(&draft).is_some(), "the reply was dropped");
+    click(&mut shell, SEND_FILES);
+
+    assert_eq!(answers(&client), [None, Some("$ask".to_owned())]);
 }
