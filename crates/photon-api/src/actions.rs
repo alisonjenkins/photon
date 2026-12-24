@@ -171,6 +171,8 @@ user_actions! {
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hold a key to be heard, while push to talk is on.

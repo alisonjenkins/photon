@@ -68,6 +68,8 @@ pub enum StageMsg {
     SetVolume(UserId, u8),
     /// Silence this person for the user alone, or play them again.
     ToggleMute(UserId),
+    /// Hide this person's emoji for the user alone, or show them again.
+    HideReactions(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -162,7 +164,9 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
+            // Whose emoji are hidden is the core's.
+            StageMsg::HideReactions(..)
+            | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
     }
 
@@ -292,6 +296,10 @@ pub struct TileSizes {
     pub strip: f32,
 }
 
+/// The buttons of a person's volume card about the emoji they send.
+pub const HIDE_REACTIONS: &str = "Hide their reactions";
+/// See [`HIDE_REACTIONS`].
+pub const SHOW_REACTIONS: &str = "Show their reactions";
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
 /// The speaker's gap from the tile's corner, and its height: its icon and padding.
@@ -619,8 +627,15 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
+        let hides = self.reactions.hides(user);
+        let reactions = focusable_button(
+            text(if hides { SHOW_REACTIONS } else { HIDE_REACTIONS }).size(look::size::SMALL),
+            StageMsg::HideReactions(user.clone(), !hides),
+        )
+        .padding([4, 8])
+        .style(if hides { look::selected_row } else { look::ghost });
         let card = opaque(
-            container(card)
+            container(column![card, reactions].spacing(4))
                 .padding([6, 10])
                 .style(look::raised),
         );

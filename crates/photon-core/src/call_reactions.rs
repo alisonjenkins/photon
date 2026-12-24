@@ -5,6 +5,7 @@
 //! [`SHOWN_FOR`], and a person's next one waits for it to go, as in Element Call, so nobody
 //! can flood the call.
 
+use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -39,6 +40,8 @@ struct State {
     /// The redactions heard in this call, for a lookup that was asked before one of them.
     redacted: HashSet<String>,
     shown: Vec<Shown>,
+    /// Whose emoji the user chose not to see.
+    hidden: BTreeSet<String>,
     failure: Option<ReactionFailure>,
     /// The hand is being raised or lowered.
     moving: bool,
@@ -111,8 +114,14 @@ impl CallReactionsShared {
         answer
     }
 
-    /// `me` is in the call of `room` now, or in none.
-    pub fn follow(&self, room: Option<&RoomId>, me: &UserId) {
+    /// `me` is in the call of `room` now, or in none. Asked at each new call, `hidden` says
+    /// whose emoji not to show.
+    pub fn follow(
+        &self,
+        room: Option<&RoomId>,
+        me: &UserId,
+        hidden: impl FnOnce() -> BTreeSet<String>,
+    ) {
         if self.state().room.as_ref() == room {
             return;
         }
@@ -121,10 +130,19 @@ impl CallReactionsShared {
                 room: room.cloned(),
                 me: me.as_str().to_owned(),
                 look_up: room.is_some(),
+                hidden: hidden(),
                 // The one that runs sees that nothing shows any more, and ends.
                 running: state.running,
                 ..State::default()
             };
+        });
+    }
+
+    /// Show no emoji of the people in `hidden` from now on.
+    pub fn hide(&self, hidden: BTreeSet<String>) {
+        self.edit(|state| {
+            state.shown.retain(|shown| !hidden.contains(&shown.user));
+            state.hidden = hidden;
         });
     }
 
@@ -141,6 +159,7 @@ impl CallReactionsShared {
                     state.hands.retain(|hand| hand.event_id != event_id);
                     state.redacted.insert(event_id);
                 }
+                CallReaction::Emoji { user_id, .. } if state.hidden.contains(&user_id) => {}
                 CallReaction::Emoji { user_id, emoji, .. } => {
                     state.show(user_id, emoji.into(), now);
                 }
@@ -333,6 +352,7 @@ fn vm_of(state: &State) -> CallReactionsVm {
                 emoji: Arc::clone(&shown.emoji),
             })
             .collect(),
+        hidden: state.hidden.iter().map(|user| UserId::new(user.as_str())).collect(),
         failure: state.failure,
     }
 }

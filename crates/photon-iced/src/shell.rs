@@ -1610,6 +1610,10 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::HideReactions(user, hidden) => {
+                self.core.hide_call_reactions(&user, hidden);
+                return Task::none();
+            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {

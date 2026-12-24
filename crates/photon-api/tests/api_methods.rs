@@ -50,6 +50,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CallApi", "watch", Gui(SHOWN)),
     ("CallApi", "watch_activity", Gui(LOOP)),
     ("CallReactionsApi", "call_reactions", Gui(SHOWN)),
+    ("CallReactionsApi", "hide_call_reactions", User(&[HideCallReactions])),
     ("CallReactionsApi", "poll_call_reactions", Gui(LOOP)),
     ("CallReactionsApi", "raise_hand", User(&[RaiseHand])),
     ("CallReactionsApi", "react_in_call", User(&[ReactInCall])),

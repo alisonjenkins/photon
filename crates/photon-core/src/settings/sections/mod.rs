@@ -5,6 +5,7 @@ pub mod account;
 pub mod appearance;
 pub mod calls;
 pub mod camera;
+pub mod hidden_reactions;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
