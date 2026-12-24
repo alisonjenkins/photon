@@ -118,7 +118,8 @@ pub struct KeyState {
     pub editing: bool,
     /// The field is empty, so Up edits the last message.
     pub empty: bool,
-    /// The user chose that Enter adds a line, so only Ctrl+Enter sends.
+    /// Enter adds a line, as the user chose or because the caret is in a code block, so only
+    /// Ctrl+Enter sends.
     pub enter_breaks: bool,
     /// The draft holds an attachment, so Escape drops it.
     pub attached: bool,
@@ -302,7 +303,8 @@ impl ComposerArea {
         KeyState {
             editing: self.editing().is_some(),
             empty: self.editor.text().is_empty(),
-            enter_breaks: self.enter_breaks,
+            enter_breaks: self.enter_breaks
+                || in_code_block(&self.editor.text(), self.caret()),
             attached: self.attachment().is_some(),
             suggesting,
         }
@@ -524,6 +526,22 @@ fn editor_style(theme: &iced::Theme, status: text_editor::Status) -> text_editor
         value: field.value,
         selection: field.selection,
     }
+}
+
+/// Whether byte `caret` of `text` is in a code block that a line of three backticks opened and
+/// none has closed yet.
+#[must_use]
+pub fn in_code_block(text: &str, caret: usize) -> bool {
+    let before = text.get(..caret).unwrap_or(text);
+    before.lines().fold(false, |inside, line| {
+        let fence = line.trim_start().strip_prefix("```");
+        match fence {
+            // A line with more backticks holds code by itself and opens nothing.
+            Some(rest) if inside => !rest.trim().is_empty(),
+            Some(rest) => !rest.contains('`'),
+            None => inside,
+        }
+    })
 }
 
 /// The composer's keys, given what they depend on.
@@ -838,6 +856,19 @@ mod tests {
             Some(Binding::Enter),
             "Alt+Enter sent"
         );
+    }
+
+    #[test]
+    fn a_code_block_is_open_until_its_closing_line() {
+        let open = "look:\n```rust\nfn main() {}";
+        assert!(!in_code_block(open, 3), "before the block");
+        assert!(in_code_block(open, 13), "at the end of the opening line");
+        assert!(in_code_block(open, open.len()));
+        let closed = format!("{open}\n```");
+        assert!(!in_code_block(&closed, closed.len()));
+        assert!(in_code_block(&closed, open.len()), "back inside it");
+        assert!(!in_code_block("```one line```", 14));
+        assert!(!in_code_block("a `word`", 8));
     }
 
     #[test]

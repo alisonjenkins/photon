@@ -113,7 +113,7 @@ impl SettingsPage for AppearancePrefs {
             Row::toggle(COMPACT, "Compact messages", self.compact)
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
             Row::toggle(ENTER_SENDS, "Enter sends the message", self.enter_sends)
-                .hint("When off, Enter adds a line. Ctrl+Enter sends either way."),
+                .hint("When off, Enter adds a line, as it always does in a code block. Ctrl+Enter sends."),
             Row::toggle(JOINS, "Show joins and leaves", self.show_joins)
                 .hint("Invites, removals and bans show either way."),
             Row::toggle(
