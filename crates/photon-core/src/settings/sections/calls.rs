@@ -17,6 +17,7 @@ use photon_platform::awake::StayAwake;
 use photon_platform::loudness::EvenLoudness;
 use serde::{Deserialize, Serialize};
 
+use crate::call::cut_off::KeptCall;
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::video_quality::{VideoQuality, VideoQualityControl};
 use crate::device_check::CallStart;
@@ -504,7 +505,7 @@ impl CallsPage {
         settings.set(&kept).map(|_| ())
     }
 
-    fn kept_in(&self) -> Arc<SettingsService> {
+    pub(crate) fn kept_in(&self) -> Arc<SettingsService> {
         Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
@@ -763,6 +764,7 @@ impl CallsPage {
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
     settings.keep::<KeptAwake>();
+    settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
     settings.keep::<KeptLoudness>();

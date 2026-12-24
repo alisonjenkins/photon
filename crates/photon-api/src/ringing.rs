@@ -39,10 +39,24 @@ pub struct IncomingCallVm {
     pub kind: CallKind,
 }
 
-/// The calls that ring now, the newest first.
+/// The call Photon closed in, which others are still in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutOffCallVm {
+    pub room: RoomId,
+    pub room_name: Arc<str>,
+    /// How many people other than the user are in the call.
+    pub others: usize,
+    /// What the user had joined it as.
+    pub kind: CallKind,
+}
+
+/// The calls that wait for an answer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RingingVm {
+    /// The calls that ring now, the newest first.
     pub calls: Arc<[IncomingCallVm]>,
+    /// The call to offer again after a restart. Joining any call takes the offer away.
+    pub cut_off: Option<CutOffCallVm>,
 }
 
 /// What the core offers for being called.
@@ -58,4 +72,7 @@ pub trait RingingApi: Sized {
     /// Decline the call that rings in `room`. It stops at once here; the future tells the
     /// caller and this account's other devices.
     fn decline_call(&self, session: &Session<SignedIn>, room: &RoomId) -> BoxFuture<()>;
+
+    /// Do not go back into the call in [`RingingVm::cut_off`]; it is not offered again.
+    fn dismiss_cut_off_call(&self);
 }

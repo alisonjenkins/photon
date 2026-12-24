@@ -59,6 +59,12 @@ impl<C: PhotonCore> Shell<C> {
             .map_or_else(Task::none, |(room, kind)| self.answer_call(room, kind))
     }
 
+    pub(super) fn dismiss_cut_off_call(&mut self) -> Task<Message> {
+        self.core.dismiss_cut_off_call();
+        self.refresh();
+        Task::none()
+    }
+
     pub(super) fn decline_call(&mut self, room: &RoomId) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!(%room, "decline ignored: nobody is signed in");
