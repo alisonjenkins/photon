@@ -24,7 +24,6 @@ use crate::device_check::CallStart;
 use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
-use crate::settings::sections::hidden_reactions::HiddenReactions;
 use crate::speakers::SpeakerChoice;
 
 /// The page's place in the list.
@@ -722,7 +721,7 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
-    settings.keep::<HiddenReactions>();
+    settings.keep::<super::hidden_reactions::HiddenReactions>();
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();

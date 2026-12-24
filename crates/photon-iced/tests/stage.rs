@@ -87,6 +87,24 @@ fn the_open_volume_card_floats_over_the_tile_and_moves_nothing() {
 }
 
 #[test]
+fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
+    let mut area = area(&["alice"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert_eq!(
+        click(&area, HIDE_REACTIONS),
+        [Message::Stage(StageMsg::HideReactions(alice(), true))]
+    );
+    area.show_call_reactions(&CallReactionsVm {
+        hidden: std::iter::once(alice()).collect(),
+        ..CallReactionsVm::default()
+    });
+    assert_eq!(
+        click(&area, SHOW_REACTIONS),
+        [Message::Stage(StageMsg::HideReactions(alice(), false))]
+    );
+}
+
+#[test]
 fn clicking_a_cell_asks_the_stage_to_focus_it() {
     let area = area(&["alice"]);
     let messages = click(&area, "alice");
@@ -200,22 +218,4 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         ..photon_api::calls::CallPrefs::default()
     });
     assert!(shows(&area, "alice"));
-}
-
-#[test]
-fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
-    let mut area = area(&["alice"]);
-    area.stage_update(StageMsg::ToggleMenu(alice()));
-    assert_eq!(
-        click(&area, HIDE_REACTIONS),
-        [Message::Stage(StageMsg::HideReactions(alice(), true))]
-    );
-    area.show_call_reactions(&CallReactionsVm {
-        hidden: std::iter::once(alice()).collect(),
-        ..CallReactionsVm::default()
-    });
-    assert_eq!(
-        click(&area, SHOW_REACTIONS),
-        [Message::Stage(StageMsg::HideReactions(alice(), false))]
-    );
 }
