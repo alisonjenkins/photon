@@ -298,7 +298,7 @@ fn assemble(
                     .camera_on
                     .then_some(TrackKind::Camera)
                     .into_iter()
-                    .chain([TrackKind::Microphone])
+                    .chain(start.microphone_on.then_some(TrackKind::Microphone))
                     .collect(),
                 reconnect: ReconnectPolicy::default(),
             },

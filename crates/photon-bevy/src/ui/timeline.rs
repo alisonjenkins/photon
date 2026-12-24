@@ -284,6 +284,9 @@ impl RowParts for Mirror<'_> {
     /// The VR GUI says nothing of it; the desktop client marks the message.
     fn trust(&mut self, _issue: core::TrustIssue) {}
 
+    /// The VR GUI does not show who read a message; the desktop client does.
+    fn readers(&mut self, _readers: &photon_api::readers::ReadersRow) {}
+
     fn quote(&mut self, quote: &str, _quoted: Option<&EventId>) {
         self.row.quote = Some(quote.to_owned());
     }
@@ -345,6 +348,11 @@ impl RowParts for Mirror<'_> {
                 media,
             },
         });
+    }
+
+    /// The VR GUI only names a poll; the desktop client draws it and votes.
+    fn poll(&mut self, _poll: &photon_api::polls::PollRow, body: &str) {
+        body.clone_into(&mut self.row.body);
     }
 
     fn reactions(&mut self, chips: &[core::ReactionChip]) {

@@ -18,6 +18,7 @@ use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{filtered_rooms, rail_entries, rail_moved, rail_title, rail_unread};
+use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
 use crate::room_switcher::switcher_label;
@@ -44,10 +45,9 @@ pub fn nav_of(
             entry,
         })
         .collect();
-    let visible: Arc<[RoomId]> = filtered_rooms(rows, shown, filter, kept)
-        .into_iter()
-        .map(|row| row.id.clone())
-        .collect();
+    let listed = filtered_rooms(rows, shown, filter, kept);
+    let unread = listed.iter().any(|row| can_be_marked(row));
+    let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {
         title: rail_title(rows, shown).into(),
         empty: empty_text(rows, shown, filter, loaded, visible.is_empty()),
@@ -55,6 +55,7 @@ pub fn nav_of(
         filter,
         rail,
         visible,
+        unread,
     }
 }
 
@@ -182,15 +183,17 @@ pub fn switcher_of(
     .cloned();
     let people = people_found(&found, query, search);
     let same_text = *search.query == *query.trim();
+    let address = crate::join::parse(query).is_some();
     SwitcherVm {
         first_person: search
             .only_match()
             .filter(|user| found.is_empty() && people.iter().any(|person| &person.user == *user))
             .cloned(),
-        note: search
-            .status()
-            .filter(|_| same_text && (found.is_empty() || search.searching || search.failed)),
+        note: search.status().filter(|_| {
+            !address && same_text && (found.is_empty() || search.searching || search.failed)
+        }),
         people,
+        address,
         rows: found
             .into_iter()
             .map(|FoundRoom { row, space }| SwitcherRow {
@@ -459,6 +462,23 @@ mod tests {
 
     fn typed(rows: &[RoomRow], query: &str, search: &PeopleVm) -> SwitcherVm {
         switcher_of(rows, query, None, &CallVm::default(), search)
+    }
+
+    #[test]
+    fn a_rooms_address_or_link_is_offered_to_look_up() {
+        let nobody = PeopleVm::default();
+        for text in [
+            "#new:example.org",
+            " https://matrix.to/#/#new:example.org ",
+            "matrix:r/new:example.org",
+        ] {
+            let found = typed(&rows(), text, &search(text.trim(), Vec::new()));
+            assert!(found.address, "{text}");
+            assert_eq!(found.note, None, "a room is not a person: {text}");
+        }
+        for text in ["", "new", "#new", "@zoe:example.org", "https://example.org"] {
+            assert!(!typed(&rows(), text, &nobody).address, "{text}");
+        }
     }
 
     #[test]

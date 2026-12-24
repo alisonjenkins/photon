@@ -13,6 +13,7 @@ use iced::{Color, Length};
 pub enum Icon {
     AtSign,
     ChevronUp,
+    Hand,
     Mic,
     MicOff,
     MonitorUp,
@@ -22,6 +23,7 @@ pub enum Icon {
     Radio,
     Settings,
     Sliders,
+    Smile,
     Star,
     Video,
     VideoOff,
@@ -37,6 +39,12 @@ impl Icon {
                 r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>"#
             }
             Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
+            Self::Hand => {
+                r#"<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>"#
+            }
+            Self::Smile => {
+                r#"<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>"#
+            }
             Self::Mic => {
                 r#"<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>"#
             }
@@ -90,9 +98,10 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::AtSign,
         Self::ChevronUp,
+        Self::Hand,
         Self::Mic,
         Self::MicOff,
         Self::MonitorUp,
@@ -102,6 +111,7 @@ impl Icon {
         Self::Radio,
         Self::Settings,
         Self::Sliders,
+        Self::Smile,
         Self::Star,
         Self::Video,
         Self::VideoOff,

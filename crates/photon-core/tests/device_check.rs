@@ -365,7 +365,7 @@ fn the_call_starts_with_what_was_picked_after_the_check_let_go() {
 }
 
 #[test]
-fn a_mute_in_the_check_of_one_room_is_not_carried_to_another() {
+fn a_mute_in_the_check_holds_for_the_next_calls_too() {
     let world = World::checking();
     world.core.turn_checked_device(DeviceKind::Microphone, false);
     let joined = world.core.join(
@@ -374,8 +374,65 @@ fn a_mute_in_the_check_of_one_room_is_not_carried_to_another() {
         RoomId::new("!other:example.org"), CallKind::Video
     );
     assert!(block_on(joined).is_ok());
-    assert!(world.core.calls().call_start().microphone_on);
+    let start = world.core.calls().call_start();
+    assert!(!start.microphone_on && start.camera_on);
     assert_eq!(world.devices.open_now(), (0, 0));
+}
+
+#[test]
+fn the_next_check_opens_only_what_was_left_on() {
+    let world = World::checking();
+    world.core.turn_checked_device(DeviceKind::Microphone, false);
+    world.core.turn_checked_device(DeviceKind::Camera, false);
+    world.core.close_device_check();
+    settle();
+    world.devices.opened();
+
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
+    settle();
+    let check = world.check();
+    assert_eq!(check.microphone_state, CheckedDevice::Off);
+    assert_eq!(check.camera_state, CheckedDevice::Off);
+    assert!(world.devices.opened().is_empty());
+
+    world.core.turn_checked_device(DeviceKind::Microphone, true);
+    settle();
+    assert_eq!(world.devices.opened(), ["mic default"]);
+}
+
+#[test]
+fn a_camera_turned_on_in_a_voice_call_is_for_that_call_alone() {
+    let world = World::checking();
+    world.core.turn_checked_device(DeviceKind::Camera, false);
+    world.core.close_device_check();
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Voice));
+    world.core.turn_checked_device(DeviceKind::Camera, true);
+    world.core.close_device_check();
+    settle();
+
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
+    assert_eq!(world.check().camera_state, CheckedDevice::Off);
+}
+
+#[test]
+fn the_settings_say_what_calls_start_with() {
+    let (core, _port, session) = signed_in_call_core();
+    let turn_off = |row: &str| {
+        core.edit_setting("calls", row, Edit::Toggle(false))
+            .expect("the calls page has the row");
+    };
+    turn_off("microphone_on");
+    turn_off("camera_on");
+    let joined = core.join(
+        &session,
+        core.idle_call(),
+        RoomId::new(ROOM),
+        CallKind::Video,
+    );
+    assert!(block_on(joined).is_ok());
+    let start = core.calls().call_start();
+    assert!(!start.microphone_on && !start.camera_on);
+    assert_eq!(start.kind, CallKind::Video);
 }
 
 #[test]

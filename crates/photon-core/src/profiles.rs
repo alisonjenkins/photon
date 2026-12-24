@@ -9,12 +9,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_client::SeenPresence;
 use photon_api::profiles::{MutualRoom, Presence, ProfileCardVm, StatusVm};
-use photon_api::rooms::RoomRow;
+use photon_api::rooms::{RoomKind, RoomRow};
 use photon_api::{Observable, RoomId, UserId};
 use serde_json::{Map, Value};
 use web_time::Instant;
 
 use crate::client_port::ClientPortError;
+use crate::online_waits::{Wait, Waits};
 use crate::profile::{Profile, card_names};
 use crate::profile_book::ProfileBook;
 use crate::request_ui_wake;
@@ -43,6 +44,8 @@ struct State {
     wall_clock: Option<fn() -> u64>,
     /// How the card tells the time.
     time: TimePrefs,
+    /// Who the user waits for to come online.
+    waits: Waits,
 }
 
 impl State {
@@ -59,6 +62,8 @@ struct Open {
     room: Option<RoomId>,
     is_me: bool,
     mutual: Arc<[MutualRoom]>,
+    /// The one-to-one chat with them, if there is one.
+    chat: Option<RoomId>,
     /// Answers still to come: the profile, the rooms in common, or both.
     waiting_profile: bool,
     waiting_mutual: bool,
@@ -115,6 +120,7 @@ impl ProfilesShared {
             user,
             room,
             mutual: Arc::new([]),
+            chat: None,
             waiting_profile: want.fetch,
             waiting_mutual: true,
             presence: None,
@@ -200,9 +206,15 @@ impl ProfilesShared {
             tracing::debug!(%error, "rooms in common not read");
             Vec::new()
         });
-        let mutual: Arc<[MutualRoom]> = rooms
-            .iter()
-            .filter(|row| ids.iter().any(|id| id == row.id.as_str()))
+        let shared = || {
+            rooms
+                .iter()
+                .filter(|row| ids.iter().any(|id| id == row.id.as_str()))
+        };
+        let chat = shared()
+            .find(|row| row.kind == RoomKind::Direct)
+            .map(|row| row.id.clone());
+        let mutual: Arc<[MutualRoom]> = shared()
             .map(|row| MutualRoom {
                 id: row.id.clone(),
                 name: Arc::clone(&row.name),
@@ -218,6 +230,7 @@ impl ProfilesShared {
         };
         open.waiting_mutual = false;
         open.mutual = mutual;
+        open.chat = chat;
         let card = card_of(&state);
         drop(state);
         self.vm.publish(card);
@@ -286,6 +299,51 @@ impl ProfilesShared {
         Some((user, generation))
     }
 
+    /// Wait for `user`, whose card is open and offers it, to come online. `None` when it does
+    /// not, or they are waited for already.
+    pub fn wait_online(&self, user: &UserId) -> Option<Wait> {
+        let mut state = self.state();
+        let card = card_of(&state).filter(|card| &card.user == user)?;
+        card.tell_when_online?;
+        let room = state.open.as_ref().and_then(room_with)?;
+        let number = state.waits.start(user)?;
+        let card = card_of(&state);
+        drop(state);
+        let name = card.as_ref().map(|card| card.title.to_string());
+        self.vm.publish(card);
+        Some(Wait {
+            number,
+            name: name.unwrap_or_else(|| user.as_str().to_owned()),
+            room,
+        })
+    }
+
+    /// Whether the wait `number` for `user` is still on.
+    pub fn still_waiting(&self, user: &UserId, number: u64) -> bool {
+        self.state().waits.holds(user, number)
+    }
+
+    /// Stop waiting for `user` to come online.
+    pub fn stop_waiting(&self, user: &UserId) {
+        let mut state = self.state();
+        state.waits.stop(user);
+        let card = card_of(&state);
+        drop(state);
+        if *self.vm.snapshot() != card {
+            self.vm.publish(card);
+        }
+    }
+
+    /// Stop waiting for anyone.
+    pub fn stop_all_waits(&self) {
+        self.state().waits.stop_all();
+    }
+
+    /// How long a wait for someone sleeps before each time it asks.
+    pub fn wait_every(&self) -> std::time::Duration {
+        self.state().refresh_every.unwrap_or(PRESENCE_REFRESH)
+    }
+
     /// The refresh for `generation` ended.
     pub fn refresh_ended(&self, generation: u64) {
         let mut state = self.state();
@@ -348,6 +406,23 @@ pub const fn presence_of(seen: SeenPresence) -> Presence {
     }
 }
 
+/// The room a notice about `open`'s person opens: the chat with them, else the room the card
+/// was opened from, else any room in common.
+fn room_with(open: &Open) -> Option<RoomId> {
+    open.chat
+        .clone()
+        .or_else(|| open.room.clone())
+        .or_else(|| open.mutual.first().map(|room| room.id.clone()))
+}
+
+/// Whether `open`'s person is waited for, or `None` when the card does not offer it.
+fn waited_for(open: &Open, waits: &Waits) -> Option<bool> {
+    let on = waits.is_on(&open.user);
+    let away = open.presence.is_some_and(|now| now != Presence::Online);
+    let offered = !open.is_me && away && room_with(open).is_some();
+    (on || offered).then_some(on)
+}
+
 /// The card for what is open, from what the book holds.
 fn card_of(state: &State) -> Option<ProfileCardVm> {
     let open = state.open.as_ref()?;
@@ -355,6 +430,7 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
     card.mutual_rooms = Arc::clone(&open.mutual);
     card.loading = open.waiting_profile || open.waiting_mutual;
     card.presence = open.presence;
+    card.tell_when_online = waited_for(open, &state.waits);
     let held = state.book.peek(open.user.as_str());
     let global = held
         .as_deref()

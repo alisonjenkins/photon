@@ -12,6 +12,7 @@ use photon_matrixrtc::membership::MEMBERSHIP_EVENT_TYPES;
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt;
 use matrix_sdk::Client;
+use matrix_sdk::Room;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
@@ -85,15 +86,7 @@ impl CallMemberWatch {
         let Some(room) = self.client.get_room(room_id) else {
             return Ok(Vec::new());
         };
-        let mut events = Vec::new();
-        for event_type in store_types() {
-            let stored = room
-                .get_state_events(event_type)
-                .await
-                .map_err(|error| CallMemberReadError::Store(error.to_string()))?;
-            events.extend(stored.iter().filter_map(as_json));
-        }
-        Ok(events)
+        room_memberships(&room).await
     }
 
     /// Waits for the next sync that carries a call membership event for the room. Several that
@@ -106,6 +99,20 @@ impl CallMemberWatch {
         while wakes.try_recv().is_ok() {}
         true
     }
+}
+
+/// The call membership state events of `room` in the store, as JSON; see
+/// [`CallMemberWatch::events`].
+pub async fn room_memberships(room: &Room) -> Result<Vec<Value>, CallMemberReadError> {
+    let mut events = Vec::new();
+    for event_type in store_types() {
+        let stored = room
+            .get_state_events(event_type)
+            .await
+            .map_err(|error| CallMemberReadError::Store(error.to_string()))?;
+        events.extend(stored.iter().filter_map(as_json));
+    }
+    Ok(events)
 }
 
 /// The store keys to read. Ruma reads `m.call.member` as an alias of the MSC3401 type, so the

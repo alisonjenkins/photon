@@ -47,6 +47,7 @@ fn a_thread_root_a_reply_and_mentions_reach_the_port() {
             end: 7,
             target: MentionTarget::User(UserId::new("@bob:example.org")),
         }],
+        ..OutgoingMessage::default()
     };
 
     block_on(core.send(&session, message)).expect("the message is sent");
