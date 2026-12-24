@@ -274,11 +274,16 @@ pub struct CallVm {
     pub unsupported: Arc<[UnsupportedVm]>,
     /// The others' tracks that are paused, each once.
     pub paused: Arc<[PausedVm]>,
+    /// The user is in this call on another device as well, so this one joined deafened: two in
+    /// one room would echo. `false` once this one is heard again or the other left.
+    pub second_device: bool,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Low bandwidth mode is on in the running call: nobody else's camera is received.
+    pub cameras_held: bool,
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,
