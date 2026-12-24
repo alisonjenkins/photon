@@ -1,4 +1,4 @@
-//! The user's own notification sounds: asks for a sound file and reads its start.
+//! The user's own sounds: asks for a sound file and reads its start.
 //!
 //! Reading is on a thread of its own, which ends with the answer. The decoders are pure Rust
 //! and forbid unsafe code.
@@ -7,9 +7,11 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use photon_core::sounds::own::{OnChosen, OnLoaded, SoundFileError, SoundFiles};
+use photon_core::sounds::own::{OnChosen, OnLoaded, SoundFileError, SoundFiles, longest};
 use photon_core::sounds::{SoundId, synth};
+use photon_media::audio_playback::resample_interleaved;
 use photon_platform::sound::SoundClip;
+use photon_platform::voice::STAGE_RATE;
 use symphonia::core::audio::GenericAudioBufferRef;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
@@ -20,10 +22,7 @@ use symphonia::core::meta::MetadataOptions;
 
 use crate::sounds::SoundPlayer;
 
-/// How much of a file plays. An incoming call rings again after as long as this, and stops
-/// between rings.
-const LONGEST: Duration = Duration::from_secs(3);
-/// A file cut at [`LONGEST`] fades out over this, so it does not click.
+/// A file cut at [`longest`] fades out over this, so it does not click.
 const FADE: Duration = Duration::from_millis(100);
 /// Sample rates past this are no sound file anyone made.
 const HIGHEST_RATE: u32 = 384_000;
@@ -50,7 +49,7 @@ impl SoundFiles for NativeSoundFiles {
     fn load(&self, sound: SoundId, file: PathBuf, loaded: OnLoaded) {
         let player = self.player.clone();
         on_a_thread(move || {
-            loaded(read(&file).map(|clip| player.use_clip(sound, clip)));
+            loaded(read(&file, sound).inspect(|clip| player.use_clip(sound, clip.clone())));
         });
     }
 
@@ -90,8 +89,9 @@ const fn ask() -> Result<Option<PathBuf>, SoundFileError> {
     Err(SoundFileError::NoChooser)
 }
 
-/// The first [`LONGEST`] of `file`, as one channel and no louder than the built-in sounds.
-fn read(file: &Path) -> Result<SoundClip, SoundFileError> {
+/// The first [`longest`] of `file`, as one channel and no louder than the built-in sounds. One
+/// for the soundboard is at the rate a call sends.
+fn read(file: &Path, sound: SoundId) -> Result<SoundClip, SoundFileError> {
     let unreadable = |error: std::io::Error| {
         tracing::warn!(%error, "could not read a sound file");
         SoundFileError::Unreadable
@@ -105,13 +105,27 @@ fn read(file: &Path) -> Result<SoundClip, SoundFileError> {
     if let Some(kind) = file.extension().and_then(|kind| kind.to_str()) {
         hint.with_extension(kind);
     }
-    decode(source, &hint).map_err(|error| {
+    let clip = decode(source, &hint, longest(sound)).map_err(|error| {
         tracing::info!(%error, "not a sound Photon can play");
         SoundFileError::NotASound
+    })?;
+    Ok(match sound {
+        SoundId::Board(_) => at_stage_rate(clip),
+        _ => clip,
     })
 }
 
-fn decode(source: File, hint: &Hint) -> Result<SoundClip, Error> {
+fn at_stage_rate(clip: SoundClip) -> SoundClip {
+    if clip.sample_rate == STAGE_RATE {
+        return clip;
+    }
+    SoundClip {
+        sample_rate: STAGE_RATE,
+        samples: resample_interleaved(&clip.samples, 1, clip.sample_rate, STAGE_RATE).into(),
+    }
+}
+
+fn decode(source: File, hint: &Hint, longest: Duration) -> Result<SoundClip, Error> {
     let stream = MediaSourceStream::new(Box::new(source), MediaSourceStreamOptions::default());
     let mut format = symphonia::default::get_probe().probe(
         hint,
@@ -130,7 +144,10 @@ fn decode(source: File, hint: &Hint) -> Result<SoundClip, Error> {
         .make_audio_decoder(codec, &AudioDecoderOptions::default())?;
     let track = track.id;
 
-    let mut sound = Sound::default();
+    let mut sound = Sound {
+        longest,
+        ..Sound::default()
+    };
     while !sound.is_full() {
         // What was read before a file breaks off is still a sound.
         let Ok(Some(packet)) = format.next_packet() else {
@@ -156,6 +173,8 @@ fn decode(source: File, hint: &Hint) -> Result<SoundClip, Error> {
 /// The sound read so far, as one channel.
 #[derive(Default)]
 struct Sound {
+    /// How much of the file is wanted.
+    longest: Duration,
     rate: u32,
     samples: Vec<f32>,
     /// One packet, its channels in turn.
@@ -193,13 +212,13 @@ impl Sound {
     }
 
     fn is_full(&self) -> bool {
-        self.rate != 0 && self.samples.len() > self.frames(LONGEST)
+        self.rate != 0 && self.samples.len() > self.frames(self.longest)
     }
 
     /// `None` when there is nothing to hear.
     fn finish(mut self) -> Option<SoundClip> {
         if self.is_full() {
-            self.samples.truncate(self.frames(LONGEST));
+            self.samples.truncate(self.frames(self.longest));
             let fade = self.frames(FADE).max(1);
             #[expect(
                 clippy::cast_precision_loss,
@@ -230,6 +249,7 @@ impl Sound {
 mod tests {
     use std::sync::{Arc, Mutex, mpsc};
 
+    use photon_api::sounds::{BoardSound, OwnSlot};
     use photon_platform::sound::{SoundError, SoundOutput};
 
     use super::*;
@@ -276,7 +296,7 @@ mod tests {
     #[test]
     fn each_kind_of_file_is_read() {
         for name in ["tone.ogg", "tone.mp3", "tone.flac"] {
-            let clip = read(&sample(name)).expect(name);
+            let clip = read(&sample(name), SoundId::Ring).expect(name);
             assert_eq!(clip.sample_rate, 44_100, "{name}");
             let millis = clip.duration().as_millis();
             assert!((290..=360).contains(&millis), "{name} is {millis} ms");
@@ -287,20 +307,33 @@ mod tests {
     #[test]
     fn channels_are_mixed_and_a_loud_file_is_no_louder_than_the_built_in_sounds() {
         let dir = tempfile::tempdir().expect("a folder");
-        let clip = read(&wav(dir.path(), &[1.0, 1.0, 1.0, 0.0, f32::NAN, 0.0])).expect("read");
+        let clip = read(&wav(dir.path(), &[1.0, 1.0, 1.0, 0.0, f32::NAN, 0.0]), SoundId::Ring).expect("read");
         assert_eq!(*clip.samples, [synth::PEAK, synth::PEAK / 2.0, 0.0]);
-        let quiet = read(&wav(dir.path(), &[0.25, 0.25])).expect("read");
+        let quiet = read(&wav(dir.path(), &[0.25, 0.25]), SoundId::Ring).expect("read");
         assert_eq!(*quiet.samples, [0.25]);
     }
 
     #[test]
     fn a_long_file_is_cut_where_the_next_ring_starts_and_fades_out() {
-        assert_eq!(LONGEST, photon_core::ringing::RING_EVERY);
+        assert_eq!(longest(SoundId::Ring), photon_core::ringing::RING_EVERY);
         let dir = tempfile::tempdir().expect("a folder");
-        let clip = read(&wav(dir.path(), &vec![0.4; 2 * 8_000 * 5])).expect("read");
-        assert_eq!(clip.duration(), LONGEST);
+        let clip = read(&wav(dir.path(), &vec![0.4; 2 * 8_000 * 5]), SoundId::Ring).expect("read");
+        assert_eq!(clip.duration(), longest(SoundId::Ring));
         assert_eq!(clip.samples.last(), Some(&0.0));
         assert_eq!(clip.samples.first(), Some(&0.4));
+    }
+
+    #[test]
+    fn a_soundboard_file_may_be_longer_and_comes_at_the_rate_a_call_sends() {
+        let board = SoundId::Board(BoardSound::Own(OwnSlot::First));
+        let dir = tempfile::tempdir().expect("a folder");
+        let clip = read(&wav(dir.path(), &vec![0.4; 2 * 8_000 * 12]), board).expect("read");
+        assert_eq!(clip.sample_rate, STAGE_RATE);
+        assert_eq!(clip.duration(), Duration::from_secs(10));
+        assert!((peak(&clip) - 0.4).abs() < 1e-6);
+        let flac = read(&sample("tone.flac"), board).expect("read");
+        assert_eq!(flac.sample_rate, STAGE_RATE);
+        assert!((290..=360).contains(&flac.duration().as_millis()));
     }
 
     #[test]
@@ -310,10 +343,10 @@ mod tests {
         std::fs::write(&text, "not a sound, whatever its name").expect("written");
         let silent = wav(dir.path(), &[0.0; 64]);
         for file in [text, silent, sample("tone.opus")] {
-            assert_eq!(read(&file), Err(SoundFileError::NotASound), "{file:?}");
+            assert_eq!(read(&file, SoundId::Ring), Err(SoundFileError::NotASound), "{file:?}");
         }
         for file in [dir.path().join("gone.wav"), dir.path().to_owned()] {
-            assert_eq!(read(&file), Err(SoundFileError::Unreadable), "{file:?}");
+            assert_eq!(read(&file, SoundId::Ring), Err(SoundFileError::Unreadable), "{file:?}");
         }
     }
 
@@ -343,8 +376,9 @@ mod tests {
             player.play(SoundId::Ring, 100);
             speaker.0.lock().expect("the clips").pop()
         };
-        assert_eq!(load("tone.flac"), Ok(()));
-        let own = read(&sample("tone.flac")).ok();
+        let loaded = load("tone.flac");
+        let own = read(&sample("tone.flac"), SoundId::Ring).ok();
+        assert_eq!(loaded.ok(), own);
         assert_eq!(play(), own);
         // One that can't be read leaves the last in place.
         assert_eq!(load("gone.flac"), Err(SoundFileError::Unreadable));

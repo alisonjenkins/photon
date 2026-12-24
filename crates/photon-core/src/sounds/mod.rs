@@ -8,6 +8,7 @@
 //! Time is a [`Duration`] from any fixed start the caller picks, never `Instant`, so this
 //! builds for the browser too.
 
+pub(crate) mod board;
 pub mod call;
 pub mod own;
 pub mod synth;

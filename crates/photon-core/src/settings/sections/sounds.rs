@@ -46,6 +46,8 @@ pub struct SoundPrefs {
     pub ringtone: bool,
     /// Loudness, 0 to 100 percent of the sound as made.
     pub volume: u8,
+    /// Loudness of what the user plays into a call, for the others in it: 0 to 100 percent.
+    pub board_volume: u8,
 }
 
 impl Default for SoundPrefs {
@@ -59,6 +61,8 @@ impl Default for SoundPrefs {
             mentions: true,
             ringtone: true,
             volume: 60,
+            // About as loud as a voice.
+            board_volume: 60,
         }
     }
 }
@@ -68,6 +72,12 @@ impl SoundPrefs {
     #[must_use]
     pub fn gain(self) -> f32 {
         f32::from(self.volume.min(100)) / 100.0
+    }
+
+    /// The soundboard's volume as a factor, 0.0 to 1.0.
+    #[must_use]
+    pub fn board_gain(self) -> f32 {
+        f32::from(self.board_volume.min(100)) / 100.0
     }
 
     /// Whether the user wants to hear `sound`.
@@ -106,12 +116,18 @@ impl SettingsPage for SoundPrefs {
             ("mentions", Edit::Toggle(on)) => Applied::of(&mut self.mentions, *on),
             ("ringtone", Edit::Toggle(on)) => Applied::of(&mut self.ringtone, *on),
             ("volume", Edit::Number(value)) => {
-                let volume = u8::try_from((*value).clamp(0, 100)).unwrap_or(100);
-                Applied::of(&mut self.volume, volume)
+                Applied::of(&mut self.volume, percent(*value))
+            }
+            ("board-volume", Edit::Number(value)) => {
+                Applied::of(&mut self.board_volume, percent(*value))
             }
             _ => Applied::NotMine,
         }
     }
+}
+
+fn percent(value: i64) -> u8 {
+    u8::try_from(value.clamp(0, 100)).unwrap_or(100)
 }
 
 /// The rows for `prefs`.
@@ -149,6 +165,15 @@ pub fn rows(prefs: SoundPrefs) -> Vec<Row> {
         i64::from(prefs.volume),
         0..=100,
     ));
+    rows.push(
+        Row::number(
+            "board-volume",
+            "Soundboard volume (%)",
+            i64::from(prefs.board_volume),
+            0..=100,
+        )
+        .hint("How loud the sounds you play into a call are for the others in it."),
+    );
     rows
 }
 
@@ -235,6 +260,11 @@ mod tests {
         assert_eq!(prefs.volume, 100);
         assert_eq!(prefs.apply("volume", &Edit::Number(-5)), Applied::Changed);
         assert_eq!(prefs.volume, 0);
+        assert_eq!(
+            prefs.apply("board-volume", &Edit::Number(130)),
+            Applied::Changed
+        );
+        assert_eq!((prefs.board_volume, prefs.volume), (100, 0));
         assert_eq!(
             prefs.apply(TEST_ROW, &Edit::Action(TEST_ACTION)),
             Applied::NotMine

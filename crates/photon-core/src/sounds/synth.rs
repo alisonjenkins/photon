@@ -60,6 +60,7 @@ const fn board_length(sound: BoardSound) -> f32 {
         BoardSound::TaDa => 1.2,
         BoardSound::SadTrombone => 2.0,
         BoardSound::Suspense => 2.4,
+        BoardSound::Own(_) => 0.0,
     }
 }
 
@@ -165,6 +166,8 @@ const fn board(sound: BoardSound) -> &'static [Note] {
         BoardSound::SadTrombone => &TROMBONE,
         BoardSound::AirHorn => &HORN,
         BoardSound::Suspense => &SUSPENSE,
+        // The user's file is the sound; there is nothing built in to stand in for it.
+        BoardSound::Own(_) => &[],
     }
 }
 

@@ -1,5 +1,7 @@
 //! Sound effects (step 13), and the sounds a person plays into a call (spec 021 B3).
 
+use std::sync::Arc;
+
 use crate::calls::{Call, Joined};
 
 /// Every sound effect the core may play.
@@ -26,7 +28,7 @@ pub enum SoundId {
 }
 
 impl SoundId {
-    /// Every sound, in a fixed order.
+    /// Every built-in sound, in a fixed order.
     pub const ALL: [Self; 14] = [
         Self::CallJoin,
         Self::CallLeave,
@@ -54,10 +56,12 @@ pub enum BoardSound {
     SadTrombone,
     AirHorn,
     Suspense,
+    /// A file of the user's, once they chose one for this place.
+    Own(OwnSlot),
 }
 
 impl BoardSound {
-    /// Every sound, in the order a GUI lists them.
+    /// Every built-in sound, in the order a GUI lists them.
     pub const ALL: [Self; 6] = [
         Self::TaDa,
         Self::RightAnswer,
@@ -77,8 +81,42 @@ impl BoardSound {
             Self::SadTrombone => "Sad trombone",
             Self::AirHorn => "Air horn",
             Self::Suspense => "Suspense",
+            Self::Own(slot) => slot.label(),
         }
     }
+}
+
+/// A place on the soundboard for a file of the user's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OwnSlot {
+    First,
+    Second,
+    Third,
+    Fourth,
+}
+
+impl OwnSlot {
+    /// Every place, in the order a GUI lists them.
+    pub const ALL: [Self; 4] = [Self::First, Self::Second, Self::Third, Self::Fourth];
+
+    /// The place's name, for where the file's own does not say enough.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::First => "Your sound 1",
+            Self::Second => "Your sound 2",
+            Self::Third => "Your sound 3",
+            Self::Fourth => "Your sound 4",
+        }
+    }
+}
+
+/// A file of the user's that is ready to play into a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnSoundVm {
+    pub sound: BoardSound,
+    /// The file's name, short enough for a button.
+    pub name: Arc<str>,
 }
 
 /// What the core offers for sounds. Its own effects arrive as events.

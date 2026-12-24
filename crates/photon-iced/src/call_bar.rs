@@ -362,6 +362,7 @@ pub fn view<'a>(
         .push(crate::soundboard::board(
             menu == Some(BarMenu::Soundboard),
             call.mute.microphone_muted,
+            &call.own_sounds,
         ))
         .push(icon_button(
             Icon::Sliders,

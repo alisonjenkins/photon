@@ -15,6 +15,7 @@ use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
+use crate::sounds::OwnSoundVm;
 use crate::{Millis, Observable, RoomId, UserId, Volume};
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
@@ -259,6 +260,9 @@ pub struct CallVm {
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
+    /// The user's own sounds for the soundboard, in order. Set apart from the call: they hold
+    /// outside one.
+    pub own_sounds: Arc<[OwnSoundVm]>,
 }
 
 impl CallVm {

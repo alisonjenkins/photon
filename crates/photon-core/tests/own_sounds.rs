@@ -7,10 +7,22 @@ use std::sync::{Arc, Mutex};
 
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::settings::{Edit, Row, SettingsApi};
-use photon_api::sounds::SoundId;
+use photon_api::sounds::{BoardSound, OwnSlot, SoundId};
 use photon_core::Core;
 use photon_core::settings::{FsStorage, SettingsService};
+use photon_core::call::state::CallState;
+use photon_core::call::status::CallDetail;
 use photon_core::sounds::own::{OnChosen, OnLoaded, SoundFileError, SoundFiles};
+use photon_platform::sound::SoundClip;
+use photon_platform::voice::STAGE_RATE;
+
+/// A second of sound, as a call sends it.
+fn clip() -> SoundClip {
+    SoundClip {
+        sample_rate: STAGE_RATE,
+        samples: vec![0.5; 48_000].into(),
+    }
+}
 
 /// The user picks `next`; anything not named `*.ogg` is no sound.
 #[derive(Default)]
@@ -34,7 +46,7 @@ impl SoundFiles for Desktop {
     fn load(&self, sound: SoundId, file: PathBuf, loaded: OnLoaded) {
         if file.extension().is_some_and(|kind| kind == "ogg") {
             self.playing.lock().unwrap().push((sound, Some(file)));
-            loaded(Ok(()));
+            loaded(Ok(clip()));
         } else {
             loaded(Err(SoundFileError::NotASound));
         }
@@ -213,4 +225,107 @@ fn play_plays_the_rows_own_sound() {
     press(&core, "own-ring", "play");
     press(&core, "own-mention", "play");
     assert_eq!(*heard.0.lock().unwrap(), [SoundId::Ring, SoundId::Mention]);
+}
+
+const FIRST: BoardSound = BoardSound::Own(OwnSlot::First);
+
+/// The user's sounds on the soundboard, by name.
+fn on_board(core: &Core<()>) -> Vec<(BoardSound, String)> {
+    let call = core.calls().vm().snapshot();
+    call.own_sounds
+        .iter()
+        .map(|own| (own.sound, own.name.to_string()))
+        .collect()
+}
+
+/// In a call with the microphone on.
+fn join(core: &Core<()>) {
+    let mut detail = CallDetail::default();
+    detail.call.state = CallState::Connected;
+    detail.controls.microphone_live = true;
+    core.calls().publish_detail(detail);
+}
+
+fn choose(core: &Core<()>, desktop: &Desktop, row: &str, file: &str) {
+    *desktop.next.lock().unwrap() = Some(file.into());
+    press(core, row, "choose");
+}
+
+#[test]
+fn a_file_for_the_soundboard_plays_into_calls_and_holds_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let desktop = Arc::new(Desktop::default());
+    let first = core(dir.path());
+    first.use_sound_files(desktop.clone());
+    join(&first);
+    first.calls().play_to_call(FIRST);
+    assert!(!first.calls().voice().sounds().is_playing(), "nothing chosen");
+
+    choose(&first, &desktop, "own-board-1", "/music/our_long_victory_song.ogg");
+    let shown_as = vec![(FIRST, "our_long_vic…song".to_owned())];
+    assert_eq!(on_board(&first), shown_as);
+    first.calls().play_to_call(FIRST);
+    assert!(first.calls().voice().sounds().is_playing());
+
+    let second = core(dir.path());
+    second.use_sound_files(Arc::new(Desktop::default()));
+    assert_eq!(on_board(&second), shown_as);
+    // A change in the call leaves them.
+    join(&second);
+    assert_eq!(on_board(&second), shown_as);
+    press(&second, "own-board-1", "remove");
+    assert_eq!(on_board(&second), []);
+    second.calls().play_to_call(FIRST);
+    assert!(!second.calls().voice().sounds().is_playing());
+}
+
+#[test]
+fn one_empty_place_on_the_soundboard_is_offered_and_a_bad_file_takes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let desktop = Arc::new(Desktop::default());
+    let core = core(dir.path());
+    core.use_sound_files(desktop.clone());
+    let actions = |id: &str| {
+        row(&core, id).map(|row| row.actions.iter().map(|action| action.id).collect::<Vec<_>>())
+    };
+    assert_eq!(actions("own-board-1"), Some(vec!["choose"]));
+    assert_eq!(actions("own-board-2"), None);
+    choose(&core, &desktop, "own-board-1", "/notes.txt");
+    assert_eq!(on_board(&core), []);
+    assert_eq!(
+        shown(&core, "own-board-1"),
+        SoundFileError::NotASound.to_string()
+    );
+
+    choose(&core, &desktop, "own-board-1", "/one.ogg");
+    assert_eq!(actions("own-board-1"), Some(vec!["choose", "remove", "play"]));
+    assert_eq!(
+        shown(&core, "own-board-1"),
+        "Plays the first 10 seconds of one.ogg."
+    );
+    choose(&core, &desktop, "own-board-2", "/two.ogg");
+    press(&core, "own-board-1", "remove");
+    assert_eq!(on_board(&core).len(), 1);
+    assert_eq!(actions("own-board-3"), None, "the first place is free again");
+    choose(&core, &desktop, "own-board-1", "/three.ogg");
+    let names: Vec<_> = on_board(&core).into_iter().map(|(_, name)| name).collect();
+    assert_eq!(names, ["three", "two"]);
+    assert!(actions("own-board-3").is_some());
+}
+
+#[test]
+fn a_soundboard_file_gone_since_the_last_start_is_not_offered() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings-own-sounds.json"),
+        br#"{"board":["/gone.wav",null,null,null]}"#,
+    )
+    .unwrap();
+    let core = core(dir.path());
+    core.use_sound_files(Arc::new(Desktop::default()));
+    assert_eq!(
+        shown(&core, "own-board-1"),
+        "gone.wav could not be read, so it is not on the soundboard."
+    );
+    assert_eq!(on_board(&core), []);
 }

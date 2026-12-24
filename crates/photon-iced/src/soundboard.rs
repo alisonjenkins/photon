@@ -8,6 +8,7 @@ use iced::widget::popover;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::sounds::BoardSound;
+use photon_api::sounds::OwnSoundVm;
 
 use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
@@ -24,8 +25,8 @@ const PER_ROW: usize = 2;
 const SOUND_WIDTH: f32 = 130.0;
 
 /// The control that opens the sounds right above itself. They stay open while sounds are
-/// played, one after another; a click outside closes them.
-pub fn board<'a>(open: bool, muted: bool) -> Element<'a, Message> {
+/// played, one after another; a click outside closes them. The user's `own` come last.
+pub fn board<'a>(open: bool, muted: bool, own: &[OwnSoundVm]) -> Element<'a, Message> {
     let toggle = if open {
         // The click also counts as outside the menu, so both close it.
         CallBarMsg::CloseMenu
@@ -34,7 +35,7 @@ pub fn board<'a>(open: bool, muted: bool) -> Element<'a, Message> {
     };
     popover(
         control(Icon::Music, "Soundboard", toggle, Style::Quiet),
-        open.then(|| if muted { unmute_first() } else { sounds() }),
+        open.then(|| if muted { unmute_first() } else { sounds(own) }),
     )
     .position(popover::Position::Top)
     .gap(MENU_GAP)
@@ -42,11 +43,14 @@ pub fn board<'a>(open: bool, muted: bool) -> Element<'a, Message> {
     .boxed()
 }
 
-fn sounds<'a>() -> Element<'a, Message> {
-    let rows = BoardSound::ALL.chunks(PER_ROW).map(|chunk| {
-        row(chunk.iter().map(|sound| {
+fn sounds<'a>(own: &[OwnSoundVm]) -> Element<'a, Message> {
+    let built_in = BoardSound::ALL.iter().map(|sound| (*sound, sound.label().to_owned()));
+    let own = own.iter().map(|own| (own.sound, own.name.to_string()));
+    let all: Vec<_> = built_in.chain(own).collect();
+    let rows = all.chunks(PER_ROW).map(|chunk| {
+        row(chunk.iter().map(|(sound, name)| {
             focusable_button(
-                text(sound.label()).size(look::size::BODY),
+                text(name.clone()).size(look::size::BODY),
                 Message::CallBar(CallBarMsg::PlaySound(*sound)),
             )
             .width(SOUND_WIDTH)
