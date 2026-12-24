@@ -291,24 +291,35 @@ impl CallVm {
         user: &UserId,
         kind: crate::parts::TileKind,
     ) -> Option<Arc<str>> {
-        use crate::parts::TileKind;
-        self.unsupported
-            .iter()
-            .find(|unsupported| {
-                &unsupported.user == user
-                    && match kind {
-                        TileKind::Camera | TileKind::Avatar => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Camera | UnsupportedTrack::Microphone
-                        ),
-                        TileKind::Screen => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
-                        ),
-                    }
-            })
-            .map(|unsupported| Arc::clone(&unsupported.notice))
+        tile_notice(&self.unsupported, user, kind)
     }
+}
+
+/// The first of `notices` that is for the tile of `user` showing `kind`, as
+/// [`CallVm::unsupported_notice`] picks it.
+#[must_use]
+pub fn tile_notice(
+    notices: &[UnsupportedVm],
+    user: &UserId,
+    kind: crate::parts::TileKind,
+) -> Option<Arc<str>> {
+    use crate::parts::TileKind;
+    notices
+        .iter()
+        .find(|unsupported| {
+            &unsupported.user == user
+                && match kind {
+                    TileKind::Camera | TileKind::Avatar => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Camera | UnsupportedTrack::Microphone
+                    ),
+                    TileKind::Screen => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
+                    ),
+                }
+        })
+        .map(|unsupported| Arc::clone(&unsupported.notice))
 }
 
 /// Typestate: no call is running.

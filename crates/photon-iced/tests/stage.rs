@@ -228,6 +228,7 @@ fn people_without_video_leave_the_stage_when_the_setting_says_so() {
     assert!(shows(&area, "bob"));
 }
 
+#[test]
 fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
     let mut area = area(&["alice"]);
     area.stage_update(StageMsg::ToggleMenu(alice()));
@@ -243,4 +244,41 @@ fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
         click(&area, SHOW_REACTIONS),
         [Message::Stage(StageMsg::HideReactions(alice(), false))]
     );
+}
+
+#[test]
+fn a_tile_says_why_its_person_has_no_picture_or_sound() {
+    use photon_api::calls::{UnsupportedTrack, UnsupportedVm};
+
+    let mut area = area(&["alice", "bob"]);
+    let notice = |track, words: &str| UnsupportedVm {
+        user: alice(),
+        track,
+        notice: Arc::from(words),
+    };
+    let mut call = CallVm {
+        status: CallStatus::Connected,
+        participants: [alice(), UserId::new("@bob:example.org")]
+            .map(|user| ParticipantRow {
+                user,
+                speaking: false,
+                microphone_muted: false,
+                music: false,
+                connection: photon_api::calls::LinkQuality::Fine,
+            })
+            .into(),
+        ..CallVm::default()
+    };
+    call.unsupported = Arc::from([notice(UnsupportedTrack::Microphone, "No key yet")]);
+    area.show_call(&call);
+    assert!(shows(&area, "No key yet"));
+
+    // Her share never showed a picture, so it has no tile of its own to say so.
+    call.unsupported = Arc::from([notice(UnsupportedTrack::Screen, "Screen has no key")]);
+    area.show_call(&call);
+    assert!(shows(&area, "Screen has no key"));
+
+    call.unsupported = Arc::from([]);
+    area.show_call(&call);
+    assert!(!shows(&area, "Screen has no key"));
 }

@@ -1443,6 +1443,15 @@ fn subscribed_track(
 
 /// The identity and video source a [`subscribed_track`] id names; `None` for ids that
 /// carry no video (audio, or not an id this session handed out).
+const fn kind_of(source: photon_types::TrackSource) -> platform::TrackKind {
+    match source {
+        photon_types::TrackSource::Camera => platform::TrackKind::Camera,
+        photon_types::TrackSource::Microphone => platform::TrackKind::Microphone,
+        photon_types::TrackSource::ScreenShare => platform::TrackKind::Screen,
+        photon_types::TrackSource::ScreenShareAudio => platform::TrackKind::ScreenAudio,
+    }
+}
+
 fn frame_slot_key(track_id: &platform::TrackId) -> Option<(&str, photon_types::TrackSource)> {
     let (identity, suffix) = track_id.0.rsplit_once('/')?;
     [MediaTrackKey::camera(), MediaTrackKey::screen_share()]
@@ -1660,6 +1669,18 @@ impl platform::MediaSession for LiveKitMediaSession {
                 state.speakers.now(&state.aliases)
             },
         )
+    }
+
+    fn locked_media(&self) -> Vec<(platform::ParticipantId, platform::TrackKind)> {
+        let (identities, sources): (Vec<_>, Vec<_>) = self
+            .video
+            .locked_tracks(std::time::Instant::now())
+            .into_iter()
+            .unzip();
+        self.participants_named(&identities)
+            .into_iter()
+            .zip(sources.into_iter().map(kind_of))
+            .collect()
     }
 
     fn weak_links(&self) -> Vec<(platform::ParticipantId, platform::LinkQuality)> {

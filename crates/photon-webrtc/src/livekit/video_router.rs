@@ -20,8 +20,10 @@
 mod cameras;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
+use crate::locked_tracks::LockedTracks;
 use photon_platform::FrameSlot;
 use photon_platform::loudness::EvenLoudness;
 use photon_types::{TrackSource, VideoPicture};
@@ -41,6 +43,8 @@ struct Inner {
     tracks: HashMap<String, KnownTrack>,
     /// `mid` -> (participant sid, track sid).
     mids: HashMap<String, (String, String)>,
+    /// The `mid`s whose frames no key opens.
+    locked: Arc<LockedTracks>,
     slots: HashMap<(String, TrackSource), FrameSlot>,
     /// What is needed of each camera, and what the SFU was told of it.
     cameras: cameras::Cameras,
@@ -178,6 +182,32 @@ impl RemoteVideoRouter {
     #[must_use]
     pub fn screen_sharers(&self) -> Vec<String> {
         self.sending(TrackSource::ScreenShare)
+    }
+
+    /// Read which tracks no key opens from `locked`, the subscriber connection's record.
+    pub fn follow_locked(&self, locked: Arc<LockedTracks>) {
+        self.lock().locked = locked;
+    }
+
+    /// Whose tracks arrive at `now` and cannot be decrypted, sorted. A track whose owner is
+    /// not known yet is left out.
+    #[must_use]
+    pub fn locked_tracks(&self, now: Instant) -> Vec<(String, TrackSource)> {
+        let inner = self.lock();
+        let mut found: Vec<(String, TrackSource)> = inner
+            .locked
+            .at(now)
+            .iter()
+            .filter_map(|mid| {
+                let (participant, track) = inner.mids.get(mid)?;
+                let identity = inner.identities.get(participant)?;
+                let known = inner.tracks.get(track)?;
+                Some((identity.clone(), known.source))
+            })
+            .collect();
+        drop(inner);
+        found.sort_by(|(a, _), (b, _)| a.cmp(b));
+        found
     }
 
     /// The identities of the participants publishing an unmuted camera, sorted. A camera
@@ -449,6 +479,9 @@ fn set_gain(gains: &mut HashMap<String, f32>, user_id: &str, gain: f32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::locked_tracks::LockedTracks;
+    use std::sync::Arc;
+    use std::time::Instant;
     use super::RemoteVideoRouter;
     use photon_types::{TrackSource, VideoFrame};
     use livekit_protocol::{ParticipantInfo, TrackInfo};
@@ -617,6 +650,39 @@ mod tests {
             })
             .collect();
         assert_eq!(seen, vec![(Some("@a:x:A".to_owned()), 2, 1, true)]);
+    }
+
+    #[test]
+    fn a_locked_track_names_its_owner_and_what_it_is() {
+        let router = RemoteVideoRouter::default();
+        let locked = Arc::new(LockedTracks::default());
+        router.follow_locked(Arc::clone(&locked));
+        let start = Instant::now();
+        let later = |seconds| {
+            start
+                .checked_add(std::time::Duration::from_secs(seconds))
+                .unwrap_or(start)
+        };
+        for second in 0..=4 {
+            for mid in ["0", "1", "2"] {
+                locked.failed(mid, later(second));
+            }
+        }
+        assert!(router.locked_tracks(later(4)).is_empty(), "nobody owns them yet");
+
+        router.note_mid("0", Some("PA_a|TR_a"));
+        router.note_mid("1", Some("PA_b|TR_b"));
+        router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", camera())]));
+        router.note_participant(&participant("PA_b", "@b:x:B", &[("TR_b", mic())]));
+        assert_eq!(
+            router.locked_tracks(later(4)),
+            [
+                ("@a:x:A".to_owned(), TrackSource::Camera),
+                ("@b:x:B".to_owned(), TrackSource::Microphone),
+            ]
+        );
+        locked.opened("0");
+        assert_eq!(router.locked_tracks(later(4)).len(), 1);
     }
 
     fn mic() -> i32 {

@@ -576,3 +576,16 @@ fn weak_connections_pass_through_the_traced_and_boxed_session() {
     let session = block_on(traced.connect(grant())).ok().unwrap();
     assert_eq!(session.weak_links(), weak);
 }
+
+#[test]
+fn locked_media_passes_through_the_traced_and_boxed_session() {
+    let fake = FakeCallMedia::default();
+    let locked = vec![(
+        participant(),
+        photon_platform::call_media::TrackKind::Camera,
+    )];
+    fake.set_locked_media(locked.clone());
+    let traced = Traced::new(fake, CorrelationId::new());
+    let session = block_on(traced.connect(grant())).ok().unwrap();
+    assert_eq!(session.locked_media(), locked);
+}

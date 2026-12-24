@@ -101,3 +101,33 @@ fn a_report_reaches_the_view_model_on_the_next_media_poll_even_when_nothing_else
         "a report waits for something else to change: {took:?}"
     );
 }
+
+#[test]
+fn media_whose_key_has_not_come_is_said_until_it_opens() {
+    let harness = FakeCallHarness::new(Vec::new());
+    let call = Call::connected(&harness);
+    let sam = peer("@sam:example.test");
+    harness.set_participants(vec![sam.clone()]);
+    assert!(call.run_until(|d| d.members.others.len() == 1));
+
+    harness.set_locked_media(vec![
+        (sam.clone(), TrackKind::Microphone),
+        (sam, TrackKind::Camera),
+    ]);
+    assert!(
+        call.run_until(|d| notices(d) == 1),
+        "the missing key never reached the view model"
+    );
+    let vm = vm_of(&call.detail());
+    assert_eq!(vm.unsupported[0].user.as_str(), "@sam:example.test");
+    assert_eq!(
+        &*vm.unsupported[0].notice,
+        "Their video and sound are encrypted, and the key has not arrived yet."
+    );
+
+    harness.set_locked_media(Vec::new());
+    assert!(
+        call.run_until(|d| notices(d) == 0),
+        "the key came and the notice stayed"
+    );
+}

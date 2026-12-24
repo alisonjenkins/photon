@@ -344,7 +344,7 @@ pub(crate) fn maybe_decrypt_event(
             data,
             contiguous,
         } => {
-            match ctx.decrypt_frame_from_stream(&data, E2eeMediaKind::Audio, &mid) {
+            match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, diagnostics) {
                 Ok(Some(decrypted)) => Some(PcEvent::AudioData {
                     mid,
                     data: decrypted,
@@ -385,7 +385,7 @@ pub(crate) fn maybe_decrypt_event(
                 }
                 return None;
             };
-            match ctx.decrypt_frame_from_stream(&data, kind, &mid) {
+            match open_frame(ctx, &data, kind, &mid, diagnostics) {
                 Ok(Some(decrypted)) => {
                     track.record_decrypted();
                     Some(PcEvent::VideoData { mid, data: decrypted, codec, contiguous })
@@ -416,6 +416,24 @@ pub(crate) fn maybe_decrypt_event(
         }
         other => passthrough(other),
     }
+}
+
+/// Decrypt one frame of `mid`, and remember whether that worked so the app can say when no
+/// frame opens.
+fn open_frame(
+    ctx: &E2eeContext,
+    data: &WireMedia,
+    kind: E2eeMediaKind,
+    mid: &str,
+    diagnostics: &PcDiagnostics,
+) -> Result<Option<PlaintextMedia>, E2eeError> {
+    let opened = ctx.decrypt_frame_from_stream(data, kind, mid);
+    if matches!(opened, Ok(Some(_))) {
+        diagnostics.locked.opened(mid);
+    } else {
+        diagnostics.locked.failed(mid, std::time::Instant::now());
+    }
+    opened
 }
 
 /// Whether this dropped frame is worth a line in the log.
@@ -777,6 +795,58 @@ mod tests {
             (s.decrypt_failures_no_key, s.decrypt_failures_bad_key),
             (0, 1)
         );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn sound_and_video_without_a_key_are_locked_until_the_key_opens_them() {
+        let sender = E2eeContext::new(E2eeOptions::default());
+        sender.set_local_identity("alice");
+        sender.set_key("alice", 0, b"test-key-material-1234567890abc");
+        let events = || {
+            let sound = WirePcEvent::AudioData {
+                mid: "1".to_owned(),
+                data: sender
+                    .encrypt_frame(
+                        &PlaintextMedia::from_encoder(vec![1; 40]),
+                        photon_e2ee::MediaKind::Audio,
+                    )
+                    .expect("encrypt"),
+                contiguous: true,
+            };
+            let picture = sender
+                .encrypt_frame(&vp8_plaintext(), photon_e2ee::MediaKind::VideoVp8)
+                .expect("encrypt");
+            [sound, video_frame("3", picture)]
+        };
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        let diagnostics = PcDiagnostics::default();
+        let ago = |millis| {
+            std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_millis(millis))
+                .expect("the clock started earlier")
+        };
+        let locked = || {
+            let mut mids = diagnostics.locked.at(std::time::Instant::now());
+            mids.sort();
+            mids
+        };
+        for mid in ["1", "3"] {
+            // They have failed for as long as it takes to count.
+            diagnostics.locked.failed(mid, ago(3_000));
+            diagnostics.locked.failed(mid, ago(1_500));
+        }
+
+        for event in events() {
+            assert!(maybe_decrypt_event(event, Some(&receiver), &diagnostics).is_none());
+        }
+        assert_eq!(locked(), ["1", "3"]);
+
+        receiver.set_key("alice", 0, b"test-key-material-1234567890abc");
+        for event in events() {
+            assert!(maybe_decrypt_event(event, Some(&receiver), &diagnostics).is_some());
+        }
+        assert!(locked().is_empty());
     }
 
     #[test]
