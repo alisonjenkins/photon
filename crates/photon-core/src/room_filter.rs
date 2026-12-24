@@ -4,6 +4,7 @@ use photon_api::navigation::{RoomFilter, RoomSort};
 use serde::{Deserialize, Serialize};
 
 use crate::Core;
+use crate::settings::transfer::Moved;
 use crate::settings::{Setting, SettingsService};
 
 /// [`RoomFilter`] as its file names it.
@@ -38,6 +39,12 @@ struct RoomListChoice {
 
 impl Setting for RoomListChoice {
     const KEY: &'static str = "room_list";
+}
+
+/// The filter and the order travel to another computer.
+#[must_use]
+pub const fn moved() -> Moved {
+    Moved::whole::<RoomListChoice>()
 }
 
 /// Keep the filter and the order in `settings`, and the ones kept there.

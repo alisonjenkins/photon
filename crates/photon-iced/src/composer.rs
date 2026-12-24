@@ -90,6 +90,9 @@ pub enum ComposerMsg {
     Screenshot,
     /// The desktop answered: the picture goes to `draft`, which was shown when it was asked.
     ScreenshotTaken { draft: DraftId, taken: Pasted },
+    /// The words selected on screen when a reply to `event` began: quote them, if they are a
+    /// part of that message.
+    Quote { event: EventId, selected: String },
     /// Paste as text: put the long paste that waits as a file in the field instead.
     PasteAsText,
     /// Escape or Remove: drop the shown draft's attachment.
