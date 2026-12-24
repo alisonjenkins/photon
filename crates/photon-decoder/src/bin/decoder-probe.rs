@@ -96,6 +96,11 @@ mod probe {
                 let parent = rustix::process::getppid().ok_or(io::ErrorKind::NotFound)?;
                 Ok(rustix::process::test_kill_process(parent)?)
             }
+            "slow-a-thread" => unsafe_calls::slow_a_thread(),
+            "move-a-thread" => {
+                let anywhere = rustix::thread::sched_getaffinity(None)?;
+                Ok(rustix::thread::sched_setaffinity(None, &anywhere)?)
+            }
             "more-privileges" => Ok(rustix::thread::set_no_new_privs(true)?),
             "executable-memory" => unsafe_calls::executable_memory(),
             "make-memory-executable" => unsafe_calls::make_executable(),
@@ -136,6 +141,17 @@ mod probe {
                 rustix::mm::mprotect(page, PAGE, MprotectFlags::READ | MprotectFlags::EXEC)?;
             }
             Ok(())
+        }
+
+        /// Its own, by the call that could name anyone's.
+        pub fn slow_a_thread() -> io::Result<()> {
+            // SAFETY: takes three numbers.
+            let result = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 1) };
+            if result == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
         }
 
         /// Asks to be traced rather than tracing Photon, which would stop the test.

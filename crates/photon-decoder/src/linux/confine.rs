@@ -80,7 +80,7 @@ pub fn confine(kind: MediaKind) -> Result<Layers, ConfineError> {
     }
     let landlock = deny_files_and_network()?;
     limit_resources(kind, &process)?;
-    let filters = [refused_calls(), allowed_calls(kind)];
+    let filters = [refused_calls(kind), allowed_calls(kind)];
     for filter in filters {
         let filter = filter.map_err(ConfineError::library(SetupStep::Syscalls))?;
         seccompiler::apply_filter_all_threads(&filter)
@@ -177,10 +177,21 @@ fn limit_resources(kind: MediaKind, process: &ProcessFacts) -> Result<(), Confin
 ///
 /// The kernel applies the strictest answer of all filters, so this one wins over the
 /// allowance [`allowed_calls`] makes for it.
-fn refused_calls() -> Result<BpfProgram, seccompiler::BackendError> {
+///
+/// A graphics driver also sets where and how eagerly its threads run, and carries on when it
+/// cannot. Both calls can name any process of this user, so they fail as well.
+fn refused_calls(kind: MediaKind) -> Result<BpfProgram, seccompiler::BackendError> {
     let refused = libc::EACCES.unsigned_abs();
+    let calls: &[libc::c_long] = match kind {
+        MediaKind::Audio | MediaKind::Video => &[libc::SYS_openat],
+        MediaKind::VideoOnCard => &[
+            libc::SYS_openat,
+            libc::SYS_sched_setaffinity,
+            libc::SYS_setpriority,
+        ],
+    };
     SeccompFilter::new(
-        BTreeMap::from([(libc::SYS_openat, Vec::new())]),
+        calls.iter().map(|&call| (call, Vec::new())).collect(),
         SeccompAction::Allow,
         SeccompAction::Errno(refused),
         TargetArch::try_from(std::env::consts::ARCH)?,
@@ -312,8 +323,9 @@ fn driver_calls() -> Result<BTreeMap<i64, Vec<SeccompRule>>, seccompiler::Backen
         // Lent pictures are descriptors, and only this call carries them. The socket is
         // connected to Photon and there is no other.
         (libc::SYS_sendmsg, Vec::new()),
-        (libc::SYS_sched_setaffinity, Vec::new()),
         (libc::SYS_set_robust_list, Vec::new()),
+        // Always refused; see `refused_calls`.
+        (libc::SYS_sched_setaffinity, Vec::new()),
         (libc::SYS_setpriority, Vec::new()),
     ]))
 }

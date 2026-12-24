@@ -56,6 +56,8 @@ fn a_confined_child_cannot_touch_anything() {
         "run-a-program",
         "start-a-thread",
         "signal-photon",
+        "slow-a-thread",
+        "move-a-thread",
         "more-privileges",
         "executable-memory",
         "make-memory-executable",
@@ -66,7 +68,10 @@ fn a_confined_child_cannot_touch_anything() {
         assert!(free.success(), "{what} should work unconfined: {free}");
         for kind in ["audio", "video", "video-on-card"] {
             let confined = attempt(what, kind);
-            let expected = if refused.contains(&what) {
+            // The card's driver asks for these two, and takes no for an answer.
+            let asked =
+                kind == "video-on-card" && what.ends_with("-a-thread") && what != "start-a-thread";
+            let expected = if asked || refused.contains(&what) {
                 (Some(10), None)
             } else {
                 (None, Some(libc::SIGSYS))
