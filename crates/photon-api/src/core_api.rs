@@ -23,6 +23,7 @@ use crate::export::ExportApi;
 use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
+use crate::invite_block::InviteBlockApi;
 use crate::forward::ForwardApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
@@ -123,6 +124,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + IgnoreApi
+    + InviteBlockApi
     + ModerationApi
     + RoomInfoApi
     + MarkAllReadApi
@@ -191,6 +193,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + IgnoreApi
+        + InviteBlockApi
         + ModerationApi
         + RoomInfoApi
         + MarkAllReadApi
