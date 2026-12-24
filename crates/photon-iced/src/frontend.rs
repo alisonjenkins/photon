@@ -344,6 +344,7 @@ impl IcedFrontend {
                         self.voice.shown(),
                         self.camera_effects.shown(),
                         self.call.reactions(),
+                        self.call.recording(),
                         self.call.bar_menu(),
                     ),
                 ]
@@ -905,6 +906,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
+        UserAction::RecordCall => control("call_bar.record"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),

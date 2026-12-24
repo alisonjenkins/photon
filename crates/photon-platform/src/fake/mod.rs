@@ -41,8 +41,10 @@ use crate::xr::{XrCaps, XrError, XrEvent, XrEventSink, XrRuntime};
 
 mod call_encoders;
 mod encoded_share;
+mod recorder;
 pub use call_encoders::{FakeCallEncoders, FakeVideoPacket};
 pub use encoded_share::{FakeEncodedShareProvider, FakeEncodedShareSource};
+pub use recorder::FakeRecorder;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

@@ -151,6 +151,9 @@ fn assemble(
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
+        photon_native::files::downloads_dir(),
+    )));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let even_loudness = EvenLoudness::default();

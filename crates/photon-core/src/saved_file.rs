@@ -5,7 +5,7 @@
 //! run code are opened afterwards. Lines carry the file's name and the cause of a failure,
 //! never its contents.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -23,6 +23,17 @@ pub type OpenFile = dyn Fn(&Path) -> io::Result<()> + Send + Sync;
 /// # Errors
 /// The folder cannot be made or written, or every variant up to "(999)" is taken.
 pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (mut file, path) = create_new(dir, name)?;
+    file.write_all(bytes)?;
+    Ok(path)
+}
+
+/// An empty file in `dir` under `name`, or the first free variant of it, open to write, and
+/// where it is.
+///
+/// # Errors
+/// As [`write_new`].
+pub fn create_new(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
     std::fs::create_dir_all(dir)?;
     for n in 0..=MAX_VARIANTS {
         let path = dir.join(variant(name, n));
@@ -34,10 +45,7 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
             options.mode(0o644);
         }
         match options.open(&path) {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                return Ok(path);
-            }
+            Ok(file) => return Ok((file, path)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }

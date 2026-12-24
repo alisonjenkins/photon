@@ -34,6 +34,7 @@ mod people;
 mod pins;
 mod polls;
 mod profiles;
+mod recording;
 mod report;
 mod ring_in;
 mod ringing;

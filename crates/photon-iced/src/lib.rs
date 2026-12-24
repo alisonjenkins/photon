@@ -62,6 +62,7 @@ pub mod profile;
 pub mod push_to_talk;
 pub mod readers;
 pub mod rail;
+mod recording;
 pub mod report;
 pub mod ringing;
 pub mod room_filter;

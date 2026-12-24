@@ -7,6 +7,7 @@ use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, ShareFlow, SharePromptVm, ShareVm, SharedVideo};
@@ -53,6 +54,10 @@ pub enum CallBarMsg {
     React(CallEmoji),
     /// Play this sound into the call.
     PlaySound(BoardSound),
+    /// Start recording the call, or stop.
+    Record(bool),
+    /// Put away what the last recording came to.
+    ForgetRecording,
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -70,6 +75,8 @@ pub enum BarMenu {
     Reactions,
     /// The sounds to play into the call.
     Soundboard,
+    /// What recording the call does, and the button that starts it.
+    Recording,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -307,6 +314,7 @@ pub fn view<'a>(
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
+    recording: &RecordingVm,
     menu: Option<BarMenu>,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
@@ -314,6 +322,7 @@ pub fn view<'a>(
     if !up && let Some(line) = open.and_then(presence_line) {
         bar = bar.push(quiet(line));
     }
+    bar = bar.extend(crate::recording::outcome(recording));
     if let Some(room) = open
         && can_join(&call.status)
     {
@@ -367,6 +376,7 @@ pub fn view<'a>(
             menu == Some(BarMenu::Soundboard),
             call.mute.microphone_muted,
         ))
+        .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(icon_button(
             Icon::Sliders,
             "Devices",
@@ -448,7 +458,7 @@ fn open_card<'a>(
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
         // Each opens from its own control; see `call_reactions::react` and `soundboard::board`.
-        (_, BarMenu::Reactions | BarMenu::Soundboard) | (false, _) => None,
+        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
