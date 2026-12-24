@@ -2,7 +2,6 @@
 
 use iced::Task;
 use photon_api::PhotonCore;
-use photon_api::delete_several::SomeNotDeleted;
 
 use super::Held;
 use super::Message;
@@ -41,8 +40,8 @@ impl<C: PhotonCore> Shell<C> {
                 });
             }
             SelectionMsg::Deleted(result) => {
-                if result.is_err() {
-                    self.notice = Some(SomeNotDeleted::TEXT);
+                if let Err(left) = result {
+                    self.notice = Some(left.text());
                 }
             }
             SelectionMsg::Stop => {
