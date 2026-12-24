@@ -146,6 +146,14 @@ pub fn icon<'a>(icon: Icon, size: f32, color: Color) -> Svg<'a> {
         .style(move |_, _| svg::Style { color: Some(color) })
 }
 
+/// `icon` in the accent.
+#[must_use]
+pub fn accented<'a>(icon: Icon, size: f32) -> Svg<'a> {
+    self::icon(icon, size, Color::TRANSPARENT).style(|theme, _| svg::Style {
+        color: Some(crate::look::accent(theme)),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

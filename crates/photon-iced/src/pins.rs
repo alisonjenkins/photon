@@ -117,7 +117,7 @@ impl PinsArea {
         let words = container(text(words).size(look::size::BODY).wrapping(text::Wrapping::None))
             .width(Fill)
             .clip(true);
-        let title = text(title).size(look::size::SMALL).color(look::ACCENT);
+        let title = text(title).size(look::size::SMALL).style(look::accent_text);
         let open = focusable_button(
             column![title, words].spacing(2),
             Message::Pins(PinsMsg::Show(pin.event.clone())),

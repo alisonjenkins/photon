@@ -253,11 +253,11 @@ fn finding_style(_theme: &Theme) -> container::Style {
 /// The tint behind the message last gone to: stronger than a mention's, so it stands out among
 /// them.
 #[must_use]
-pub fn target_style(_theme: &Theme) -> container::Style {
+pub fn target_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(look::ACCENT.scale_alpha(0.24).into()),
+        background: Some(look::accent(theme).scale_alpha(0.24).into()),
         border: iced::Border {
-            color: look::ACCENT,
+            color: look::accent(theme),
             width: 1.0,
             radius: look::radius::ROW.into(),
         },

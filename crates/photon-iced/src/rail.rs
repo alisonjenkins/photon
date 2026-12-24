@@ -14,7 +14,6 @@ use iced::{Background, Border, Color, Element, Shrink, Theme};
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem};
-use photon_api::style;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -125,9 +124,9 @@ fn icon_style(theme: &Theme, status: button::Status, shown: bool) -> button::Sty
         };
     }
     button::Style {
-        background: Some(Background::Color(look::color(style::SELECTED_ROW))),
+        background: Some(Background::Color(look::selected_fill(theme))),
         border: Border {
-            color: look::ACCENT,
+            color: look::accent(theme),
             width: 1.5,
             radius: look::radius::CARD.into(),
         },

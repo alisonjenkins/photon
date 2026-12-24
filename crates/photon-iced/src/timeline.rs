@@ -1260,11 +1260,11 @@ fn mention_font() -> Font {
 }
 
 /// The tint behind a message that mentions this account.
-fn mention_style(_theme: &Theme) -> container::Style {
+fn mention_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(look::ACCENT.scale_alpha(0.10).into()),
+        background: Some(look::accent(theme).scale_alpha(0.10).into()),
         border: iced::Border {
-            color: look::ACCENT.scale_alpha(0.45),
+            color: look::accent(theme).scale_alpha(0.45),
             width: 1.0,
             radius: look::radius::ROW.into(),
         },
@@ -1342,7 +1342,7 @@ fn who_reacted<'a>(pill: Element<'a, Message>, chip: &ReactionChip) -> Element<'
 
 /// A reaction chip: a rounded frost pill, edged in the accent when it is this account's.
 pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
+    move |theme, status| {
         let frost = match status {
             button::Status::Hovered | button::Status::Pressed => photon_api::style::BADGE,
             button::Status::Active | button::Status::Disabled => {
@@ -1350,7 +1350,10 @@ pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> butto
             }
         };
         let (fill, edge) = if mine {
-            (look::ACCENT.scale_alpha(0.18), look::ACCENT.scale_alpha(0.7))
+            (
+                look::accent(theme).scale_alpha(0.18),
+                look::accent(theme).scale_alpha(0.7),
+            )
         } else {
             (look::color(frost), look::color(photon_api::style::LINE_2))
         };
@@ -1570,7 +1573,7 @@ impl RowParts for RowLines<'_> {
             container(iced::widget::Space::new())
                 .width(2)
                 .height(16)
-                .style(|_| container::Style::default().background(look::ACCENT)),
+                .style(|theme| container::Style::default().background(look::accent(theme))),
             text(quote.to_owned())
                 .size(look::size::SMALL)
                 .color(look::TEXT_2)
@@ -1791,7 +1794,7 @@ impl RowParts for RowLines<'_> {
             focusable_button(
                 text(link.label.to_string())
                     .size(look::size::SMALL)
-                    .color(look::ACCENT),
+                    .style(look::accent_text),
                 open,
             )
             .padding([2, 8])

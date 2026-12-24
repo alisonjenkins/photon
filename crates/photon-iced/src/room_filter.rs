@@ -49,8 +49,12 @@ pub fn view<'a>(
     marking: &MarkAllReadVm,
 ) -> Element<'a, Message> {
     let filters = filter != RoomFilter::All;
-    let colour = if filters { look::ACCENT } else { look::TEXT_3 };
-    let mut label = row![icons::icon(Icon::Sliders, 14.0, colour)]
+    let icon = if filters {
+        icons::accented(Icon::Sliders, 14.0)
+    } else {
+        icons::icon(Icon::Sliders, 14.0, look::TEXT_3)
+    };
+    let mut label = row![icon]
         .spacing(6)
         .align_y(Center);
     if filters {

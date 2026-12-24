@@ -7,6 +7,7 @@ mod support;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use photon_api::accent::Accent;
 use photon_api::settings::{Appearance, Edit, SettingsApi};
 use photon_core::FakeCore;
 use photon_core::settings::{MemoryStorage, SettingsService, SettingsStorage};
@@ -41,4 +42,18 @@ fn compact_messages_are_used_at_once_and_at_the_next_start() {
         .expect("it is taken");
     assert!(core.appearance().snapshot().compact);
     assert!(started(&storage).appearance().snapshot().compact);
+}
+
+#[test]
+fn an_accent_is_used_at_once_and_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert_eq!(core.appearance().snapshot().accent, Accent::Blue);
+    core.edit_setting("appearance", "accent", Edit::Choose(3))
+        .expect("it is taken");
+    assert_eq!(core.appearance().snapshot().accent, Accent::Orange);
+    assert_eq!(
+        started(&storage).appearance().snapshot().accent,
+        Accent::Orange
+    );
 }

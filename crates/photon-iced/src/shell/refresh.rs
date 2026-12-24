@@ -164,6 +164,7 @@ impl<C: PhotonCore> Shell<C> {
         if !self.shown.appearance.moved(appearance) {
             return;
         }
+        self.theme = crate::look::theme_with(appearance.accent);
         self.gui.timeline_area().show_compact(appearance.compact);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();

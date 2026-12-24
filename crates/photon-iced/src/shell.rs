@@ -473,6 +473,8 @@ pub struct Shell<C> {
     answering: Option<(RoomId, CallKind)>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
+    /// The look, in the accent the user chose.
+    theme: iced::Theme,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
     /// The gate's token between steps.
@@ -610,6 +612,7 @@ impl<C: PhotonCore> Shell<C> {
             gui: IcedFrontend::new::<C>(),
             session,
             shown: Shown::default(),
+            theme: crate::look::theme(),
             sign_out: SignOutWait::default(),
             gate: GateArea::default(),
             vault: None,
@@ -1961,6 +1964,12 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn scale_factor(&self) -> f32 {
         self.core.appearance().snapshot().scale()
+    }
+
+    /// Photon's look, in the accent the user chose.
+    #[must_use]
+    pub fn theme(&self) -> iced::Theme {
+        self.theme.clone()
     }
 
     #[must_use]

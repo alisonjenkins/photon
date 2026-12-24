@@ -5,8 +5,9 @@
 //! blue-violet accent and a dense type scale. Bevy draws the same tokens.
 
 use iced::theme::palette::{Background as Shades, Pair, Palette, Seed};
-use iced::widget::{button, container, text_input};
+use iced::widget::{button, container, text, text_input};
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
+use photon_api::accent::Accent;
 use photon_api::style as tokens;
 use photon_api::style::Rgba;
 
@@ -36,32 +37,54 @@ pub const TEXT: Color = color(tokens::TEXT);
 pub const TEXT_2: Color = color(tokens::TEXT_2);
 /// The quietest text: times, hints, headings.
 pub const TEXT_3: Color = color(tokens::TEXT_3);
-/// The accent.
+/// Photon's own accent. Draw with [`accent`] instead: the user may have chosen another.
 pub const ACCENT: Color = color(tokens::ACCENT);
 /// Something live.
 pub const LIVE: Color = color(tokens::LIVE);
 /// Something that ends or destroys.
 pub const DANGER: Color = color(tokens::DANGER);
 
-/// Photon's iced theme: dark, the accent as primary. Widgets this module does not style
-/// (scrollbars, pickers, sliders, toggles) take their colours from it.
+/// The accent in `theme`, for edges, tints and text.
+pub fn accent(theme: &Theme) -> Color {
+    theme.palette().primary.strong.color
+}
+
+/// Text in the accent.
+#[must_use]
+pub fn accent_text(theme: &Theme) -> text::Style {
+    text::Style {
+        color: Some(accent(theme)),
+        ..text::default(theme)
+    }
+}
+
+/// Photon's iced theme with its own accent.
 #[must_use]
 pub fn theme() -> Theme {
+    theme_with(Accent::default())
+}
+
+/// Photon's iced theme: dark, `accent` as primary. Widgets this module does not style
+/// (scrollbars, pickers, sliders, toggles) take their colours from it.
+#[must_use]
+pub fn theme_with(accent: Accent) -> Theme {
     let seed = Seed {
         background: over(tokens::CARD_BACKGROUND, tokens::BACKDROP),
         text: TEXT,
-        primary: color(tokens::PRIMARY_BUTTON),
+        primary: color(accent.button()),
         success: LIVE,
         warning: Color::from_rgb(0.96, 0.70, 0.26),
         danger: DANGER,
     };
-    Theme::custom_with_fn("Photon", seed, |seed| {
+    Theme::custom_with_fn("Photon", seed, move |seed| {
         let mut palette = Palette::generate(seed);
         // Raised surfaces (pickers, menus, scrollbar rails) a frost lighter than the card.
         palette.background = Shades {
             weak: Pair::new(over(tokens::FIELD_BACKGROUND, tokens::CARD_BACKGROUND), TEXT),
             ..palette.background
         };
+        // Where [`accent`] finds it.
+        palette.primary.strong = Pair::new(color(accent.light()), color(tokens::BACKDROP));
         palette
     })
 }
@@ -113,20 +136,27 @@ pub fn raised(theme: &Theme) -> container::Style {
     }
 }
 
+/// The fill of something selected: the accent, faint.
+pub fn selected_fill(theme: &Theme) -> Color {
+    fade(accent(theme), tokens::SELECTED_ROW.a)
+}
+
 /// A list row's button: clear until hovered, the faint accent while `selected`.
 pub fn row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
+    move |theme, status| {
         let fill = match (selected, status) {
-            (true, _) => Some(tokens::SELECTED_ROW),
-            (false, button::Status::Hovered | button::Status::Pressed) => Some(tokens::HOVER),
+            (true, _) => Some(selected_fill(theme)),
+            (false, button::Status::Hovered | button::Status::Pressed) => {
+                Some(color(tokens::HOVER))
+            }
             (false, button::Status::Active | button::Status::Disabled) => None,
         };
         button::Style {
-            background: fill.map(|fill| Background::Color(color(fill))),
+            background: fill.map(Background::Color),
             text_color: if selected { TEXT } else { TEXT_2 },
             border: Border {
                 color: if selected {
-                    color(tokens::SELECTED_GLOW)
+                    fade(accent(theme), tokens::SELECTED_GLOW.a)
                 } else {
                     Color::TRANSPARENT
                 },
@@ -173,10 +203,10 @@ pub fn secondary(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-/// The one control that should draw the eye: the accent gradient's blue.
+/// The one control that should draw the eye: the accent.
 #[must_use]
-pub fn primary(_theme: &Theme, status: button::Status) -> button::Style {
-    let base = color(tokens::PRIMARY_BUTTON);
+pub fn primary(theme: &Theme, status: button::Status) -> button::Style {
+    let base = theme.palette().primary.base.color;
     let fill = match status {
         button::Status::Hovered => lighten(base, 0.08),
         button::Status::Pressed => lighten(base, -0.06),
@@ -226,9 +256,9 @@ pub fn ghost(_theme: &Theme, status: button::Status) -> button::Style {
 
 /// A text field: a faint frost on the card, its edge the accent while focused.
 #[must_use]
-pub fn field(_theme: &Theme, status: text_input::Status) -> text_input::Style {
+pub fn field(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let edge = match status {
-        text_input::Status::Focused { .. } => fade(ACCENT, 0.6),
+        text_input::Status::Focused { .. } => fade(accent(theme), 0.6),
         text_input::Status::Hovered => fade(color(tokens::LINE_2), 1.6),
         text_input::Status::Active | text_input::Status::Disabled => color(tokens::LINE_2),
     };
@@ -241,7 +271,7 @@ pub fn field(_theme: &Theme, status: text_input::Status) -> text_input::Style {
         },
         placeholder: TEXT_3,
         value: TEXT,
-        selection: fade(ACCENT, 0.35),
+        selection: fade(accent(theme), 0.35),
     }
 }
 
@@ -292,6 +322,30 @@ mod tests {
         assert!(palette.is_dark);
         assert_eq!(palette.primary.base.color, color(tokens::PRIMARY_BUTTON));
         assert_eq!(palette.background.base.text, TEXT);
+    }
+
+    #[test]
+    fn a_chosen_accent_colours_buttons_selections_and_focus() {
+        for chosen in Accent::ALL {
+            let theme = theme_with(chosen);
+            let light = color(chosen.light());
+            assert_eq!(accent(&theme), light);
+            assert_eq!(accent_text(&theme).color, Some(light));
+            assert_eq!(
+                primary(&theme, button::Status::Active).background,
+                Some(Background::Color(color(chosen.button())))
+            );
+            assert_eq!(
+                selected_row(&theme, button::Status::Active).background,
+                Some(Background::Color(light.scale_alpha(0.14)))
+            );
+            assert_eq!(
+                field(&theme, text_input::Status::Focused { is_hovered: false })
+                    .border
+                    .color,
+                light.scale_alpha(0.6)
+            );
+        }
     }
 
     #[test]
