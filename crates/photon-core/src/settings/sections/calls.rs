@@ -304,10 +304,9 @@ impl Setting for KeptQuality {
 
 /// The choices of how the camera and a shared screen are sent.
 fn quality_rows(kept: KeptQuality) -> [Row; 2] {
-    let at = |quality| {
-        let mut all = VideoQuality::ALL.iter();
-        all.position(|listed| *listed == quality)
-            .unwrap_or_default()
+    let at = |listed: &[VideoQuality], kept| {
+        let mut listed = listed.iter();
+        listed.position(|quality| *quality == kept).unwrap_or_default()
     };
     [
         Row::choice(
@@ -318,7 +317,7 @@ fn quality_rows(kept: KeptQuality) -> [Row; 2] {
                 "Standard (720p)",
                 "Sharper (720p, twice the data)",
             ],
-            at(kept.camera),
+            at(&VideoQuality::CAMERA, kept.camera),
         )
         .hint("Sharper needs a good upload. A call you are in follows at once."),
         Row::choice(
@@ -328,10 +327,12 @@ fn quality_rows(kept: KeptQuality) -> [Row; 2] {
                 "Save data (720p)",
                 "Standard (1080p)",
                 "Sharper (1080p, twice the data)",
+                "Text (up to 1440p, 10 pictures a second)",
             ],
-            at(kept.share),
+            at(&VideoQuality::SCREEN, kept.share),
         )
-        .hint("Sharper helps with games and video. A stream from OBS is sent as OBS made it."),
+        .hint("Sharper helps with games and video. Text keeps small letters readable, as in \
+             code, from the next share on. A stream from OBS is sent as OBS made it."),
     ]
 }
 
@@ -680,15 +681,13 @@ impl CallsPage {
                 })
             }
             (CAMERA_QUALITY | SHARE_QUALITY, Edit::Choose(index)) if SENDS_VIDEO_ITSELF => {
-                let Some(picked) = VideoQuality::ALL.get(*index).copied() else {
-                    return Err(unknown_row(row));
-                };
                 let mut kept = settings.value::<KeptQuality>().unwrap_or_default();
-                if row == CAMERA_QUALITY {
-                    kept.camera = picked;
+                let (listed, picked) = if row == CAMERA_QUALITY {
+                    (VideoQuality::CAMERA.as_slice(), &mut kept.camera)
                 } else {
-                    kept.share = picked;
-                }
+                    (VideoQuality::SCREEN.as_slice(), &mut kept.share)
+                };
+                *picked = *listed.get(*index).ok_or_else(|| unknown_row(row))?;
                 settings.set(&kept)
             }
             (DEVICE_CHECK, Edit::Toggle(on)) if self.offers_check.load(Ordering::Relaxed) => {

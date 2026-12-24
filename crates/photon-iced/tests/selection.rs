@@ -9,8 +9,18 @@ use iced_test::runtime::Action;
 use iced_test::runtime::clipboard;
 use iced_test::runtime::task;
 use photon_api::EventId;
+use photon_api::delete_several::SomeNotDeleted;
+use photon_client::ItemBody;
+use photon_client::SendState;
+use photon_client::TimelineItem;
+use photon_client::fake::FakeClient;
+use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_iced::selection::COPY_SELECTED;
+use photon_iced::selection::DELETE_SELECTED;
+use photon_iced::selection::DELETE_THEM;
+use photon_iced::selection::KEEP_THEM;
+use photon_iced::selection::NONE_DELETABLE;
 use photon_iced::selection::SELECT;
 use photon_iced::selection::SelectionMsg;
 use photon_iced::shell::Message;
@@ -39,6 +49,30 @@ fn opened() -> Shell<FakeCore> {
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
     shell
+}
+
+/// Bob's message as if this account had sent it.
+fn own(id: &str) -> TimelineItem {
+    let mut item = message_from_bob(id, id);
+    if let ItemBody::Event(event) = &mut item.body {
+        event.send_state = Some(SendState::Sent);
+    }
+    item
+}
+
+/// General open with two messages of one's own and one of Bob's, all three picked.
+fn picked() -> (Shell<FakeCore>, FakeClient) {
+    let said = vec![own("one"), message_from_bob("two", "two"), own("three")];
+    let client = client().with_room(room(GENERAL, "General"), said);
+    let mut shell = shell(client.clone());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    select_first(&mut shell);
+    toggle(&mut shell, "$two");
+    toggle(&mut shell, "$three");
+    (shell, client)
 }
 
 /// Pick through the first message's menu.
@@ -90,7 +124,7 @@ fn a_message_picked_twice_is_left_out_and_nothing_picked_copies_nothing() {
     let mut shell = opened();
     select_first(&mut shell);
     toggle(&mut shell, "$one");
-    assert!(shows(&shell, "Tick the messages to copy"));
+    assert!(shows(&shell, "Tick the messages to copy or delete"));
     assert_eq!(copied(&mut shell), None);
 }
 
@@ -104,4 +138,47 @@ fn leaving_the_room_ends_the_picking() {
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, "1 message picked"));
+}
+
+#[test]
+fn picked_messages_are_deleted_once_the_user_says_so() {
+    let (mut shell, client) = picked();
+    click(&mut shell, DELETE_SELECTED);
+    assert!(shows(&shell, "Delete 2 messages?"));
+    assert!(shows(&shell, "You picked 3. You can't delete the others."));
+    assert!(client.delete_reasons().is_empty(), "it did not wait");
+    let reason = SelectionMsg::Reason("a mix-up".to_owned());
+    send(&mut shell, Message::Selection(reason));
+    click(&mut shell, DELETE_THEM);
+    let deleted: Vec<_> = client.delete_reasons();
+    let why = Some("a mix-up".to_owned());
+    let one_by_one = ["$one", "$three"].map(|event| (event.to_owned(), why.clone()));
+    assert_eq!(deleted, one_by_one);
+    assert!(!shows(&shell, DELETE_THEM));
+    assert!(!shows(&shell, COPY_SELECTED), "the picking outlived the delete");
+}
+
+#[test]
+fn keeping_them_goes_back_to_picking() {
+    let (mut shell, client) = picked();
+    click(&mut shell, DELETE_SELECTED);
+    click(&mut shell, KEEP_THEM);
+    assert!(!shows(&shell, DELETE_THEM));
+    assert!(shows(&shell, "3 messages picked"));
+    assert!(client.delete_reasons().is_empty());
+}
+
+#[test]
+fn messages_of_others_are_not_offered_and_a_refusal_is_told() {
+    let mut shell = opened();
+    select_first(&mut shell);
+    click(&mut shell, DELETE_SELECTED);
+    assert!(shows(&shell, NONE_DELETABLE));
+    assert!(!shows(&shell, DELETE_THEM));
+
+    let (mut shell, client) = picked();
+    client.fail_next(Operation::Redact, "no");
+    click(&mut shell, DELETE_SELECTED);
+    click(&mut shell, DELETE_THEM);
+    assert!(shows(&shell, SomeNotDeleted::TEXT));
 }
