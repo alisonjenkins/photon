@@ -1720,6 +1720,8 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::CallWindow => return self.gui.call_area().toggle_call_window(),
+            StageMsg::Focused(id) => return self.gui.call_area().free_call_window(id),
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {
@@ -2138,6 +2140,7 @@ impl<C: PhotonCore> Shell<C> {
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
+            self.held_call_window(),
             iced::event::listen_with(receipts::window_focus),
             iced::event::listen_with(crate::send_files::dropped),
             iced::event::listen_with(crate::typed::key),
