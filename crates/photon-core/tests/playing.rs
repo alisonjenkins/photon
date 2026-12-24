@@ -15,6 +15,7 @@ use photon_client::fake::{FakeClient, Operation};
 use photon_core::settings::{MemoryStorage, SettingsService};
 use photon_core::{Core, FakeCore, FakePort};
 use photon_platform::games::{GameSink, GameWatch, Watching};
+use photon_platform::music::{MusicSink, MusicWatch, Track};
 use serde_json::{Value, json};
 use support::{SECRET, USER, fake_client, signed_in};
 
@@ -53,9 +54,34 @@ impl Steam {
     }
 }
 
+#[derive(Default)]
+struct Player {
+    sink: Mutex<Option<MusicSink>>,
+    watches: Arc<AtomicUsize>,
+}
+
+impl MusicWatch for Player {
+    fn watch(&self, on_change: MusicSink) -> Watching {
+        *self.sink.lock().unwrap() = Some(on_change);
+        self.watches.fetch_add(1, Ordering::SeqCst);
+        Box::new(Watch(Arc::clone(&self.watches)))
+    }
+}
+
+impl Player {
+    fn plays(&self, track: Option<(&str, &str)>) {
+        let sink = self.sink.lock().unwrap().clone().expect("a watch");
+        sink(track.map(|(title, artist)| Track {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+        }));
+    }
+}
+
 struct Photon {
     core: FakeCore,
     steam: Arc<Steam>,
+    player: Arc<Player>,
     client: FakeClient,
     session: Session<SignedIn>,
 }
@@ -66,8 +92,15 @@ fn start(client: &FakeClient, disk: &Arc<MemoryStorage>) -> Photon {
     let (core, entry) = Core::new(FakePort::new(client.clone()));
     let core = core.with_settings(settings);
     let steam = Arc::new(Steam::default());
+    let player = Arc::new(Player::default());
     core.use_games(
         steam.clone(),
+        Arc::new(|task| {
+            tokio::spawn(task);
+        }),
+    );
+    core.use_music(
+        player.clone(),
         Arc::new(|task| {
             tokio::spawn(task);
         }),
@@ -76,6 +109,7 @@ fn start(client: &FakeClient, disk: &Arc<MemoryStorage>) -> Photon {
     Photon {
         core,
         steam,
+        player,
         client: client.clone(),
         session,
     }
@@ -87,6 +121,12 @@ impl Photon {
         let photon = start(&account(), &Arc::default());
         photon.switch(true);
         photon
+    }
+
+    fn show_music(&self, on: bool) {
+        self.core
+            .edit_setting("activity", "show-music", Edit::Toggle(on))
+            .expect("the switch");
     }
 
     fn switch(&self, on: bool) {
@@ -236,6 +276,7 @@ async fn signing_out_takes_the_status_away_first() {
         steam,
         client,
         session,
+        ..
     } = Photon::showing();
     steam.plays(Some("Celeste"));
     settle().await;
@@ -271,4 +312,83 @@ async fn a_long_name_is_cut_to_what_a_status_holds() {
     let status = photon.status().await.expect("a status");
     let text = status.get("text").and_then(Value::as_str).expect("text");
     assert!(text.starts_with("Playing é") && text.len() > 250 && text.len() <= 256);
+}
+
+#[allow(clippy::unnecessary_wraps, reason = "compared with a status there may be none of")]
+fn listening(to: &str) -> Option<Value> {
+    Some(json!({ "emoji": "🎵", "text": format!("Listening to {to}") }))
+}
+
+/// Longer than a track has to play before it is told.
+async fn a_while() {
+    tokio::time::sleep(Duration::from_secs(11)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_listens_for_music_until_its_own_switch_is_on() {
+    let photon = Photon::showing();
+    assert_eq!(photon.player.watches.load(Ordering::SeqCst), 0);
+    photon.show_music(true);
+    assert_eq!(photon.player.watches.load(Ordering::SeqCst), 1);
+    photon.player.plays(Some(("Resurrections", "Lena Raine")));
+    a_while().await;
+    assert_eq!(photon.status().await, listening("Resurrections by Lena Raine"));
+    photon.show_music(false);
+    assert_eq!(photon.player.watches.load(Ordering::SeqCst), 0);
+    assert_eq!(photon.status().await, None);
+    assert_eq!(photon.steam.watched(), 1, "the other switch holds");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_track_is_told_once_it_has_played_for_a_while() {
+    let photon = Photon::showing();
+    photon.show_music(true);
+    photon.player.plays(Some(("One", "A")));
+    assert_eq!(photon.status().await, None);
+    photon.player.plays(Some(("Two", "B")));
+    a_while().await;
+    assert_eq!(photon.status().await, listening("Two by B"));
+
+    // The gap between two tracks is none.
+    photon.player.plays(None);
+    assert_eq!(photon.status().await, listening("Two by B"));
+    photon.player.plays(Some(("Three", "C")));
+    a_while().await;
+    assert_eq!(photon.status().await, listening("Three by C"));
+    photon.player.plays(None);
+    a_while().await;
+    assert_eq!(photon.status().await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn music_still_settling_when_switched_off_is_not_told() {
+    let photon = Photon::showing();
+    photon.show_music(true);
+    photon.player.plays(Some(("One", "A")));
+    photon.show_music(false);
+    a_while().await;
+    assert_eq!(photon.status().await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_game_goes_before_music_which_comes_back_after_it() {
+    let photon = Photon::showing();
+    photon.show_music(true);
+    photon.player.plays(Some(("One", "A")));
+    a_while().await;
+    photon.steam.plays(Some("Celeste"));
+    assert_eq!(photon.status().await, playing("Celeste"));
+    photon.steam.plays(None);
+    assert_eq!(photon.status().await, listening("One by A"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_status_the_user_wrote_stays_whatever_plays() {
+    let photon = Photon::showing();
+    photon.show_music(true);
+    photon.write("On holiday").await;
+    photon.player.plays(Some(("One", "A")));
+    a_while().await;
+    let mine = Some(json!({ "emoji": "", "text": "On holiday" }));
+    assert_eq!(photon.status().await, mine);
 }
