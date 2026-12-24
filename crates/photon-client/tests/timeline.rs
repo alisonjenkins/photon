@@ -1712,7 +1712,7 @@ async fn reacting_editing_or_deleting_an_event_not_in_the_timeline_fails() {
         .await
         .expect_err("not in the timeline");
     let redact = sender
-        .redact("$missing")
+        .redact("$missing", None)
         .await
         .expect_err("not in the timeline");
 

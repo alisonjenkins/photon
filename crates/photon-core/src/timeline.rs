@@ -860,13 +860,17 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         _session: &Session<SignedIn>,
         event: &EventId,
         _cap: &CanRedact,
+        reason: &str,
     ) -> BoxFuture<Result<(), TimelineError>> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
-        let deleted = self
-            .port
-            .delete_message(showing.room.clone(), event.to_string());
+        let reason = reason.trim();
+        let deleted = self.port.delete_message(
+            showing.room.clone(),
+            event.to_string(),
+            (!reason.is_empty()).then(|| reason.to_owned()),
+        );
         Box::pin(
             async move {
                 deleted.await.map_err(|error| {

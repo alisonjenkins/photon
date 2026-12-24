@@ -10,7 +10,7 @@ fn redact_room<T: TimelineApi>(
     room: &RoomId,
     cap: &CanRedact,
 ) {
-    drop(timeline.redact(session, room, cap));
+    drop(timeline.redact(session, room, cap, ""));
 }
 
 fn main() {}

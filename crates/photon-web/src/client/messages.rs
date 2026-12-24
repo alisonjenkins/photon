@@ -116,9 +116,10 @@ impl MessagesPort for WebClientPort {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Deleting a message", move |port| {
-            port.delete_message(room_id, event_id)
+            port.delete_message(room_id, event_id, reason)
         })
     }
 

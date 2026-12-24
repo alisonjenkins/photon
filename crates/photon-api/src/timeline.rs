@@ -234,12 +234,13 @@ pub trait TimelineApi: Sized {
         message: &UnsentId,
     ) -> BoxFuture<Result<(), TimelineError>>;
 
-    /// Delete a message the user may delete.
+    /// Delete a message the user may delete. The room can read `reason`; a blank one is left out.
     fn redact(
         &self,
         s: &Session<SignedIn>,
         event: &EventId,
         cap: &CanRedact,
+        reason: &str,
     ) -> BoxFuture<Result<(), TimelineError>>;
 
     /// Replace the text of a message the user may edit with `body`. The new text arrives in

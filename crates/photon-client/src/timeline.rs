@@ -1606,20 +1606,25 @@ impl TimelineSender {
         crate::forward::forward(&self.timeline, event_id, to).await
     }
 
-    /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
+    /// Deletes (redacts) a message, for `reason` if there is one, which everyone in the room
+    /// can read. The timeline shows it as deleted once the server has it.
     ///
     /// # Errors
     /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Redact`] when the
     /// event is not in the timeline or the server refuses, such as for someone else's message
     /// without the power to delete it.
     #[tracing::instrument(name = "timeline.redact", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
-    pub async fn redact(&self, event_id: &str) -> Result<(), TimelineError> {
+    pub async fn redact(
+        &self,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let parsed = EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
             event_id: event_id.to_owned(),
             source,
         })?;
         self.timeline
-            .redact(&TimelineEventItemId::EventId(parsed), None)
+            .redact(&TimelineEventItemId::EventId(parsed), reason)
             .await
             .map_err(|source| TimelineError::Redact {
                 room_id: self.room_id.clone(),

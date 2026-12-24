@@ -192,6 +192,8 @@ struct State {
     timelines: HashMap<String, Vec<TimelineItem>>,
     /// Items older than each room's timeline, oldest first, that paging back reveals.
     history: HashMap<String, Vec<TimelineItem>>,
+    /// The events deleted, in order, with the reason given for each.
+    delete_reasons: Vec<(String, Option<String>)>,
     status: EncryptionStatus,
     verification: VerificationState,
     recovery_key: Option<String>,
@@ -1681,7 +1683,12 @@ impl FakeClient {
     /// [`FakeError::UnknownEvent`] for an event not in its timeline;
     /// [`FakeError::NotDeletable`] for someone else's event.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn redact(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+    pub async fn redact(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::Redact)?;
         Self::signed_in(&state, Operation::Redact)?;
@@ -1712,7 +1719,16 @@ impl FakeClient {
         };
         event.reactions.clear();
         event.edited = false;
+        state
+            .delete_reasons
+            .push((event_id.to_owned(), reason.map(ToOwned::to_owned)));
         Ok(())
+    }
+
+    /// The events deleted so far, in order, with the reason given for each.
+    #[must_use]
+    pub fn delete_reasons(&self) -> Vec<(String, Option<String>)> {
+        self.state().delete_reasons.clone()
     }
 
     /// Leave the next message or file this account sends unsent for `reason`, queued as the real

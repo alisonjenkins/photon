@@ -90,6 +90,17 @@ pub const fn key_of(code: Code) -> Option<Key> {
     })
 }
 
+/// Whether Shift is held, when the keys held with others change.
+#[must_use]
+// Subscription::filter_map hands the event by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn shift_change(event: Event) -> Option<Message> {
+    let Event::ModifiersChanged(modifiers) = event else {
+        return None;
+    };
+    Some(Message::ShiftHeld(modifiers.shift()))
+}
+
 /// The key a press is, for the shell to match, or `None` for a key no shortcut uses, a
 /// release, or a key held down and repeating.
 #[must_use]

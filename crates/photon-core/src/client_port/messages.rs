@@ -198,14 +198,16 @@ pub trait MessagesPort {
         })
     }
 
-    /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
+    /// Delete the message `event_id` in the open room `room_id`, for `reason` if there is one,
+    /// which the room can read. The deleted placeholder
     /// arrives through [`Self::poll_timeline`].
     fn delete_message(
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let _ = (room_id, event_id);
+        let _ = (room_id, event_id, reason);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Deleting a message",
@@ -340,8 +342,9 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).delete_message(room_id, event_id)
+        (**self).delete_message(room_id, event_id, reason)
     }
 
     fn fetch_media(

@@ -310,13 +310,14 @@ impl MessagesPort for FakePort {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Deleting a message";
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         Box::pin(async move {
             client
-                .redact(&room_id, &event_id)
+                .redact(&room_id, &event_id, reason.as_deref())
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let items = client

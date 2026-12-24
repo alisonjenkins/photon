@@ -1003,7 +1003,7 @@ fn handle_delete_message(
     for request in requests.read() {
         let delete = client
             .0
-            .delete_message(request.room_id.clone(), request.event_id.clone());
+            .delete_message(request.room_id.clone(), request.event_id.clone(), None);
         // The row leaves the timeline when the delete lands; a failure is only logged.
         bridge.spawner().spawn(async move {
             if let Err(error) = delete.await {

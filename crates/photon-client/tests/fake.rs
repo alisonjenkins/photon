@@ -406,7 +406,7 @@ async fn deleting_an_own_message_leaves_a_redacted_placeholder() {
         .with_room(room(), vec![own, common::text_item("2", "sure")]);
     fake.sign_in_with_oauth().await.expect("sign in");
 
-    fake.redact(ROOM, "$1").await.expect("redact");
+    fake.redact(ROOM, "$1", None).await.expect("redact");
     let items = fake.open_timeline(ROOM).await.expect("timeline");
     assert_eq!(
         common::event(&items[0]).content,
@@ -416,14 +416,14 @@ async fn deleting_an_own_message_leaves_a_redacted_placeholder() {
     );
 
     assert_eq!(
-        fake.redact(ROOM, "$2").await.expect_err("not ours"),
+        fake.redact(ROOM, "$2", None).await.expect_err("not ours"),
         FakeError::NotDeletable {
             room_id: ROOM.into(),
             event_id: "$2".into()
         }
     );
     assert_eq!(
-        fake.redact(ROOM, "$9").await.expect_err("missing"),
+        fake.redact(ROOM, "$9", None).await.expect_err("missing"),
         FakeError::UnknownEvent {
             room_id: ROOM.into(),
             event_id: "$9".into()

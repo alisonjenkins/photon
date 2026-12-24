@@ -335,6 +335,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// Shift went down or up.
+    ShiftHeld(bool),
     /// Something on the shortcuts card.
     Shortcuts(ShortcutsMsg),
     /// Show the rooms of a rail entry.
@@ -752,6 +754,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
+            Message::ShiftHeld(held) => self.shift_held(held),
             Message::Shortcuts(message) => self.shortcuts(message),
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
             Message::SignIn(field, value) => self.sign_in_typed(field, value),
@@ -1359,6 +1362,12 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Shift went down or up: Delete does not ask while it is held.
+    fn shift_held(&mut self, held: bool) -> Task<Message> {
+        self.gui.timeline_area().shift_held(held);
+        Task::none()
+    }
+
     /// Apply an editor action, pass the change to the core's draft, and tell the core where
     /// the caret is, for the mention list.
     fn edit_composer(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
@@ -1544,18 +1553,17 @@ impl<C: PhotonCore> Shell<C> {
             Some(TimelineRequest::Edit { event, body, cap }) => {
                 return self.start_edit(event, &body, cap);
             }
-            Some(TimelineRequest::Delete { event, cap }) => {
+            Some(TimelineRequest::Delete { event, cap, reason }) => {
                 let Held::SignedIn(session) = &self.session else {
                     tracing::debug!("delete ignored: nobody is signed in");
                     return Task::none();
                 };
                 self.notice = None;
                 tracing::info!("deleting a message");
-                return Task::perform(self.core.redact(session, &event, &cap), |result| {
-                    Message::TimelineActed {
-                        failed: "Deleting the message failed. The log has details.",
-                        result,
-                    }
+                let deleted = self.core.redact(session, &event, &cap, &reason);
+                return Task::perform(deleted, |result| Message::TimelineActed {
+                    failed: "Deleting the message failed. The log has details.",
+                    result,
                 });
             }
             Some(TimelineRequest::OpenThread { root }) => {
@@ -2007,6 +2015,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
+            iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             crate::sign_out::deadline(self.sign_out.wait),
             if self.gui.switcher.is_open() {
                 iced::event::listen_with(crate::switcher::key)

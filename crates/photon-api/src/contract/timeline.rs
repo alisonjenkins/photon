@@ -398,7 +398,7 @@ fn own_message_deleted<C: TimelineSubject>(subject: &C) -> Result<(), String> {
         return Err("an own delivered message has no event id or no delete power".to_owned());
     };
     subject
-        .block_on(subject.redact(&session, event, cap))
+        .block_on(subject.redact(&session, event, cap, ""))
         .map_err(|error| format!("redact failed: {error}"))?;
     subject.pump();
     let vm = subject.timeline().snapshot();

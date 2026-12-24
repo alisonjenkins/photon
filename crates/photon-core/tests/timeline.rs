@@ -91,8 +91,9 @@ impl TimelineApi for Fake {
         session: &Session<SignedIn>,
         event: &photon_api::EventId,
         cap: &photon_api::capabilities::CanRedact,
+        reason: &str,
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
-        self.core.redact(session, event, cap)
+        self.core.redact(session, event, cap, reason)
     }
     fn react(
         &self,
