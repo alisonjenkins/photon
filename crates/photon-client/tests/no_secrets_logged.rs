@@ -150,6 +150,7 @@ async fn sign_in_restore_and_sign_out_log_no_secret() {
             client_name: "Photon",
             client_uri: "https://photon.example.org",
             timeout: std::time::Duration::from_secs(10),
+            create_account: false,
         },
         |url| {
             browser(&url);
