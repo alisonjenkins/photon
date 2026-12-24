@@ -91,6 +91,7 @@ use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
 use crate::ignore::IgnoreMsg;
@@ -110,8 +111,10 @@ use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::room_files::RoomFilesMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
+use crate::saved::SavedMsg;
 use crate::saved_line;
 use crate::search::SearchMsg;
 use crate::selection::SelectionMsg;
@@ -169,6 +172,7 @@ mod kept_drafts;
 mod jump_date;
 mod keys;
 mod leave;
+mod link_device;
 mod links;
 mod members;
 mod moderation;
@@ -187,9 +191,11 @@ mod call_reactions;
 mod ring_in;
 mod ringing;
 mod removed;
+mod room_files;
 mod room_filter;
 mod room_info;
 mod room_menu;
+mod saved;
 mod search;
 mod selection;
 mod send_files;
@@ -327,6 +333,8 @@ pub enum Message {
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
+    /// Something on the card that signs another device in.
+    LinkDevice(LinkMsg),
     /// Something about a link that is not what it says.
     LinkWarning(LinkWarningMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -375,6 +383,8 @@ pub enum Message {
     Restored(Handoff<SessionSlot>),
     /// Ring this person into the call.
     RingPerson(UserId),
+    /// Something on the open room's files page.
+    RoomFiles(RoomFilesMsg),
     /// Something about which rooms the list shows.
     RoomFilter(FilterMsg),
     /// Something about the open room's panel.
@@ -387,6 +397,8 @@ pub enum Message {
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Write the diagnostics file now.
     SaveDiagnostics,
+    /// Something about the messages saved for later.
+    Saved(SavedMsg),
     /// Something in the message search.
     Search(SearchMsg),
     /// Something about picking several messages.
@@ -824,6 +836,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::KeptDrafts(message) => self.kept_drafts(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
+            Message::LinkDevice(message) => self.link_device(message),
             Message::LinkWarning(message) => self.link_warning(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -848,12 +861,14 @@ impl<C: PhotonCore> Shell<C> {
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
             Message::RingPerson(user) => self.ring_person(user),
+            Message::RoomFiles(message) => self.room_files(message),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomMenu(message) => self.room_menu(message),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
+            Message::Saved(message) => self.saved(message),
             Message::Search(message) => self.search(message),
             Message::Selection(message) => self.selection(message),
             Message::SendFiles(message) => self.send_files(message),
@@ -1075,6 +1090,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_idle());
         tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
+        tasks.push(self.follow_link());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
@@ -1349,6 +1365,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
                 }
+                Event::Open(Surface::LinkDevice) => {
+                    tracing::info!("opening the card that links a device");
+                    tasks.push(self.link_device(LinkMsg::Start));
+                }
                 Event::Open(Surface::Sessions) => {
                     tracing::info!("opening the list of sessions");
                     tasks.push(self.sessions(SessionsMsg::Open));
@@ -1413,6 +1433,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.jump_date(JumpDateMsg::Close);
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
+        } else if self.gui.timeline_area().saved.is_open() {
+            return self.saved(SavedMsg::Close);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
@@ -1423,6 +1445,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
+        } else if self.gui.link_device.is_open() {
+            return self.link_device(LinkMsg::Close);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
         } else if self.gui.profile_area().ignore.is_open() {
@@ -1894,6 +1918,7 @@ impl<C: PhotonCore> Shell<C> {
             self.index_messages(),
             self.read_kept_drafts(),
             self.read_ignored(),
+            self.read_saved(),
             self.read_invite_block(),
             self.wait_status_end(),
         ])
@@ -2010,7 +2035,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         let first_field = match message {
-            DialogMsg::OpenCreateRoom => {
+            DialogMsg::OpenCreateRoom | DialogMsg::OpenCreateSpace => {
                 Some((NAME_FIELD, self.core.rooms().snapshot().create.busy))
             }
             DialogMsg::OpenStartDm => {
@@ -2018,6 +2043,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             _ => None,
         };
+        if let DialogMsg::SpaceMade(result) = message {
+            return self.space_made(result.is_ok());
+        }
         if let DialogMsg::User(typed) = &message {
             let typed = typed.clone();
             let _ = self.gui.dialogs_area().update(message);
@@ -2054,6 +2082,12 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("creating a room");
                 Task::perform(self.core.create_room(session, room), Message::DialogDone)
             }
+            Request::CreateSpace(space) => {
+                tracing::info!("creating a space");
+                Task::perform(self.core.create_space(session, space), |result| {
+                    Message::Dialog(DialogMsg::SpaceMade(result))
+                })
+            }
             Request::StartDm(user_id) => {
                 tracing::info!("starting a direct message");
                 Task::perform(self.core.start_dm(session, user_id), Message::DialogDone)
@@ -2063,6 +2097,16 @@ impl<C: PhotonCore> Shell<C> {
                 Task::perform(self.core.start_group_dm(session, user_ids), Message::DialogDone)
             }
         }
+    }
+
+    /// Show how making a space ended. The core turns the rail to one that was made.
+    fn space_made(&mut self, made: bool) -> Task<Message> {
+        if made {
+            self.gui.dialogs_area().close();
+        }
+        self.drain();
+        self.refresh();
+        Task::none()
     }
 
     /// Show how the dialog's request ended; a made room or chat closes the card and opens.
