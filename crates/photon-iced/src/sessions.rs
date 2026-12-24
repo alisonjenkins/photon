@@ -44,6 +44,8 @@ const SIGNS_OUT: &str = "It has to sign in again to use this account.";
 pub enum SessionsMsg {
     /// Open the list, or read it again.
     Open,
+    /// The user said that these new sessions are theirs.
+    Accept(Vec<DeviceId>),
     /// The list was read, or a rename ended; the core has published it.
     Changed,
     Close,

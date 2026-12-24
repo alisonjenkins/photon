@@ -9,6 +9,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::DeviceId;
+use crate::new_sessions::NewSession;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Password, Session, SignedIn};
 
@@ -127,6 +128,12 @@ pub trait SessionsApi: Sized {
 
     /// Close the list.
     fn close_sessions(&self);
+
+    /// The sessions that signed in lately and that nobody has said are the user's.
+    fn new_sessions(&self) -> &Observable<Arc<[NewSession]>>;
+
+    /// The user said that the new sessions `shown` are theirs.
+    fn accept_sessions(&self, session: &Session<SignedIn>, shown: &[DeviceId]);
 
     /// Call the session `device` `name`. `None` when the name is empty or the one it has, or
     /// the list is busy.

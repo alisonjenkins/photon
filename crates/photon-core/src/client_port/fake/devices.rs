@@ -7,6 +7,7 @@
 
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::NewDevice;
 
 use super::*;
 use crate::client_port::DevicesPort;
@@ -22,6 +23,15 @@ impl DevicesPort for FakePort {
                 .await
                 .map_err(|error| map_error("Listing your sessions", error))
         })
+    }
+
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        self.client.take_new_devices()
+    }
+
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        self.log_request("accept_new_devices");
+        self.client.accept_new_devices(&device_ids);
     }
 
     fn rename_device(

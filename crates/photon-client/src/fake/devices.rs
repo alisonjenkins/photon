@@ -1,7 +1,7 @@
 //! The account's sessions in the fake: list, rename and sign them out.
 
 use super::{FakeClient, FakeError, Operation};
-use crate::{AccountDevice, DeviceSignOut, VerificationState};
+use crate::{AccountDevice, DeviceSignOut, NewDevice, VerificationState};
 
 /// How the fake homeserver has a session signed out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -15,7 +15,39 @@ pub enum SignOutBy {
     Other,
 }
 
+/// The new sessions of the account, and whether that list was read.
+#[derive(Debug, Default)]
+pub(super) struct NewDevices {
+    list: Vec<NewDevice>,
+    unread: bool,
+}
+
 impl FakeClient {
+    /// Someone signs in to the account on the session `device_id`.
+    pub fn sign_in_elsewhere(&self, device_id: &str, name: Option<&str>) {
+        let mut state = self.state();
+        state.new_devices.unread = true;
+        state.new_devices.list.push(NewDevice {
+            device_id: device_id.to_owned(),
+            name: name.map(ToOwned::to_owned),
+        });
+    }
+
+    /// The account's new sessions, if that list changed since the last call.
+    #[must_use]
+    pub fn take_new_devices(&self) -> Option<Vec<NewDevice>> {
+        let mut state = self.state();
+        std::mem::take(&mut state.new_devices.unread).then(|| state.new_devices.list.clone())
+    }
+
+    /// Take the new sessions `device_ids` as the user's own.
+    pub fn accept_new_devices(&self, device_ids: &[String]) {
+        let mut state = self.state();
+        let new = &mut state.new_devices;
+        new.list.retain(|device| !device_ids.contains(&device.device_id));
+        new.unread = true;
+    }
+
     /// Give the account these sessions.
     #[must_use]
     pub fn with_devices(self, devices: Vec<AccountDevice>) -> Self {

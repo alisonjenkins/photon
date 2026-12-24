@@ -7,6 +7,7 @@
 
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::NewDevice;
 use photon_platform::BoxFuture;
 
 use super::*;
@@ -17,6 +18,17 @@ pub trait DevicesPort {
     /// Every session of the account.
     fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
         unsupported("Listing your sessions")
+    }
+
+    /// The account's new sessions, once each time that list changes; `None` when it has not or
+    /// nobody is signed in. Never blocks.
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        None
+    }
+
+    /// Take the new sessions `device_ids` as the user's own from now on.
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        drop(device_ids);
     }
 
     /// Call the session `device_id` `name`.
@@ -58,6 +70,14 @@ fn unsupported<T>(operation: &'static str) -> BoxFuture<'static, Result<T, Clien
 impl<T: DevicesPort + ?Sized> DevicesPort for std::sync::Arc<T> {
     fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
         (**self).account_devices()
+    }
+
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        (**self).poll_new_devices()
+    }
+
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        (**self).accept_new_devices(device_ids);
     }
 
     fn rename_device(
