@@ -91,6 +91,9 @@ pub struct RoomRow {
     pub call_kind: Option<CallKind>,
     /// A call rang here and was not taken, and the room has not been opened since.
     pub missed_call: bool,
+    /// The room was upgraded and the account is in the one that took its place. Lists leave it
+    /// out; the new room's first notice links to it.
+    pub replaced: bool,
     /// The row's place in the list, from 0. The list is already in this order.
     pub order_key: u32,
     /// Present when the user may kick and ban people in the room.
@@ -117,6 +120,7 @@ impl RoomRow {
             call: Arc::from([]),
             call_kind: None,
             missed_call: false,
+            replaced: false,
             order_key: 0,
             moderate: None,
             edit_room: None,
