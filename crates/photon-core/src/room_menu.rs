@@ -134,6 +134,7 @@ mod tests {
         RoomMenuVm {
             room: RoomId::new(room),
             tag: RoomTag::None,
+            archived: false,
             unread: false,
             muted: false,
             busy: false,

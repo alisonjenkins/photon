@@ -24,6 +24,8 @@ pub enum RoomTag {
 
 /// The open room menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Separate facts about one room, any of which can hold with any other.
+#[allow(clippy::struct_excessive_bools)]
 pub struct RoomMenuVm {
     pub room: RoomId,
     /// Where the room is kept now.

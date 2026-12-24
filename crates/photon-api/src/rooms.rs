@@ -118,6 +118,7 @@ impl RoomRow {
             unread: UnreadBadge::None,
             mentions: 0,
             tag: RoomTag::None,
+            archived: false,
             avatar: None,
             call: Arc::from([]),
             call_kind: None,
