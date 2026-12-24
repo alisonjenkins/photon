@@ -31,6 +31,10 @@ const SIZES: [(u16, &str); 6] = [
 ];
 
 /// What the appearance page keeps.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, each with its own row"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearancePrefs {
