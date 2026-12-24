@@ -226,6 +226,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Save a chat to a file.
+    ExportChat,
     /// See what an edited message said before.
     SeeEdits,
     /// See the JSON a message came as.

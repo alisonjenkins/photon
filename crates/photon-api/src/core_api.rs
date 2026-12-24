@@ -19,6 +19,7 @@ use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
+use crate::export::ExportApi;
 use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
@@ -111,6 +112,7 @@ pub trait PhotonCore:
     + PollsApi
     + PinsApi
     + ExploreApi
+    + ExportApi
     + FindServerApi
     + SearchApi
     + ServerPageApi
@@ -176,6 +178,7 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PinsApi
         + ExploreApi
+        + ExportApi
         + FindServerApi
         + SearchApi
         + ServerPageApi

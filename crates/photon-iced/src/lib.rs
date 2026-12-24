@@ -25,6 +25,7 @@ pub mod emoji_suggestions;
 pub mod encryption;
 pub mod events;
 pub mod explore;
+pub mod export;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod formatted;

@@ -26,6 +26,8 @@ pub mod emoji;
 mod encryption;
 mod events;
 mod explore;
+mod export;
+pub mod export_file;
 pub mod file_uri;
 mod find_server;
 pub mod formatted;
@@ -205,6 +207,7 @@ pub struct Core<P> {
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
+    export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
@@ -336,6 +339,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            export: Arc::new(export::ExportShared::new()),
             find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),

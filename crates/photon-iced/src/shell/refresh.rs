@@ -46,6 +46,7 @@ pub(super) struct Shown {
     edits: Seen,
     encryption: Seen,
     explore: Seen,
+    export: Seen,
     find_server: Seen,
     forward: Seen,
     identity_reset: Seen,
@@ -130,6 +131,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_device_check();
         self.show_encryption();
         self.show_explore();
+        self.show_export();
         self.show_find_server();
         self.show_forward();
         self.show_identity_reset();
@@ -257,6 +259,13 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_export(&mut self) {
+        let card = self.core.exporting();
+        if self.shown.export.moved(card.version()) {
+            self.gui.export.show(card.snapshot().as_ref().as_ref());
         }
     }
 

@@ -53,6 +53,7 @@ use crate::emoji_suggestions::EmojiSuggester;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
+use crate::export::ExportArea;
 use crate::image_viewer::ViewerArea;
 use crate::forward::ForwardArea;
 use crate::identity_reset::IdentityResetArea;
@@ -118,6 +119,7 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
+    pub(crate) export: ExportArea,
     pub(crate) forward: ForwardArea,
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
@@ -182,6 +184,7 @@ impl IcedFrontend {
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
+            export: ExportArea::default(),
             forward: ForwardArea::default(),
             identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
@@ -456,6 +459,9 @@ impl IcedFrontend {
             return Some(card);
         }
         // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.export.card() {
+            return Some(card);
+        }
         if let Some(card) = self.jump_date.card() {
             return Some(card);
         }
@@ -984,6 +990,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        UserAction::ExportChat => control("room_info.export"),
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.

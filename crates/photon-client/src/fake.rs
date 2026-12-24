@@ -29,6 +29,9 @@ use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
 use crate::{
+    ChatEvent,
+    ChatPart,
+    Said,
     JoinRequest,
     JoinRequests,
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
@@ -134,6 +137,7 @@ pub enum Operation {
     RestartSync,
     Members,
     RoomDetails,
+    ChatHistory,
     Pins,
     SetPinned,
     EditRoom,
@@ -1013,6 +1017,51 @@ impl FakeClient {
         Ok(Pins {
             messages: messages.collect(),
             may_pin: room.powers.edit_room,
+        })
+    }
+
+    /// Ten of the messages of `room_id`, going back from `from`. The fake keeps no edits.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::ChatHistory`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn chat_history(
+        &self,
+        room_id: &str,
+        from: Option<String>,
+    ) -> Result<ChatPart, FakeError> {
+        const PART: usize = 10;
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChatHistory)?;
+        Self::signed_in(&state, Operation::ChatHistory)?;
+        let mut events: Vec<ChatEvent> = [&state.history, &state.timelines]
+            .into_iter()
+            .filter_map(|items| items.get(room_id))
+            .flatten()
+            .filter_map(|item| match &item.body {
+                ItemBody::Event(event) => Some(ChatEvent {
+                    event_id: remote_id(event)?.to_owned(),
+                    sender: event.sender.clone(),
+                    timestamp_ms: event.timestamp_ms,
+                    encrypted: matches!(event.decryption, Decryption::Decrypted { .. }),
+                    said: match event.decryption {
+                        Decryption::UnableToDecrypt { .. } => Said::Unreadable,
+                        _ => Said::Message(event.content.clone()),
+                    },
+                }),
+                _ => None,
+            })
+            .collect();
+        drop(state);
+        events.reverse();
+        let from = from.and_then(|from| from.parse().ok()).unwrap_or(0_usize);
+        let end = from.saturating_add(PART);
+        let next = (end < events.len()).then(|| end.to_string());
+        let events: Vec<_> = events.into_iter().skip(from).take(PART).collect();
+        Ok(ChatPart {
+            latest_ms: events.iter().map(|event| event.timestamp_ms).max(),
+            events,
+            next,
         })
     }
 

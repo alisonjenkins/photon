@@ -80,6 +80,7 @@ use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::explore::ExploreMsg;
+use crate::export::ExportMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
@@ -151,6 +152,7 @@ mod edits;
 mod emoji_picker;
 mod emoji_suggestions;
 mod explore;
+mod export;
 mod find_server;
 mod forward;
 mod fullscreen;
@@ -279,6 +281,8 @@ pub enum Message {
     Escape(window::Id),
     /// Something on the card of public rooms.
     Explore(ExploreMsg),
+    /// Something on the card that exports a chat.
+    Export(ExportMsg),
     /// Saving a message's file, or a save that ended.
     Files(FilesMsg),
     /// Something about finding the homeserver to sign in to.
@@ -775,6 +779,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
             Message::Explore(message) => self.explore(message),
+            Message::Export(message) => self.export(message),
             Message::Files(message) => self.save_from_menu(message),
             Message::FindServer(message) => self.find_server(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
@@ -1349,6 +1354,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.source(SourceMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
+        } else if self.gui.export.is_open() {
+            return self.export(ExportMsg::Close);
         } else if self.gui.jump_date.is_open() {
             return self.jump_date(JumpDateMsg::Close);
         } else if self.gui.explore.is_open() {
