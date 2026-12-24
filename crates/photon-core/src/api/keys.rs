@@ -1,9 +1,11 @@
 //! [`KeysApi`](photon_api) for [`Core`].
 
 use std::error::Error as _;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use photon_api::Observable;
+use photon_api::RoomId;
 use photon_api::encryption::RecoveryKey;
 use photon_api::encryption::RecoveryStatus;
 use photon_api::keys::KeysApi;
@@ -18,6 +20,7 @@ use tracing::Instrument;
 use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::EncryptionPort;
+use crate::client_port::ImportedKeys;
 use crate::keys::name_of;
 use crate::keys::reserve;
 use crate::media::off_thread;
@@ -69,6 +72,7 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         _: &Session<SignedIn>,
         passphrase: RecoveryKey,
         again: &RecoveryKey,
+        room: Option<&RoomId>,
     ) -> Option<BoxFuture<()>> {
         if passphrase.is_empty() {
             self.keys.refuse(KeysNotice::PassphraseMissing);
@@ -85,6 +89,7 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         let account = self.keys.begin(KeysBusy::Exporting)?;
         let shared = Arc::clone(&self.keys);
         let port = self.port.clone();
+        let room = room.cloned();
         let work = async move {
             let path = match off_thread(move || reserve(&dir)).await {
                 Some(Ok(path)) => path,
@@ -94,9 +99,15 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
                     return;
                 }
             };
-            let notice = match port.export_room_keys(path.clone(), passphrase).await {
-                Ok(()) => {
-                    tracing::info!("room keys exported");
+            let exported = port.export_room_keys(path.clone(), passphrase, room).await;
+            let notice = match exported {
+                Ok(0) => {
+                    tracing::info!("no room keys to export");
+                    let _ = off_thread(move || std::fs::remove_file(path)).await;
+                    KeysNotice::NothingToExport
+                }
+                Ok(keys) => {
+                    tracing::info!(keys, "room keys exported");
                     KeysNotice::Exported {
                         name: name_of(&path),
                     }
@@ -112,6 +123,41 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         };
         Some(Box::pin(
             work.instrument(tracing::info_span!("keys.export_room_keys")),
+        ))
+    }
+
+    fn import_room_keys(
+        &self,
+        _: &Session<SignedIn>,
+        file: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> Option<BoxFuture<()>> {
+        if passphrase.is_empty() {
+            self.keys.refuse(KeysNotice::FilePassphraseMissing);
+            return None;
+        }
+        let account = self.keys.begin(KeysBusy::Importing)?;
+        let shared = Arc::clone(&self.keys);
+        let import = self.port.import_room_keys(file, passphrase);
+        let work = async move {
+            let notice = match import.await {
+                Ok(ImportedKeys { new, total }) => {
+                    tracing::info!(new, total, "room keys imported");
+                    KeysNotice::Imported { new, total }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, cause = ?error.source(), "room keys not imported");
+                    match error {
+                        ClientPortError::NotAKeyExport => KeysNotice::NotAnExport,
+                        ClientPortError::WrongExportPassphrase => KeysNotice::WrongPassphrase,
+                        _ => KeysNotice::ImportFailed,
+                    }
+                }
+            };
+            shared.finish(account, Some(notice));
+        };
+        Some(Box::pin(
+            work.instrument(tracing::info_span!("keys.import_room_keys")),
         ))
     }
 

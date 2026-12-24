@@ -316,6 +316,7 @@ pub fn shared_sink_progress() -> SharedSink {
 /// on the output's own thread, and every [`AudioSink`] of [`shared_sink`] follows. While the
 /// speaker cannot be opened the system default plays instead.
 pub fn choose_speaker(speaker: Option<String>) {
+    crate::speakers::note_speaker(speaker.clone());
     shared_output().choose(speaker);
 }
 
@@ -684,6 +685,12 @@ impl AudioPlayer {
     /// config cannot be read, or the audio stream cannot be built/started.
     pub fn start() -> Result<Self, PlaybackError> {
         Self::start_reporting_loss(Arc::new(|| {}))
+    }
+
+    /// [`Self::start`] on `speaker`, an id from [`crate::speakers::list_speakers`].
+    pub(crate) fn start_on_speaker(speaker: &str) -> Result<Self, PlaybackError> {
+        let device = crate::speakers::find_speaker(speaker).ok_or(PlaybackError::NoDevice)?;
+        Self::start_on(&device, Arc::new(|| {}))
     }
 
     /// [`Self::start`], calling `on_lost` once if the stream reports an error it cannot

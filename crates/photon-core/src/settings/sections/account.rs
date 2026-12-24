@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::encryption::{EncryptionStatus, RecoveryStatus};
 use photon_api::events::Surface;
+use photon_api::server_page::ServerPage;
 use photon_api::session::UserSummary;
 use photon_api::settings::{Page, PageInfo, Row};
 use photon_api::streamer::HIDDEN;
@@ -25,6 +26,10 @@ pub const PAGE: PageInfo = PageInfo {
 pub const OPEN_RECOVERY: &str = "open-recovery";
 /// The button that opens the list of sessions.
 pub const OPEN_SESSIONS: &str = "open-sessions";
+/// The button that opens the homeserver's page for the password and email.
+pub const OPEN_SERVER_PAGE: &str = "open-server-page";
+/// The button that opens the homeserver's page for closing the account.
+pub const OPEN_CLOSE_ACCOUNT: &str = "open-close-account";
 /// The button that opens the sign-out card.
 pub const SIGN_OUT: &str = "sign-out";
 
@@ -35,6 +40,16 @@ pub fn surface_of(action: &str) -> Option<Surface> {
         OPEN_RECOVERY => Some(Surface::Recovery),
         OPEN_SESSIONS => Some(Surface::Sessions),
         SIGN_OUT => Some(Surface::SignOut),
+        _ => None,
+    }
+}
+
+/// The page of the homeserver a button of this page opens; `None` for any other id.
+#[must_use]
+pub fn server_page_of(action: &str) -> Option<ServerPage> {
+    match action {
+        OPEN_SERVER_PAGE => Some(ServerPage::Details),
+        OPEN_CLOSE_ACCOUNT => Some(ServerPage::CloseAccount),
         _ => None,
     }
 }
@@ -60,9 +75,15 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidde
         Row::note("sessions", "Your sessions")
             .hint("Everywhere you are signed in: rename, verify or sign them out.")
             .action(OPEN_SESSIONS, "Manage…"),
+        Row::note("server-page", "Password and email")
+            .hint("Changed on your server's own page, in your browser.")
+            .action(OPEN_SERVER_PAGE, "Open page"),
         Row::note("sign-out", "Sign out of this device")
             .hint("Leaves any call first. Ctrl+Alt+Shift+O.")
             .action(SIGN_OUT, "Sign out…"),
+        Row::note("close-account", "Close your account")
+            .hint("For good, on your server's own page, which asks before it does.")
+            .action(OPEN_CLOSE_ACCOUNT, "Open page"),
     ]
 }
 
