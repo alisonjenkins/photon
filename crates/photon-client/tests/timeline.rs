@@ -1156,7 +1156,7 @@ async fn an_unsent_file_can_be_retried_and_deleted() {
     let mut mirror = ListMirror::default();
     handle
         .sender()
-        .send_file("notes.txt", b"hello".to_vec(), Some("From today"))
+        .send_file("notes.txt", b"hello".to_vec(), Some("From today"), None)
         .await
         .expect("queued");
 
@@ -2274,4 +2274,81 @@ async fn a_timeline_is_not_opened_at_an_event_the_homeserver_does_not_give() {
         open("not an event").await,
         Err(TimelineError::InvalidEventId { .. })
     ));
+}
+
+#[tokio::test]
+async fn a_sent_file_answers_the_message_it_was_sent_to() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@bob:example.org"));
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    server
+        .mock_upload()
+        .ok(matrix_sdk::ruma::mxc_uri!("mxc://example.org/notes"))
+        .mount()
+        .await;
+    server.mock_room_send().ok(event_id!("$sent")).mount().await;
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(f.text_msg("the notes?").event_id(event_id!("$ask"))),
+        )
+        .await;
+    let handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let sender = handle.sender();
+
+    sender
+        .send_file("notes.txt", b"hello".to_vec(), None, Some("$ask"))
+        .await
+        .expect("queued");
+
+    for _ in 0..500 {
+        let requests = server
+            .server()
+            .received_requests()
+            .await
+            .expect("requests are recorded");
+        if let Some(sent) = requests
+            .iter()
+            .find(|request| request.url.path().contains("/send/m.room.message/"))
+        {
+            let body: serde_json::Value = sent.body_json().expect("JSON");
+            assert_eq!(body["msgtype"], "m.file");
+            assert_eq!(body["m.relates_to"]["m.in_reply_to"]["event_id"], "$ask");
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the file was never sent");
+}
+
+#[tokio::test]
+async fn a_file_cannot_answer_something_that_is_no_event() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!room:example.org"))
+        .await;
+    let handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let sent = handle
+        .sender()
+        .send_file("notes.txt", b"hello".to_vec(), None, Some("no event"))
+        .await;
+    assert!(
+        matches!(sent, Err(TimelineError::InvalidEventId { .. })),
+        "{sent:?}"
+    );
 }
