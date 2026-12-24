@@ -211,7 +211,7 @@ impl fmt::Display for RoomsFailure {
             Self::OwnUserId => {
                 f.write_str("A direct message needs someone other than you. Enter their user id.")
             }
-            Self::MissingName => f.write_str("Give the room a name."),
+            Self::MissingName => f.write_str("Give it a name."),
             Self::MissingUserId => {
                 f.write_str("Enter the user id of the person to chat with, like @name:example.org.")
             }
@@ -343,6 +343,15 @@ pub trait RoomsApi: Sized {
         user_id: String,
     ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
 
+    /// Open the direct chat with all of `user_ids` together, new or already there, and report it
+    /// through [`RoomsVm::start_dm`]. Ignored while one is running. With only one person it is
+    /// [`Self::start_dm`].
+    fn start_group_dm(
+        &self,
+        session: &Session<SignedIn>,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
+
     /// Join (`accept`) or turn down the invite to `room`, reported through [`RoomsVm::invite`].
     /// Ignored while one is running.
     fn answer_invite(
@@ -400,7 +409,7 @@ mod tests {
                 "nobody is not a Matrix user id",
             ),
             (RoomsFailure::OwnUserId, "someone other than you"),
-            (RoomsFailure::MissingName, "Give the room a name."),
+            (RoomsFailure::MissingName, "Give it a name."),
             (
                 RoomsFailure::MissingUserId,
                 "Enter the user id of the person to chat with, like @name:example.org.",

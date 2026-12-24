@@ -11,6 +11,7 @@ use photon_platform::call_media::ParticipantId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::settings::{Edit, SettingsApi};
+use photon_api::sounds::BoardSound;
 use photon_api::sounds::SoundId;
 use photon_core::FakeCore;
 use photon_core::call::members::CallMembers;
@@ -265,4 +266,47 @@ fn a_share_that_ends_pushes_its_sound_and_one_that_starts_does_not() {
         [SoundId::ShareEnded]
     );
     assert_eq!(sounds_through(vec![up.clone(), theirs, up]), [SoundId::ShareEnded]);
+}
+
+/// This device in a call with its microphone on, or muted.
+fn in_call(microphone_live: bool) -> CallDetail {
+    let mut detail = held(&[]);
+    detail.call.state = CallState::Connected;
+    detail.controls.microphone_live = microphone_live;
+    detail
+}
+
+#[test]
+fn a_sound_played_into_the_call_goes_out_and_is_heard_here_each_time() {
+    let (core, recorder) = core_with_recorder();
+    // What you play is heard here even with Photon's own sounds off.
+    edit(&core, TEST_ROW, Edit::Toggle(false));
+    core.calls().publish_detail(in_call(true));
+    core.calls().play_to_call(BoardSound::TaDa);
+    core.calls().play_to_call(BoardSound::TaDa);
+    assert!(core.calls().voice().sounds().is_playing());
+    let ta_da = SoundId::Board(BoardSound::TaDa);
+    assert_eq!(sounds(&recorder), [ta_da, ta_da]);
+}
+
+#[test]
+fn a_muted_microphone_plays_nothing_into_the_call() {
+    let (core, recorder) = core_with_recorder();
+    core.calls().play_to_call(BoardSound::Buzzer);
+    core.calls().publish_detail(in_call(false));
+    core.calls().play_to_call(BoardSound::Buzzer);
+    assert!(!core.calls().voice().sounds().is_playing());
+    assert!(!sounds(&recorder).contains(&SoundId::Board(BoardSound::Buzzer)));
+}
+
+#[test]
+fn muting_and_leaving_cut_a_sound_off() {
+    let (core, _recorder) = core_with_recorder();
+    for after in [in_call(false), CallDetail::default()] {
+        core.calls().publish_detail(in_call(true));
+        core.calls().play_to_call(BoardSound::Suspense);
+        assert!(core.calls().voice().sounds().is_playing());
+        core.calls().publish_detail(after);
+        assert!(!core.calls().voice().sounds().is_playing());
+    }
 }

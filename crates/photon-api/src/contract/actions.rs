@@ -100,10 +100,15 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::SaveMessage => Ok("set_saved"),
+        UserAction::ListSaved => Ok("saved_messages"),
+        UserAction::ExportChat => Ok("chat_history"),
         UserAction::SeeEdits => Ok("message_edits"),
+        UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
+        UserAction::CreateSpace => Ok("create_space"),
         UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
@@ -111,6 +116,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::AcceptSession => Ok("accept_new_devices"),
         UserAction::RenameSession => Ok("rename_device"),
+        UserAction::LinkDevice => Ok("link_device"),
         UserAction::EndSession => Ok("sign_out_devices"),
         UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
@@ -126,9 +132,13 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
+        | UserAction::PlayCallSound
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
+        | UserAction::PauseShare
         | UserAction::PickEmoji
+        | UserAction::FixSpelling
+        | UserAction::LearnWord
         | UserAction::PickSpace
         | UserAction::FilterRooms
         | UserAction::SortRooms
@@ -138,6 +148,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyMessages
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
+        | UserAction::RoomBack
+        | UserAction::RoomForward
         | UserAction::ShowShortcuts
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
@@ -393,10 +405,15 @@ mod tests {
                 UserAction::ReactInCall,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
+                UserAction::SaveMessage,
+                UserAction::ListSaved,
+                UserAction::ExportChat,
                 UserAction::SeeEdits,
+                UserAction::ToggleRoomFiles,
                 UserAction::ViewSource,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
+                UserAction::CreateSpace,
                 UserAction::InvitePerson,
                 UserAction::AnswerJoinRequest,
                 UserAction::ModeratePerson,
@@ -405,6 +422,7 @@ mod tests {
                 UserAction::ManageSessions,
                 UserAction::AcceptSession,
                 UserAction::RenameSession,
+                UserAction::LinkDevice,
                 UserAction::EndSession,
                 UserAction::OpenServerPage,
                 UserAction::VerifySession,
