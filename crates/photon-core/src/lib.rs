@@ -37,6 +37,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_disguise;
 mod low_light;
 pub mod links;
 pub mod local_time;
@@ -375,6 +376,7 @@ impl<P> Core<P> {
         let (filter, sort) = room_filter::kept_in(&settings);
         self.rooms.filter(filter);
         self.rooms.sort(sort);
+        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
