@@ -153,6 +153,14 @@ impl RoomsApi for Subject {
         self.0.start_dm(s, user)
     }
 
+    fn start_group_dm(
+        &self,
+        s: &Session<SignedIn>,
+        users: Vec<String>,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        self.0.start_group_dm(s, users)
+    }
+
     fn answer_invite(
         &self,
         s: &Session<SignedIn>,
@@ -401,6 +409,29 @@ fn dialog_input_reaches_the_port_trimmed() {
     };
     assert_eq!(name(&room).as_deref(), Some("Planning"));
     assert_eq!(name(&dm).as_deref(), Some(FRIEND));
+}
+
+#[test]
+fn a_chat_with_several_people_is_one_room_whatever_their_order() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let start = |users: &[&str]| {
+        let users = users.iter().map(|&user| user.to_owned()).collect();
+        block_on(core.start_group_dm(&session, users))
+    };
+    let (bob, cat) = ("@bob:example.org", "@cat:example.org");
+
+    let both = start(&[bob, " @cat:example.org "]).expect("the chat starts");
+    assert_eq!(start(&[cat, bob, cat]), Ok(both.clone()));
+    let alone = block_on(core.start_dm(&session, bob.to_owned())).expect("the chat starts");
+    assert_ne!(alone, both, "the chat with Bob alone is the one with Cat in it");
+    assert_eq!(start(&[bob, bob]), Ok(alone), "one person is no group");
+
+    assert_eq!(start(&[]), Err(RoomsFailure::MissingUserId));
+    assert_eq!(start(&[bob, "  "]), Err(RoomsFailure::MissingUserId));
+    assert!(start(&[bob, USER]).is_err(), "the user is in the chat already");
+    assert!(!core.rooms().snapshot().start_dm.busy);
 }
 
 #[test]

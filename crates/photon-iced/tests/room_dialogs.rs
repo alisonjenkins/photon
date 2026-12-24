@@ -373,3 +373,23 @@ fn a_refused_space_says_why_and_keeps_what_was_typed() {
     let failure = failure.map(|failure| failure.to_string());
     assert!(failure.is_some_and(|words| shows(&shell, &words)));
 }
+
+#[test]
+fn several_people_added_are_chatted_with_together() {
+    let mut shell = signed_in();
+    click(&mut shell, "Start chat");
+    for person in [FRIEND, "@pal:example.org"] {
+        dialog(&mut shell, DialogMsg::User(person.to_owned()));
+        click(&mut shell, photon_iced::people::ADD);
+        assert!(shows(&shell, &format!("{person} ×")), "{person} is not added");
+    }
+    assert_eq!(shell.gui().dialogs().user_id(), Some(""));
+    click(&mut shell, "Start");
+    assert!(!shows(&shell, "Start a chat"), "the card stays open");
+    let rooms = shell.core().room_list().snapshot();
+    let names: Vec<&str> = rooms.iter().map(|row| row.name.as_ref()).collect();
+    assert!(
+        names.contains(&"@friend:example.org, @pal:example.org"),
+        "{names:?}"
+    );
+}

@@ -1953,7 +1953,18 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.dialogs_area().update(message);
             return self.find_people(&typed);
         }
+        let adding = matches!(
+            message,
+            DialogMsg::AddPerson(_) | DialogMsg::PickPerson(_) | DialogMsg::Submit
+        );
         let request = self.gui.dialogs_area().update(message);
+        // The field is empty again once someone was added, ready for the next one.
+        if adding && request.is_none() && self.gui.dialogs().user_id() == Some("") {
+            return Task::batch([
+                self.find_people(""),
+                iced::widget::operation::focus(USER_FIELD),
+            ]);
+        }
         if let Some((field, busy)) = first_field {
             self.core.forget_people();
             // One search runs at a time, and the card's takes it over.
@@ -1982,6 +1993,10 @@ impl<C: PhotonCore> Shell<C> {
             Request::StartDm(user_id) => {
                 tracing::info!("starting a direct message");
                 Task::perform(self.core.start_dm(session, user_id), Message::DialogDone)
+            }
+            Request::StartGroup(user_ids) => {
+                tracing::info!(people = user_ids.len(), "starting a chat with several people");
+                Task::perform(self.core.start_group_dm(session, user_ids), Message::DialogDone)
             }
         }
     }

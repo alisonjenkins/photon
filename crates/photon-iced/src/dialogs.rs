@@ -15,6 +15,7 @@ use photon_api::keymap::KeymapVm;
 use photon_api::people::PeopleVm;
 use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsFailure, RoomsVm};
 
+use crate::chat_with::ChatWith;
 use crate::explore::ExploreMsg;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_radio;
@@ -22,8 +23,6 @@ use crate::icons::Icon;
 use crate::join::JoinMsg;
 use crate::media::Pictures;
 use crate::media::Wanted;
-use crate::people::PeoplePicker;
-use crate::people::Sends;
 use crate::shell::Message;
 use crate::shortcuts::with_keys;
 
@@ -49,6 +48,10 @@ pub enum DialogMsg {
     User(String),
     /// Start a chat with this person, picked from those the field found.
     PickPerson(UserId),
+    /// Add this person, one of those the field found, to the people to chat with together.
+    AddPerson(UserId),
+    /// Take this person out of them again.
+    RemovePerson(UserId),
     /// Send the open dialog: its button, or Enter in a field.
     Submit,
     /// The space asked for was made, or not.
@@ -113,7 +116,7 @@ enum Open {
     CreateRoom(RoomForm),
     /// The same form, for a space.
     CreateSpace(RoomForm),
-    StartDm(PeoplePicker),
+    StartDm(ChatWith),
 }
 
 /// What the shell sends to the core for the open dialog.
@@ -122,6 +125,8 @@ pub enum Request {
     CreateRoom(NewRoom),
     CreateSpace(NewRoom),
     StartDm(String),
+    /// A chat with all of these people.
+    StartGroup(Vec<String>),
 }
 
 /// The two dialogs as the iced GUI draws them.
@@ -146,7 +151,7 @@ impl DialogsArea {
             (DialogMsg::OpenCreateSpace, _) => {
                 self.open = Some(Open::CreateSpace(RoomForm::default()));
             }
-            (DialogMsg::OpenStartDm, _) => self.open = Some(Open::StartDm(PeoplePicker::default())),
+            (DialogMsg::OpenStartDm, _) => self.open = Some(Open::StartDm(ChatWith::default())),
             (DialogMsg::Cancel, _) => self.open = None,
             (
                 DialogMsg::Name(value),
@@ -161,24 +166,24 @@ impl DialogsArea {
                 Some(Open::CreateRoom(form) | Open::CreateSpace(form)),
             ) => form.privacy = value,
             (DialogMsg::User(value), Some(Open::StartDm(person))) => person.edit(value),
-            (DialogMsg::PickPerson(user), Some(Open::StartDm(_))) => {
-                return Some(Request::StartDm(user.to_string()));
-            }
+            (DialogMsg::PickPerson(user), Some(Open::StartDm(chat))) => return chat.pick(&user),
+            (DialogMsg::AddPerson(user), Some(Open::StartDm(chat))) => chat.add(&user),
+            (DialogMsg::RemovePerson(user), Some(Open::StartDm(chat))) => chat.remove(&user),
             (DialogMsg::Submit, Some(Open::CreateRoom(_))) => {
                 return self.create_request().map(Request::CreateRoom);
             }
             (DialogMsg::Submit, Some(Open::CreateSpace(form))) => {
                 return Some(Request::CreateSpace(form.request()));
             }
-            (DialogMsg::Submit, Some(Open::StartDm(person))) => {
-                return person.submit().map(Request::StartDm);
-            }
+            (DialogMsg::Submit, Some(Open::StartDm(chat))) => return chat.submit(),
             (
                 DialogMsg::Name(_)
                 | DialogMsg::Topic(_)
                 | DialogMsg::Privacy(_)
                 | DialogMsg::User(_)
                 | DialogMsg::PickPerson(_)
+                | DialogMsg::AddPerson(_)
+                | DialogMsg::RemovePerson(_)
                 | DialogMsg::Submit
                 | DialogMsg::SpaceMade(_),
                 _,
@@ -326,19 +331,14 @@ fn create_card<'a>(
 }
 
 fn start_dm_card<'a>(
-    person: &'a PeoplePicker,
+    chat: &'a ChatWith,
     activity: &'a Activity,
     pictures: &Pictures,
 ) -> Element<'a, Message> {
-    let sends = Sends {
-        typed: |value| dialog(DialogMsg::User(value)),
-        submit: || dialog(DialogMsg::Submit),
-        picked: |user| dialog(DialogMsg::PickPerson(user)),
-    };
     column![
         text("Start a chat").size(20),
         text("Who with?"),
-        person.view(USER_FIELD, sends, pictures),
+        chat.view(USER_FIELD, pictures),
         buttons("Start"),
         status(activity, "Starting the chat..."),
     ]
