@@ -102,6 +102,9 @@ impl Entry for Shown {
     }
 }
 
+/// Rows shown beside a page's own, by the page's id.
+type Beside = Mutex<Vec<(&'static str, Vec<Row>)>>;
+
 /// The pages, the values behind them and where they are kept.
 pub struct SettingsService {
     storage: Arc<dyn SettingsStorage>,
@@ -110,7 +113,9 @@ pub struct SettingsService {
     /// Values kept with no page of their own; a page the core builds shows them.
     kept: Mutex<Vec<Box<dyn Any + Send>>>,
     /// Rows the core shows below a page's own, by the page's id. Locked after `entries`.
-    more: Mutex<Vec<(&'static str, Vec<Row>)>>,
+    more: Beside,
+    /// Rows the core shows above a page's own, as `more` has those below.
+    above: Beside,
     vm: Observable<SettingsVm>,
 }
 
@@ -133,6 +138,7 @@ impl SettingsService {
             entries: Mutex::new(Vec::new()),
             kept: Mutex::new(Vec::new()),
             more: Mutex::default(),
+            above: Mutex::default(),
             vm: Observable::new(SettingsVm::default(), wake),
         }
     }
@@ -248,8 +254,17 @@ impl SettingsService {
     /// Shows `rows`, which the core builds from its other state, below `page`'s own, in place
     /// of those shown so before. Their edits are handled before the service sees them.
     pub fn show_more(&self, page: &'static str, rows: Vec<Row>) {
+        self.show_beside(&self.more, page, rows);
+    }
+
+    /// As [`Self::show_more`], above `page`'s own.
+    pub fn show_above(&self, page: &'static str, rows: Vec<Row>) {
+        self.show_beside(&self.above, page, rows);
+    }
+
+    fn show_beside(&self, place: &Beside, page: &'static str, rows: Vec<Row>) {
         let entries = self.lock();
-        let mut more = self.more();
+        let mut more = place.lock().unwrap_or_else(PoisonError::into_inner);
         let before = more.iter().position(|(id, _)| *id == page);
         let before = before.map(|at| more.swap_remove(at).1).unwrap_or_default();
         let moved = before != rows;
@@ -332,23 +347,25 @@ impl SettingsService {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn more(&self) -> MutexGuard<'_, Vec<(&'static str, Vec<Row>)>> {
-        self.more.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn publish(&self, entries: &[Box<dyn Entry>]) {
-        let more = self.more();
+        let above = self.above.lock().unwrap_or_else(PoisonError::into_inner);
+        let more = self.more.lock().unwrap_or_else(PoisonError::into_inner);
         let pages: Arc<[Page]> = entries
             .iter()
             .map(|entry| {
                 let info = entry.info();
-                let mut rows = entry.rows();
-                let below = more.iter().find(|(id, _)| *id == info.id);
-                rows.extend(below.into_iter().flat_map(|(_, rows)| rows.iter().cloned()));
+                let beside = |place: &[(&'static str, Vec<Row>)]| {
+                    let rows = place.iter().find(|(id, _)| *id == info.id);
+                    rows.map(|(_, rows)| rows.clone()).unwrap_or_default()
+                };
+                let mut rows = beside(&above);
+                rows.extend(entry.rows());
+                rows.extend(beside(&more));
                 Page { info, rows }
             })
             .collect();
         drop(more);
+        drop(above);
         self.vm.publish(SettingsVm { pages });
     }
 }

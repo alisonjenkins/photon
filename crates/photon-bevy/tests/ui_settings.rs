@@ -285,7 +285,10 @@ fn turning_notifications_off_from_the_screen_takes_effect_at_once() {
     for _ in 0..notifications {
         tap(&mut app, &[KeyCode::ArrowDown]);
     }
-    tap(&mut app, &[KeyCode::Tab]);
+    // Past the three buttons that snooze, to the switch below them.
+    for _ in 0..4 {
+        tap(&mut app, &[KeyCode::Tab]);
+    }
     tap(&mut app, &[KeyCode::Space]);
     app.update();
     let pages = app
@@ -309,7 +312,8 @@ fn signing_out_from_the_account_page_hands_over_to_the_sign_out_card() {
     let mut app = signed_in_app(&client, None);
     open_settings(&mut app);
 
-    // The account page is first: Tab to its buttons, the third being "Sign out…".
+    // The account page is first: Tab to its buttons, the fourth being "Sign out…".
+    tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
