@@ -55,6 +55,7 @@ const fn video(encoder_kind: CodecImpl) -> OutboundVideoStats {
 
 fn golden_stats() -> TransportStats {
     TransportStats {
+        outbound_links: Vec::new(),
         call: CallStats {
             state: CallState::Connected,
             participants: 2,
@@ -104,6 +105,8 @@ fn inbound(user: &str, device: &str, playout_underruns: Option<u64>) -> InboundT
             user_id: user.to_owned(),
             device_id: device.to_owned(),
         },
+        kind: None,
+        bytes_received: None,
         frames_received: 10,
         frames_decrypted: 9,
         frames_decoded: 8,
@@ -113,6 +116,7 @@ fn inbound(user: &str, device: &str, playout_underruns: Option<u64>) -> InboundT
         fps_shown: Some(24.0),
         jitter_ms: None,
         packet_loss_pct: Some(0.5),
+        rtt_ms: None,
         playout_underruns,
     }
 }
