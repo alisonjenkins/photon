@@ -132,6 +132,23 @@ pub fn filtered_rooms<'a>(
     rows
 }
 
+/// Add to `listed` the favourites of `rooms` that it leaves out.
+pub fn add_favourites<'a>(listed: &mut Vec<&'a RoomRow>, rooms: &'a [RoomRow]) {
+    let have: HashSet<&RoomId> = listed.iter().map(|room| &room.id).collect();
+    let more: Vec<&RoomRow> = rooms
+        .iter()
+        .filter(|room| {
+            room.tag == RoomTag::Favourite
+                && room.membership == Membership::Joined
+                && !is_space(room)
+                && !have.contains(&room.id)
+        })
+        .collect();
+    listed.extend(more);
+    // Back in room-list order, which the sections keep.
+    listed.sort_by_key(|room| room.order_key);
+}
+
 /// Which space inside the one shown each of its rooms belongs to: its place among them, and
 /// its id. A room that is also in the shown space itself is in none, and one in several is in
 /// the first.

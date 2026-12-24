@@ -269,3 +269,17 @@ fn a_space_shows_the_rooms_of_the_spaces_inside_it_under_their_names() {
     core.fold_section(RoomSection::Space(RoomId::new(INNER)), true);
     assert_eq!(headings(), [named("Rooms", 1), named("Inner", 0), named("Second", 1)]);
 }
+
+#[test]
+fn favourites_show_in_every_list_when_asked_but_not_through_a_filter() {
+    let (core, _session) = started(&rooms());
+    assert!(!listed(&core).contains(&CLUB_ROOM.to_owned()));
+    core.show_favourites_everywhere(true);
+    assert_eq!(listed(&core), [INVITE, CLUB_ROOM, PLAIN, UNREAD]);
+    assert!(core.navigation().snapshot().favourites_everywhere);
+
+    core.show_rail_entry(RailEntry::Space(RoomId::new(CLUB)));
+    assert_eq!(listed(&core), [CLUB_ROOM], "it is listed twice");
+    core.show_rail_entry(RailEntry::People);
+    assert_eq!(listed(&core), [BOB]);
+}

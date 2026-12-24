@@ -10,7 +10,7 @@ use photon_client::{RoomKind, RoomMarks, RoomSummary, RoomTag, UnreadCounts};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_client::fake::{FakeClient, Operation};
-use photon_iced::room_filter::{BUTTON, FilterMsg, MARK_ALL_READ};
+use photon_iced::room_filter::{BUTTON, FAVOURITES_EVERYWHERE, FilterMsg, MARK_ALL_READ};
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, room, send, shell, shows};
 
@@ -153,4 +153,20 @@ fn a_heading_folds_its_rooms_away_and_shows_them_again() {
 
     click(&mut shell, "Low priority");
     assert!(shows(&shell, "Old club"));
+}
+
+#[test]
+fn the_menu_shows_the_favourites_in_every_list() {
+    let mut shell = listed();
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, FAVOURITES_EVERYWHERE);
+    let everywhere = |shell: &Shell<FakeCore>| {
+        let nav = shell.core().navigation().snapshot();
+        nav.favourites_everywhere
+    };
+    assert!(everywhere(&shell));
+    assert!(!shows(&shell, FAVOURITES_EVERYWHERE), "the menu stayed open");
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, FAVOURITES_EVERYWHERE);
+    assert!(!everywhere(&shell));
 }

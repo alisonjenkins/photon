@@ -41,6 +41,7 @@ use crate::{Core, request_ui_wake};
 pub struct Arrangement {
     pub filter: RoomFilter,
     pub sort: RoomSort,
+    pub favourites_everywhere: bool,
     /// The sections whose rooms are folded away.
     pub folded: BTreeSet<RoomSection>,
 }
@@ -177,6 +178,16 @@ impl RoomsShared {
         let mut state = self.lock();
         if state.how.sort != sort {
             state.how.sort = sort;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// Show every favourite on Home and in each space, or only its own.
+    pub fn favourites_everywhere(&self, everywhere: bool) {
+        let mut state = self.lock();
+        if state.how.favourites_everywhere != everywhere {
+            state.how.favourites_everywhere = everywhere;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
