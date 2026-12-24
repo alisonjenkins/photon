@@ -33,8 +33,9 @@ use photon_types::CorrelationId;
 use crate::share::control::ScreenBackends;
 
 /// The screen backends for one call: the synthetic ones when a test asked for them, else the
-/// platform's, wrapped so every call opens a span carrying `id`. A share is read no larger than
-/// `quality` has it sent.
+/// platform's, wrapped so every call opens a span carrying `id`.
+///
+/// A share is read no larger than `quality` has it sent.
 #[must_use]
 pub fn backends(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBackends {
     #[cfg(feature = "test-control")]
