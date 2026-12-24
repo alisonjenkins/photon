@@ -3,6 +3,9 @@
 use photon_client::Reaction;
 use photon_client::Reactor;
 
+use crate::emoji::TEXT_REACTION_CHARS;
+use crate::present::preview;
+
 /// How many people are named before the rest are a number.
 const NAMED: usize = 20;
 
@@ -49,7 +52,7 @@ pub fn people(mine: bool, others: &[Reactor], count: u32) -> String {
 pub fn who_reacted(reaction: &Reaction) -> String {
     let key = emojis::get(&reaction.key)
         .and_then(emojis::Emoji::shortcode)
-        .map_or_else(|| reaction.key.clone(), |code| format!(":{code}:"));
+        .map_or_else(|| preview(&reaction.key, TEXT_REACTION_CHARS), |code| format!(":{code}:"));
     let who = people(reaction.mine, &reaction.others, reaction.count);
     format!("{who} reacted with {key}")
 }
