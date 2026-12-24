@@ -55,6 +55,7 @@ use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
+use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
@@ -94,6 +95,7 @@ pub trait PhotonCore:
     + ChatLogApi
     + ShareApi
     + SettingsApi
+    + SmallerApi
     + SoundsApi
     + EditsApi
     + SourceApi
@@ -159,6 +161,7 @@ impl<T> PhotonCore for T where
         + ChatLogApi
         + ShareApi
         + SettingsApi
+        + SmallerApi
         + SoundsApi
         + EditsApi
         + SourceApi

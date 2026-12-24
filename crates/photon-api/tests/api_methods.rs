@@ -291,6 +291,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ShareApi", "start_stream_share", User(&[ToggleObsShare])),
     ("ShareApi", "stop_share", User(&[ToggleScreenShare, ToggleObsShare])),
     ("ShareApi", "watch_share", User(&[WatchShare])),
+    ("SmallerApi", "smaller_picture", User(&[AttachFile])),
     ("SourceApi", "close_source", Gui(CLOSES)),
     ("SourceApi", "open_source", User(&[ViewSource])),
     ("SourceApi", "source", Gui(SHOWN)),
