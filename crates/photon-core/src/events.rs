@@ -327,6 +327,7 @@ fn wordless(notice: NotificationVm) -> NotificationVm {
         NotificationKind::Messages(_) => "You have new messages",
         NotificationKind::Call => "Someone is calling",
         NotificationKind::Online => "Someone came online",
+        NotificationKind::Removed => "You were removed from a room",
     };
     NotificationVm {
         title: "Photon is locked".to_owned(),
