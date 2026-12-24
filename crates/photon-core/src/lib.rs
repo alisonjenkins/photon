@@ -441,6 +441,12 @@ impl<P> Core<P> {
         self.events.lock().use_idle_watch(desktop);
     }
 
+    /// Have the calls page turn `audio`, the switch the platform's call audio follows, and
+    /// offer it to the user.
+    pub fn use_even_loudness(&self, audio: photon_platform::loudness::EvenLoudness) {
+        self.calls_page.use_even_loudness(audio);
+    }
+
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
     pub fn use_do_not_disturb(
         &self,
