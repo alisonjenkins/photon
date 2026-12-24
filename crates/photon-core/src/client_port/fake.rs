@@ -28,6 +28,7 @@ mod identity_reset;
 mod messages;
 mod receipts;
 mod rooms;
+mod saved;
 mod search;
 mod server_page;
 mod session;
@@ -51,6 +52,7 @@ pub struct FakePort {
     /// The name of each request made of the port, oldest first.
     requests: Arc<Mutex<Vec<&'static str>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
+    reacted: Arc<Mutex<VecDeque<photon_client::Reacted>>>,
     removed: Arc<Mutex<VecDeque<photon_client::Removed>>>,
     open_gate: OpenGate,
     /// The error the next recovery call returns instead of reaching the client.
@@ -90,6 +92,7 @@ impl FakePort {
             sent: Arc::default(),
             requests: Arc::default(),
             calls: Arc::default(),
+            reacted: Arc::default(),
             removed: Arc::default(),
             open_gate: OpenGate::default(),
             recovery_failure: Arc::default(),

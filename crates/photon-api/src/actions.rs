@@ -97,12 +97,16 @@ user_actions! {
     CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
+    /// Archive a room until something new is said in it, or bring it back.
+    ArchiveRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
     BrowseRooms,
     /// List the rooms of a space that the user is not in.
     ExploreSpace,
+    /// Join every room of a space that the account is not in.
+    JoinListedRooms,
     /// Send a message on to another room.
     Forward,
     /// Look up a room by its address or a link to it, and join it.
@@ -211,6 +215,8 @@ user_actions! {
     RecordCall,
     /// Turn the camera on or off.
     ToggleCamera,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
@@ -236,20 +242,30 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// List the open room's threads, or close the list.
+    ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Save a message for later, or take it off the list.
+    SaveMessage,
+    /// List the messages saved for later.
+    ListSaved,
     /// Save a chat to a file.
     ExportChat,
     /// See what an edited message said before.
     SeeEdits,
+    /// Open or close the list of the open room's files, or read more of it.
+    ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
+    /// Make a space, which groups rooms.
+    CreateSpace,
     /// Invite someone to the open room.
     InvitePerson,
     /// Let in or refuse someone who asked to join the open room.
@@ -271,6 +287,8 @@ user_actions! {
     AcceptSession,
     /// Change the name of one of the account's sessions.
     RenameSession,
+    /// Sign another device in with a QR code that this window shows.
+    LinkDevice,
     /// Sign another of the account's sessions out, after the list asks.
     EndSession,
     /// Open the homeserver's own page for the password and email, or to close the account.
@@ -290,6 +308,10 @@ user_actions! {
     RestoreRecovery,
     /// Replace the recovery key with a new one.
     ChangeRecoveryKey,
+    /// Check that the recovery key the user kept is the right one.
+    CheckRecoveryKey,
+    /// Put away the reminder to check the recovery key.
+    PutOffKeyCheck,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
     /// Read room keys from a file another session or app saved.

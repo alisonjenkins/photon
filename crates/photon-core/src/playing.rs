@@ -1,9 +1,10 @@
-//! The game being played, shown to others as the user's status (spec 021, B108).
+//! The game being played, or the music playing, shown to others as the user's status (spec 021,
+//! B108 and B114).
 //!
-//! Off until the user turns it on, and nothing watches for games until then. The status is one
-//! others can read, so it never replaces one the user wrote, and it goes when the game ends,
-//! when the user is invisible, when Photon quits, and at the next start if none of those could
-//! take it away.
+//! Each is off until the user turns it on, and nothing watches for it until then. The status is
+//! one others can read, so it never replaces one the user wrote, and it goes when the game or
+//! the music ends, when the user is invisible, when Photon quits, and at the next start if none
+//! of those could take it away. A game goes before music.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use photon_api::UserId;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::BoxFuture;
 use photon_platform::games::{GameWatch, Watching};
+use photon_platform::music::{MusicWatch, Track};
 use serde::{Deserialize, Serialize};
 use tracing::Instrument as _;
 
@@ -31,8 +33,12 @@ pub const PAGE: PageInfo = PageInfo {
 /// The row that says whether others see the game.
 pub const SHOW_GAME: &str = "show-game";
 
-/// The emoji of the status.
-const EMOJI: &str = "🎮";
+/// The row that says whether others see the music.
+pub const SHOW_MUSIC: &str = "show-music";
+
+/// How long a track plays, or the music rests, before the status says so: skipping through an
+/// album or the gap between two tracks changes nothing.
+const TRACK_SETTLES: Duration = Duration::from_secs(10);
 /// The limit MSC4426 sets to a status's text, in bytes.
 const TEXT_MAX_BYTES: usize = 256;
 /// The wait before the first retry; each one after waits that much longer.
@@ -63,6 +69,7 @@ pub trait StatusAccount: Send + Sync {
 #[serde(default)]
 struct PlayingPrefs {
     show: bool,
+    show_music: bool,
     /// What this device gave the account as its status and may still be there.
     sent: Option<Sent>,
 }
@@ -78,10 +85,59 @@ struct Sent {
     texts: Vec<String>,
 }
 
+/// What the status can tell of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    Game,
+    Music,
+}
+
+impl Doing {
+    /// Both, the one that goes first first.
+    const ALL: [Self; 2] = [Self::Game, Self::Music];
+
+    /// The emoji of its status.
+    const fn emoji(self) -> &'static str {
+        match self {
+            Self::Game => "🎮",
+            Self::Music => "🎵",
+        }
+    }
+}
+
+impl PlayingPrefs {
+    const fn shows(&self, doing: Doing) -> bool {
+        match doing {
+            Doing::Game => self.show,
+            Doing::Music => self.show_music,
+        }
+    }
+}
+
+/// A status this module gives the account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Told {
+    doing: Doing,
+    text: String,
+}
+
+/// Starts a watch that tells `Playing` of each change.
+type StartWatch = Arc<dyn Fn(&Arc<Playing>) -> Watching + Send + Sync>;
+
+/// Games or music, as far as this computer can tell.
+#[derive(Default)]
+struct Source {
+    /// How to watch for it; `None` where it cannot be told.
+    start: Option<StartWatch>,
+    /// Keeps the watch going.
+    watch: Option<Watching>,
+    /// The status text for what is on now.
+    now: Option<String>,
+}
+
 /// What a frontend hands over for it to work.
 #[derive(Clone)]
 struct Wired {
-    games: Arc<dyn GameWatch>,
     account: Arc<dyn StatusAccount>,
     spawn: CallSpawn,
     settings: Arc<SettingsService>,
@@ -90,18 +146,18 @@ struct Wired {
 #[derive(Default)]
 struct State {
     wired: Option<Wired>,
-    /// Keeps the watch for games going.
-    watch: Option<Watching>,
-    /// The status text for the game that runs.
-    game: Option<String>,
+    games: Source,
+    music: Source,
+    /// Counts the changes of the music, so only the last one is told once it has settled.
+    music_changes: u64,
     user: Option<UserId>,
     invisible: bool,
     /// A future is bringing the status in step.
     running: bool,
     /// The status the homeserver took from this run.
-    confirmed: Option<String>,
-    /// The game the user's own status hides.
-    given_way: Option<String>,
+    confirmed: Option<Told>,
+    /// What the user's own status hides.
+    given_way: Option<Told>,
 }
 
 /// Keeps the account's status in step with the game being played.
@@ -121,7 +177,7 @@ struct Step {
     account: Arc<dyn StatusAccount>,
     settings: Arc<SettingsService>,
     user: UserId,
-    wanted: Option<String>,
+    wanted: Option<Told>,
     sent: Vec<String>,
 }
 
@@ -141,13 +197,49 @@ impl State {
             .unwrap_or_default()
     }
 
+    const fn source(&mut self, doing: Doing) -> &mut Source {
+        match doing {
+            Doing::Game => &mut self.games,
+            Doing::Music => &mut self.music,
+        }
+    }
+
+    /// Forget what is on, and give back the watch for it.
+    fn forget(&mut self, doing: Doing) -> Option<Watching> {
+        if matches!(doing, Doing::Music) {
+            // Music that is still settling is not told after this.
+            self.music_changes = self.music_changes.wrapping_add(1);
+        }
+        let source = self.source(doing);
+        source.now = None;
+        source.watch.take()
+    }
+
+    /// How to watch for it, unless that is being done.
+    fn to_start(&self, doing: Doing) -> Option<StartWatch> {
+        let source = match doing {
+            Doing::Game => &self.games,
+            Doing::Music => &self.music,
+        };
+        source.start.clone().filter(|_| source.watch.is_none())
+    }
+
+    /// The status for what is on now, a game before music.
+    fn told(&self) -> Option<Told> {
+        let on = |doing, source: &Source| {
+            let text = source.now.clone()?;
+            Some(Told { doing, text })
+        };
+        on(Doing::Game, &self.games).or_else(|| on(Doing::Music, &self.music))
+    }
+
     /// What is left to do for the signed-in user, if anything.
     fn step(&self) -> Option<Step> {
-        self.step_to(self.game.clone().filter(|_| !self.invisible))
+        self.step_to(self.told().filter(|_| !self.invisible))
     }
 
     /// What is left to do for the status to be `wanted`, if anything.
-    fn step_to(&self, wanted: Option<String>) -> Option<Step> {
+    fn step_to(&self, wanted: Option<Told>) -> Option<Step> {
         let wired = self.wired.as_ref()?;
         let user = self.user.clone()?;
         let sent = self
@@ -178,21 +270,63 @@ impl Playing {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Offer the switch, and watch `games` if it is on. `spawn` runs what asks the homeserver.
-    pub(crate) fn wire(
+    /// Offer the switch for `games`, and watch them if it is on. `spawn` runs what asks the
+    /// homeserver.
+    pub(crate) fn wire_games(
         self: &Arc<Self>,
         games: Arc<dyn GameWatch>,
         account: Arc<dyn StatusAccount>,
         spawn: CallSpawn,
         settings: Arc<SettingsService>,
     ) {
-        settings.keep::<PlayingPrefs>();
-        self.state().wired = Some(Wired {
-            games,
-            account,
-            spawn,
-            settings,
+        let start: StartWatch = Arc::new(move |playing| {
+            let playing = Arc::downgrade(playing);
+            games.watch(Arc::new(move |game| {
+                if let Some(playing) = playing.upgrade() {
+                    playing.game(game);
+                }
+            }))
         });
+        self.wire(Doing::Game, start, account, spawn, settings);
+    }
+
+    /// Offer the switch for `music`, and listen for it if it is on, as [`Self::wire_games`].
+    pub(crate) fn wire_music(
+        self: &Arc<Self>,
+        music: Arc<dyn MusicWatch>,
+        account: Arc<dyn StatusAccount>,
+        spawn: CallSpawn,
+        settings: Arc<SettingsService>,
+    ) {
+        let start: StartWatch = Arc::new(move |playing| {
+            let playing = Arc::downgrade(playing);
+            music.watch(Arc::new(move |track| {
+                if let Some(playing) = playing.upgrade() {
+                    playing.music(track);
+                }
+            }))
+        });
+        self.wire(Doing::Music, start, account, spawn, settings);
+    }
+
+    fn wire(
+        self: &Arc<Self>,
+        doing: Doing,
+        start: StartWatch,
+        account: Arc<dyn StatusAccount>,
+        spawn: CallSpawn,
+        settings: Arc<SettingsService>,
+    ) {
+        settings.keep::<PlayingPrefs>();
+        {
+            let mut state = self.state();
+            state.source(doing).start = Some(start);
+            state.wired = Some(Wired {
+                account,
+                spawn,
+                settings,
+            });
+        }
         self.follow();
     }
 
@@ -202,13 +336,18 @@ impl Playing {
         let wired = wired.ok_or_else(|| SettingsEditError::UnknownPage {
             page: PAGE.id.to_owned(),
         })?;
-        let (SHOW_GAME, Edit::Toggle(show)) = (row, edit) else {
-            return Err(SettingsEditError::UnknownRow {
-                page: PAGE.id.to_owned(),
-                row: row.to_owned(),
-            });
+        let kept = match (row, edit) {
+            (SHOW_GAME, Edit::Toggle(show)) => keep(&wired.settings, |prefs| prefs.show = *show),
+            (SHOW_MUSIC, Edit::Toggle(show)) => {
+                keep(&wired.settings, |prefs| prefs.show_music = *show)
+            }
+            _ => {
+                return Err(SettingsEditError::UnknownRow {
+                    page: PAGE.id.to_owned(),
+                    row: row.to_owned(),
+                });
+            }
         };
-        let kept = keep(&wired.settings, |prefs| prefs.show = *show);
         self.follow();
         kept
     }
@@ -258,55 +397,86 @@ impl Playing {
             match select(Box::pin(step.take()), Box::pin(wait)).await {
                 Either::Left((Ok(_), _)) => {}
                 Either::Left((Err(error), _)) => {
-                    tracing::warn!(%error, "the game's status stays until the next start");
+                    tracing::warn!(%error, "the status stays until the next start");
                 }
                 Either::Right(_) => {
                     tracing::warn!(
-                        "no answer in time; the game's status stays until the next start"
+                        "no answer in time; the status stays until the next start"
                     );
                 }
             }
         }))
     }
 
-    /// Show the page, and watch for games only while the switch is on.
+    /// Show the page, and watch only for what is switched on.
     fn follow(self: &Arc<Self>) {
-        let (wired, prefs) = {
+        let (wired, prefs, offered) = {
             let state = self.state();
-            (state.wired.clone(), state.prefs())
+            let offered = [state.games.start.is_some(), state.music.start.is_some()];
+            (state.wired.clone(), state.prefs(), offered)
         };
         let Some(wired) = wired else {
             return;
         };
-        wired.settings.show(page(prefs.show));
-        if !prefs.show {
-            let watch = {
-                let mut state = self.state();
-                state.game = None;
-                state.watch.take()
-            };
-            // Outside the lock: the watch may be telling of a change right now.
-            drop(watch);
-            // One such change can have come in between.
-            self.state().game = None;
-        } else if self.state().watch.is_none() {
-            let playing = Arc::downgrade(self);
-            let watch = wired.games.watch(Arc::new(move |game| {
-                if let Some(playing) = playing.upgrade() {
-                    playing.game(game);
-                }
-            }));
-            self.state().watch = Some(watch);
+        wired.settings.show(page(&prefs, offered));
+        for doing in Doing::ALL {
+            self.watch(doing, prefs.shows(doing));
         }
         self.settle();
+    }
+
+    /// Watch for `doing` while it `shows`, and forget it otherwise.
+    fn watch(self: &Arc<Self>, doing: Doing, shows: bool) {
+        if !shows {
+            let watch = self.state().forget(doing);
+            // Outside the lock: the watch may be telling of a change right now.
+            drop(watch);
+            return;
+        }
+        let start = self.state().to_start(doing);
+        if let Some(start) = start {
+            let watch = start(self);
+            self.state().source(doing).watch = Some(watch);
+        }
     }
 
     fn game(self: &Arc<Self>, game: Option<String>) {
         // The name says what the person does, so it is not logged.
         tracing::debug!(playing = game.is_some(), "the game changed");
+        self.now(Doing::Game, game.map(|name| game_text(&name)));
+    }
+
+    /// The music changed: told once it has stayed so for a while.
+    fn music(self: &Arc<Self>, track: Option<Track>) {
+        tracing::debug!(playing = track.is_some(), "the music changed");
+        let (change, spawn) = {
+            let mut state = self.state();
+            state.music_changes = state.music_changes.wrapping_add(1);
+            let Some(wired) = &state.wired else {
+                return;
+            };
+            (state.music_changes, Arc::clone(&wired.spawn))
+        };
+        let playing = Arc::downgrade(self);
+        spawn(Box::pin(async move {
+            crate::runtime::sleep(TRACK_SETTLES).await;
+            if let Some(playing) = playing.upgrade()
+                && playing.state().music_changes == change
+            {
+                playing.now(Doing::Music, track.as_ref().map(music_text));
+            }
+        }));
+    }
+
+    /// `text` is the status for what is on now.
+    fn now(self: &Arc<Self>, doing: Doing, text: Option<String>) {
         {
             let mut state = self.state();
-            state.game = game.map(|name| text_of(&name));
+            // The last word of a watch that has just been switched off.
+            if !state.prefs().shows(doing) {
+                return;
+            }
+            state.source(doing).now = text;
             state.given_way = None;
         }
         self.settle();
@@ -358,8 +528,8 @@ impl Playing {
                     }
                 }
                 Err(error) => {
-                    failures = failures.saturating_add(1);
-                    tracing::warn!(%error, failures, "could not change the game's status");
+                    failures = failures.wrapping_add(1);
+                    tracing::warn!(%error, failures, "could not change the status");
                     crate::runtime::sleep(RETRY.saturating_mul(failures)).await;
                 }
             }
@@ -371,7 +541,9 @@ impl Step {
     async fn take(self) -> Result<Taken, ClientPortError> {
         let shown = self.account.read(&self.user).await?;
         let ours = shown.as_ref().is_some_and(|shown| {
-            shown.emoji.as_deref() == Some(EMOJI)
+            Doing::ALL
+                .iter()
+                .any(|doing| shown.emoji.as_deref() == Some(doing.emoji()))
                 && shown
                     .text
                     .as_ref()
@@ -381,7 +553,7 @@ impl Step {
             self.keep_sent(Vec::new());
             return Ok(Taken::GaveWay);
         }
-        if let Some(text) = &self.wanted {
+        if let Some(Told { text, .. }) = &self.wanted {
             // Kept first: after a crash or a lost answer it is still known whose status it is.
             let mut texts = self.sent.clone();
             if !texts.contains(text) {
@@ -389,14 +561,14 @@ impl Step {
             }
             self.keep_sent(texts);
         }
-        let status = self.wanted.clone().map(|text| Status {
-            emoji: Some(EMOJI.to_owned()),
-            text: Some(text),
+        let status = self.wanted.as_ref().map(|told| Status {
+            emoji: Some(told.doing.emoji().to_owned()),
+            text: Some(told.text.clone()),
         });
         if status != shown {
             self.account.write(&self.user, status).await?;
         }
-        self.keep_sent(self.wanted.iter().cloned().collect());
+        self.keep_sent(self.wanted.iter().map(|told| told.text.clone()).collect());
         Ok(Taken::Done)
     }
 
@@ -427,19 +599,37 @@ fn keep(
 }
 
 /// The status text for the game `name`.
-fn text_of(name: &str) -> String {
-    let mut text = format!("Playing {}", name.trim());
+fn game_text(name: &str) -> String {
+    cut(format!("Playing {}", name.trim()))
+}
+
+/// The status text for `track`.
+fn music_text(track: &Track) -> String {
+    let (title, artist) = (track.title.trim(), track.artist.trim());
+    cut(format!("Listening to {title} by {artist}"))
+}
+
+/// `text` as far as a status holds it.
+fn cut(mut text: String) -> String {
     text.truncate(text.floor_char_boundary(TEXT_MAX_BYTES));
     text
 }
 
-fn page(show: bool) -> Page {
-    let row = Row::toggle(SHOW_GAME, "Show the Steam game I am playing", show).hint(
+/// The page, with a switch for games and one for music where each is `offered`.
+fn page(prefs: &PlayingPrefs, [games, music]: [bool; 2]) -> Page {
+    let game = Row::toggle(SHOW_GAME, "Show the Steam game I am playing", prefs.show).hint(
         "Your status says so while it runs, to everyone who can see your profile. A status you \
          wrote yourself stays, and nothing shows while you are invisible.",
     );
+    let track = Row::toggle(SHOW_MUSIC, "Show the music I am listening to", prefs.show_music).hint(
+        "The title and artist, from music players only, to everyone who can see your profile. \
+         What a browser or a video player plays is never shown.",
+    );
     Page {
         info: PAGE,
-        rows: vec![row],
+        rows: [games.then_some(game), music.then_some(track)]
+            .into_iter()
+            .flatten()
+            .collect(),
     }
 }

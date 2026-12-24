@@ -30,6 +30,8 @@ pub mod idle;
 pub mod links;
 pub mod logging;
 pub mod memory;
+#[cfg(target_os = "linux")]
+pub mod music;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
@@ -40,6 +42,8 @@ pub mod notify;
 pub mod otlp;
 #[cfg(target_os = "linux")]
 pub mod obs;
+#[cfg(target_os = "linux")]
+pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod real;
 #[cfg(target_os = "linux")]
@@ -53,6 +57,8 @@ pub mod secrets;
 pub mod background;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod own_sounds;
+#[cfg(target_os = "linux")]
+pub mod settings_files;
 pub mod share;
 pub mod sounds;
 #[cfg(target_os = "linux")]
