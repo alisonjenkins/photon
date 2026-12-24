@@ -361,7 +361,7 @@ impl RoomInfoArea {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
         lines = lines.extend(self.access.view(panel, self.space));
-        lines = lines.extend(self.rules.view(panel));
+        lines = lines.extend(self.rules.view(panel, self.space));
         if let Some(people) = panel.people_line().filter(|_| self.space) {
             lines = lines.push(quiet(people));
         } else if let Some(people) = panel.people_line() {

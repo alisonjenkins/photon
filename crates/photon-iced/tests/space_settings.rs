@@ -94,6 +94,9 @@ fn the_settings_open_with_no_room_open_and_say_nothing_of_messages() {
     ] {
         assert!(!shows(&shell, words), "the card shows {words:?}");
     }
+    click(&mut shell, "What each role may do");
+    assert!(shows(&shell, "Invite people: Everyone"));
+    assert!(!shows(&shell, "Send messages: Everyone"));
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert_eq!(panel(&shell), None);
 }
