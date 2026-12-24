@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures_util::StreamExt as _;
 use matrix_sdk::Room;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
@@ -45,6 +46,11 @@ const FRESH_MS: u64 = 60_000;
 /// The longest emoji there is, in bytes, with room to spare: one with more marks piled on is
 /// not an emoji.
 const EMOJI_BYTES: usize = 64;
+/// How many memberships [`raised_hands`] asks the homeserver about. Each is one request, and one
+/// person can have many memberships.
+const MAX_LOOKUPS: usize = 256;
+/// How many of those requests run at once.
+const LOOKUPS_AT_ONCE: usize = 8;
 /// The waits between tries to read an emoji whose key has not come.
 const RETRY_READ_MS: [u64; 4] = [250, 500, 1_000, 2_000];
 
@@ -359,12 +365,14 @@ pub async fn raised_hands(
 ) -> Result<Vec<RaisedHand>, CallReactionError> {
     let room = room_of(signed_in, room_id)?;
     let members = memberships(&room).await.map_err(CallReactionError::Members)?;
-    let asked = members.into_iter().map(|(membership, user)| {
+    let asked = members.into_iter().take(MAX_LOOKUPS).map(|(membership, user)| {
         let room = room.clone();
         async move { hand_on(&room, &membership, &user).await }
     });
-    let found = futures_util::future::join_all(asked).await;
-    Ok(found.into_iter().flatten().collect())
+    let found = futures_util::stream::iter(asked)
+        .buffered(LOOKUPS_AT_ONCE)
+        .collect::<Vec<_>>();
+    Ok(found.await.into_iter().flatten().collect())
 }
 
 /// The hand `user` has up on their `membership`, if any.
