@@ -66,12 +66,56 @@ impl Notifier for DesktopNotifier {
     }
 }
 
+/// What a notification service says it does when it reads the body as markup.
+#[cfg(all(unix, not(target_os = "macos")))]
+const READS_MARKUP: &str = "body-markup";
+
+/// `text` as the body to send, given what the notification service can do. Most desktops read
+/// the body as markup, and a message is somebody else's text: its links, pictures and styling
+/// are shown as typed instead of being acted on. `None`, when the service did not say, counts
+/// as reading markup.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn body_for(text: &str, capabilities: Option<&[String]>) -> String {
+    if capabilities.is_some_and(|all| all.iter().all(|one| one != READS_MARKUP)) {
+        return text.to_owned();
+    }
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            _ => escaped.push(c),
+        }
+    }
+    escaped
+}
+
+/// The body to send for `text`, asking the notification service what it reads.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn body(text: &str) -> String {
+    // Nothing to escape, so nothing to ask.
+    if !text.contains(['&', '<', '>']) {
+        return text.to_owned();
+    }
+    let capabilities = notify_rust::get_capabilities()
+        .map_err(|error| tracing::debug!(%error, "the notification service did not say what it can do"))
+        .ok();
+    body_for(text, capabilities.as_deref())
+}
+
+/// These services take plain text only.
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn body(text: &str) -> String {
+    text.to_owned()
+}
+
 fn show_and_wait(notice: &Notice, on_click: &OnClick) {
     let mut notification = notify_rust::Notification::new();
     notification
         .appname(APP_NAME)
         .summary(&notice.title)
-        .body(&notice.body)
+        .body(&body(&notice.body))
         .timeout(notify_rust::Timeout::Milliseconds(SHOWN_FOR_MS));
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -108,6 +152,20 @@ fn show_and_wait(notice: &Notice, on_click: &OnClick) {
 mod tests {
     use super::super::Pressed;
     use super::*;
+
+    #[test]
+    fn a_body_is_shown_as_typed_whatever_the_service_reads() {
+        let text = "<b>1 < 2</b> & <a href=\"https://example.test\">more</a>";
+        let escaped =
+            "&lt;b&gt;1 &lt; 2&lt;/b&gt; &amp; &lt;a href=\"https://example.test\"&gt;more&lt;/a&gt;";
+        let can = |what: &[&str]| what.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            body_for(text, Some(&can(&["actions", READS_MARKUP]))),
+            escaped
+        );
+        assert_eq!(body_for(text, None), escaped);
+        assert_eq!(body_for(text, Some(&can(&["actions", "body"]))), text);
+    }
 
     #[test]
     fn a_close_is_not_a_press() {
