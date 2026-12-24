@@ -8,6 +8,7 @@ pub mod indicator;
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media_pipeline;
+pub mod left_alone;
 pub mod members;
 pub mod mic_muted;
 pub mod missing_servers;

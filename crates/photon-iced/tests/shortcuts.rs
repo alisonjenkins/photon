@@ -11,7 +11,7 @@ use photon_api::keymap::{Action, Key, KeyChord, KeymapApi, ModifierStyle};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::shell::{Message, Shell};
-use photon_iced::shortcuts::{Pressed, ShortcutsMsg, action, chord, key_press};
+use photon_iced::shortcuts::{NOTHING_FOUND, Pressed, ShortcutsMsg, action, chord, key_press};
 use support::keyboard::{Key as Press, Keyboard};
 use support::{client, room, send, shell, shows};
 
@@ -246,6 +246,8 @@ fn the_close_button_is_reached_with_tab_and_closes_the_card() {
     send(&mut shell, Message::Shortcuts(ShortcutsMsg::Toggle));
     let mut keys = Keyboard::new();
 
+    // The search field comes first.
+    let _ = keys.press(shell.view(), Press::Tab);
     let _ = keys.press(shell.view(), Press::Tab);
     let sent = keys.press(shell.view(), Press::Enter);
 
@@ -254,6 +256,63 @@ fn the_close_button_is_reached_with_tab_and_closes_the_card() {
         send(&mut shell, message);
     }
     assert!(!shows(&shell, "Keyboard shortcuts"));
+}
+
+#[test]
+fn typing_on_the_card_finds_shortcuts_and_opening_it_again_starts_over() {
+    let mut shell = signed_in();
+    let toggle = || Message::Shortcuts(ShortcutsMsg::Toggle);
+    let search = |typed: &str| Message::Shortcuts(ShortcutsMsg::Search(typed.to_owned()));
+    send(&mut shell, toggle());
+    assert!(shows(&shell, "Mute or unmute") && shows(&shell, "Find a room"));
+
+    send(&mut shell, search("mute"));
+    assert!(shows(&shell, "Mute or unmute"));
+    assert!(!shows(&shell, "Find a room") && !shows(&shell, "Navigation"));
+
+    send(&mut shell, search("mute zebra"));
+    assert!(shows(&shell, NOTHING_FOUND));
+
+    send(&mut shell, toggle());
+    send(&mut shell, toggle());
+    assert!(shows(&shell, "Find a room"), "the old search is still there");
+}
+
+/// Whether resting the pointer on the button labelled `label` shows `tip`.
+fn hover_shows(shell: &Shell<FakeCore>, label: &str, tip: &str) -> bool {
+    use iced::mouse;
+    let mut ui = iced_test::simulator(shell.view());
+    let position = ui.find(label).expect("the button").bounds().center();
+    ui.point_at(position);
+    let _ = ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position })]);
+    ui.find(tip).is_ok()
+}
+
+#[test]
+fn a_button_with_a_shortcut_shows_its_keys_on_hover() {
+    let mut shell = signed_in();
+    support::click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    for (button, action) in [
+        ("Settings", Action::OpenSettings),
+        ("Search", Action::SearchMessages),
+        ("New room", Action::CreateRoom),
+        ("Start chat", Action::StartChat),
+    ] {
+        let keymap = shell.core().keymap().snapshot();
+        let keys = keymap.label(action).expect("it is bound").to_owned();
+        assert!(!shows(&shell, &keys), "{keys} shows without a pointer");
+        assert!(hover_shows(&shell, button, &keys), "{button} hides {keys}");
+    }
+
+    shell
+        .core()
+        .rebind(Action::OpenSettings, Some(KeyChord::ctrl(Key::J)))
+        .expect("Ctrl+J is free");
+    send(&mut shell, Message::CoreChanged);
+    let keymap = shell.core().keymap().snapshot();
+    let keys = keymap.label(Action::OpenSettings).expect("it is bound");
+    assert!(hover_shows(&shell, "Settings", keys), "the tip is out of date");
 }
 
 #[test]

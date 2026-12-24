@@ -50,8 +50,9 @@ jobs:
       # dev shell comes from the warm host store instead of a fresh install.
       - uses: alisonjenkins/setup-host-nix@v1.0.1
         with:
-          # Four, so the slow checks (smoke and the two view-contract halves) start at once.
-          max-jobs: 4
+          # Five, so the slow checks (smoke, the iced tests and the two view-contract halves)
+          # start at once.
+          max-jobs: 5
           cores: 16
 
       # The host daemon's auto-GC deletes store paths nothing roots. Root the
@@ -64,8 +65,9 @@ jobs:
       - name: crate boundaries
         run: nix develop --command just check-crate-boundaries
 
-      # `just lint`, `just web-check`, `just smoke` and `just contracts` as crane checks (flake.nix `checks`), built
+      # `just lint`, `just web-check`, `just smoke`, `just iced-tests` and `just contracts` as crane
+      # checks (flake.nix `checks`), built
       # by the host daemon in parallel on one cached `cargoArtifacts`. Only the
       # workspace crates recompile; nothing compiles inside this pod.
-      - name: clippy + wasm clippy + smoke + contracts + view contract (nix)
-        run: nix build -L --no-link .#checks.x86_64-linux.clippy .#checks.x86_64-linux.web-clippy .#checks.x86_64-linux.smoke .#checks.x86_64-linux.contracts .#checks.x86_64-linux.view-contract
+      - name: clippy + wasm clippy + smoke + iced tests + contracts + view contract (nix)
+        run: nix build -L --no-link .#checks.x86_64-linux.clippy .#checks.x86_64-linux.web-clippy .#checks.x86_64-linux.smoke .#checks.x86_64-linux.iced .#checks.x86_64-linux.contracts .#checks.x86_64-linux.view-contract
