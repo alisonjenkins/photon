@@ -118,10 +118,16 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
 /// What is said of an event this client cannot show: what it is when known, otherwise a
 /// quiet line. The event type goes nowhere near the reader.
 fn unsupported_text(event_type: &str, sender: &str) -> String {
+    known_text(event_type, sender)
+        .unwrap_or_else(|| format!("{sender} sent something Photon can't show yet"))
+}
+
+/// What an event this client cannot show is, when it knows that much.
+fn known_text(event_type: &str, sender: &str) -> Option<String> {
     match event_type {
-        "m.beacon_info" => format!("{sender} shared their live location"),
-        "m.call.invite" => format!("{sender} called"),
-        _ => format!("{sender} sent something Photon can't show yet"),
+        "m.beacon_info" => Some(format!("{sender} shared their live location")),
+        "m.call.invite" => Some(format!("{sender} called")),
+        _ => None,
     }
 }
 
@@ -272,24 +278,39 @@ const fn says_nothing(event: &EventItem) -> bool {
     )
 }
 
-/// The changes in a room that the user chose not to see.
+/// The lines in a room that the user chose not to see.
+#[allow(clippy::struct_excessive_bools, reason = "each is its own switch on the page")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HiddenNotices {
+    /// Deleted messages, but for one whose thread is still there to open.
+    pub deleted: bool,
     /// People joining and leaving by themselves. Invites, removals and bans still show: they
     /// are someone's doing.
     pub joins: bool,
     /// People changing their name or picture.
     pub profiles: bool,
+    /// Events of a kind Photon does not know.
+    pub unknown: bool,
 }
 
 impl HiddenNotices {
-    const fn hides(self, event: &EventItem) -> bool {
-        let ItemContent::Member { change, .. } = &event.content else {
-            return false;
-        };
-        match change {
-            MemberChange::Joined | MemberChange::InviteAccepted | MemberChange::Left => self.joins,
-            MemberChange::Profile { .. } => self.profiles,
+    fn hides(self, event: &EventItem) -> bool {
+        match &event.content {
+            ItemContent::Member { change, .. } => match change {
+                MemberChange::Joined | MemberChange::InviteAccepted | MemberChange::Left => {
+                    self.joins
+                }
+                MemberChange::Profile { .. } => self.profiles,
+                _ => false,
+            },
+            ItemContent::Unsupported { .. } if is_redacted(event) => {
+                self.deleted && event.thread_replies == 0
+            }
+            ItemContent::Unsupported { event_type } => {
+                self.unknown
+                    && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
+                    && known_text(event_type, "").is_none()
+            }
             _ => false,
         }
     }
