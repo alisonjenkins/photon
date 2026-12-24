@@ -360,6 +360,7 @@ impl FakeClient {
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
                     groups: Some(NotifyMode::All),
+                    everyone: Some(true),
                     keywords: Vec::new(),
                 },
                 profiles: HashMap::new(),

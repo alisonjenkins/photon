@@ -18,6 +18,7 @@ use crate::settings::SettingsService;
 use crate::settings::sections::notifications::PAGE;
 
 const DIRECT: &str = "account-direct";
+const EVERYONE: &str = "account-everyone";
 const GROUPS: &str = "account-groups";
 const KEYWORDS: &str = "account-keywords";
 const FAILED: &str = "account-failed";
@@ -27,7 +28,7 @@ const MODES: [NotifyMode; 2] = [NotifyMode::All, NotifyMode::Mentions];
 
 /// Whether `row` of the notifications page is one of the account's.
 pub fn takes(row: &str) -> bool {
-    [DIRECT, GROUPS, KEYWORDS].contains(&row)
+    [DIRECT, GROUPS, EVERYONE, KEYWORDS].contains(&row)
 }
 
 /// The account's rules and the edits on their way to the homeserver.
@@ -264,6 +265,14 @@ fn rows(rules: &AccountNotify, failed: bool) -> Vec<Row> {
         choice(DIRECT, "Chats with one person", rules.direct),
         choice(GROUPS, "Larger rooms", rules.groups)
             .hint("For rooms with no choice of their own, in every app of your account."),
+    ];
+    if let Some(on) = rules.everyone {
+        rows.push(Row::toggle(EVERYONE, "Mentions of everyone", on).hint(
+            "A message to the whole room (@room) notifies like a mention of you. Off, it counts \
+             as any other message.",
+        ));
+    }
+    rows.push(
         Row::text(
             KEYWORDS,
             "Keywords",
@@ -271,7 +280,7 @@ fn rows(rules: &AccountNotify, failed: bool) -> Vec<Row> {
             "None",
         )
         .hint("Messages with one of these words notify like a mention. Put commas between them."),
-    ];
+    );
     if failed {
         rows.push(Row::note(
             FAILED,
@@ -292,6 +301,10 @@ fn changes(shown: &AccountNotify, row: &str, edit: &Edit) -> Option<Vec<NotifyCh
         (GROUPS, Edit::Choose(index)) => {
             let mode = picked(index)?;
             Some(changed(shown.groups, mode, NotifyChange::Groups(mode)))
+        }
+        (EVERYONE, Edit::Toggle(on)) => {
+            let now = shown.everyone?;
+            Some(if now == *on { Vec::new() } else { vec![NotifyChange::Everyone(*on)] })
         }
         (KEYWORDS, Edit::Text(text)) => {
             let words: Vec<&str> = text

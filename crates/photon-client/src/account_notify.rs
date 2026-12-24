@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use matrix_sdk::Client;
 use matrix_sdk::notification_settings::{IsEncrypted, IsOneToOne, NotificationSettings};
+use matrix_sdk::ruma::push::{PredefinedOverrideRuleId, RuleKind};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use tokio::sync::OnceCell;
@@ -55,6 +56,16 @@ pub async fn change_account_notify(
     match change {
         NotifyChange::Direct(mode) => set_usual(rules, IsOneToOne::Yes, mode).await,
         NotifyChange::Groups(mode) => set_usual(rules, IsOneToOne::No, mode).await,
+        // The older rule for clients that write `@room` in the text only goes with it.
+        NotifyChange::Everyone(on) => {
+            rules
+                .set_push_rule_enabled(
+                    RuleKind::Override,
+                    PredefinedOverrideRuleId::IsRoomMention,
+                    on,
+                )
+                .await
+        }
         NotifyChange::AddKeyword(word) => rules.add_keyword(word).await,
         NotifyChange::RemoveKeyword(word) => rules.remove_keyword(&word).await,
     }
@@ -80,6 +91,10 @@ async fn read(rules: &NotificationSettings) -> AccountNotify {
     AccountNotify {
         direct: usual(rules, IsOneToOne::Yes).await,
         groups: usual(rules, IsOneToOne::No).await,
+        everyone: rules
+            .is_push_rule_enabled(RuleKind::Override, PredefinedOverrideRuleId::IsRoomMention)
+            .await
+            .ok(),
         keywords: rules.enabled_keywords().await.into_iter().collect(),
     }
 }

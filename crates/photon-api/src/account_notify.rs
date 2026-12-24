@@ -14,6 +14,9 @@ pub struct AccountNotify {
     pub direct: Option<NotifyMode>,
     /// In larger rooms; `None` when encrypted and other rooms differ.
     pub groups: Option<NotifyMode>,
+    /// Whether a message to everyone in a room (`@room`) counts as a mention; `None` when the
+    /// homeserver has no rule for it.
+    pub everyone: Option<bool>,
     /// The words that notify wherever mentions do.
     pub keywords: Vec<String>,
 }
@@ -24,6 +27,7 @@ impl std::fmt::Debug for AccountNotify {
         f.debug_struct("AccountNotify")
             .field("direct", &self.direct)
             .field("groups", &self.groups)
+            .field("everyone", &self.everyone)
             .field("keywords", &self.keywords.len())
             .finish()
     }
@@ -34,6 +38,7 @@ impl std::fmt::Debug for AccountNotify {
 pub enum NotifyChange {
     Direct(NotifyMode),
     Groups(NotifyMode),
+    Everyone(bool),
     AddKeyword(String),
     RemoveKeyword(String),
 }
@@ -43,6 +48,7 @@ impl std::fmt::Debug for NotifyChange {
         match self {
             Self::Direct(mode) => f.debug_tuple("Direct").field(mode).finish(),
             Self::Groups(mode) => f.debug_tuple("Groups").field(mode).finish(),
+            Self::Everyone(on) => f.debug_tuple("Everyone").field(on).finish(),
             Self::AddKeyword(_) => f.write_str("AddKeyword"),
             Self::RemoveKeyword(_) => f.write_str("RemoveKeyword"),
         }
@@ -55,6 +61,7 @@ impl AccountNotify {
         match change {
             NotifyChange::Direct(mode) => self.direct = Some(*mode),
             NotifyChange::Groups(mode) => self.groups = Some(*mode),
+            NotifyChange::Everyone(on) => self.everyone = Some(*on),
             NotifyChange::AddKeyword(word) if self.keywords.contains(word) => {}
             NotifyChange::AddKeyword(word) => self.keywords.push(word.clone()),
             NotifyChange::RemoveKeyword(word) => self.keywords.retain(|kept| kept != word),
