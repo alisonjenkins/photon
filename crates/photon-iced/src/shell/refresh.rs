@@ -61,6 +61,7 @@ pub(super) struct Shown {
     muted: Seen,
     my_presence: Seen,
     nav: Seen,
+    new_sessions: Seen,
     people: Seen,
     pins: Seen,
     profile: Seen,
@@ -142,6 +143,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_moderation();
         self.show_my_presence();
         self.show_nav();
+        self.show_new_sessions();
         self.show_people();
         self.show_pins();
         self.show_profile();
@@ -532,6 +534,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.session.moved(version) {
             self.gui.sign_in().show_session(&session.snapshot());
             tracing::debug!(version, "showed session");
+        }
+    }
+
+    fn show_new_sessions(&mut self) {
+        let sessions = self.core.new_sessions();
+        let version = sessions.version();
+        if self.shown.new_sessions.moved(version) {
+            self.gui.new_sessions = std::sync::Arc::clone(&sessions.snapshot());
+            tracing::debug!(version, "showed the new sessions");
         }
     }
 
