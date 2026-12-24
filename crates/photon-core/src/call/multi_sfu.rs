@@ -29,6 +29,7 @@ use photon_platform::call_media::{
     MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
     TrackId, TrackKind, TransportStats, UnsupportedMedia,
 };
+use photon_platform::track_reading::TrackReading;
 use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
 
 use links::{Dialler, Links, Place};
@@ -259,6 +260,19 @@ impl MediaSession for MultiSession {
             );
         }
         found
+    }
+
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        let mut found = self.home.track_readings()?;
+        found.retain(|track| self.links.is_on(&track.participant, None));
+        for (key, session) in self.links.sessions() {
+            let away = session.track_readings().unwrap_or_default();
+            found.extend(
+                away.into_iter()
+                    .filter(|track| self.links.is_on(&track.participant, Some(&key))),
+            );
+        }
+        Some(found)
     }
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {

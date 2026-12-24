@@ -576,3 +576,23 @@ fn weak_connections_pass_through_the_traced_and_boxed_session() {
     let session = block_on(traced.connect(grant())).ok().unwrap();
     assert_eq!(session.weak_links(), weak);
 }
+
+#[test]
+fn track_readings_pass_through_the_traced_and_boxed_session() {
+    let fake = FakeCallMedia::default();
+    let readings = Some(vec![photon_platform::track_reading::TrackReading {
+        participant: participant(),
+        kind: photon_platform::call_media::TrackKind::Camera,
+        track_id: photon_platform::call_media::TrackId("TR_1".to_owned()),
+        round_trip_ms: Some(30.0),
+        loss_pct: Some(1.0),
+        jitter_ms: Some(4.0),
+        kbps: Some(900),
+        frames: 25,
+        size: Some((1280, 720)),
+    }]);
+    fake.set_track_readings(readings.clone());
+    let traced = Traced::new(fake, CorrelationId::new());
+    let session = block_on(traced.connect(grant())).ok().unwrap();
+    assert_eq!(session.track_readings(), readings);
+}

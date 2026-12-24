@@ -15,6 +15,7 @@ use photon_platform::call_media::{
     ParticipantId, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats,
     UnsupportedMedia, UnsupportedReason, WriteError,
 };
+use photon_platform::track_reading::TrackReading;
 use photon_types::PlaintextMedia;
 
 const HOME: &str = "wss://home.test";
@@ -259,6 +260,10 @@ impl MediaSession for Session {
         })
     }
 
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        Some(self.at(|sfu| sfu.active.iter().map(microphone_of).collect()))
+    }
+
     fn screen_sharers(&self) -> Vec<ParticipantId> {
         self.at(|sfu| sfu.active.clone())
     }
@@ -318,6 +323,20 @@ fn inbound_of(participant: &ParticipantId) -> InboundTrackStats {
 }
 
 /// A member whose membership says they publish on their own homeserver's SFU.
+fn microphone_of(participant: &ParticipantId) -> TrackReading {
+    TrackReading {
+        participant: participant.clone(),
+        kind: TrackKind::Microphone,
+        track_id: TrackId(participant.user_id.clone()),
+        round_trip_ms: None,
+        loss_pct: None,
+        jitter_ms: None,
+        kbps: None,
+        frames: 0,
+        size: None,
+    }
+}
+
 fn on_own(participant: ParticipantId) -> (ParticipantId, SfuAddress) {
     let server_name = participant
         .user_id
@@ -678,6 +697,13 @@ async fn a_server_is_believed_about_its_own_people_only() {
     assert_eq!(call.screen_sharers(), believed);
     let weak: Vec<ParticipantId> = call.weak_links().into_iter().map(|(who, _)| who).collect();
     assert_eq!(weak, believed);
+    let measured: Vec<ParticipantId> = call
+        .track_readings()
+        .expect("the servers measure")
+        .into_iter()
+        .map(|track| track.participant)
+        .collect();
+    assert_eq!(measured, believed);
     assert_eq!(call.camera_senders(), Some(believed.clone()));
     assert_eq!(call.microphone_senders(), Some(believed));
     assert_eq!(
