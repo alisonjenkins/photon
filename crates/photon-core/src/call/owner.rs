@@ -45,12 +45,14 @@ use super::mic_muted::MicMuted;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
+use super::running_time::CallLength;
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
 use super::status::{CallDetail, CallStatus};
 use super::tiles::tracks_of;
 use super::waiting::Waiting;
 use super::weak_links::WeakLinks;
+use crate::runtime::unix_now_ms;
 use crate::calls::CallShared;
 
 #[cfg(feature = "fake")]
@@ -147,6 +149,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let unsupported = Mutex::new(UnsupportedNotices::default());
     // The others sending music, as their memberships last said.
     let music = Mutex::new(Vec::<String>::new());
+    let length = Mutex::new(CallLength::default());
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -178,6 +181,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
             missing_sfus: session.missing_sfus(),
+            minutes: length
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .minutes(unix_now_ms()),
         });
     };
     status.publish_detail(joining(&room_id));
@@ -240,6 +247,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .retain_present(&now_in_call);
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&joined));
+                    keys.follow_participants(&session, &now_in_call);
                     // Media before keys: the key sends are one homeserver request per device,
                     // and a slow one must not hold back the newcomers' tiles.
                     let before = known.clone();
@@ -279,6 +287,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);
+                    changed |= length_changed(&length, &joined, &members_of(&session, &own));
                     changed |= unsupported
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
@@ -607,6 +616,14 @@ async fn hear<P: ParticipantsPort, T: ToDevicePort>(
     }
 }
 
+/// Follows how long the call has run. Whether its minutes changed.
+fn length_changed(length: &Mutex<CallLength>, joined: &[Joined], members: &CallMembers) -> bool {
+    let now = unix_now_ms();
+    let mut length = length.lock().unwrap_or_else(PoisonError::into_inner);
+    length.follow(now, joined, &members.others);
+    length.moved_on(now)
+}
+
 /// The next key event; waits forever once the feed has ended.
 async fn next_key(
     incoming: &mut Option<UnboundedReceiver<ReceivedToDevice>>,
@@ -649,6 +666,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
+        minutes: None,
     }
 }
 
@@ -940,6 +958,7 @@ pub async fn fail_until_left(
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
+        minutes: None,
     });
     while let Some(request) = requests.next().await {
         if request == CallControlRequest::Leave {
@@ -961,6 +980,7 @@ pub async fn fail_until_left(
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
+        minutes: None,
     });
 }
 

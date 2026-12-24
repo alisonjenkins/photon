@@ -45,6 +45,7 @@ pub(super) struct Shown {
     drafted_rooms: Seen,
     encryption: Seen,
     explore: Seen,
+    find_server: Seen,
     forward: Seen,
     identity_reset: Seen,
     ignored: Seen,
@@ -57,6 +58,7 @@ pub(super) struct Shown {
     members: Seen,
     mentions: Seen,
     moderation: Seen,
+    muted: Seen,
     my_presence: Seen,
     nav: Seen,
     people: Seen,
@@ -125,9 +127,11 @@ impl<C: PhotonCore> Shell<C> {
         self.show_drafted_rooms();
         self.show_encryption();
         self.show_explore();
+        self.show_find_server();
         self.show_forward();
         self.show_identity_reset();
         self.show_ignored();
+        self.show_muted();
         self.show_join();
         self.show_keymap();
         self.show_keys();
@@ -171,6 +175,7 @@ impl<C: PhotonCore> Shell<C> {
             return;
         }
         self.gui.timeline_area().show_compact(appearance.compact);
+        self.gui.composer_area().enter_sends(appearance.enter_sends);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
@@ -261,6 +266,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_find_server(&mut self) {
+        let found = self.core.server_found();
+        let version = found.version();
+        if self.shown.find_server.moved(version) {
+            self.gui.sign_in_area().show_server(&found.snapshot());
+            tracing::debug!(version, "showed where finding the server stands");
+        }
+    }
+
     fn show_forward(&mut self) {
         let card = self.core.forwarding();
         let version = card.version();
@@ -325,6 +339,16 @@ impl<C: PhotonCore> Shell<C> {
             let area = &mut self.gui.profile_area_mut().ignore;
             area.show(&ignored.snapshot());
             tracing::debug!(version, "showed who is ignored");
+        }
+    }
+
+    fn show_muted(&mut self) {
+        let muted = self.core.muted_people();
+        let version = muted.version();
+        if self.shown.muted.moved(version) {
+            let area = &mut self.gui.profile_area_mut().muted;
+            area.show(&muted.snapshot());
+            tracing::debug!(version, "showed who is muted");
         }
     }
 
