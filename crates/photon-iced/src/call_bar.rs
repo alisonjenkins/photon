@@ -7,6 +7,7 @@ use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::ids::UserId;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
@@ -18,6 +19,7 @@ use crate::icons;
 use crate::icons::Icon;
 use crate::look;
 use crate::shell::Message;
+use crate::tile_chrome::fallback_name;
 
 /// What the user pressed in the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -351,6 +353,9 @@ pub fn view<'a>(
         });
     }
     controls = controls.extend(call.local_share.iter().flat_map(share_controls));
+    if call.local_share.is_some() {
+        controls = controls.push(watchers(&call.share_watchers));
+    }
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
@@ -401,6 +406,31 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
     audio.into_iter().chain([follow]).collect()
+}
+
+/// How many people watch the own share, and who on hover. It is there from the start of the
+/// share, so that no control moves when somebody begins to watch.
+fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
+    let face = column![
+        icons::icon(Icon::Eye, ICON_SIZE, look::TEXT_2),
+        text(format!("{} watching", users.len()))
+            .size(look::size::CAPTION)
+            .color(look::TEXT_2)
+    ]
+    .spacing(4)
+    .align_x(Center)
+    .width(CONTROL_WIDTH);
+    tip(face.boxed(), watcher_names(users))
+}
+
+/// Who is known to watch. A client that sends no word is not counted, so nobody known is not
+/// nobody there.
+fn watcher_names(users: &[UserId]) -> String {
+    if users.is_empty() {
+        return "Nobody is known to be watching. People on other apps are not counted.".to_owned();
+    }
+    let names: Vec<String> = users.iter().map(fallback_name).collect();
+    format!("Watching: {}", names.join(", "))
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -672,6 +702,13 @@ mod tests {
                 .map(|(label, _)| label.as_str()),
             Some("\u{2713} Off")
         );
+    }
+
+    #[test]
+    fn the_watchers_are_named_and_nobody_known_says_why() {
+        assert!(watcher_names(&[]).contains("other apps"));
+        let users = [UserId::new("@amy:example.org"), UserId::new("@bob:example.org")];
+        assert_eq!(watcher_names(&users), "Watching: amy, bob");
     }
 
     #[test]

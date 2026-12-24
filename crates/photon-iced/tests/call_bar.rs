@@ -291,12 +291,14 @@ fn a_new_share_is_offered_by_name_and_watched_only_when_chosen() {
 fn the_live_share_says_what_it_sends_and_follow_tab_shows_only_then() {
     let (mut shell, port) = joined_shell();
     assert!(!shows(&shell, "Follow active tab"), "nothing is shared yet");
+    assert!(!shows(&shell, "0 watching"), "nothing is shared yet");
 
     click(&mut shell, "Share screen");
     settle_shows(
         &mut shell,
         "You are sharing monitor Fake monitor, with no audio",
     );
+    assert!(shows(&shell, "0 watching"));
     click(&mut shell, "Follow active tab");
     settle_shows(&mut shell, "Stop following tab");
     assert_eq!(
