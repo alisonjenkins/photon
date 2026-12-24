@@ -95,7 +95,7 @@ fn a_spaces_other_rooms_open_from_its_room_list() {
     };
     let client = client()
         .with_room(club, Vec::new())
-        .with_space_rooms("!club:example.org", vec![public("gardens")]);
+        .with_space_rooms("!club:example.org", vec![public("gardens"), public("ponds")]);
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
@@ -107,4 +107,12 @@ fn a_spaces_other_rooms_open_from_its_room_list() {
     click(&mut shell, "More rooms in this space");
     assert!(shows(&shell, "Rooms in Club") && shows(&shell, "gardens"));
     assert!(!shows(&shell, "Search"), "a space's rooms have no search");
+
+    // Neither room is at its address, so both refuse and stay.
+    click(&mut shell, "Join these 2 rooms");
+    assert!(shows(
+        &shell,
+        "2 rooms could not be joined. They may need an invite."
+    ));
+    assert!(shows(&shell, "gardens"));
 }

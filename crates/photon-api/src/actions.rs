@@ -87,6 +87,8 @@ user_actions! {
     BrowseRooms,
     /// List the rooms of a space that the user is not in.
     ExploreSpace,
+    /// Join every room of a space that the account is not in.
+    JoinListedRooms,
     /// Send a message on to another room.
     Forward,
     /// Look up a room by its address or a link to it, and join it.

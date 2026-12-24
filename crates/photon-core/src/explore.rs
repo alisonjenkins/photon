@@ -6,12 +6,13 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use photon_api::explore::{ExploreVm, ListedRoom};
+use photon_api::explore::{ExploreVm, JoinRun, ListedRoom};
 use photon_api::rooms::{Membership, RoomRow};
 use photon_api::{Observable, RoomId};
 use photon_client::RoomPage;
 
 use crate::client_port::ClientPortError;
+use crate::join::{Address, parse};
 use crate::links::room_link;
 use crate::request_ui_wake;
 
@@ -160,6 +161,60 @@ impl ExploreShared {
         let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
+    }
+
+    /// Start joining every room listed: what to join each by. The run is of the list the
+    /// generation names.
+    pub fn begin_join(&self) -> Option<(u64, Vec<(RoomId, Address)>)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut().filter(|open| open.vm.joinable() > 0)?;
+        let rooms: Vec<_> = open
+            .vm
+            .rooms
+            .iter()
+            .filter(|room| !room.joined)
+            .filter_map(|room| Some((room.room.clone(), parse(&room.address)?)))
+            .collect();
+        if rooms.is_empty() {
+            return None;
+        }
+        open.vm.refused = 0;
+        open.vm.joining = Some(JoinRun {
+            done: 0,
+            of: rooms.len(),
+        });
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+        Some((generation, rooms))
+    }
+
+    /// `room` of the run was `joined`, or not. Whether the run goes on.
+    pub fn tried(&self, generation: u64, room: &RoomId, joined: bool) -> bool {
+        let mut state = self.state();
+        if state.generation != generation {
+            return false;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return false;
+        };
+        if let Some(run) = &mut open.vm.joining {
+            run.done = run.done.saturating_add(1);
+            if run.done >= run.of {
+                open.vm.joining = None;
+            }
+        }
+        if joined {
+            let left = open.vm.rooms.iter().filter(|listed| listed.room != *room);
+            open.vm.rooms = left.cloned().collect();
+        } else {
+            open.vm.refused = open.vm.refused.saturating_add(1);
+        }
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+        true
     }
 
     /// Close the list.

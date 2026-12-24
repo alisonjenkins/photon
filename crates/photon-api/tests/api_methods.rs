@@ -99,6 +99,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ExploreApi", "close_explore", Gui(CLOSES)),
     ("ExploreApi", "explore_space", User(&[ExploreSpace])),
     ("ExploreApi", "exploring", Gui(SHOWN)),
+    ("ExploreApi", "join_listed", User(&[JoinListedRooms])),
     ("ExploreApi", "more_rooms", User(&[BrowseRooms, ExploreSpace])),
     ("ForwardApi", "close_forward", Gui(CLOSES)),
     ("ForwardApi", "find_forward_rooms", User(&[Forward])),

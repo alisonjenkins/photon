@@ -801,6 +801,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::BrowseRooms => control("room_list.browse"),
         // Rooms in this space, under a space's rooms.
         UserAction::ExploreSpace => control("room_list.explore_space"),
+        UserAction::JoinListedRooms => control("explore.join_all"),
         // Forward in the message's action menu, then Send beside a room.
         UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.

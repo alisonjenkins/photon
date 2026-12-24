@@ -376,6 +376,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace
+            | UserAction::JoinListedRooms
             | UserAction::Forward
             | UserAction::JoinRoom
             | UserAction::RetrySend

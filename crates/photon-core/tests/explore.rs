@@ -5,10 +5,10 @@
 
 mod support;
 
-use photon_api::explore::{ExploreApi, ExploreVm};
+use photon_api::explore::{ExploreApi, ExploreVm, JoinRun};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SignedIn};
-use photon_client::ListedRoom;
+use photon_client::{FoundRoom, ListedRoom, RoomEntry};
 use photon_client::fake::{FakeClient, Operation};
 use photon_core::FakeCore;
 use support::{block_on, fake_client, room_summary, signed_in_core};
@@ -156,4 +156,80 @@ fn a_space_lists_the_rooms_the_account_is_not_in_with_the_servers_to_join_them_t
     block_on(core.more_rooms(&session).expect("there is more"));
     assert_eq!(names(&core), ["far", "near"]);
     assert_eq!(&*list(&core).rooms[1].address, "#near:example.org");
+}
+
+/// The list of a space with three rooms the account is not in: two that anyone may join, and
+/// one that needs an invite. The space itself is listed too, two rooms to a page.
+fn exploring_club() -> (FakeCore, Session<SignedIn>, FakeClient) {
+    let mut club = room_summary(CLUB);
+    club.kind = photon_client::RoomKind::Space {
+        children: Vec::new(),
+    };
+    let elsewhere = |name: &str, entry| FoundRoom {
+        room_id: format!("!{name}:example.org"),
+        name: Some(name.to_owned()),
+        topic: None,
+        avatar: None,
+        people: 3,
+        space: false,
+        entry,
+        joined: false,
+    };
+    let names = ["one", "secret", "two"];
+    let client = names
+        .iter()
+        .fold(fake_client().with_room(club, Vec::new()), |client, name| {
+            let entry = if *name == "secret" {
+                RoomEntry::InviteOnly
+            } else {
+                RoomEntry::Open
+            };
+            client.with_room_elsewhere(&format!("#{name}:example.org"), elsewhere(name, entry))
+        })
+        .with_space_rooms(CLUB, names.map(public).to_vec());
+    let (core, session) = signed_in_core(&client);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    let read = core.explore_space(&session, photon_api::RoomId::new(CLUB));
+    block_on(read.expect("the space is listed"));
+    block_on(core.more_rooms(&session).expect("there is more"));
+    (core, session, client)
+}
+
+#[test]
+fn every_room_of_a_space_is_joined_and_those_that_refuse_stay() {
+    let (core, session, _client) = exploring_club();
+    assert_eq!(list(&core).joinable(), 3);
+    let joining = core.join_listed(&session).expect("there are rooms to join");
+    assert_eq!(list(&core).joining, Some(JoinRun { done: 0, of: 3 }));
+    assert!(core.join_listed(&session).is_none(), "it runs already");
+
+    block_on(joining);
+    assert_eq!(names(&core), ["secret"]);
+    assert_eq!((list(&core).joining, list(&core).refused), (None, 1));
+    core.poll_room_list(&session);
+    let rows = core.room_list().snapshot();
+    let joined = |id: &str| rows.iter().any(|row| row.id.as_str() == id);
+    assert!(joined("!one:example.org") && joined("!two:example.org"));
+}
+
+#[test]
+fn closing_the_list_stops_joining_its_rooms() {
+    let (core, session, _client) = exploring_club();
+    let joining = core.join_listed(&session).expect("there are rooms to join");
+    core.close_explore();
+    block_on(joining);
+    core.poll_room_list(&session);
+    let rows = core.room_list().snapshot();
+    let two = rows.iter().any(|row| row.id.as_str() == "!two:example.org");
+    assert!(!two, "it went on after the list closed");
+    assert!(core.exploring().snapshot().is_none());
+}
+
+#[test]
+fn public_rooms_are_not_joined_all_at_once() {
+    let (core, session, _) = with_directory();
+    block_on(core.browse_rooms(&session, ""));
+    assert_eq!(list(&core).joinable(), 0);
+    assert!(core.join_listed(&session).is_none());
 }
