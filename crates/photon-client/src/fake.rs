@@ -1181,7 +1181,7 @@ impl FakeClient {
                     event_id: remote_id(event)?.to_owned(),
                     sender: event.sender.clone(),
                     timestamp_ms: event.timestamp_ms,
-                    encrypted: matches!(event.decryption, Decryption::Decrypted { .. }),
+                    decryption: event.decryption.clone(),
                     said: match event.decryption {
                         Decryption::UnableToDecrypt { .. } => Said::Unreadable,
                         _ => Said::Message(event.content.clone()),
