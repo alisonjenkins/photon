@@ -181,6 +181,11 @@ fn assemble(
         core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
     }
     core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
+    let spawner = executor.spawner();
+    core.use_music(
+        Arc::new(photon_native::music::DesktopMusic::new()),
+        Arc::new(move |task| spawner.spawn(task)),
+    );
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);
