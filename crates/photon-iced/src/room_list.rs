@@ -173,7 +173,7 @@ impl RoomListArea {
             let heading = |(index, section): (usize, &SectionVm)| {
                 // Every heading is as tall as the next, whatever it says.
                 let row = Row {
-                    key: key(section.section),
+                    key: key(&section.section),
                     version: 0,
                     gap: 8,
                 };
@@ -523,7 +523,8 @@ fn section_heading<'a>(section: &SectionVm) -> Element<'a, Message> {
     let colour = if unread { look::TEXT } else { look::TEXT_3 };
     let mut line = row![
         icons::icon(chevron, 14.0, look::TEXT_3),
-        text(section.section.label())
+        text(section.title.to_string())
+            .wrapping(text::Wrapping::None)
             .size(look::size::SMALL)
             .color(colour)
             .width(Fill)
@@ -539,7 +540,7 @@ fn section_heading<'a>(section: &SectionVm) -> Element<'a, Message> {
                 .boxed(),
         );
     }
-    let fold = FilterMsg::Fold(section.section, !section.folded);
+    let fold = FilterMsg::Fold(section.section.clone(), !section.folded);
     focusable_button(line, Message::RoomFilter(fold))
         .width(Fill)
         .padding([0, 6])
