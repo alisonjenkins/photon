@@ -93,7 +93,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
         self.keys.forget();
+        self.identity_reset.close();
         self.leave.clear();
+        self.report.close();
         self.moderation.close();
         self.ignore.clear();
         self.people.forget();
@@ -115,6 +117,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
         self.ringing.clear();
+        self.cut_off.forget();
+        self.ringing.offer_cut_off(None);
         drop(self.device_check.close());
         let attempt = self.port.sign_out();
         Box::pin(
@@ -135,7 +139,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.session.ended();
                 self.rooms.clear();
                 self.keys.forget();
+                self.identity_reset.close();
                 self.leave.clear();
+                self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
                 self.people.forget();
@@ -152,6 +158,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.sessions.close();
                 self.calls.follow_room(None);
                 self.ringing.clear();
+                self.cut_off.forget();
+                self.ringing.offer_cut_off(None);
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();
