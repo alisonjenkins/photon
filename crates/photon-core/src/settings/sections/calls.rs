@@ -24,6 +24,7 @@ use crate::call::video_quality::{VideoQuality, VideoQualityControl};
 use crate::device_check::CallStart;
 use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
+use crate::settings::transfer::Moved;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
 use crate::speakers::SpeakerChoice;
@@ -290,6 +291,18 @@ fn talking_muted_row(on: bool) -> Row {
         "Photon then listens to your microphone while you are muted in a call, so your desktop \
          shows it in use. Nothing is sent or kept.",
     )
+}
+
+/// What of this page travels to another computer: not its devices, nor how loud each person is.
+pub(crate) const fn moved() -> [Moved; 6] {
+    [
+        Moved::whole::<CallLook>(),
+        Moved::whole::<KeptOn>(),
+        Moved::whole::<KeptCheck>(),
+        Moved::whole::<KeptLoudness>(),
+        Moved::whole::<KeptAwake>(),
+        Moved::whole::<KeptTalkingMuted>(),
+    ]
 }
 
 /// The switch for bringing everyone to one loudness.
@@ -847,6 +860,7 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
+    settings.keep::<super::hidden_reactions::HiddenReactions>();
     settings.keep::<KeptVoicePlaces>();
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCall>();

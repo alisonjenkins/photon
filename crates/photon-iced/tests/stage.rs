@@ -11,7 +11,9 @@ use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
 use photon_iced::call::CallArea;
 use photon_iced::shell::Message;
-use photon_iced::stage::{Slot, StageMsg, VOLUME_BUTTON, VolumeChange};
+use photon_api::call_reactions::CallReactionsVm;
+use photon_api::frontend::CallReactionsView as _;
+use photon_iced::stage::{HIDE_REACTIONS, SHOW_REACTIONS, Slot, StageMsg, VOLUME_BUTTON, VolumeChange};
 
 fn area(names: &[&str]) -> CallArea {
     let mut area = CallArea::default();
@@ -82,6 +84,24 @@ fn the_open_volume_card_floats_over_the_tile_and_moves_nothing() {
     area.stage_update(StageMsg::ToggleMenu(alice()));
     assert!(shows(&area, "Mute for me"));
     assert_eq!(bounds(&area), closed, "opening the card moved a tile");
+}
+
+#[test]
+fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
+    let mut area = area(&["alice"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert_eq!(
+        click(&area, HIDE_REACTIONS),
+        [Message::Stage(StageMsg::HideReactions(alice(), true))]
+    );
+    area.show_call_reactions(&CallReactionsVm {
+        hidden: std::iter::once(alice()).collect(),
+        ..CallReactionsVm::default()
+    });
+    assert_eq!(
+        click(&area, SHOW_REACTIONS),
+        [Message::Stage(StageMsg::HideReactions(alice(), false))]
+    );
 }
 
 #[test]
