@@ -75,6 +75,11 @@ fn is_forwardable(event: &EventItem) -> bool {
         )
 }
 
+/// Someone else's message that is still there. One that cannot be read may be reported too.
+fn is_reportable(event: &EventItem) -> bool {
+    event.send_state.is_none() && remote_id(event).is_some() && !is_redacted(event)
+}
+
 fn body_text(event: &EventItem, sender: &str) -> String {
     if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
         return "Unable to decrypt this message.".to_owned();
@@ -700,6 +705,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
             forward: is_forwardable(event) && kind == RowKind::Message,
             // The call story knows, which reads the rows together.
             call_back: None,
+            report: is_reportable(event) && kind == RowKind::Message,
         },
         attachment: attachment(event),
         poll: poll(event),
@@ -711,6 +717,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         mentions: row_mentions(event, &sender),
         formatted: formatted_body(event, &sender),
         trust: trust_issue(event).filter(|_| kind == RowKind::Message),
+        readers: crate::readers::readers_row(&event.readers),
         sender: sender.into(),
     }
 }

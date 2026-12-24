@@ -11,6 +11,7 @@ use crate::jump::Jump;
 use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
+use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -568,6 +569,8 @@ pub struct MessageActs {
     pub forward: bool,
     /// Ring the other person of a call that nobody took ([`CallBack`]).
     pub call_back: Option<CallBack>,
+    /// Report it to whoever runs the homeserver ([`crate::report`]).
+    pub report: bool,
 }
 
 /// A way to call from the line of the chat's last call, when that call did not take place.
@@ -646,6 +649,8 @@ pub struct TimelineRow {
     /// Why the message may not be from `sender`, or was not private. `None` when nothing is
     /// known to be wrong.
     pub trust: Option<TrustIssue>,
+    /// Who has read up to this message and no further.
+    pub readers: Option<ReadersRow>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -959,6 +964,7 @@ mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
