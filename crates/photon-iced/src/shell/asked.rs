@@ -60,11 +60,12 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Bring the window to the front. A Wayland window may not take the focus by itself, so the
-    /// desktop is asked to point it out too.
-    fn raise(&self) -> Task<Message> {
-        let Some(id) = self.gui.call.windows().main() else {
-            return Task::none();
+    /// Bring the window to the front, or open it again after it was closed to the tray. A
+    /// Wayland window may not take the focus by itself, so the desktop is asked to point it out
+    /// too.
+    fn raise(&mut self) -> Task<Message> {
+        let Some(id) = self.main_window() else {
+            return self.bring_back();
         };
         window::minimize(id, false)
             .chain(window::gain_focus(id))

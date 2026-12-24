@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::RoomId;
 use crate::moderation::RoomRole;
 use crate::room_access::{JoinChoice, WhoReads};
 use crate::room_rules::RoomAction;
@@ -33,7 +34,7 @@ impl RoomEditPowers {
             RoomEdit::Name(_) => self.name,
             RoomEdit::Topic(_) => self.topic,
             RoomEdit::Picture(_) | RoomEdit::NoPicture => self.picture,
-            RoomEdit::Joins(_) => self.joins,
+            RoomEdit::Joins(_) | RoomEdit::JoinsFrom(_) => self.joins,
             RoomEdit::Reads(_) => self.reads,
             RoomEdit::Needs(..) => self.rules,
         }
@@ -52,6 +53,9 @@ pub enum RoomEdit {
     NoPicture,
     /// Who may join.
     Joins(JoinChoice),
+    /// The members of these spaces may join, besides people who are invited; with none, only
+    /// those. People who may ask to join still may.
+    JoinsFrom(Vec<RoomId>),
     /// Who may read messages sent from now on.
     Reads(WhoReads),
     /// Which role this action needs.
@@ -83,6 +87,7 @@ impl fmt::Debug for RoomEdit {
             Self::Picture(_) => "Picture",
             Self::NoPicture => "NoPicture",
             Self::Joins(_) => "Joins",
+            Self::JoinsFrom(_) => "JoinsFrom",
             Self::Reads(_) => "Reads",
             Self::Needs(..) => "Needs",
         })
@@ -195,6 +200,7 @@ mod tests {
         for edit in [
             RoomEdit::Joins(JoinChoice::Invited),
             RoomEdit::Joins(JoinChoice::Asking),
+            RoomEdit::JoinsFrom(vec![RoomId::new("!space:example.org")]),
             RoomEdit::Reads(WhoReads::Members),
             RoomEdit::NoPicture,
         ] {
