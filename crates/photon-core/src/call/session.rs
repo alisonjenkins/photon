@@ -355,6 +355,8 @@ pub struct CallSession<M, G, S> {
     local_previews: Vec<(TrackKind, FrameSlot)>,
     /// How the others play, kept so a later media session can be given it.
     playback: RemotePlayback,
+    /// Nobody is heard. Kept across media sessions like `playback`.
+    deafened: bool,
     /// The SFU identities the members may join under, kept so a later media session can be
     /// given them.
     identities: Vec<(String, ParticipantId)>,
@@ -405,6 +407,7 @@ where
             leave_failures: Vec::new(),
             local_previews: Vec::new(),
             playback: RemotePlayback::default(),
+            deafened: false,
             identities: Vec::new(),
             sfus: Vec::new(),
             camera_views: Vec::new(),
@@ -604,6 +607,21 @@ where
         }
     }
 
+    /// Whether this user hears nobody.
+    #[must_use]
+    pub const fn deafened(&self) -> bool {
+        self.deafened
+    }
+
+    /// Plays nobody, or everybody again as they were set.
+    pub fn set_deafened(&mut self, deafened: bool) {
+        self.deafened = deafened;
+        tracing::info!(call_id = %self.call_id, deafened, "deafened set");
+        if let Some(media) = self.media.as_ref() {
+            media.set_deafened(deafened);
+        }
+    }
+
     /// Receives of each remote camera only what `views` says is needed, replacing any said
     /// before; a camera not named is received in full.
     pub fn set_camera_views(&mut self, views: Vec<(ParticipantId, CameraView)>) {
@@ -719,6 +737,9 @@ where
         }
         for (user_id, percent) in self.playback.share_volumes() {
             media.set_share_volume(user_id, gain_of(percent));
+        }
+        if self.deafened {
+            media.set_deafened(true);
         }
         for user_id in self.playback.watching() {
             media.set_share_audio_heard(user_id, true);
@@ -928,6 +949,18 @@ where
             })?;
         self.remember_key(participant, index, key);
         Ok(())
+    }
+
+    /// Drops every frame key `participant` has: from the media session, and from those a later
+    /// one is given.
+    pub fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.frame_keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|stored| stored.participant != *participant);
+        if let Some(media) = self.media.as_ref() {
+            media.forget_frame_keys(participant);
+        }
     }
 
     /// Starts sending `track` mid-call. Publishing a kind that is already published returns its

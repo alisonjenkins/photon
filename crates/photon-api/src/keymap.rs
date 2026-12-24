@@ -258,6 +258,8 @@ pub enum Action {
     CreateRoom,
     Upload,
     ToggleMicrophone,
+    /// Hears nobody and mutes the microphone, or undoes it.
+    ToggleDeafen,
     ToggleCamera,
     ToggleScreenShare,
     /// Shares what OBS streams (spec 012), or stops.
@@ -278,7 +280,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
@@ -290,6 +292,7 @@ impl Action {
         Self::CreateRoom,
         Self::Upload,
         Self::ToggleMicrophone,
+        Self::ToggleDeafen,
         Self::ToggleCamera,
         Self::ToggleScreenShare,
         Self::ToggleObsShare,
@@ -354,6 +357,13 @@ impl KeymapVm {
         self.binding(action).map(|binding| binding.keys.as_str())
     }
 
+    /// `words`, which say what `action` does, with its chord after them while it has one.
+    #[must_use]
+    pub fn with_keys(&self, words: &str, action: Action) -> String {
+        self.label(action)
+            .map_or_else(|| words.to_owned(), |keys| format!("{words} ({keys})"))
+    }
+
     /// The action bound to `chord`, if any.
     #[must_use]
     pub fn bound_to(&self, chord: KeyChord) -> Option<Action> {
@@ -413,6 +423,11 @@ mod tests {
         let vm = vm();
         assert_eq!(vm.chord(Action::SignOut), None);
         assert_eq!(vm.label(Action::SignOut), None);
+        assert_eq!(
+            vm.with_keys("Open", Action::OpenSettings),
+            "Open (Ctrl+,)"
+        );
+        assert_eq!(vm.with_keys("Leave", Action::SignOut), "Leave");
         assert_eq!(vm.bound_to(KeyChord::ctrl(Key::P)), None);
     }
 

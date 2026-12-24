@@ -173,6 +173,7 @@ async fn audio_survives_real_publish_subscribe_round_trip() {
         &alice_token,
         CorrelationId::new(),
         photon_webrtc::EncryptionPolicy::ExplicitlyUnencrypted,
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("alice should connect to the local dev server");
@@ -182,6 +183,7 @@ async fn audio_survives_real_publish_subscribe_round_trip() {
         &bob_token,
         CorrelationId::new(),
         photon_webrtc::EncryptionPolicy::ExplicitlyUnencrypted,
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("bob should connect to the local dev server");
@@ -300,6 +302,7 @@ async fn encrypted_h264_survives_our_own_publish_subscribe_round_trip() {
         &mint_token("alice", &room_name),
         CorrelationId::new(),
         photon_webrtc::EncryptionPolicy::Encrypted(context("alice")),
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("alice connects");
@@ -309,6 +312,7 @@ async fn encrypted_h264_survives_our_own_publish_subscribe_round_trip() {
         &mint_token("bob", &room_name),
         CorrelationId::new(),
         photon_webrtc::EncryptionPolicy::Encrypted(context("bob")),
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("bob connects");
@@ -477,6 +481,7 @@ async fn a_stopped_screen_share_leaves_the_sfu_and_can_start_again() {
         &mint_token("alice", &room_name),
         CorrelationId::new(),
         photon_webrtc::EncryptionPolicy::ExplicitlyUnencrypted,
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("alice connects");
@@ -585,6 +590,7 @@ async fn watching_an_unwatched_share_brings_its_pictures() {
                 &token,
                 CorrelationId::new(),
                 photon_webrtc::EncryptionPolicy::ExplicitlyUnencrypted,
+                std::sync::Arc::new(photon_codec::InProcessDecoders),
             )
             .await
             .expect("connects")
@@ -694,6 +700,7 @@ async fn a_hidden_camera_stops_arriving_and_comes_back_when_seen() {
                 &token,
                 CorrelationId::new(),
                 photon_webrtc::EncryptionPolicy::ExplicitlyUnencrypted,
+                std::sync::Arc::new(photon_codec::InProcessDecoders),
             )
             .await
             .expect("connects")

@@ -9,6 +9,7 @@ use photon_api::RoomId;
 use photon_api::addresses::AddressesVm;
 use photon_api::edit_room::RoomEditPowers;
 use photon_api::invite::InviteState;
+use photon_api::join_requests::JoinRequestsVm;
 use photon_api::room_info::RoomInfoApi;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::rooms::RoomKind;
@@ -48,6 +49,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,
             notify_failed: false,

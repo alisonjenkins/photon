@@ -21,7 +21,7 @@ pub struct TalkKeyMsg {
 }
 
 /// The talk key `code` is, read by its place on the keyboard, so it is one key on every layout.
-const fn talk_key(code: Code) -> Option<TalkKey> {
+pub(crate) const fn talk_key(code: Code) -> Option<TalkKey> {
     Some(match code {
         Code::ControlRight => TalkKey::RightCtrl,
         Code::AltRight => TalkKey::RightAlt,

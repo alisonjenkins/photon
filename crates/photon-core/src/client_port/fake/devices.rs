@@ -7,6 +7,7 @@
 
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::NewDevice;
 
 use super::*;
 use crate::client_port::DevicesPort;
@@ -24,6 +25,15 @@ impl DevicesPort for FakePort {
         })
     }
 
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        self.client.take_new_devices()
+    }
+
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        self.log_request("accept_new_devices");
+        self.client.accept_new_devices(&device_ids);
+    }
+
     fn rename_device(
         &self,
         device_id: String,
@@ -39,16 +49,16 @@ impl DevicesPort for FakePort {
         })
     }
 
-    fn sign_out_device(
+    fn sign_out_devices(
         &self,
-        device_id: String,
+        device_ids: Vec<String>,
         password: Option<Password>,
     ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
-        self.log_request("sign_out_device");
+        self.log_request("sign_out_devices");
         let client = self.client.clone();
         Box::pin(async move {
             client
-                .sign_out_device(&device_id, password.as_ref().map(Password::expose))
+                .sign_out_devices(&device_ids, password.as_ref().map(Password::expose))
                 .await
                 .map_err(|error| map_error("Signing the session out", error))
         })

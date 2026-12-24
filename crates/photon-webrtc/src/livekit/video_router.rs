@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use photon_platform::FrameSlot;
+use photon_platform::loudness::EvenLoudness;
 use photon_types::{TrackSource, VideoPicture};
 use livekit_protocol::{ParticipantInfo, UpdateSubscription};
 
@@ -53,6 +54,10 @@ struct Inner {
     share_audio_heard: HashSet<String>,
     /// Matrix user id -> screen-share audio gain, for users set to other than 1.
     share_volumes: HashMap<String, f32>,
+    /// Whether voices are brought to one loudness, as the settings say.
+    even_loudness: EvenLoudness,
+    /// Nobody is heard, whatever the volumes say.
+    deafened: bool,
     /// Screen-share track sid -> whether the SFU was last told to send it. The room joins
     /// with `auto_subscribe`, so a track missing here is being sent.
     share_subscribed: HashMap<String, bool>,
@@ -114,9 +119,14 @@ fn source_of(raw: i32) -> Option<TrackSource> {
 /// last one.
 fn user_of<'a>(identity_users: &'a HashMap<String, String>, identity: &'a str) -> &'a str {
     identity_users.get(identity).map_or_else(
-        || identity.rsplit_once(':').map_or(identity, |(user, _)| user),
+        || user_in(identity),
         String::as_str,
     )
+}
+
+/// The `user` of a `user:device` identity, or all of an identity of another form.
+pub(crate) fn user_in(identity: &str) -> &str {
+    identity.rsplit_once(':').map_or(identity, |(user, _)| user)
 }
 
 impl RemoteVideoRouter {
@@ -221,6 +231,29 @@ impl RemoteVideoRouter {
         set_gain(&mut self.lock().share_volumes, user_id, gain);
     }
 
+    /// Bring voices to one loudness while `switch` is on.
+    pub fn use_even_loudness(&self, switch: EvenLoudness) {
+        self.lock().even_loudness = switch;
+    }
+
+    /// Whether audio `mid` is a voice to bring to the common loudness. A share's audio is
+    /// not: a film has its quiet scenes on purpose.
+    #[must_use]
+    pub fn evens_loudness(&self, mid: &str) -> bool {
+        let inner = self.lock();
+        inner.even_loudness.is_on()
+            && inner
+                .mids
+                .get(mid)
+                .and_then(|(_, track)| inner.tracks.get(track))
+                .is_some_and(|known| known.source == TrackSource::Microphone)
+    }
+
+    /// Whether nobody is heard, not even someone not known yet. The volumes stay as set.
+    pub fn set_deafened(&self, deafened: bool) {
+        self.lock().deafened = deafened;
+    }
+
     /// Whether `user_id`'s screen-share audio is heard. It is not until asked for.
     pub fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         let mut inner = self.lock();
@@ -237,6 +270,9 @@ impl RemoteVideoRouter {
     #[must_use]
     pub fn audio_gain(&self, mid: &str) -> f32 {
         let inner = self.lock();
+        if inner.deafened {
+            return 0.0;
+        }
         let Some((participant, track)) = inner.mids.get(mid) else {
             return 1.0;
         };
@@ -263,6 +299,19 @@ impl RemoteVideoRouter {
         self.lock()
             .mids
             .insert(mid.to_owned(), (participant.to_owned(), track.to_owned()));
+    }
+
+    /// The Matrix user who owns `mid`. `None` until the offer and roster name the owner, and
+    /// for an identity no call member has.
+    #[must_use]
+    pub fn user_of_mid(&self, mid: &str) -> Option<String> {
+        let inner = self.lock();
+        let (participant, _) = inner.mids.get(mid)?;
+        let identity = inner.identities.get(participant)?;
+        let user = user_of(&inner.identity_users, identity);
+        let user = user.starts_with('@').then(|| user.to_owned());
+        drop(inner);
+        user
     }
 
     /// Put `frame` in the slot of the participant that owns `mid`.
@@ -623,6 +672,23 @@ mod tests {
     }
 
     #[test]
+    fn only_voices_are_evened_out_and_only_while_the_switch_is_on() {
+        let router = RemoteVideoRouter::default();
+        let tracks = [("TR_a", mic()), ("TR_s", share_audio())];
+        router.note_participant(&participant("PA_a", "@a:x:A", &tracks));
+        router.note_mid("voice", Some("PA_a|TR_a"));
+        router.note_mid("film", Some("PA_a|TR_s"));
+        let switch = photon_platform::loudness::EvenLoudness::default();
+        router.use_even_loudness(switch.clone());
+        assert!(!router.evens_loudness("voice"));
+
+        switch.set(true);
+        assert!(router.evens_loudness("voice"));
+        assert!(!router.evens_loudness("film"));
+        assert!(!router.evens_loudness("not known yet"));
+    }
+
+    #[test]
     fn a_hashed_identity_follows_its_users_volume_once_named() {
         let router = RemoteVideoRouter::default();
         router.note_participant(&participant("PA_t", "aGFzaGVk", &[("TR_t", mic())]));
@@ -677,6 +743,21 @@ mod tests {
 
         router.set_share_audio_heard("@a:x", false);
         assert!(router.audio_gain("0").abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn deafened_hears_nobody_and_afterwards_each_at_their_volume() {
+        let router = RemoteVideoRouter::default();
+        router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", mic())]));
+        router.note_mid("0", Some("PA_a|TR_a"));
+        router.set_volume("@a:x", 0.5);
+
+        router.set_deafened(true);
+        assert!(router.audio_gain("0").abs() < f32::EPSILON);
+        assert!(router.audio_gain("unknown yet").abs() < f32::EPSILON);
+
+        router.set_deafened(false);
+        assert!((router.audio_gain("0") - 0.5).abs() < f32::EPSILON);
     }
 
     #[test]

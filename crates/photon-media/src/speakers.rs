@@ -5,9 +5,56 @@
 //! card. The system default still plays through `ALSA`'s default, as it always has.
 
 use std::str::FromStr as _;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use cpal::traits::{DeviceTrait as _, HostTrait as _};
 use photon_types::{MediaDevice, MediaDeviceKind};
+
+/// The speakers picked, by id; `None` is the system default for `everything`, and the same as
+/// `everything` for `ringing`.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Picked {
+    pub(crate) everything: Option<String>,
+    pub(crate) ringing: Option<String>,
+}
+
+impl Picked {
+    /// The speaker a sound plays through, `ringing` for an incoming call or not.
+    pub(crate) fn speaker(&self, ringing: bool) -> Option<&str> {
+        let ringing = self.ringing.as_deref().filter(|_| ringing);
+        ringing.or(self.everything.as_deref())
+    }
+
+    /// Whether that is a speaker of its own, not the one a call plays through.
+    pub(crate) fn is_apart(&self, ringing: bool) -> bool {
+        self.speaker(ringing) != self.everything.as_deref()
+    }
+}
+
+static PICKED: Mutex<Picked> = Mutex::new(Picked {
+    everything: None,
+    ringing: None,
+});
+
+fn picks() -> MutexGuard<'static, Picked> {
+    PICKED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What is picked now.
+pub(crate) fn picked() -> Picked {
+    picks().clone()
+}
+
+/// Note that everything plays through `speaker` from now on.
+pub(crate) fn note_speaker(speaker: Option<String>) {
+    picks().everything = speaker;
+}
+
+/// Ring for incoming calls through `speaker` from now on, an id from [`list_speakers`], or
+/// through the one everything plays through for `None`. Opens nothing; the next ring does.
+pub fn choose_ring_speaker(speaker: Option<String>) {
+    picks().ringing = speaker;
+}
 
 /// The host the microphones and the default output are opened on.
 ///
@@ -115,6 +162,21 @@ mod tests {
                 .iter()
                 .all(|speaker| speaker.kind == MediaDeviceKind::AudioOutput)
         );
+    }
+
+    #[test]
+    fn only_ringing_goes_to_the_speaker_picked_for_it() {
+        let mut picked = Picked::default();
+        assert_eq!((picked.speaker(true), picked.is_apart(true)), (None, false));
+        picked.everything = Some("headset".to_owned());
+        assert_eq!(picked.speaker(true), Some("headset"));
+        assert!(!picked.is_apart(true));
+        picked.ringing = Some("desk".to_owned());
+        assert_eq!((picked.speaker(true), picked.is_apart(true)), (Some("desk"), true));
+        assert_eq!(picked.speaker(false), Some("headset"));
+        assert!(!picked.is_apart(false));
+        picked.ringing.clone_from(&picked.everything);
+        assert!(!picked.is_apart(true), "two streams would play on one speaker");
     }
 
     #[test]

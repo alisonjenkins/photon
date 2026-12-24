@@ -5,6 +5,7 @@ use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
+use photon_api::join_requests::Answer;
 use photon_api::room_notify::NotifyMode;
 
 use super::Held;
@@ -93,6 +94,7 @@ impl<C: PhotonCore> Shell<C> {
                 person.map_or_else(Task::none, |person| self.invite(person))
             }
             RoomInfoMsg::PickPerson(person) => self.invite(person),
+            RoomInfoMsg::Answer(person, answer) => self.answer_request(&person, answer),
             RoomInfoMsg::Invited(sent) => {
                 if sent && self.gui.room_info.is_inviting() {
                     // Ready for the next person.
@@ -148,6 +150,18 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         invite.map_or_else(Task::none, |invite| {
             Task::perform(invite, |sent| Message::RoomInfo(RoomInfoMsg::Invited(sent)))
+        })
+    }
+
+    fn answer_request(&mut self, person: &UserId, answer: Answer) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("answer ignored: nobody is signed in");
+            return Task::none();
+        };
+        let answered = self.core.answer_request(session, person, answer);
+        self.refresh();
+        answered.map_or_else(Task::none, |answered| {
+            Task::perform(answered, |()| Message::RoomInfo(RoomInfoMsg::PanelSaved))
         })
     }
 

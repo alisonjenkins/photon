@@ -14,6 +14,7 @@ use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Removed;
 use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
@@ -23,7 +24,24 @@ use photon_client::RoomTag;
 use super::*;
 use crate::client_port::RoomsPort;
 
+impl FakePort {
+    /// Deliver `removed` with the next poll, as sync does when someone removes the account.
+    pub fn deliver_removed(&self, removed: Removed) {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(removed);
+    }
+}
+
 impl RoomsPort for FakePort {
+    fn poll_removed(&self) -> Option<Removed> {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
     fn room_members(
         &self,
         room_id: String,
@@ -468,6 +486,22 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let room_id = client
+                .start_group_dm(&user_ids)
+                .await
+                .map_err(|error| map_error("Starting the direct message", error))?;
+            report_room_list(&client, &diffs, "Starting the direct message").await?;
+            Ok(room_id)
+        })
+    }
+
     fn public_rooms(
         &self,
         query: String,
@@ -535,6 +569,36 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        _: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("ask_to_join");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .ask_to_join(&address, reason)
+                .await
+                .map_err(|error| map_error("Asking to join the room", error))
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("take_back_request");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .take_back_request(&room_id)
+                .await
+                .map_err(|error| map_error("Taking back the request", error))
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
@@ -560,18 +624,35 @@ impl RoomsPort for FakePort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Marking the room read";
         self.log_request("mark_room_read");
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
         Box::pin(async move {
             client
-                .mark_read(&room_id)
+                .mark_read(&room_id, private)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await
         })
+    }
+
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("room_permalink");
+        let via: Vec<String> = crate::links::server_of(&room_id)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let link = crate::links::room_link(&room_id, &via);
+        Box::pin(async move { Ok(link) })
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

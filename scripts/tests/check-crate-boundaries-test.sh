@@ -198,6 +198,30 @@ mkdir -p "$(dirname "$m")/crates/photon-api/src"
 echo 'use photon_core::Core;' >"$(dirname "$m")/crates/photon-api/src/x.rs"
 expect "non-GUI crates are outside the ratchet" pass "$m"
 
+m="$(workspace decoder-reaches-client 'photon-client||' 'photon-decoder|photon-client = { path = "../photon-client" }|')"
+expect "the decoder child may not reach the client" fail "$m" "photon-decoder depends on photon-client"
+
+m="$(workspace decoder-reaches-codec 'photon-codec||' 'photon-decoder|photon-codec = { path = "../photon-codec" }|')"
+expect "the decoder child reaches the codecs" pass "$m"
+
+# photon-codec as the fixtures need it: with the feature that decodes in process.
+codec='photon-codec||in-process-decode = []'
+in_process='photon-codec = { path = "../photon-codec", features = ["in-process-decode"] }'
+
+m="$(workspace in-process-normal "$codec" "photon-webrtc|$in_process|")"
+expect "decoding in process outside tests" fail "$m" "photon-webrtc enables photon-codec/in-process-decode"
+
+m="$(workspace in-process-forward "$codec" \
+    'photon-webrtc|photon-codec = { path = "../photon-codec" }|sneaky = ["photon-codec/in-process-decode"]')"
+expect "decoding in process through a feature" fail "$m" "through feature \`sneaky\`"
+
+m="$(workspace in-process-default 'photon-codec||in-process-decode = []\ndefault = ["in-process-decode"]')"
+expect "decoding in process by default" fail "$m" "through feature \`default\`"
+
+m="$(workspace in-process-tests "$codec" 'photon-webrtc||')"
+printf '\n[dev-dependencies]\n%s\n' "$in_process" >>"$(dirname "$m")/crates/photon-webrtc/Cargo.toml"
+expect "tests may decode in process" pass "$m"
+
 echo
 if [[ $failures -ne 0 ]]; then
     echo "$failures case(s) failed"
