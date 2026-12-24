@@ -66,6 +66,7 @@ pub mod own_picture;
 pub mod panels;
 pub mod past_calls;
 pub mod people;
+pub mod phone_sign_in;
 pub mod picture_menu;
 pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
@@ -120,6 +121,7 @@ mod transfers;
 pub mod trust;
 pub mod typed;
 mod typing;
+pub mod unreadable;
 pub mod unsent;
 pub mod vault_gate;
 pub mod video;
