@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod server_page;
 mod devices;
 pub use devices::SignOutBy;
 mod search;
@@ -98,6 +99,7 @@ pub enum Operation {
     AccountDevices,
     RenameDevice,
     SignOutDevice,
+    ServerPage,
     SetRoomNotify,
     ChangeAccountNotify,
     InviteUser,
@@ -241,6 +243,8 @@ struct State {
     devices: Vec<crate::AccountDevice>,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
+    /// The homeserver's account page, if it has one.
+    server_page: Option<String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -367,6 +371,7 @@ impl FakeClient {
                 busy_presence: true,
                 devices: Vec::new(),
                 device_sign_out: devices::SignOutBy::default(),
+                server_page: None,
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),

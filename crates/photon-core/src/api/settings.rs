@@ -76,6 +76,13 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(Event::Open(surface));
             return Ok(());
         }
+        if page == account_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(what) = account_page::server_page_of(action)
+        {
+            self.events.push(Event::OpenServerPage(what));
+            return Ok(());
+        }
         if page == privacy_page::PAGE.id
             && let Edit::Action(action) = edit
             && let Some(surface) = privacy_page::surface_of(action)

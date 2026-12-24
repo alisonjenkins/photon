@@ -227,6 +227,8 @@ user_actions! {
     RenameSession,
     /// Sign another of the account's sessions out, after the list asks.
     EndSession,
+    /// Open the homeserver's own page for the password and email, or to close the account.
+    OpenServerPage,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,

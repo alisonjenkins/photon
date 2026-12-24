@@ -219,6 +219,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SearchApi", "search", Gui(SHOWN)),
     ("SearchApi", "search_in", User(&[SearchMessages])),
     ("SearchApi", "type_search", User(&[SearchMessages])),
+    ("ServerPageApi", "server_page", User(&[OpenServerPage])),
     ("SessionApi", "ask_sign_out", User(&[SignOut])),
     ("SessionApi", "cancel_sign_in", User(&[CancelSignIn])),
     ("SessionApi", "confirm_sign_out", User(&[SignOut])),
