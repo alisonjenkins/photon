@@ -9,6 +9,7 @@
 //! [user mentions]: https://spec.matrix.org/v1.17/client-server-api/#user-and-room-mentions
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use matrix_sdk::RoomMemberships;
@@ -327,7 +328,10 @@ const LINK_MIDDLE: &str = "](";
 /// link ends in `body`. `None` when it links to anything else.
 fn markdown_target(body: &str, middle: usize) -> Option<(OwnedUserId, usize)> {
     let start = middle.checked_add(LINK_MIDDLE.len())?;
-    let (href, _) = body.get(start..)?.split_once(')')?;
+    let rest = body.get(start..)?;
+    // An address does not run into the next link, so each part of the body is read once.
+    let own = rest.split_once(LINK_MIDDLE).map_or(rest, |(own, _)| own);
+    let (href, _) = own.split_once(')')?;
     let end = start.checked_add(href.len())?.checked_add(1)?;
     let bare = href
         .strip_prefix('<')
@@ -344,11 +348,17 @@ fn place_mentions(
     room: bool,
 ) -> Vec<Mention> {
     let mut placed: Vec<Mention> = Vec::new();
+    // Where the search for each text goes on: the places before it are taken for good.
+    let mut searched: HashMap<String, usize> = HashMap::new();
     let free = |placed: &[Mention], (start, end): (usize, usize)| {
         placed.iter().all(|p| end <= p.start || start >= p.end)
     };
     for (user_id, text) in links {
-        let place = whole_word_places(body, &text).find(|&range| free(&placed, range));
+        let from = searched.get(&text).copied().unwrap_or_default();
+        let place = whole_word_places(body, &text)
+            .skip_while(|&(start, _)| start < from)
+            .find(|&range| free(&placed, range));
+        searched.insert(text, place.map_or(body.len(), |(_, end)| end));
         if let Some((start, end)) = place {
             placed.push(Mention {
                 target: MentionTarget::User(user_id.to_string()),
@@ -655,6 +665,28 @@ mod tests {
     }
 
     #[test]
+    fn people_with_one_name_take_its_places_in_turn() {
+        let link = |id: &str, name: &str| format!("<a href=\"https://matrix.to/#/{id}\">{name}</a>");
+        let html = [
+            link("@bo:a.org", "Bo"),
+            link("@bo-b:a.org", "Bo B"),
+            link("@bo:b.org", "Bo"),
+            link("@bo:c.org", "Bo"),
+        ]
+        .join(" ");
+        let body = "Bo, Bo B, Bo";
+        // The second place of "Bo" is inside "Bo B", and there is none for the last of them.
+        assert_eq!(
+            incoming_mentions(body, Some(&html), false),
+            vec![
+                at("@bo:a.org", body, 0, "Bo"),
+                at("@bo-b:a.org", body, 0, "Bo B"),
+                at("@bo:b.org", body, 5, "Bo"),
+            ]
+        );
+    }
+
+    #[test]
     fn a_markdown_link_to_a_mentioned_person_reads_as_the_name() {
         let html = format!("{ALICE_LINK} {BOB_LINK} new episode");
         let body = "[Alice](https://matrix.to/#/@alice:example.org) \
@@ -680,6 +712,12 @@ mod tests {
         ] {
             assert_eq!(shown_body(body, Some(html)), "[x] b_b!", "{body}");
         }
+    }
+
+    #[test]
+    fn a_link_with_no_end_leaves_the_next_one_alone() {
+        let body = "[a](b [Bob](https://matrix.to/#/@bob:example.org)";
+        assert_eq!(shown_body(body, Some(BOB_LINK)), "[a](b Bob");
     }
 
     #[test]
