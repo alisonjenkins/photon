@@ -129,6 +129,8 @@ impl ShareState for LiveShare {
 
     fn set_follow_active_tab(&mut self, _on: bool) {}
 
+    async fn list_sounds(&mut self) {}
+
     async fn follow_audio(&mut self, _now: Duration) -> bool {
         false
     }
@@ -151,6 +153,14 @@ where
     async fn start_screen(&mut self, _session: &mut CallSession<M, G, S>) -> Result<(), NotHere> {
         self.0 = true;
         Ok(())
+    }
+
+    async fn start_sound(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+        _scope: AudioScope,
+    ) -> Result<(), NotHere> {
+        Err(NotHere)
     }
 
     async fn start_stream(&mut self) -> Result<(), NotHere> {
