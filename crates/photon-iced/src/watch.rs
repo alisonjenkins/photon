@@ -525,6 +525,7 @@ mod tests {
             time: Arc::from("09:30"),
             body: Arc::from(body),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: None,
