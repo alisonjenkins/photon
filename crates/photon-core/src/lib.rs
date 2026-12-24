@@ -567,6 +567,14 @@ impl<P> Core<P> {
         self.calls_page.use_stay_awake(desktop);
     }
 
+    /// Offer the switch that opens `matrix:` links in Photon, which `desktop` keeps.
+    pub fn use_matrix_links(
+        &self,
+        desktop: Arc<dyn photon_platform::matrix_links::MatrixLinks>,
+    ) {
+        self.startup.use_matrix_links(desktop, &self.settings);
+    }
+
     /// Offer an icon in `tray`, and show it if the user switched it on before.
     pub fn use_tray(&self, tray: Arc<dyn photon_platform::tray::Tray>) {
         self.tray.use_tray(tray);
