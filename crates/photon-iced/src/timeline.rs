@@ -41,6 +41,8 @@ use photon_api::timeline::{
 };
 use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
+use photon_api::emoji::QUICK_REACTIONS;
+use photon_api::emoji::QuickReactions;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
@@ -76,9 +78,6 @@ use crate::shell::Message;
 use crate::shortcuts::with_keys;
 use crate::trust;
 use crate::unsent;
-
-/// The reactions a message's action bar offers, one press each.
-pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
 
 /// The box a message's picture is drawn inside, in logical pixels.
 pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
@@ -269,6 +268,8 @@ pub struct TimelineArea {
     pinned: Option<Arc<str>>,
     /// The row whose action menu, with the actions past the bar's, is open.
     menu: Option<Arc<str>>,
+    /// The reactions the action bar offers, once the core has said which.
+    pub quick: Option<QuickReactions>,
     /// The message the delete card asks about, while it is open.
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
@@ -991,6 +992,7 @@ let look = Look {
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
             hidden_pictures: &self.hidden_pictures,
+            quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
             kind: RowKind::Message,
             time: None,
@@ -1528,6 +1530,8 @@ struct RowLines<'a> {
     menu_open: bool,
     /// The pictures left out until they are asked for.
     hidden_pictures: &'a HiddenPictures,
+    /// The reactions the bar offers.
+    quick: QuickReactions,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
     bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
@@ -1911,7 +1915,7 @@ impl RowParts for RowLines<'_> {
         // quick actions, so keyboard focus stays on it as the bar opens.
         let mut quick = iced::widget::Row::new().spacing(0);
         if self.bar_open {
-            for key in QUICK_REACTIONS {
+            for key in self.quick {
                 let press = Message::Timeline(TimelineMsg::React {
                     event: event.clone(),
                     key: Arc::from(key),
