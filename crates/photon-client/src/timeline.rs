@@ -30,6 +30,7 @@ use matrix_sdk_ui::timeline::{
 };
 use tokio::sync::mpsc;
 
+use crate::delete::Edits;
 use crate::media::Media;
 use crate::rooms::{TaskGuard, spawn_guarded};
 use crate::unsent::{self, SendFailure, send_failure};
@@ -1710,12 +1711,14 @@ impl TimelineSender {
     }
 
     /// Deletes (redacts) a message, for `reason` if there is one, which everyone in the room
-    /// can read. The timeline shows it as deleted once the server has it.
+    /// can read, and with it the edits its sender made to it. The timeline shows it as deleted
+    /// once the server has it.
     ///
     /// # Errors
     /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Redact`] when the
     /// event is not in the timeline or the server refuses, such as for someone else's message
-    /// without the power to delete it.
+    /// without the power to delete it; [`TimelineError::EditsLeft`] when the message is
+    /// deleted and what it was edited to may still be on the server.
     #[tracing::instrument(name = "timeline.redact", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
     pub async fn redact(
         &self,
@@ -1726,6 +1729,13 @@ impl TimelineSender {
             event_id: event_id.to_owned(),
             source,
         })?;
+        let room = self.timeline.room();
+        let message = self.timeline.item_by_event_id(&parsed).await;
+        // Asked for first: a homeserver may not say what belongs to a deleted event.
+        let edits = match &message {
+            Some(message) => Some(Edits::of(room, &parsed, message.sender()).await),
+            None => None,
+        };
         self.timeline
             .redact(&TimelineEventItemId::EventId(parsed), reason)
             .await
@@ -1735,7 +1745,23 @@ impl TimelineSender {
                 source,
             })?;
         tracing::debug!("message deleted");
-        Ok(())
+        let Some(edits) = edits else {
+            return Ok(());
+        };
+        let edited = message.is_some_and(|message| {
+            let message = message.content().as_message();
+            message.is_some_and(matrix_sdk_ui::timeline::Message::is_edited)
+        });
+        // Not every homeserver can list them, and most messages have none.
+        let known = edits.all || (edits.is_empty() && !edited);
+        if edits.delete(room, reason).await && known {
+            Ok(())
+        } else {
+            Err(TimelineError::EditsLeft {
+                room_id: self.room_id.clone(),
+                event_id: event_id.to_owned(),
+            })
+        }
     }
 
     /// Marks the latest event in the room read: a public read receipt, which clears its

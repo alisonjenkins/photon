@@ -183,6 +183,8 @@ pub enum ClientPortError {
     WrongExportPassphrase,
     #[error("There is no verification to do that on.")]
     NoVerification,
+    #[error("The message is deleted, but not everything it said before.")]
+    EditsLeft,
     #[error("Sign in first.")]
     NotSignedIn,
     #[error("Your session has ended. Sign in again.")]

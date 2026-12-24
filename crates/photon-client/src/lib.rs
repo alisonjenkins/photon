@@ -22,6 +22,7 @@ mod call_alerts;
 mod call_reactions;
 mod call_members;
 mod create_room;
+mod delete;
 mod devices;
 mod diff;
 mod dm;

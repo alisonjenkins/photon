@@ -495,6 +495,7 @@ fn map_timeline(operation: &'static str, room_id: &str, error: &TimelineError) -
                 room_id: room_id.to_owned(),
             }
         }
+        TimelineError::EditsLeft { .. } => ClientPortError::EditsLeft,
         _ => ClientPortError::Failed {
             operation,
             source: cause(error),
