@@ -409,12 +409,17 @@ impl ComposerArea {
     /// The composer. `suggesting` says a suggestion list is open above it and takes its keys,
     /// `records` that a voice message can be started.
     #[must_use]
-    pub fn view(&self, suggesting: bool, records: bool) -> Element<'_, Message> {
+    pub fn view(
+        &self,
+        suggesting: bool,
+        records: bool,
+        hint: String,
+    ) -> Element<'_, Message> {
         if self.draft.is_none() {
             return Column::<Element<'_, Message>>::new().boxed();
         }
         let editor = iced::widget::text_editor(&self.editor)
-            .placeholder("Write a message")
+            .placeholder(hint)
             .on_action(|action| Message::Composer(ComposerMsg::Edit(action)))
             .key_binding({
                 let state = self.key_state(suggesting);
@@ -983,7 +988,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let shows = |area: &ComposerArea, text: &str| {
-            iced_test::simulator(area.view(false, false)).find(text).is_ok()
+            iced_test::simulator(area.view(false, false, String::new())).find(text).is_ok()
         };
         assert!(!shows(&area, "Sending…"));
         area.sending();
@@ -1040,7 +1045,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view(false, false));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -1202,7 +1207,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view(false, false));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"

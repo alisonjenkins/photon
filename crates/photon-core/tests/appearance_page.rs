@@ -44,6 +44,17 @@ fn compact_messages_are_used_at_once_and_at_the_next_start() {
 }
 
 #[test]
+fn names_lose_their_colours_at_once_and_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert!(core.appearance().snapshot().name_colours);
+    core.edit_setting("appearance", "name-colours", Edit::Toggle(false))
+        .expect("it is taken");
+    assert!(!core.appearance().snapshot().name_colours);
+    assert!(!started(&storage).appearance().snapshot().name_colours);
+}
+
+#[test]
 fn enter_sends_until_it_is_turned_off_also_at_the_next_start() {
     let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
     let core = started(&storage);
