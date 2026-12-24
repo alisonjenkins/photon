@@ -150,7 +150,8 @@ pub use mentions::{
     MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
-    MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
+    MemberPowers, Moderation, ModerationError, Standing, banned_members, invited_members,
+    member_powers, moderate,
 };
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;

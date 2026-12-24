@@ -98,6 +98,19 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .invited_members(&room_id)
+                .await
+                .map_err(|error| map_error("Reading who is invited", error))
+        })
+    }
+
     fn moderate(
         &self,
         room_id: String,
