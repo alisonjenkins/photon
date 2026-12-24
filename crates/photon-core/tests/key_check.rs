@@ -8,6 +8,7 @@ use photon_api::encryption::EncryptionApi;
 use photon_api::encryption::RecoveryKey;
 use photon_api::key_check::KeyCheckApi;
 use photon_api::key_check::KeyCheckResult;
+use photon_api::key_check::KeyCheckVm;
 use photon_api::key_check::PutOff;
 use photon_api::keys::KeysApi;
 use photon_api::session::Session;
@@ -68,7 +69,7 @@ fn a_check_that_ends_after_signing_out_says_nothing() {
     assert!(core.check_recovery_key(&session, key(KEY)).is_none());
     let _ = block_on(core.sign_out(session));
     block_on(work);
-    assert_eq!(*core.key_check().snapshot(), Default::default());
+    assert_eq!(*core.key_check().snapshot(), KeyCheckVm::default());
 }
 
 const fn long_ago() -> u64 {

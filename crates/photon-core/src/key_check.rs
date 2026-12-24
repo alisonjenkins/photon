@@ -251,6 +251,14 @@ mod tests {
         now.fetch_add(by, Ordering::Relaxed);
     }
 
+    fn check(shared: &KeyCheckShared, user: &UserId, result: KeyCheckResult) {
+        let round = shared.begin();
+        assert!(round.is_some(), "a check runs already");
+        if let Some(round) = round {
+            shared.finish(round, user, result);
+        }
+    }
+
     fn is_due(shared: &KeyCheckShared, user: &UserId) -> bool {
         shared.look(user, true);
         shared.vm().snapshot().due
@@ -266,11 +274,9 @@ mod tests {
         later(&NOW, AFTER_NEW_MS);
         assert!(is_due(&shared, &ada));
 
-        let round = shared.begin().expect("nothing runs");
-        shared.finish(round, &ada, KeyCheckResult::Wrong);
+        check(&shared, &ada, KeyCheckResult::Wrong);
         assert!(is_due(&shared, &ada), "a wrong key is no check");
-        let round = shared.begin().expect("nothing runs");
-        shared.finish(round, &ada, KeyCheckResult::Right);
+        check(&shared, &ada, KeyCheckResult::Right);
         assert!(!shared.vm().snapshot().due);
         later(&NOW, AFTER_RIGHT_MS.saturating_sub(1));
         assert!(!is_due(&shared, &ada));

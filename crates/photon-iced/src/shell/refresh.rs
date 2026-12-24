@@ -47,9 +47,9 @@ pub(super) struct Shown {
     forward: Seen,
     ignored: Seen,
     join: Seen,
+    key_check: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
-    key_check: Seen,
     keys: Seen,
     leave: Seen,
     mark_all_read: Seen,
