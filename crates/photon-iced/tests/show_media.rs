@@ -7,13 +7,16 @@ mod support;
 use std::io::Cursor;
 
 use photon_api::media::{MediaKey, PictureSize};
+use photon_api::room_files::{RoomFile, RoomFilesState, RoomFilesVm};
 use photon_api::settings::{Control, Edit, SettingsApi};
 use photon_api::show_media::ShowMediaApi;
+use photon_api::timeline::Attachment;
+use photon_api::{EventId, RoomId, UserId};
 use photon_client::fake::{FakeClient, Operation};
 use photon_client::{ItemBody, ItemContent, Media, ShowMedia, TimelineItem};
 use photon_core::FakeCore;
 use photon_iced::hidden_pictures::HIDE;
-use photon_iced::image_viewer::ViewerMsg;
+use photon_iced::image_viewer::{Step, ViewerArea, ViewerMsg};
 use photon_iced::room_files::{FILES, UNCOVER};
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::{Message, Shell};
@@ -128,17 +131,45 @@ fn the_files_page_covers_the_same_pictures() {
     click(&mut shell, FILES);
     send(&mut shell, Message::CoreChanged);
     assert!(shows(&shell, UNCOVER), "the listed picture is not covered");
-    let open = ViewerMsg::OpenFile {
-        key: CAT.into(),
-        name: "cat.png".into(),
-    };
-    send(&mut shell, Message::Viewer(open));
     assert!(!fetched(&mut shell), "a covered picture was fetched");
 
     click(&mut shell, UNCOVER);
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, UNCOVER), "the picture is still covered");
     assert!(fetched(&mut shell), "the uncovered picture was not fetched");
+}
+
+#[test]
+fn the_viewer_steps_past_the_covered_pictures_of_the_files_page() {
+    let file = |name: &str, sender: &str| RoomFile {
+        event: EventId::new(format!("${name}")),
+        sender: sender.into(),
+        sender_id: UserId::new(sender),
+        when: "Today, 09:05".into(),
+        attachment: Attachment::Image {
+            name: name.into(),
+            key: name.into(),
+            width: None,
+            height: None,
+            moves: false,
+        },
+        trust: None,
+    };
+    let page = RoomFilesVm {
+        room: RoomId::new("!general:example.org"),
+        files: vec![file("new", "@alice:example.org"), file("old", BOB)].into(),
+        state: RoomFilesState::All,
+    };
+    let mut viewer = ViewerArea::new(|_| "");
+    viewer.show_files(Some(&page), |file| file.sender_id == UserId::new(BOB));
+    let open = ViewerMsg::OpenFile {
+        key: "new".into(),
+        name: "new".into(),
+    };
+    assert_eq!(viewer.update(open), None);
+    assert_eq!(viewer.update(ViewerMsg::Step(Step::Previous)), None);
+    let wanted = viewer.wanted().map(|(key, _)| key);
+    assert_eq!(wanted, Some(MediaKey::new("new")));
 }
 
 #[test]
