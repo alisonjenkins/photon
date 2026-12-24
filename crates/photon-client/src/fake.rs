@@ -28,6 +28,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
+    JoinRequests,
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
@@ -95,6 +96,8 @@ pub enum Operation {
     SpaceRooms,
     LookUpRoom,
     JoinRoom,
+    AskToJoin,
+    TakeBackRequest,
     DeclineInvite,
     StartDm,
     EncryptionStatus,
@@ -103,6 +106,7 @@ pub enum Operation {
     SetupRecovery,
     ChangeRecoveryKey,
     ExportRoomKeys,
+    ImportRoomKeys,
     ResetIdentity,
     RenewRecovery,
     Verify,
@@ -295,6 +299,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// The rooms this account asked to join, and what it said.
+    requests: Vec<(String, Option<String>)>,
     /// The newest message each room notified about, and its newest mention, by whether it is one.
     notified: HashMap<(String, bool), String>,
     /// Each user's profile fields, by user id.
@@ -400,6 +406,7 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                requests: Vec::new(),
                 notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
@@ -1950,7 +1957,7 @@ impl FakeClient {
         })
     }
 
-    /// Drop the unsent message queued as `transaction_id`.
+    /// Drop the message queued as `transaction_id`, unsent or still on its way.
     ///
     /// # Errors
     /// As [`Self::retry_send`].
@@ -1985,7 +1992,7 @@ impl FakeClient {
             .iter()
             .position(|item| match &item.body {
                 ItemBody::Event(event) => {
-                    matches!(event.send_state, Some(SendState::Failed { .. }))
+                    matches!(event.send_state, Some(SendState::Failed { .. } | SendState::Sending))
                         && matches!(&event.event_ref, EventRef::LocalEcho { transaction_id: id } if id == transaction_id)
                 }
                 _ => false,
@@ -2252,6 +2259,69 @@ impl FakeClient {
             .cloned()
             .ok_or_else(|| FakeError::UnknownRoom {
                 room_id: address.to_owned(),
+            })
+    }
+
+    /// Ask to be let in to the room put at `address` with [`Self::with_room_elsewhere`].
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for an address nothing was put at; [`FakeError::NotInvited`]
+    /// for a room that takes no requests; [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn ask_to_join(
+        &self,
+        address: &str,
+        reason: Option<String>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::AskToJoin)?;
+        Self::signed_in(&state, Operation::AskToJoin)?;
+        let State {
+            elsewhere,
+            requests,
+            ..
+        } = &mut *state;
+        let found = elsewhere
+            .get_mut(address)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: address.to_owned(),
+            })?;
+        if found.requests != JoinRequests::Open {
+            return Err(FakeError::NotInvited);
+        }
+        found.requests = JoinRequests::Sent;
+        requests.push((found.room_id.clone(), reason));
+        Ok(())
+    }
+
+    /// Each room this account asked to join, and what it said.
+    #[must_use]
+    pub fn asked_to_join(&self) -> Vec<(String, Option<String>)> {
+        self.state().requests.clone()
+    }
+
+    /// Take back the request to join `room_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not asked; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn take_back_request(&self, room_id: &str) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::TakeBackRequest)?;
+        Self::signed_in(&state, Operation::TakeBackRequest)?;
+        let State {
+            elsewhere,
+            requests,
+            ..
+        } = &mut *state;
+        requests.retain(|(asked, _)| asked != room_id);
+        elsewhere
+            .values_mut()
+            .find(|room| room.room_id == room_id && room.requests == JoinRequests::Sent)
+            .map(|room| room.requests = JoinRequests::Open)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
             })
     }
 
@@ -2700,7 +2770,7 @@ impl FakeClient {
         self.advance(
             |state| matches!(state, VerificationState::ShowingEmoji(_)),
             VerificationState::Cancelled {
-                reason: "The emoji did not match.".to_owned(),
+                reason: crate::CancelReason::Mismatch,
                 by_us: true,
             },
         )
@@ -2715,7 +2785,7 @@ impl FakeClient {
         self.advance(
             |_| true,
             VerificationState::Cancelled {
-                reason: "Cancelled.".to_owned(),
+                reason: crate::CancelReason::Pressed,
                 by_us: true,
             },
         )
@@ -2740,7 +2810,8 @@ impl FakeClient {
         state.status = EncryptionStatus {
             recovery: RecoveryStatus::Enabled,
             backup: BackupStatus::Enabled {
-                version: Some("1".to_owned()),
+                saved: Some(1),
+                left: Some(0),
             },
             older_history: OlderHistory::Available,
         };
@@ -2783,6 +2854,21 @@ impl FakeClient {
                 message: error.to_string(),
             }
         })
+    }
+}
+
+impl FakeClient {
+    /// Read an export [`Self::export_room_keys`] wrote, and count its keys: the new ones, and
+    /// all of them. It has one, which is always new.
+    ///
+    /// # Errors
+    /// The failure a test asked for, or that nobody is signed in.
+    pub fn import_room_keys(&self) -> Result<(usize, usize), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ImportRoomKeys)?;
+        Self::signed_in(&state, Operation::ImportRoomKeys)?;
+        drop(state);
+        Ok((1, 1))
     }
 }
 
