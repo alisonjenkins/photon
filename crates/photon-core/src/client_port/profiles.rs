@@ -118,6 +118,29 @@ pub trait ProfilesPort {
         })
     }
 
+    /// The ids of the account's friends, asked of the homeserver. Ports that cannot say so.
+    fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading your friends",
+            })
+        })
+    }
+
+    /// Make `user_id` a friend, or no longer one; returns the ids of the friends then.
+    fn set_friend(
+        &self,
+        user_id: String,
+        friend: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let _ = (user_id, friend);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing your friends",
+            })
+        })
+    }
+
     /// The ids of the people the account ignores, asked of the homeserver. Ports that cannot
     /// say so.
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
@@ -217,6 +240,18 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         (**self).find_people(term, limit)
+    }
+
+    fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).friends()
+    }
+
+    fn set_friend(
+        &self,
+        user_id: String,
+        friend: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).set_friend(user_id, friend)
     }
 
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {

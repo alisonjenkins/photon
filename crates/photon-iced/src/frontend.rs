@@ -498,6 +498,11 @@ impl IcedFrontend {
         }
         self.profile
             .view(&self.pictures)
+            // Under the profile, which one of its friends opens.
+            .or_else(|| {
+                let chat = &self.room_list.state().start_dm;
+                self.profile.friends.card(chat, &self.pictures)
+            })
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
@@ -535,6 +540,7 @@ impl IcedFrontend {
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
         wanted.extend(self.profile.wanted_picture());
+        wanted.extend(self.profile.friends.wanted_pictures());
         wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(
             self.call_avatars()
@@ -1028,6 +1034,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
+        UserAction::SetFriend => control("profile.friend"),
+        // The row under Mentions in the room list.
+        UserAction::OpenFriends => control("room_list.friends"),
         UserAction::MutePerson => control("profile.mute_person"),
         UserAction::SetPresence => control("profile.presence"),
         UserAction::TellWhenOnline => control("profile.tell_when_online"),

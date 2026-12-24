@@ -30,6 +30,8 @@ use photon_api::style;
 use crate::dialogs;
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
+use crate::friends;
+use crate::friends::FriendsMsg;
 use crate::icons;
 use crate::icons::Icon;
 use crate::media::Pictures;
@@ -288,6 +290,11 @@ impl RoomListArea {
                 Icon::AtSign,
                 MENTIONS,
                 Message::Search(SearchMsg::Mentions),
+            ));
+            list = list.push(dialogs::line(
+                Icon::Smile,
+                friends::TITLE,
+                Message::Friends(FriendsMsg::Open),
             ));
         }
         if !self.visible.is_empty() {

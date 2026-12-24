@@ -33,6 +33,7 @@ mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
+mod friends;
 mod find_server;
 mod http;
 mod identity_changes;
@@ -123,6 +124,7 @@ pub use error::{
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
+pub use friends::{FriendsError, friends, set_friend};
 pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,

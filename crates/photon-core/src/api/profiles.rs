@@ -234,6 +234,7 @@ impl<P> Core<P> {
     pub fn set_presence_refresh(&self, every: std::time::Duration) {
         self.profiles.set_refresh_every(every);
         self.members.set_refresh_every(every);
+        self.friends.set_refresh_every(every);
     }
 
     /// Read the wall clock from `clock`, in milliseconds since the Unix epoch, for the time
