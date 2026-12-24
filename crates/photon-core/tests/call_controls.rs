@@ -469,6 +469,45 @@ async fn silence_behind_other_voice_processing_may_be_its_gate_and_is_not_told()
 }
 
 #[tokio::test]
+async fn deafening_mutes_too_and_undoing_it_puts_the_microphone_back() {
+    let (mut h, rig) = joined_call().await;
+
+    h.send(CallControlRequest::SetDeafened(true)).await;
+    h.send(CallControlRequest::SetDeafened(true)).await;
+    assert!(h.status().deafened && h.session.deafened());
+    assert!(!h.status().microphone_live);
+    assert_eq!(rig.log.mic_live(), 0);
+
+    h.send(CallControlRequest::SetDeafened(false)).await;
+    assert!(!h.status().deafened && !h.session.deafened());
+    assert!(h.status().microphone_live);
+    assert!(h.errors.is_empty());
+}
+
+#[tokio::test]
+async fn a_microphone_muted_before_deafening_stays_muted_after() {
+    let (mut h, _rig) = joined_call().await;
+    h.send(CallControlRequest::SetMuted(true)).await;
+
+    h.send(CallControlRequest::SetDeafened(true)).await;
+    h.send(CallControlRequest::SetDeafened(false)).await;
+
+    assert!(!h.status().deafened);
+    assert!(!h.status().microphone_live);
+}
+
+#[tokio::test]
+async fn unmuting_while_deafened_hears_everyone_again() {
+    let (mut h, _rig) = joined_call().await;
+    h.send(CallControlRequest::SetDeafened(true)).await;
+
+    h.send(CallControlRequest::SetMuted(false)).await;
+
+    assert!(h.status().microphone_live);
+    assert!(!h.status().deafened && !h.session.deafened());
+}
+
+#[tokio::test]
 async fn muting_twice_is_harmless() {
     let (mut h, rig) = joined_call().await;
 

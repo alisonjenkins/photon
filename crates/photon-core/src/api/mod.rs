@@ -14,6 +14,7 @@ mod commands;
 mod device_check;
 mod drafts;
 mod edit_room;
+mod edits;
 mod emoji;
 mod events;
 mod explore;

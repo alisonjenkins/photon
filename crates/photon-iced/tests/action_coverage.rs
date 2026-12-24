@@ -42,6 +42,7 @@ use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu::RoomMenuMsg;
+use photon_iced::edits::EditsMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::sessions::SessionsMsg;
@@ -375,7 +376,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
-            UserAction::ViewSource => {
+            UserAction::SeeEdits | UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
                 drop(self.port.client().clone().with_history(ROOM, vec![said]));
                 self.signed_in_shell()?;
@@ -581,6 +582,10 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::SeeEdits => {
+                let open = EditsMsg::Open(photon_api::EventId::new("$said"));
+                self.send(Message::Edits(open))?;
+            }
             UserAction::ViewSource => {
                 let open = SourceMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Source(open))?;
@@ -663,6 +668,7 @@ impl GuiHarness for Iced {
             | UserAction::PickSpace
             | UserAction::FilterRooms
             | UserAction::SortRooms
+            | UserAction::HideSpaces
             | UserAction::PushToTalk
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
@@ -692,6 +698,7 @@ impl GuiHarness for Iced {
             | UserAction::LoadOlder
             | UserAction::JoinOrLeaveCall
             | UserAction::ToggleMicrophone
+            | UserAction::ToggleDeafen
             | UserAction::ToggleCamera
             | UserAction::CheckDevices
             | UserAction::PickDevice
@@ -767,6 +774,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ReactInCall",
         "PinMessage",
         "ToggleRoomInfo",
+        "SeeEdits",
         "ViewSource",
         "EditRoom",
         "SetRoomNotify",
