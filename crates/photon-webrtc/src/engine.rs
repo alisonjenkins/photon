@@ -1054,7 +1054,7 @@ impl platform::CallMediaBackend for LiveKitCallMedia {
                 Ok(Ok(joined)) => joined,
             };
             ctx.set_local_identity(&room.local_identity);
-            let session = LiveKitMediaSession::new(room, events, ctx);
+            let session = LiveKitMediaSession::new(room, events, ctx, Arc::clone(&self.decoders));
             session.video.use_even_loudness(self.even_loudness.clone());
             let session: Box<dyn platform::MediaSession> = Box::new(session);
             Ok(session)
@@ -1295,6 +1295,7 @@ pub struct LiveKitMediaSession {
     /// camera only while it is seen.
     shares: crate::livekit::room::ShareSubscriptions,
     writer: Arc<LiveKitWriter>,
+    decoders: Arc<dyn RemoteDecoders>,
 }
 
 /// Hands encoded frames to the room's media forwarder without waiting for it.
@@ -1466,6 +1467,16 @@ fn frame_slot_key(track_id: &platform::TrackId) -> Option<(&str, photon_types::T
         .map(|key| (identity, key.source()))
 }
 
+const fn track_kind(source: photon_types::TrackSource) -> platform::TrackKind {
+    use photon_types::TrackSource;
+    match source {
+        TrackSource::Camera => platform::TrackKind::Camera,
+        TrackSource::ScreenShare => platform::TrackKind::Screen,
+        TrackSource::Microphone => platform::TrackKind::Microphone,
+        TrackSource::ScreenShareAudio => platform::TrackKind::ScreenAudio,
+    }
+}
+
 const fn track_key(track: platform::TrackKind) -> MediaTrackKey {
     match track {
         platform::TrackKind::Camera => MediaTrackKey::camera(),
@@ -1480,6 +1491,7 @@ impl LiveKitMediaSession {
         room: LiveKitRoom,
         events: mpsc::UnboundedReceiver<crate::livekit::RoomEvent>,
         e2ee: E2eeContext,
+        decoders: Arc<dyn RemoteDecoders>,
     ) -> Self {
         let video = room.video_router();
         let shares = room.share_subscriptions();
@@ -1516,6 +1528,7 @@ impl LiveKitMediaSession {
             video,
             shares,
             writer,
+            decoders,
         }
     }
 
@@ -1663,6 +1676,54 @@ impl platform::MediaSession for LiveKitMediaSession {
     fn frame_slot(&self, track_id: &platform::TrackId) -> Option<platform::FrameSlot> {
         let (identity, source) = frame_slot_key(track_id)?;
         Some(self.video.slot(identity, source))
+    }
+
+    fn paused_media(&self) -> Vec<platform::PausedMedia> {
+        let Ok(state) = self.state.lock() else {
+            return Vec::new();
+        };
+        let mut paused: Vec<_> = self
+            .video
+            .paused_streams()
+            .into_iter()
+            .filter(|(stream, _)| state.participants.contains(&stream.identity))
+            .map(|(stream, pause)| platform::PausedMedia {
+                participant: participant_named(&state.aliases, &stream.identity),
+                track: track_kind(stream.source),
+                can_retry: pause.retry_at.is_some(),
+            })
+            .collect();
+        drop(state);
+        paused.sort_by_key(|media| {
+            let who = &media.participant;
+            let source = track_key(media.track).cid_suffix();
+            (who.user_id.clone(), who.device_id.clone(), source)
+        });
+        paused
+    }
+
+    fn retry_paused(&self, participant: &platform::ParticipantId, track: platform::TrackKind) {
+        let identity = self.state.lock().ok().and_then(|state| {
+            room_identity(&state.participants, &state.aliases, participant)
+        });
+        let Some(identity) = identity else {
+            return;
+        };
+        let stream = crate::livekit::Stream {
+            identity,
+            source: track_key(track).source(),
+        };
+        let can_retry = self
+            .video
+            .paused_streams()
+            .iter()
+            .any(|(paused, pause)| *paused == stream && pause.retry_at.is_some());
+        if can_retry {
+            // The decoder first: what arrives before it knows would pause the stream again.
+            self.decoders.retry(&stream.to_string());
+            self.video.resume(&stream);
+            self.shares.sync();
+        }
     }
 
     fn media_writer(&self) -> Option<Arc<dyn platform::MediaWriter>> {
@@ -2464,6 +2525,7 @@ mod livekit_session_tests {
                 codecs: std::sync::Mutex::default(),
                 publisher: None,
             }),
+            decoders: Arc::new(photon_codec::InProcessDecoders),
         };
         (tx, session)
     }
@@ -2997,6 +3059,35 @@ mod livekit_session_tests {
         assert!(!before.is_same_slot(&bobs));
         assert_eq!(after.take_picture().map(|f| f.timestamp_us()), Some(1));
         assert_eq!(bobs.take_picture().map(|f| f.timestamp_us()), Some(2));
+    }
+
+    #[test]
+    fn a_paused_stream_is_named_and_retried_only_if_it_can_be() {
+        use crate::livekit::Stream;
+        use photon_types::TrackSource;
+
+        let (_events, session) = roomless_session(&["@a:x:A", "@b:x:B"]);
+        let stream = |identity: &str| Stream {
+            identity: identity.to_owned(),
+            source: TrackSource::Camera,
+        };
+        let soon = Some(std::time::Instant::now());
+        for (identity, retry_at) in [("@a:x:A", soon), ("@b:x:B", None), ("@gone:x:G", soon)] {
+            let pause = photon_codec::Pause { retry_at };
+            session.video.pause(stream(identity), pause);
+        }
+        let media = |user: &str, device: &str, can_retry| platform::PausedMedia {
+            participant: participant(user, device),
+            track: platform::TrackKind::Camera,
+            can_retry,
+        };
+        let (ann, bob) = (media("@a:x", "A", true), media("@b:x", "B", false));
+        assert_eq!(platform::MediaSession::paused_media(&session), [ann.clone(), bob.clone()]);
+
+        for paused in [&ann, &bob] {
+            platform::MediaSession::retry_paused(&session, &paused.participant, paused.track);
+        }
+        assert_eq!(platform::MediaSession::paused_media(&session), [bob]);
     }
 
     #[test]

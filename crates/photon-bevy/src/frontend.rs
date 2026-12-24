@@ -376,6 +376,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
+            | UserAction::ArchiveRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -384,6 +385,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace
+            | UserAction::JoinListedRooms
             | UserAction::Forward
             | UserAction::JoinRoom
             | UserAction::AskToJoin
@@ -396,16 +398,22 @@ impl Frontend for BevyFrontend {
             | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
+            | UserAction::HideCallReactions
             | UserAction::PushToTalk
+            | UserAction::ListThreads
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
             | UserAction::ToggleRoomInfo
+            | UserAction::SaveMessage
+            | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
+            | UserAction::CreateSpace
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
             | UserAction::ModeratePerson
@@ -415,11 +423,14 @@ impl Frontend for BevyFrontend {
             | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::RenameSession
+            | UserAction::LinkDevice
             | UserAction::EndSession
             | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::CheckRecoveryKey
+            | UserAction::PutOffKeyCheck
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys

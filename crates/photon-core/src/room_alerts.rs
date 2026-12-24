@@ -117,6 +117,6 @@ pub fn sounds(settings: &SettingsService, notice: &NotificationVm) -> bool {
 const fn is_message(notice: &NotificationVm) -> bool {
     matches!(
         notice.kind,
-        NotificationKind::Mention | NotificationKind::Messages(_)
+        NotificationKind::Mention | NotificationKind::Messages(_) | NotificationKind::Reaction
     )
 }
