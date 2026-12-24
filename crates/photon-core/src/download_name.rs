@@ -15,9 +15,11 @@ const OPENABLE: &[&str] = &[
     "oga", "opus", "flac", "wav", "m4a", "aac", "mp4", "m4v", "mkv", "webm", "mov", "avi",
 ];
 
-/// A remote file name made safe to create in the Downloads folder: only its last path part,
-/// with control characters gone, and those that show nothing but change how the rest reads:
-/// a name must not look like another kind of file than it is. Empty, `.` and `..` become [`FALLBACK_NAME`].
+/// A remote file name made safe to create in the Downloads folder.
+///
+/// Only its last path part is kept, without control characters and those that show nothing but
+/// change how the rest reads: a name must not look like another kind of file than it is.
+/// Empty, `.` and `..` become [`FALLBACK_NAME`].
 #[must_use]
 pub fn safe_name(remote: &str) -> String {
     let last = remote.rsplit(['/', '\\']).next().unwrap_or_default();
