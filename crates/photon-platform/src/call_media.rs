@@ -10,6 +10,7 @@ use photon_types::{PlaintextMedia, VideoPicture};
 
 use crate::codec::{CodecImpl, VideoCodec};
 use crate::share_audio::AudioScope;
+use crate::track_reading::TrackReading;
 use crate::{BoxError, BoxFuture, MaybeSend, MaybeSync};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -691,6 +692,13 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         None
     }
 
+    /// What this device measures of every track it receives now, in no set order. `None` when
+    /// the transport cannot measure them. Costs a walk over every track, so it is for asking
+    /// only while someone looks.
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        None
+    }
+
     /// Play `user_id`'s audio, every device and track of theirs, at `gain` times its level:
     /// 0 is silent, 1 as sent. Until set, a user plays at 1.
     fn set_volume(&self, _user_id: &str, _gain: f32) {}
@@ -800,6 +808,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn microphone_senders(&self) -> Option<Vec<ParticipantId>> {
         (**self).microphone_senders()
+    }
+
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        (**self).track_readings()
     }
 
     fn set_volume(&self, user_id: &str, gain: f32) {

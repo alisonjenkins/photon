@@ -173,6 +173,8 @@ user_actions! {
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
+    /// Show how well each person's sound and picture reach you in the call, or stop.
+    ShowLiveStats,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hold a key to be heard, while push to talk is on.

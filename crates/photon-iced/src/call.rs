@@ -15,6 +15,8 @@ use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
+use photon_api::frontend::LiveStatsView;
+use photon_api::live_stats::LiveStatsVm;
 
 use crate::call_bar::BarMenu;
 use crate::share_window;
@@ -34,6 +36,7 @@ pub struct CallArea {
     bar_menu: Option<BarMenu>,
     call: CallVm,
     frames: VideoFrames,
+    live_stats: LiveStatsVm,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
     stage: Stage,
@@ -69,11 +72,23 @@ impl CallReactionsView for CallArea {
     }
 }
 
+impl LiveStatsView for CallArea {
+    fn show_live_stats(&mut self, stats: &LiveStatsVm) {
+        self.live_stats.clone_from(stats);
+    }
+}
+
 impl CallArea {
     /// The hands and emoji of the call, as the core last showed them.
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
         self.stage.reactions()
+    }
+
+    /// The live connection readout, as the core last showed it.
+    #[must_use]
+    pub const fn live_stats(&self) -> &LiveStatsVm {
+        &self.live_stats
     }
 
     /// The call bar's menu open above it, if any.
@@ -345,7 +360,8 @@ impl CallArea {
             .stage
             .view(&self.call.participants, &self.frames, &self.windows, faces)
             .map(Message::Stage);
-        area.push(stage.boxed()).boxed()
+        area.push(crate::live_stats::over(stage.boxed(), &self.live_stats))
+            .boxed()
     }
 }
 

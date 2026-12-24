@@ -18,6 +18,9 @@
 //! user plays ([`RemoteVideoRouter::audio_gain`]) and who is sharing a screen.
 
 mod cameras;
+mod routed;
+
+pub use routed::RoutedTrack;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -47,6 +50,8 @@ struct Inner {
     unrouted: u64,
     /// Per `mid`: what has arrived and what decoded.
     inbound: HashMap<String, InboundCount>,
+    /// Per `mid`: the last picture shown.
+    pictures: HashMap<String, routed::Picture>,
     /// Matrix user id -> gain, for users set to other than 1.
     volumes: HashMap<String, f32>,
     /// Matrix user ids whose screen-share audio is heard.

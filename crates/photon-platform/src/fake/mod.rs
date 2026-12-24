@@ -37,6 +37,7 @@ use crate::secret::{
     SecretStoreKind, SecretValue,
 };
 use crate::share_audio::{AudioScope, ShareAudioBackend, ShareAudioCaps, ShareAudioError};
+use crate::track_reading::TrackReading;
 use crate::xr::{XrCaps, XrError, XrEvent, XrEventSink, XrRuntime};
 
 mod call_encoders;
@@ -517,6 +518,8 @@ pub struct FakeCallMedia {
     screen_not_ready: Arc<AtomicU64>,
     /// What every session says of the connections, from [`FakeCallMedia::set_weak_links`].
     weak_links: Arc<Mutex<Vec<(ParticipantId, LinkQuality)>>>,
+    /// What every session measures, from [`FakeCallMedia::set_track_readings`].
+    track_readings: Arc<Mutex<Option<Vec<TrackReading>>>>,
     /// Who every session says is speaking, from [`FakeCallMedia::set_speakers`].
     speakers: Arc<Mutex<Vec<ParticipantId>>>,
     /// Who every session says is sharing, from [`FakeCallMedia::set_sharers`].
@@ -633,6 +636,11 @@ impl FakeCallMedia {
         *lock(&self.weak_links) = links;
     }
 
+    /// Play the transport measuring `readings`, on every session; `None` plays one that cannot.
+    pub fn set_track_readings(&self, readings: Option<Vec<TrackReading>>) {
+        *lock(&self.track_readings) = readings;
+    }
+
     /// Play the SFU reporting `sharers` as the devices sharing a screen now, on every session.
     pub fn set_sharers(&self, sharers: Vec<ParticipantId>) {
         *lock(&self.sharers) = sharers;
@@ -689,6 +697,7 @@ impl CallMediaBackend for FakeCallMedia {
         let screen_not_ready = Arc::clone(&self.screen_not_ready);
         let speakers = Arc::clone(&self.speakers);
         let weak_links = Arc::clone(&self.weak_links);
+        let track_readings = Arc::clone(&self.track_readings);
         let sharers = Arc::clone(&self.sharers);
         let playback = Arc::clone(&self.playback);
         let publish_rules = Arc::clone(&self.publish_rules);
@@ -712,6 +721,7 @@ impl CallMediaBackend for FakeCallMedia {
                 next_id: AtomicU64::new(1),
                 speakers,
                 weak_links,
+                track_readings,
                 sharers,
                 playback,
             });
@@ -732,6 +742,7 @@ struct FakeMediaSession {
     next_id: AtomicU64,
     speakers: Arc<Mutex<Vec<ParticipantId>>>,
     weak_links: Arc<Mutex<Vec<(ParticipantId, LinkQuality)>>>,
+    track_readings: Arc<Mutex<Option<Vec<TrackReading>>>>,
     sharers: Arc<Mutex<Vec<ParticipantId>>>,
     playback: Arc<Mutex<Vec<PlaybackChange>>>,
 }
@@ -831,6 +842,10 @@ impl MediaSession for FakeMediaSession {
 
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         lock(&self.weak_links).clone()
+    }
+
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        lock(&self.track_readings).clone()
     }
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {

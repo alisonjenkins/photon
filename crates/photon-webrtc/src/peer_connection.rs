@@ -293,6 +293,8 @@ pub struct PeerConnectionInner {
     /// Latest inbound (ingress) RTCP stats per mid, from `Event::MediaIngressStats`. See
     /// `egress_stats` for why this is a snapshot.
     pub ingress_stats: HashMap<Mid, str0m::stats::MediaIngressStats>,
+    /// How fast each inbound track arrives, from one of those reports to the next.
+    pub ingress_rates: crate::wire_readings::IngressRates,
     /// Latest connection-level stats (RTT, selected ICE candidate pair), from
     /// `Event::PeerStats`. See `egress_stats` for why this is a snapshot.
     pub peer_stats: Option<str0m::stats::PeerStats>,
@@ -396,6 +398,7 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         remote_candidates: Vec::new(),
         egress_stats: HashMap::new(),
         ingress_stats: HashMap::new(),
+        ingress_rates: crate::wire_readings::IngressRates::default(),
         peer_stats: None,
         data_channels: HashMap::new(),
         data_channel_labels: HashMap::new(),
@@ -2359,8 +2362,7 @@ fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<Wire
         // sizing. Recorded here so `getStats()` has real inbound numbers to report;
         // storing it is the whole fix, no event needs to travel further.
         Event::MediaIngressStats(stats) => {
-            record_ingress_link_health(pc, &stats);
-            pc.ingress_stats.insert(stats.mid, stats);
+            note_ingress_report(pc, stats);
             None
         }
         Event::PeerStats(stats) => {
@@ -2495,24 +2497,43 @@ fn record_egress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Med
     }
 }
 
+/// What our own receiver reports say of one inbound track.
+pub(crate) fn ingress_link(
+    pc: &PeerConnectionInner,
+    stats: &str0m::stats::MediaIngressStats,
+) -> crate::video_pipeline::LinkHealth {
+    let clock_hz = if mid_kind(pc, stats.mid) == Some("audio") {
+        AUDIO_CLOCK_HZ
+    } else {
+        VIDEO_CLOCK_HZ
+    };
+    crate::video_pipeline::LinkHealth::from_rtcp(
+        stats.loss,
+        stats.rtt,
+        // str0m sets both from the same report; until then its jitter is a plain zero.
+        stats.loss.map(|_| stats.jitter),
+        clock_hz,
+    )
+}
+
+/// Take in one report of an inbound track.
+pub(crate) fn note_ingress_report(
+    pc: &mut PeerConnectionInner,
+    stats: str0m::stats::MediaIngressStats,
+) {
+    record_ingress_link_health(pc, &stats);
+    pc.ingress_rates
+        .note(pc.ingress_stats.get(&stats.mid), &stats);
+    pc.ingress_stats.insert(stats.mid, stats);
+}
+
 /// Feed what our own receiver reports say about one inbound track into the counters.
 fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::MediaIngressStats) {
     let mid = stats.mid.to_string();
+    let link = ingress_link(pc, stats);
     if mid_kind(pc, stats.mid) == Some("audio") {
-        let link = crate::video_pipeline::LinkHealth::from_rtcp(
-            stats.loss,
-            stats.rtt,
-            Some(stats.jitter),
-            AUDIO_CLOCK_HZ,
-        );
         pc.diagnostics.inbound_audio(&mid).set_link(link);
     } else {
-        let link = crate::video_pipeline::LinkHealth::from_rtcp(
-            stats.loss,
-            stats.rtt,
-            Some(stats.jitter),
-            VIDEO_CLOCK_HZ,
-        );
         pc.diagnostics.inbound(&mid).set_link(link);
     }
 }

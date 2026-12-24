@@ -22,6 +22,7 @@ pub enum Icon {
     Plus,
     Radio,
     Settings,
+    Signal,
     Sliders,
     Smile,
     Star,
@@ -63,6 +64,9 @@ impl Icon {
             Self::Radio => {
                 r#"<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>"#
             }
+            Self::Signal => {
+                r#"<path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/>"#
+            }
             Self::Sliders => {
                 r#"<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>"#
             }
@@ -98,7 +102,7 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::AtSign,
         Self::ChevronUp,
         Self::Hand,
@@ -110,6 +114,7 @@ impl Icon {
         Self::Plus,
         Self::Radio,
         Self::Settings,
+        Self::Signal,
         Self::Sliders,
         Self::Smile,
         Self::Star,

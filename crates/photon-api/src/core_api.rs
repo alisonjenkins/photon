@@ -29,6 +29,7 @@ use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
+use crate::live_stats::LiveStatsApi;
 use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
@@ -115,6 +116,7 @@ pub trait PhotonCore:
     + LeaveApi
     + ReportApi
     + LinksApi
+    + LiveStatsApi
     + EmojiApi
     + SyncApi
     + CommandsApi
@@ -178,5 +180,6 @@ impl<T> PhotonCore for T where
         + RingingApi
         + AccountNotifyApi
         + CallReactionsApi
+        + LiveStatsApi
 {
 }

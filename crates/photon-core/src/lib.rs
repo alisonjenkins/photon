@@ -34,6 +34,7 @@ pub mod keymap;
 mod keys;
 mod leave;
 pub mod links;
+pub mod live_stats;
 pub mod local_time;
 pub mod media;
 mod mark_all_read;

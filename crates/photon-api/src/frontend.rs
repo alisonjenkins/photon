@@ -19,6 +19,7 @@ use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
 use crate::frames::{CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal};
 use crate::keymap::KeymapVm;
+use crate::live_stats::LiveStatsVm;
 use crate::members::MembersVm;
 use crate::profiles::ProfileCardVm;
 use crate::ringing::RingingVm;
@@ -365,6 +366,21 @@ impl<R: Reason> CallReactionsView for Unsupported<R> {
     fn show_call_reactions(&mut self, _: &CallReactionsVm) {}
 }
 
+/// How well each person's sound and picture arrive in the running call (spec 021 B13).
+pub trait LiveStatsView {
+    /// False only on [`Unsupported`]; the core hides the feature when it is false.
+    const SUPPORTED: bool = true;
+
+    /// Show the readout while it is open, and nothing of it while it is closed.
+    fn show_live_stats(&mut self, stats: &LiveStatsVm);
+}
+
+impl<R: Reason> LiveStatsView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_live_stats(&mut self, _: &LiveStatsVm) {}
+}
+
 /// The camera's background effect (spec 020), for the call's camera menu. The page's rows
 /// come through [`SettingsView`].
 pub trait CameraEffectsView {
@@ -411,6 +427,7 @@ pub trait Frontend {
     type DeviceCheck: DeviceCheckView;
     type Ringing: RingingView;
     type CallReactions: CallReactionsView;
+    type LiveStats: LiveStatsView;
 
     fn sign_in(&mut self) -> &mut Self::SignIn;
     fn room_list(&mut self) -> &mut Self::RoomList;
@@ -429,6 +446,7 @@ pub trait Frontend {
     fn device_check(&mut self) -> &mut Self::DeviceCheck;
     fn ringing(&mut self) -> &mut Self::Ringing;
     fn call_reactions(&mut self) -> &mut Self::CallReactions;
+    fn live_stats(&mut self) -> &mut Self::LiveStats;
 
     /// Where this GUI's user asks for `action`. The match must name every [`UserAction`]
     /// (the GUI crates deny `clippy::wildcard_enum_match_arm`), so a new action fails to
@@ -457,6 +475,7 @@ pub const fn draws_every_area<F: Frontend>() -> bool {
         && <F::DeviceCheck as DeviceCheckView>::SUPPORTED
         && <F::Ringing as RingingView>::SUPPORTED
         && <F::CallReactions as CallReactionsView>::SUPPORTED
+        && <F::LiveStats as LiveStatsView>::SUPPORTED
 }
 
 #[cfg(test)]
@@ -500,6 +519,7 @@ mod tests {
             <U as DeviceCheckView>::SUPPORTED,
             <U as RingingView>::SUPPORTED,
             <U as CallReactionsView>::SUPPORTED,
+            <U as LiveStatsView>::SUPPORTED,
         ];
         assert!(all.iter().all(|supported| !supported), "{all:?}");
     }
@@ -578,6 +598,7 @@ mod tests {
         type DeviceCheck = Unsupported<NotYetBuilt>;
         type Ringing = Unsupported<NotYetBuilt>;
         type CallReactions = Unsupported<NotYetBuilt>;
+        type LiveStats = Unsupported<NotYetBuilt>;
 
         unsupported_accessors!(
             sign_in: SignIn,
@@ -595,7 +616,8 @@ mod tests {
             camera_effects: CameraEffects,
             device_check: DeviceCheck,
             ringing: Ringing,
-            call_reactions: CallReactions
+            call_reactions: CallReactions,
+            live_stats: LiveStats
         );
 
         fn call(&mut self) -> &mut RealCall {

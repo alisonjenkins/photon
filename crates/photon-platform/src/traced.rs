@@ -39,6 +39,7 @@ use crate::share_audio::{
     AudioScope, ShareAudioBackend, ShareAudioCaps, ShareAudioError, StreamActivity,
 };
 use crate::sound::{SoundClip, SoundError, SoundOutput};
+use crate::track_reading::TrackReading;
 use crate::xr::{XrCaps, XrError, XrEventSink, XrRuntime};
 
 /// A backend wrapped so each call is traced.
@@ -373,6 +374,10 @@ impl<B: MediaSession> MediaSession for Traced<B> {
 
     fn microphone_senders(&self) -> Option<Vec<ParticipantId>> {
         self.inner.microphone_senders()
+    }
+
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        self.inner.track_readings()
     }
 
     fn set_volume(&self, user_id: &str, gain: f32) {

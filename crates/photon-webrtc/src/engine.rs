@@ -10,10 +10,14 @@ use photon_media::audio_playback::AudioSink;
 use photon_types::{MediaTrackKey, PlaintextMedia, WireMedia};
 
 use crate::e2ee_io::{EncryptionPolicy, StartupHold, encrypt_or_drop, maybe_decrypt_event};
+use crate::inbound_links::inbound_links;
 use crate::livekit::LiveKitRoom;
 use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, discover_and_add_srflx, lock_pc,
 };
+use crate::video_pipeline::LinkHealth;
+use crate::wire_readings::wire_readings;
+use photon_platform::track_reading::TrackReading;
 
 /// Bind a UDP socket at `addr` and look up its local address, tagging any failure with
 /// which `role` the socket was being set up for.
@@ -923,6 +927,11 @@ fn io_loop(
 
 use photon_platform::{BoxFuture, call_media as platform, codec as platform_codec};
 
+mod track_readings;
+
+use track_readings::name_readings;
+use track_readings::narrow;
+
 /// How long [`LiveKitCallMedia::connect`] waits for the SFU before reporting
 /// [`platform::ConnectError::TimedOut`]: the websocket handshake plus the join response.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -1450,6 +1459,13 @@ const fn track_key(track: platform::TrackKind) -> MediaTrackKey {
 }
 
 impl LiveKitMediaSession {
+    /// The connection the others' tracks arrive on. The session's lock is let go before the
+    /// caller takes the connection's.
+    fn subscriber(&self) -> Option<PeerConnectionHandle> {
+        let state = self.state.lock().ok()?;
+        state.room.as_ref().map(LiveKitRoom::subscriber_connection)
+    }
+
     fn new(
         room: LiveKitRoom,
         events: mpsc::UnboundedReceiver<crate::livekit::RoomEvent>,
@@ -1674,6 +1690,19 @@ impl platform::MediaSession for LiveKitMediaSession {
         Some(self.participants_named(&self.video.microphone_senders()))
     }
 
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        let aliases = {
+            let mut state = self.state.lock().ok()?;
+            state.drain_events();
+            state.aliases.clone()
+        };
+        let wire = self
+            .subscriber()
+            .map(|subscriber| wire_readings(&lock_pc(&subscriber), Instant::now()))
+            .unwrap_or_default();
+        Some(name_readings(self.video.routed_tracks(), &wire, &aliases))
+    }
+
     fn on_sfu(&self, participant: &platform::ParticipantId) -> Option<bool> {
         let mut state = self.state.lock().ok()?;
         state.room.as_ref()?;
@@ -1741,11 +1770,15 @@ impl platform::MediaSession for LiveKitMediaSession {
     fn stats(&self) -> platform::TransportStats {
         // Inbound counts come from the subscriber loop; outbound ones from the app's
         // media pipeline. Fields nobody measures stay `None` or zero rather than guessed.
+        let links = self
+            .subscriber()
+            .map(|subscriber| inbound_links(&lock_pc(&subscriber)))
+            .unwrap_or_default();
         let inbound = self
             .video
             .inbound_tracks()
             .iter()
-            .map(inbound_stats)
+            .map(|track| inbound_stats(track, links.get(&track.mid).copied()))
             .collect();
         let (state, participants) =
             self.state
@@ -1774,7 +1807,11 @@ impl platform::MediaSession for LiveKitMediaSession {
 
 /// One inbound track as the platform reports it. An owner the room has not resolved yet is
 /// named by its `mid`, never guessed.
-fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrackStats {
+fn inbound_stats(
+    track: &crate::livekit::InboundTrack,
+    link: Option<LinkHealth>,
+) -> platform::InboundTrackStats {
+    let link = link.unwrap_or_default();
     let participant = track.identity.as_deref().map_or_else(
         || platform::ParticipantId {
             user_id: "unresolved".to_owned(),
@@ -1792,8 +1829,8 @@ fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrack
         decrypt_failures_bad_key: 0,
         keyframe_requests_sent: 0,
         fps_shown: None,
-        jitter_ms: None,
-        packet_loss_pct: None,
+        jitter_ms: link.jitter_ms.map(narrow),
+        packet_loss_pct: link.packet_loss_pct.map(narrow),
         playout_underruns: None,
     }
 }
@@ -2355,10 +2392,12 @@ mod livekit_session_tests {
     use super::platform::CallMediaBackend;
     use super::{
         LiveKitCallMedia, LiveKitMediaSession, LiveKitWriter, SessionState, Speakers, identity_of,
-        map_connect_error, participant_of, platform, publishes_video, subscribed_track,
+        inbound_stats, map_connect_error, participant_of, platform, publishes_video,
+        subscribed_track,
     };
     use crate::error::{SignalingError, SignalingOperation, WebRtcError};
     use crate::livekit::{RoomEvent, SignalError};
+    use crate::video_pipeline::LinkHealth;
     use photon_e2ee::{E2eeContext, E2eeOptions};
     use photon_types::{MediaTrackKey, VideoFrame};
     use std::collections::{HashMap, HashSet};
@@ -2876,6 +2915,49 @@ mod livekit_session_tests {
 
         microphone("PA_t", HASHED, "TR_tm", true);
         assert_eq!(session.microphone_senders(), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_track_reading_names_a_hashed_member_and_their_track() {
+        use platform::MediaSession as _;
+        let (_tx, session) = roomless_session(&[HASHED]);
+        let terra = participant("@t:x.test", "TDEV");
+        session.set_participant_identities(vec![(HASHED.to_owned(), terra.clone())]);
+        announce(&session, "PA_t", HASHED, "TR_tc", "3");
+        session.video.count_inbound("3", true, true);
+        session.video.note_picture_size("3", (640, 360));
+
+        let readings = session.track_readings().expect("this transport measures");
+        assert_eq!(readings.len(), 1);
+        let reading = readings.first().expect("one track arrives");
+        assert_eq!(reading.participant, terra);
+        assert_eq!(reading.kind, platform::TrackKind::Camera);
+        assert_eq!(reading.track_id, platform::TrackId("TR_tc".to_owned()));
+        assert_eq!((reading.frames, reading.size), (1, Some((640, 360))));
+        assert_eq!(reading.kbps, None, "no report has come yet");
+    }
+
+    #[test]
+    fn an_inbound_track_carries_the_jitter_and_loss_of_its_link() {
+        let track = crate::livekit::InboundTrack {
+            mid: "0".to_owned(),
+            identity: Some("@a:x.test:A1".to_owned()),
+            count: crate::livekit::InboundCount::default(),
+        };
+        let measured = inbound_stats(
+            &track,
+            Some(LinkHealth {
+                packet_loss_pct: Some(2.5),
+                rtt_ms: None,
+                jitter_ms: Some(10.0),
+            }),
+        );
+        assert_eq!(measured.jitter_ms, Some(10.0));
+        assert_eq!(measured.packet_loss_pct, Some(2.5));
+
+        let unmeasured = inbound_stats(&track, None);
+        assert_eq!(unmeasured.jitter_ms, None);
+        assert_eq!(unmeasured.packet_loss_pct, None);
     }
 
     fn announce(

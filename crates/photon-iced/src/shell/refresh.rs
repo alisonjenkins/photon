@@ -14,6 +14,7 @@ use photon_api::frontend::CameraEffectsView;
 use photon_api::frontend::DeviceCheckView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
+use photon_api::frontend::LiveStatsView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::ProfileView;
 use photon_api::frontend::CallReactionsView;
@@ -52,6 +53,7 @@ pub(super) struct Shown {
     keymap: Seen,
     keys: Seen,
     leave: Seen,
+    live_stats: Seen,
     mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
@@ -130,6 +132,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_live_stats();
         self.show_report();
         self.show_mark_all_read();
         self.show_members();
@@ -423,6 +426,14 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_live_stats(&mut self) {
+        let stats = self.core.live_stats();
+        let version = stats.version();
+        if self.shown.live_stats.moved(version) {
+            self.gui.live_stats().show_live_stats(&stats.snapshot());
         }
     }
 

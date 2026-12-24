@@ -26,6 +26,7 @@ mod keymap;
 mod keys;
 mod leave;
 mod links;
+mod live_stats;
 mod mark_all_read;
 mod members;
 mod moderation;

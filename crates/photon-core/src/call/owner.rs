@@ -204,6 +204,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             _ => None,
         };
         let connected = matches!(session.state(), CallState::Connected);
+        if !connected {
+            status.live_stats().restart();
+        }
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
         let request = if let Some(retry_at) = waiting_until {
             if let Some(request) = wait_back_off(&mut requests, &keys, retry_at).await {
@@ -286,6 +289,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     if changed {
                         report(&session, &controls);
                     }
+                    status
+                        .live_stats()
+                        .follow(keys.now(), || session.track_readings());
                     if reconnect_if_lost(&mut session, keys.now()).await {
                         controls.end_share_if_not_restored(&mut session).await;
                         report(&session, &controls);

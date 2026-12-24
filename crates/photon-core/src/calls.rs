@@ -33,6 +33,7 @@ use crate::call::tiles::TileTrack;
 use crate::camera_effect::CameraEffectControl;
 use crate::device_check::CallStart;
 use crate::events::Events;
+use crate::live_stats::LiveStats;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
@@ -97,6 +98,8 @@ pub struct CallShared {
     start: Mutex<CallStart>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
+    /// The live connection readout, measured by the running call while it is open.
+    live_stats: LiveStats,
     /// What the running call was last told is needed of each camera.
     camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
     /// The voice choices every call's microphone follows.
@@ -161,10 +164,17 @@ impl CallShared {
             speakers: Mutex::default(),
             start: Mutex::default(),
             pump: Mutex::default(),
+            live_stats: LiveStats::default(),
             camera_views: Mutex::default(),
             voice,
             camera_effects,
         }
+    }
+
+    /// The live connection readout of the running call.
+    #[must_use]
+    pub const fn live_stats(&self) -> &LiveStats {
+        &self.live_stats
     }
 
     /// The voice choices each call's microphone follows: the media pipeline is started with
@@ -513,6 +523,7 @@ impl CallShared {
         if !matches!(self.detail().1.call.state, CallState::Idle) {
             self.publish_detail(CallDetail::default());
         }
+        self.live_stats.show(false);
         tracing::info!("call task ended");
         if let Some(connected) = connected {
             let _ = connected.send(Err(CallFailure::Unavailable));
