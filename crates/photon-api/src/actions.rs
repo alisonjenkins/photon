@@ -197,6 +197,8 @@ user_actions! {
     PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
