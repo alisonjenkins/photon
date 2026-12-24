@@ -149,9 +149,12 @@ pub struct ParticipantRow {
 
 /// The local controls, as they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a separate light on the call bar")]
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// The user talks although the microphone is muted, and asked to be told of it.
+    pub talking_muted: bool,
     /// Nobody is heard, and the microphone is muted with it.
     pub deafened: bool,
 }
@@ -263,6 +266,9 @@ pub struct CallVm {
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Who watches this device's own share, sorted; empty while nothing is shared. Only
+    /// people whose client says so are here: another client may watch and send no word.
+    pub share_watchers: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,
@@ -293,24 +299,35 @@ impl CallVm {
         user: &UserId,
         kind: crate::parts::TileKind,
     ) -> Option<Arc<str>> {
-        use crate::parts::TileKind;
-        self.unsupported
-            .iter()
-            .find(|unsupported| {
-                &unsupported.user == user
-                    && match kind {
-                        TileKind::Camera | TileKind::Avatar => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Camera | UnsupportedTrack::Microphone
-                        ),
-                        TileKind::Screen => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
-                        ),
-                    }
-            })
-            .map(|unsupported| Arc::clone(&unsupported.notice))
+        tile_notice(&self.unsupported, user, kind)
     }
+}
+
+/// The first of `notices` that is for the tile of `user` showing `kind`, as
+/// [`CallVm::unsupported_notice`] picks it.
+#[must_use]
+pub fn tile_notice(
+    notices: &[UnsupportedVm],
+    user: &UserId,
+    kind: crate::parts::TileKind,
+) -> Option<Arc<str>> {
+    use crate::parts::TileKind;
+    notices
+        .iter()
+        .find(|unsupported| {
+            &unsupported.user == user
+                && match kind {
+                    TileKind::Camera | TileKind::Avatar => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Camera | UnsupportedTrack::Microphone
+                    ),
+                    TileKind::Screen => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
+                    ),
+                }
+        })
+        .map(|unsupported| Arc::clone(&unsupported.notice))
 }
 
 /// Typestate: no call is running.

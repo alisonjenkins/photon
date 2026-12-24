@@ -1,6 +1,9 @@
 //! The appearance page: how large text is, how close messages are, whether names are
-//! coloured, what Enter does, and which changes in a room show between messages.
+//! coloured, what Enter does, the skin tone emoji start with, and which changes in a room
+//! show between messages.
 
+use emojis::SkinTone;
+use photon_api::accent::Accent;
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
@@ -14,12 +17,17 @@ pub const PAGE: PageInfo = PageInfo {
     order: 20,
 };
 
+const ACCENT: &str = "accent";
 const COMPACT: &str = "compact";
+const DELETED: &str = "deleted";
 const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
+const PICTURES: &str = "pictures";
 const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
+const SKIN_TONE: &str = "skin-tone";
 const TEXT_SIZE: &str = "text-size";
+const UNKNOWN: &str = "unknown";
 
 /// The sizes offered, in percent, with their names.
 const SIZES: [(u16, &str); 6] = [
@@ -31,6 +39,16 @@ const SIZES: [(u16, &str); 6] = [
     (150, "150%"),
 ];
 
+/// The skin tones offered, with their names.
+const TONES: [(SkinTone, &str); 6] = [
+    (SkinTone::Default, "👋 Yellow"),
+    (SkinTone::Light, "👋🏻 Light"),
+    (SkinTone::MediumLight, "👋🏼 Medium light"),
+    (SkinTone::Medium, "👋🏽 Medium"),
+    (SkinTone::MediumDark, "👋🏾 Medium dark"),
+    (SkinTone::Dark, "👋🏿 Dark"),
+];
+
 /// What the appearance page keeps.
 #[allow(
     clippy::struct_excessive_bools,
@@ -39,16 +57,27 @@ const SIZES: [(u16, &str); 6] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearancePrefs {
+    /// The colour of buttons, selections and highlights.
+    #[serde(with = "accent_id")]
+    pub accent: Accent,
     /// Messages take as little room as they can.
     pub compact: bool,
+    /// Show that a message was deleted.
+    pub show_deleted: bool,
     /// Each person's name has their own colour.
     pub name_colours: bool,
     /// Enter sends the message being written, rather than adding a line to it.
     pub enter_sends: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
+    /// Show the pictures in messages.
+    pub show_pictures: bool,
     /// Show people changing their name or picture.
     pub show_profile_changes: bool,
+    /// The place in [`TONES`] of the skin tone emoji start with.
+    pub skin_tone: usize,
+    /// Say where a message is that Photon can't show.
+    pub show_unknown: bool,
     /// In percent of the usual.
     pub text_size: u16,
 }
@@ -56,11 +85,16 @@ pub struct AppearancePrefs {
 impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
+            accent: Accent::default(),
             compact: Appearance::default().compact,
+            show_deleted: true,
             name_colours: Appearance::default().name_colours,
             enter_sends: Appearance::default().enter_sends,
             show_joins: true,
+            show_pictures: !Appearance::default().hide_pictures,
             show_profile_changes: true,
+            skin_tone: 0,
+            show_unknown: true,
             text_size: Appearance::default().text_size,
         }
     }
@@ -75,6 +109,15 @@ impl AppearancePrefs {
             .min_by_key(|(_, (size, _))| size.abs_diff(self.text_size))
             .map_or(0, |(index, _)| index)
     }
+
+    /// Which of [`TONES`] is used: the first, for a file that names none of them.
+    const fn tone(self) -> usize {
+        if self.skin_tone < TONES.len() {
+            self.skin_tone
+        } else {
+            0
+        }
+    }
 }
 
 /// How `settings` say the window looks.
@@ -83,19 +126,31 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
     SIZES
         .get(prefs.size())
         .map_or_else(Appearance::default, |(text_size, _)| Appearance {
+            accent: prefs.accent,
             text_size: *text_size,
             compact: prefs.compact,
+            hide_pictures: !prefs.show_pictures,
             name_colours: prefs.name_colours,
             enter_sends: prefs.enter_sends,
         })
+}
+
+/// The skin tone that `settings` give emoji which come in several.
+pub fn skin_tone(settings: &SettingsService) -> SkinTone {
+    let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
+    TONES
+        .get(prefs.tone())
+        .map_or(SkinTone::Default, |(tone, _)| *tone)
 }
 
 /// The changes in a room that `settings` leave out.
 pub fn hidden(settings: &SettingsService) -> HiddenNotices {
     let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
     HiddenNotices {
+        deleted: !prefs.show_deleted,
         joins: !prefs.show_joins,
         profiles: !prefs.show_profile_changes,
+        unknown: !prefs.show_unknown,
     }
 }
 
@@ -115,8 +170,21 @@ impl SettingsPage for AppearancePrefs {
                 self.size(),
             )
             .hint("Buttons, pictures and spacing grow with the text."),
+            Row::choice(
+                ACCENT,
+                "Accent colour",
+                Accent::ALL.map(Accent::label),
+                Accent::ALL
+                    .iter()
+                    .position(|accent| *accent == self.accent)
+                    .unwrap_or(0),
+            )
+            .hint("The colour of buttons, selections and highlights."),
             Row::toggle(COMPACT, "Compact messages", self.compact)
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
+            Row::toggle(PICTURES, "Show pictures in messages", self.show_pictures).hint(
+                "When off, a picture is only fetched once you press its name.",
+            ),
             Row::toggle(NAME_COLOURS, "Colour people's names", self.name_colours)
                 .hint("Off, every name is the colour of the words."),
             Row::toggle(ENTER_SENDS, "Enter sends the message", self.enter_sends)
@@ -128,6 +196,17 @@ impl SettingsPage for AppearancePrefs {
                 "Show name and picture changes",
                 self.show_profile_changes,
             ),
+            Row::choice(
+                SKIN_TONE,
+                "Emoji skin tone",
+                TONES.map(|(_, label)| label),
+                self.tone(),
+            )
+            .hint("For emoji you pick from the list or type by name."),
+            Row::toggle(DELETED, "Show deleted messages", self.show_deleted)
+                .hint("As a line in their place. One with replies in a thread shows either way."),
+            Row::toggle(UNKNOWN, "Show what Photon does not know", self.show_unknown)
+                .hint("As a line where another app sent something Photon can't show yet."),
         ]
     }
 
@@ -138,13 +217,41 @@ impl SettingsPage for AppearancePrefs {
                 .map_or(Applied::NotMine, |(size, _)| {
                     Applied::of(&mut self.text_size, *size)
                 }),
+            (ACCENT, Edit::Choose(index)) => Accent::ALL
+                .get(*index)
+                .map_or(Applied::NotMine, |accent| {
+                    Applied::of(&mut self.accent, *accent)
+                }),
             (COMPACT, Edit::Toggle(compact)) => Applied::of(&mut self.compact, *compact),
             (NAME_COLOURS, Edit::Toggle(on)) => Applied::of(&mut self.name_colours, *on),
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
+            (PICTURES, Edit::Toggle(show)) => Applied::of(&mut self.show_pictures, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
+            (SKIN_TONE, Edit::Choose(index)) if *index < TONES.len() => {
+                Applied::of(&mut self.skin_tone, *index)
+            }
+            (DELETED, Edit::Toggle(show)) => Applied::of(&mut self.show_deleted, *show),
+            (UNKNOWN, Edit::Toggle(show)) => Applied::of(&mut self.show_unknown, *show),
             _ => Applied::NotMine,
         }
+    }
+}
+
+/// An accent is kept by its id. One this version does not know is Photon's own colour, so
+/// that the page's other choices still count.
+mod accent_id {
+    use photon_api::accent::Accent;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+    pub(super) fn serialize<S: Serializer>(accent: &Accent, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(accent.id())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Accent, D::Error> {
+        let id = String::deserialize(from)?;
+        Ok(Accent::of_id(&id).unwrap_or_default())
     }
 }
 
@@ -174,12 +281,32 @@ mod tests {
     }
 
     #[test]
+    fn a_tone_kept_that_is_not_offered_is_the_first() {
+        let prefs = AppearancePrefs {
+            skin_tone: TONES.len(),
+            ..AppearancePrefs::default()
+        };
+        assert_eq!(prefs.tone(), 0);
+    }
+
+    #[test]
+    fn each_tone_is_named_beside_an_emoji_that_has_it() {
+        for (tone, label) in TONES {
+            let shown = label.split(' ').next().and_then(emojis::get);
+            assert_eq!(shown.and_then(emojis::Emoji::skin_tone), Some(tone), "{label}");
+        }
+    }
+
+    #[test]
     fn only_a_size_offered_is_taken() {
         let mut prefs = AppearancePrefs::default();
         assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(4)), Applied::Changed);
         assert_eq!(prefs.text_size, 125);
         assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(4)), Applied::Unchanged);
         assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(6)), Applied::NotMine);
+        assert_eq!(prefs.apply(SKIN_TONE, &Edit::Choose(5)), Applied::Changed);
+        assert_eq!(prefs.apply(SKIN_TONE, &Edit::Choose(6)), Applied::NotMine);
+        assert_eq!(prefs.skin_tone, 5);
         assert_eq!(prefs.apply("other", &Edit::Choose(0)), Applied::NotMine);
         assert_eq!(prefs.text_size, 125);
     }

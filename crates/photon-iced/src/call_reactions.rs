@@ -89,8 +89,8 @@ pub(crate) fn badge<'a, M: 'a>(
     let hand = place.map(|place| {
         container(text(format!("{HAND} {place}")).size(look::size::BODY))
             .padding([3, 9])
-            .style(|_| container::Style {
-                background: Some(Background::Color(look::ACCENT)),
+            .style(|theme| container::Style {
+                background: Some(Background::Color(look::accent(theme))),
                 text_color: Some(Color::WHITE),
                 border: Border::default().rounded(14),
                 ..container::Style::default()

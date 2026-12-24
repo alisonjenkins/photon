@@ -25,6 +25,10 @@ impl SessionPort for FakePort {
         })
     }
 
+    fn last_homeserver(&self) -> Option<String> {
+        self.client.last_homeserver()
+    }
+
     fn sign_in_password(
         &self,
         request: PasswordSignIn,

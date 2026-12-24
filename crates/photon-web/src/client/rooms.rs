@@ -14,8 +14,10 @@ use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::NewRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesPart;
 use photon_client::RoomMember;
 use photon_client::RoomPage;
 use photon_core::client_port::{OpenedAt, ProfilesPort, RoomsPort};
@@ -65,6 +67,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        self.forward("Reading who is invited", move |port| {
+            port.invited_members(room_id)
+        })
+    }
+
     fn moderate(
         &self,
         room_id: String,
@@ -110,6 +121,16 @@ impl RoomsPort for WebClientPort {
         user_id: String,
     ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
+    }
+
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        self.forward("Reading the room's files", move |port| {
+            port.room_files(room_id, from)
+        })
     }
 
     fn chat_history(
@@ -193,6 +214,14 @@ impl RoomsPort for WebClientPort {
         self.forward("Loading newer messages", move |port| {
             port.paginate_forward(room_id)
         })
+    }
+
+    fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the room", move |port| port.create_room(room))
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the space", move |port| port.create_space(space))
     }
 
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
@@ -325,6 +354,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Archiving the room", move |port| {
+            port.set_room_archived(room_id, archived)
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }
@@ -406,6 +445,18 @@ impl ProfilesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         self.forward("Changing who you ignore", move |port| {
             port.set_ignored(user_id, ignored)
+        })
+    }
+
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        self.forward("Reading who may invite you", move |port| {
+            port.invites_blocked()
+        })
+    }
+
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing who may invite you", move |port| {
+            port.block_invites(block)
         })
     }
 }

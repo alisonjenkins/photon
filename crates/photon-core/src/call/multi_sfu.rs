@@ -26,7 +26,7 @@ use photon_matrixrtc::sfu_plan::HomeSfu;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CameraView, ConnectError, FrameKey, FrameSlot, MediaSession,
-    MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
+    MediaWriter, MissingSfu, ParticipantId, PausedMedia, PublishSpec, SessionError, SfuAddress, SfuGrant,
     TrackId, TrackKind, TransportStats, UnsupportedMedia,
 };
 use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
@@ -243,6 +243,27 @@ impl MediaSession for MultiSession {
         found
     }
 
+    fn paused_media(&self) -> Vec<PausedMedia> {
+        let mut found = self.home.paused_media();
+        found.retain(|media| self.links.is_on(&media.participant, None));
+        for (key, session) in self.links.sessions() {
+            found.extend(
+                session
+                    .paused_media()
+                    .into_iter()
+                    .filter(|media| self.links.is_on(&media.participant, Some(&key))),
+            );
+        }
+        found
+    }
+
+    fn retry_paused(&self, participant: &ParticipantId, track: TrackKind) {
+        self.home.retry_paused(participant, track);
+        for (_, session) in self.links.sessions() {
+            session.retry_paused(participant, track);
+        }
+    }
+
     fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
         self.home.media_writer()
     }
@@ -250,6 +271,20 @@ impl MediaSession for MultiSession {
     fn active_speakers(&self) -> Vec<ParticipantId> {
         self.gather(|session| Some(session.active_speakers()))
             .unwrap_or_default()
+    }
+
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        let mut found = self.home.locked_media();
+        found.retain(|(participant, _)| self.links.is_on(participant, None));
+        for (key, session) in self.links.sessions() {
+            found.extend(
+                session
+                    .locked_media()
+                    .into_iter()
+                    .filter(|(participant, _)| self.links.is_on(participant, Some(&key))),
+            );
+        }
+        found
     }
 
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
