@@ -36,6 +36,7 @@ use crate::client_port::{ClientPortError, RoomsPort};
 use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
+use crate::settings::sections::notifications::NotificationPrefs;
 use crate::tray::TrayShared;
 use crate::visits::Visits;
 use crate::{Core, request_ui_wake};
@@ -58,6 +59,8 @@ struct State {
     sort: RoomSort,
     /// The user hid the rail, so the list shows every chat.
     rail_hidden: bool,
+    /// A space just made, to show once the list has it.
+    awaited: Option<RoomId>,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
     /// The rooms opened since sign-in, to go back and forward through.
@@ -124,6 +127,24 @@ impl RoomsShared {
         }
     }
 
+    /// The rooms the account is in that a message can link to, and their names: no direct
+    /// chats, which nobody else could open, and no spaces.
+    pub fn linkable(&self) -> Vec<(RoomId, Arc<str>)> {
+        self.lock()
+            .rooms
+            .iter()
+            .filter(|summary| {
+                summary.membership == PortMembership::Joined && summary.kind == PortKind::Room
+            })
+            .map(|summary| {
+                (
+                    RoomId::new(summary.room_id.as_str()),
+                    summary.display_name.trim().into(),
+                )
+            })
+            .collect()
+    }
+
     /// Whether `room` is a direct chat.
     pub fn is_direct(&self, room: &str) -> bool {
         self.lock()
@@ -149,12 +170,22 @@ impl RoomsShared {
             .unwrap_or_default()
     }
 
+    /// Show the rooms of `space`, now or once it is on the rail, unless another entry is picked
+    /// first.
+    pub fn show_space_once_listed(&self, space: RoomId) {
+        let mut state = self.lock();
+        state.awaited = Some(space);
+        self.publish_nav(&self.list.snapshot(), &mut state);
+        drop(state);
+    }
+
     /// Show `entry`'s rooms, when it is on the rail.
     pub fn show_rail_entry(&self, entry: RailEntry) {
         let mut state = self.lock();
         let rows = self.list.snapshot();
         if !state.rail_hidden && navigation::on_rail(&rows, &entry) && state.shown != entry {
             state.shown = entry;
+            state.awaited = None;
             self.publish_nav(&rows, &mut state);
         }
         drop(state);
@@ -167,6 +198,7 @@ impl RoomsShared {
         let next = navigation::moved(&rows, &state.shown, down);
         if !state.rail_hidden && state.shown != next {
             state.shown = next;
+            state.awaited = None;
             self.publish_nav(&rows, &mut state);
         }
         drop(state);
@@ -178,6 +210,7 @@ impl RoomsShared {
         if state.rail_hidden != hidden {
             state.rail_hidden = hidden;
             state.shown = RailEntry::Home;
+            state.awaited = None;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -258,6 +291,11 @@ impl RoomsShared {
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
         self.tray.unread(unread_everywhere(rows));
         let before = self.nav.snapshot();
+        let awaited = state.awaited.clone().map(RailEntry::Space);
+        if let Some(entry) = awaited.filter(|entry| navigation::on_rail(rows, entry)) {
+            state.shown = entry;
+            state.awaited = None;
+        }
         // Reading a room takes it out of Unread, but not from under the pointer.
         let kept = navigation::open_room(&state.vm.open).filter(|open| {
             before.filter == state.filter
@@ -644,6 +682,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             PortTag::Favourite => RoomTag::Favourite,
             PortTag::LowPriority => RoomTag::LowPriority,
         },
+        archived: summary.marks.archived,
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {
@@ -729,7 +768,7 @@ pub fn port_room(room: NewRoom) -> photon_client::NewRoom {
 }
 
 /// The dialog's room with its text trimmed, or why it cannot be asked for: a blank name.
-fn checked_room(room: NewRoom) -> Result<NewRoom, RoomsFailure> {
+pub fn checked_room(room: NewRoom) -> Result<NewRoom, RoomsFailure> {
     let name = room.name.trim();
     if name.is_empty() {
         return Err(RoomsFailure::MissingName);
@@ -780,7 +819,7 @@ fn dm_started(
 }
 
 /// End the activity `pick` chooses, begun a moment ago, with `failure`, never asking the port.
-fn refused(
+pub fn refused(
     shared: &RoomsShared,
     pick: fn(&mut RoomsVm) -> &mut Activity,
     failure: RoomsFailure,
@@ -802,6 +841,23 @@ pub fn parse_room_id(text: &str) -> Result<RoomId, RoomsFailure> {
         Err(RoomsFailure::UnknownRoom {
             room_id: text.to_owned(),
         })
+    }
+}
+
+impl<P: RoomsPort> Core<P> {
+    /// Tell of the reactions to the user's messages since the last call, if they want that:
+    /// not of one in the room they are `reading`, where it shows.
+    fn tell_reactions(&self, reading: Option<&str>) {
+        while let Some(reacted) = self.port.poll_reacted() {
+            let prefs = self.settings.value::<NotificationPrefs>();
+            if !prefs.unwrap_or_default().reactions || reading == Some(reacted.room_id.as_str()) {
+                continue;
+            }
+            let Some(room) = self.rooms.name_of(&reacted.room_id) else {
+                continue;
+            };
+            self.events.notify(self.reacted.heard(reacted, &room));
+        }
     }
 }
 
@@ -858,6 +914,7 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if mentioned {
             self.events.play(SoundId::Mention);
         }
+        self.tell_reactions(reading.as_deref());
         self.tell_removals();
     }
 

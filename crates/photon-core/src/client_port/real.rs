@@ -40,6 +40,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod saved;
 mod search;
 mod server_page;
 mod session;
@@ -113,6 +114,8 @@ struct Live {
     call_alerts: photon_client::CallAlerts,
     /// Hands and emoji in any room's call, from the first sync on.
     call_reactions: photon_client::CallReactionWatch,
+    /// Reactions to this account's messages, from the first sync on.
+    reacted: photon_client::ReactedWatch,
     /// Says when a device or an identity changed, for who is verified in a call.
     trust: photon_client::TrustWatch,
     /// Being removed from a room by someone else, from the first sync on.
@@ -229,6 +232,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_keys: _,
         call_alerts,
         call_reactions,
+        reacted,
         trust,
         removed,
         notified: _,
@@ -252,6 +256,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_alerts,
         call_reactions,
+        reacted,
         trust,
         removed,
     ));
@@ -355,6 +360,7 @@ impl Inner {
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
+        let reacted = photon_client::ReactedWatch::start(&signed_in.client);
         let trust = photon_client::TrustWatch::start(&signed_in.client);
         let removed = photon_client::RemovedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
@@ -393,6 +399,7 @@ impl Inner {
             call_keys,
             call_alerts,
             call_reactions,
+            reacted,
             trust,
             removed,
             notified,

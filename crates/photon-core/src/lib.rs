@@ -38,9 +38,11 @@ mod join;
 mod keep_awake;
 mod kept_drafts;
 mod identity_reset;
+mod key_check;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_device;
 mod link_disguise;
 mod low_light;
 pub mod links;
@@ -57,10 +59,12 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+pub mod outside_keys;
 mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
+pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
@@ -68,17 +72,20 @@ pub mod polls;
 mod presence;
 pub mod present;
 mod private_file;
+mod reacted;
 mod reactors;
 mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+mod qr;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod report;
 mod room_filter;
+mod room_files;
 mod room_info;
 mod room_rules;
 pub mod room_label;
@@ -96,6 +103,7 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod saved;
 mod search;
 mod session;
 mod sessions;
@@ -114,6 +122,7 @@ mod streamer;
 pub mod strings;
 pub mod sync;
 pub mod thread;
+mod thread_list;
 pub mod timeline;
 mod tray;
 mod typing;
@@ -172,10 +181,12 @@ pub struct Core<P> {
     background: Arc<background::BackgroundShared>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    backup: Arc<settings::sections::backup::BackupPage>,
     spelling: spelling::Spelling,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
+    link_device: Arc<link_device::LinkShared>,
     sessions: Arc<sessions::SessionsShared>,
     new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
@@ -185,8 +196,10 @@ pub struct Core<P> {
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
+    thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
     call_trust: Arc<call_trust::CallTrustShared>,
     removed: removed::RemovedShared,
@@ -202,9 +215,11 @@ pub struct Core<P> {
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
     pins: Arc<pins::PinsShared>,
+    saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
+    room_files: Arc<room_files::RoomFilesShared>,
     room_info: Arc<room_info::RoomInfoShared>,
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
@@ -227,6 +242,7 @@ pub struct Core<P> {
     invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
+    key_check: Arc<key_check::KeyCheckShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
@@ -284,6 +300,7 @@ impl<P> Core<P> {
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
         let sign_out = Arc::new(sign_out::SignOutShared::new());
+        let key_check = Arc::new(key_check::KeyCheckShared::new(Arc::clone(&settings)));
         let keymap = Arc::new(keymap::KeymapShared::new(
             keymap::platform_style(),
             Arc::clone(&settings),
@@ -303,6 +320,7 @@ impl<P> Core<P> {
             background,
             settings,
             speakers,
+            backup: Arc::default(),
             spelling: spelling::Spelling::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
@@ -312,6 +330,7 @@ impl<P> Core<P> {
                 Arc::clone(&playing),
                 Arc::clone(&sign_out),
             )),
+            link_device: Arc::new(link_device::LinkShared::new()),
             sessions: Arc::new(sessions::SessionsShared::new()),
             new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
@@ -328,8 +347,10 @@ impl<P> Core<P> {
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
+            thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             call_trust: Arc::default(),
             removed: removed::RemovedShared::new(),
@@ -348,8 +369,10 @@ impl<P> Core<P> {
             people: Arc::new(people::PeopleShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
+            saved: Arc::new(saved::SavedShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
+            room_files: Arc::new(room_files::RoomFilesShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
@@ -369,6 +392,7 @@ impl<P> Core<P> {
             invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
+            key_check,
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
@@ -422,6 +446,7 @@ impl<P> Core<P> {
         self.calls_page.use_settings(Arc::clone(&settings));
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
+        self.key_check.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
         self.own_sounds.use_settings(Arc::clone(&settings));
         self.status_end.use_settings(Arc::clone(&settings));
@@ -441,6 +466,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }
@@ -507,6 +533,14 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn device_checks(&self) -> &Arc<device_check::DeviceCheck> {
         &self.device_check
+    }
+
+    /// Offer to save the settings to a file and to take them from one, through `files`.
+    pub fn use_settings_files(
+        &self,
+        files: Arc<dyn settings::sections::backup::SettingsFiles>,
+    ) {
+        self.backup.use_files(files, &self.settings);
     }
 
     /// Offer the switch that starts Photon at login, which `desktop` keeps.
