@@ -23,6 +23,7 @@ mod invite;
 mod forward;
 mod find_server;
 mod join;
+mod join_requests;
 mod jump;
 mod jump_date;
 mod keymap;

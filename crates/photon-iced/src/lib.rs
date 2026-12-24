@@ -38,6 +38,7 @@ pub mod inert;
 pub mod invite;
 pub mod identity_reset;
 pub mod join;
+mod join_requests;
 pub mod jump;
 pub mod jump_date;
 pub mod launch;

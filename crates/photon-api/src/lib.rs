@@ -31,6 +31,7 @@ pub mod identity_reset;
 pub mod ignore;
 pub mod invite;
 pub mod join;
+pub mod join_requests;
 pub mod jump;
 pub mod jump_date;
 pub mod keymap;

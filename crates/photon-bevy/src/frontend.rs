@@ -402,6 +402,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
+            | UserAction::AnswerJoinRequest
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
             | UserAction::MutePerson
