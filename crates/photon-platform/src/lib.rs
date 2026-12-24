@@ -32,6 +32,7 @@ pub mod speakers;
 pub mod speech;
 pub mod start_at_login;
 pub mod traced;
+pub mod tray;
 pub mod ui_wake;
 pub mod upstream;
 pub mod voice;

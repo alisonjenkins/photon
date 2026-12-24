@@ -228,6 +228,9 @@ pub struct PeerConnectionInner {
     /// Which received video tracks are waiting for a keyframe, on a connection whose
     /// receive loop asks for them. `None` leaves the asking to nobody.
     pub keyframe_needs: Option<Arc<crate::keyframe_needs::KeyframeNeeds>>,
+    /// Who sends each received track, on a connection that carries several people's. Their
+    /// frames are accepted under their own keys alone. `None` accepts any key held.
+    pub senders: Option<Arc<crate::livekit::RemoteVideoRouter>>,
     /// The RTP timestamp of the last video frame written, so the next is always later.
     pub video_last_rtp: Option<u64>,
     /// Last RTP sequence number emitted per audio `mid`, for out-of-order detection.
@@ -380,6 +383,7 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         audio_clocks: HashMap::new(),
         video_epoch: None,
         keyframe_needs: None,
+        senders: None,
         video_last_rtp: None,
         video_frame_count: 0,
         last_audio_seq: HashMap::new(),

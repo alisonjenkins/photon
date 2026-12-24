@@ -21,6 +21,7 @@ pub mod device_check;
 pub mod download_name;
 mod downloads;
 mod drafts;
+mod edits;
 pub mod emoji;
 mod encryption;
 mod events;
@@ -102,6 +103,7 @@ pub mod strings;
 pub mod sync;
 pub mod thread;
 pub mod timeline;
+mod tray;
 mod typing;
 mod unread;
 mod vault;
@@ -157,6 +159,7 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     startup: settings::sections::startup::StartupPage,
+    tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
@@ -193,6 +196,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    edits: Arc<edits::EditsShared>,
     read_aloud: Arc<read_aloud::ReadAloudShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
@@ -264,14 +268,16 @@ impl<P> Core<P> {
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
-        let rooms = Arc::new(RoomsShared::new());
+        let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
+        let rooms = Arc::new(RoomsShared::new(Arc::clone(&tray)));
         let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
-            startup: settings::sections::startup::StartupPage::default(),
+            startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
+            tray,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
@@ -287,6 +293,7 @@ impl<P> Core<P> {
             )),
             watch: watch_calm::WatchShared::default(),
             sign_out,
+            edits: Arc::new(edits::EditsShared::new()),
             read_aloud: Arc::new(read_aloud::ReadAloudShared::new()),
             source: Arc::new(source::SourceShared::new()),
             vault: Arc::new(VaultShared::new()),
@@ -478,6 +485,12 @@ impl<P> Core<P> {
     /// Offer to read messages aloud with `speech`.
     pub fn use_speech(&self, speech: Arc<dyn photon_platform::speech::Speech>) {
         self.read_aloud.use_speech(speech);
+    }
+
+    /// Offer an icon in `tray`, and show it if the user switched it on before.
+    pub fn use_tray(&self, tray: Arc<dyn photon_platform::tray::Tray>) {
+        self.tray.use_tray(tray);
+        self.startup.show_tray(&self.settings);
     }
 
     /// Have the calls page turn `audio`, the switch the platform's call audio follows, and
