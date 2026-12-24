@@ -150,6 +150,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         keep_alive: _,
     } = parts;
     let own = keys.own.clone();
+    let quality = status.video_quality();
     let (incoming, mut keys) = keys.split();
     let mut incoming = Some(incoming);
     keys.tag(session.call_id().clone());
@@ -196,6 +197,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 status.voice().voice().music(),
             ),
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
+            cameras_held: session.cameras_held(),
             share_watchers,
             unsupported: unsupported
                 .lock()
@@ -235,6 +237,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         };
         let connected = matches!(session.state(), CallState::Connected);
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
+        if session.hold_cameras(quality.low_bandwidth()) {
+            report(&session, &controls);
+        }
         if connected {
             for message in told_sharers.update(&room_id, &watched_sharers(&session, &own), &known) {
                 // The receiver lives as long as this call.
@@ -762,6 +767,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
+        cameras_held: false,
         share_watchers: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
@@ -1055,6 +1061,7 @@ pub async fn fail_until_left(
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
+        cameras_held: false,
         share_watchers: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
@@ -1078,6 +1085,7 @@ pub async fn fail_until_left(
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
+        cameras_held: false,
         share_watchers: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),

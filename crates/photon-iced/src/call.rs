@@ -367,9 +367,7 @@ impl CallArea {
         let waiting = outgoing.filter(|_| matches!(self.call.status, CallStatus::Connected));
         let (line, color) = waiting.map_or_else(
             || {
-                let status = status_line(&self.call.status);
-                let line = with_length(status, self.call.minutes);
-                (line, crate::look::TEXT_3)
+                (line_of(&self.call), crate::look::TEXT_3)
             },
             |call| (call.line(), crate::look::TEXT),
         );
@@ -400,6 +398,17 @@ impl CallArea {
             .view(&self.call.participants, &self.frames, &self.windows, faces)
             .map(Message::Stage);
         area.push(stage.boxed()).boxed()
+    }
+}
+
+/// The line the area shows for `call`: its status, and why nobody's camera shows when low
+/// bandwidth mode is the reason.
+fn line_of(call: &CallVm) -> String {
+    let status = with_length(status_line(&call.status), call.minutes);
+    if call.cameras_held {
+        format!("{status} Low bandwidth is on, so other people's cameras are off.")
+    } else {
+        status
     }
 }
 
