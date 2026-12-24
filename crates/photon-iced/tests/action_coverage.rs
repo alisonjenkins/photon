@@ -30,7 +30,9 @@ use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
 use photon_iced::encryption::EncryptionMsg;
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::report::ReportMsg;
 use photon_iced::polls::END_NOW;
 use photon_iced::polls::END_POLL;
 use photon_iced::polls::PollsMsg;
@@ -274,6 +276,16 @@ impl GuiHarness for Iced {
             | UserAction::ShowMentions => {
                 self.signed_in_shell()?;
             }
+            UserAction::ReportMessage => {
+                let said = support::message_from_bob("said", "buy now");
+                drop(self.port.client().clone().with_history(ROOM, vec![said]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+                let open = ReportMsg::Open(photon_api::EventId::new("$said"));
+                support::send(shell, Message::Report(open));
+            }
             UserAction::LeaveRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -401,6 +413,10 @@ impl GuiHarness for Iced {
                     .use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
                 support::send(shell, Message::Encryption(EncryptionMsg::Toggle));
             }
+            UserAction::ResetIdentity => {
+                self.signed_in_shell()?;
+                self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
+            }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RaiseHand | UserAction::ReactInCall => {
                 self.called()?;
@@ -450,6 +466,7 @@ impl GuiHarness for Iced {
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
+            UserAction::ReportMessage => self.click(photon_iced::report::SEND)?,
             // The card's Leave waits on a check, so what each click starts is run.
             UserAction::LeaveRoom => {
                 let shell = self.shell()?;
@@ -566,6 +583,9 @@ impl GuiHarness for Iced {
                 }
                 support::click(shell, photon_iced::keys::EXPORT);
             }
+            UserAction::ResetIdentity => {
+                support::click(self.shell()?, photon_iced::identity_reset::RESET);
+            }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -651,6 +671,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SignInSso",
         "OpenRoom",
         "LeaveRoom",
+        "ReportMessage",
         "MarkAllRead",
         "MarkRoomRead",
         "MarkRoomUnread",
@@ -691,6 +712,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ChangeRecoveryKey",
         "CheckRecoveryKey",
         "ExportRoomKeys",
+        "ResetIdentity",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

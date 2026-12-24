@@ -29,6 +29,7 @@ mod forward;
 mod ignore;
 mod join;
 mod keep_awake;
+mod identity_reset;
 mod key_check;
 pub mod keymap;
 mod keys;
@@ -56,6 +57,7 @@ pub mod polls;
 mod presence;
 pub mod present;
 mod reactors;
+mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
@@ -63,6 +65,7 @@ pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
+mod report;
 mod room_filter;
 mod room_info;
 pub mod room_label;
@@ -126,6 +129,7 @@ use vault::VaultShared;
 fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::appearance::AppearancePrefs>();
     settings.register::<settings::sections::notifications::NotificationPrefs>();
+    settings.register::<settings::sections::privacy::PrivacyPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::streamer::StreamerPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
@@ -183,12 +187,14 @@ pub struct Core<P> {
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
+    identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
     join: Arc<join::JoinShared>,
     key_check: Arc<key_check::KeyCheckShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
+    report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -293,12 +299,14 @@ impl<P> Core<P> {
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
+            identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             join: Arc::new(join::JoinShared::new()),
             key_check,
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
+            report: Arc::new(report::ReportShared::new()),
             own_sounds,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
