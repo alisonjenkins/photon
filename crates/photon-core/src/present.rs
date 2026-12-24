@@ -75,6 +75,11 @@ fn is_forwardable(event: &EventItem) -> bool {
         )
 }
 
+/// Someone else's message that is still there. One that cannot be read may be reported too.
+fn is_reportable(event: &EventItem) -> bool {
+    event.send_state.is_none() && remote_id(event).is_some() && !is_redacted(event)
+}
+
 fn body_text(event: &EventItem, sender: &str) -> String {
     if let Decryption::UnableToDecrypt { reason } = event.decryption {
         return crate::unreadable::words(reason).to_owned();
@@ -702,6 +707,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
                 Decryption::UnableToDecrypt { reason } => crate::unreadable::unlock(reason),
                 _ => None,
             },
+            report: is_reportable(event) && kind == RowKind::Message,
         },
         attachment: attachment(event),
         poll: poll(event),
@@ -713,6 +719,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         mentions: row_mentions(event, &sender),
         formatted: formatted_body(event, &sender),
         trust: trust_issue(event).filter(|_| kind == RowKind::Message),
+        readers: crate::readers::readers_row(&event.readers),
         sender: sender.into(),
     }
 }

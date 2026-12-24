@@ -43,6 +43,7 @@ fn event(id: &str, from: &str, content: ItemContent) -> EventItem {
         edited: false,
         highlighted: false,
         formatted: None,
+        readers: Vec::new(),
         mentions: Vec::new(),
     }
 }

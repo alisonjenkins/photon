@@ -11,6 +11,7 @@ use crate::jump::Jump;
 use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
+use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::unreadable::Unlock;
@@ -568,6 +569,8 @@ pub struct MessageActs {
     pub forward: bool,
     /// It will not decrypt, and this may help.
     pub unlock: Option<Unlock>,
+    /// Report it to whoever runs the homeserver ([`crate::report`]).
+    pub report: bool,
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -629,6 +632,8 @@ pub struct TimelineRow {
     /// Why the message may not be from `sender`, or was not private. `None` when nothing is
     /// known to be wrong.
     pub trust: Option<TrustIssue>,
+    /// Who has read up to this message and no further.
+    pub readers: Option<ReadersRow>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -942,6 +947,7 @@ mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
