@@ -360,6 +360,7 @@ pub fn view<'a>(
             Message::DevicePicker(DevicePickerMsg::Open),
             look::secondary,
         ))
+        .extend(way_back(call, open))
         .push(control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End));
     if let Some(failure) = reactions.failure {
         bar = bar.push(
@@ -382,6 +383,21 @@ pub fn view<'a>(
         .boxed(),
     )
     .boxed()
+}
+
+/// While another room is on screen, the way back to the chat of the room the call is in.
+fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Message>> {
+    let room = call
+        .room
+        .clone()
+        .filter(|room| open.is_none_or(|open| open.id != *room))?;
+    let button = icon_button(
+        Icon::MessageSquare,
+        "Call's chat",
+        Message::OpenRoom(room),
+        look::secondary,
+    );
+    Some(hint(button, "Go to the room this call is in"))
 }
 
 /// The controls of a live share: its audio, when there is a choice, and following the tab.

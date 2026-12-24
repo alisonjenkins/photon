@@ -474,3 +474,27 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
         "the menu is not right above its caret: {blur:?} vs {caret:?}"
     );
 }
+
+#[test]
+fn from_another_room_the_bar_leads_back_to_the_calls_own_chat() {
+    const TEAM: &str = "!team:example.org";
+    let (mut shell, _port) = shell_with_port(
+        client()
+            .with_room(busy_room(), Vec::new())
+            .with_room(room(TEAM, "Team"), Vec::new()),
+    );
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "Call's chat"), "it is the one on screen");
+
+    send(&mut shell, Message::OpenRoom(photon_api::RoomId::new(TEAM)));
+    settle_shows(&mut shell, "Call's chat");
+    click(&mut shell, "Call's chat");
+    assert_eq!(
+        shell.gui().open_room_id(),
+        Some(&photon_api::RoomId::new(GENERAL))
+    );
+    assert!(!shows(&shell, "Call's chat"));
+}
