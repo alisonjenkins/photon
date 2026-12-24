@@ -183,7 +183,7 @@ async fn reading_a_room_never_opened_moves_its_receipt_to_the_newest_message() {
     .await;
     assert!(alice.marks().await.unread);
 
-    mark_room_read(&alice.session, ROOM).await.expect("read");
+    mark_room_read(&alice.session, ROOM, false).await.expect("read");
     let asked = alice.asked().await;
     let markers = asked
         .iter()
@@ -224,7 +224,7 @@ async fn a_room_marked_unread_after_it_was_read_loses_the_mark_when_read_again()
     })
     .await;
 
-    mark_room_read(&alice.session, ROOM).await.expect("read");
+    mark_room_read(&alice.session, ROOM, false).await.expect("read");
     let asked = alice.asked().await;
     assert!(
         asked
@@ -305,7 +305,7 @@ async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
     for room in ["!nowhere:example.org", "not a room"] {
         for result in [
             set_room_tag(&alice.session, room, RoomTag::Favourite).await,
-            mark_room_read(&alice.session, room).await,
+            mark_room_read(&alice.session, room, false).await,
             mark_room_unread(&alice.session, room).await,
             mark_unread_from(&alice.session, room, "$1").await,
         ] {
@@ -316,6 +316,24 @@ async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
         }
     }
     assert!(alice.asked().await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_read_in_private_tells_nobody_else() {
+    let f = EventFactory::new()
+        .room(room_id!("!marks:example.org"))
+        .sender(user_id!("@bob:example.org"));
+    let alice =
+        alice(|room| room.add_timeline_event(f.text_msg("one").event_id(event_id!("$1")))).await;
+
+    mark_room_read(&alice.session, ROOM, true).await.expect("read");
+    let asked = alice.asked().await;
+    let markers = asked
+        .iter()
+        .find(|(_, end, _)| end == "read_markers")
+        .expect("a receipt went out");
+    assert_eq!(markers.2["m.read.private"], "$1", "{asked:?}");
+    assert!(markers.2.get("m.read").is_none(), "{asked:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
