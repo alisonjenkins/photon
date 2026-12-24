@@ -51,7 +51,7 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == sounds_page::PAGE.id && OwnSounds::has(row) {
             if let Some(sound) = self.own_sounds.edit(row, &edit)? {
-                self.events.play(sound);
+                self.events.play_sample(sound);
             }
             return Ok(());
         }
