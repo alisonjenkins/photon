@@ -2482,17 +2482,36 @@ impl FakeClient {
     /// [`FakeError::InvalidUserId`] or [`FakeError::OwnUserId`], as the real client refuses them.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn start_dm(&self, user_id: &str) -> Result<String, FakeError> {
+        self.open_dm(&[user_id.to_owned()])
+    }
+
+    /// Open the direct chat with all of `user_ids`, as [`Self::start_dm`], named after them.
+    ///
+    /// # Errors
+    /// As [`Self::start_dm`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn start_group_dm(&self, user_ids: &[String]) -> Result<String, FakeError> {
+        self.open_dm(user_ids)
+    }
+
+    fn open_dm(&self, user_ids: &[String]) -> Result<String, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::StartDm)?;
         let own = Self::signed_in(&state, Operation::StartDm)?.user_id.clone();
         let own = UserId::parse(own).ok();
-        let target = dm_target(own.as_deref(), user_id).map_err(|error| match error {
-            StartDmError::OwnUserId => FakeError::OwnUserId,
-            _ => FakeError::InvalidUserId {
-                user_id: user_id.trim().to_owned(),
-            },
-        })?;
-        let target = target.to_string();
+        let target = |user_id: &String| {
+            dm_target(own.as_deref(), user_id)
+                .map(|target| target.to_string())
+                .map_err(|error| match error {
+                    StartDmError::OwnUserId => FakeError::OwnUserId,
+                    _ => FakeError::InvalidUserId {
+                        user_id: user_id.trim().to_owned(),
+                    },
+                })
+        };
+        let mut targets = user_ids.iter().map(target).collect::<Result<Vec<_>, _>>()?;
+        targets.sort_unstable();
+        let target = targets.join(", ");
         if let Some(room_id) = state.dms.get(&target)
             && state.rooms.iter().any(|room| room.room_id == *room_id)
         {

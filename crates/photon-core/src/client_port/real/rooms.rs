@@ -41,10 +41,24 @@ use photon_client::set_room_notify;
 use photon_client::set_pinned;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
+use photon_client::start_group_dm;
 use photon_client::take_back_request;
 
 use super::*;
 use crate::client_port::RoomsPort;
+
+fn dm_error(error: &StartDmError) -> ClientPortError {
+    match error {
+        StartDmError::InvalidUserId { user_id, .. } => ClientPortError::InvalidUserId {
+            user_id: user_id.clone(),
+        },
+        StartDmError::OwnUserId => ClientPortError::OwnUserId,
+        StartDmError::Request { .. } => ClientPortError::Failed {
+            operation: "Starting the direct message",
+            source: cause(error),
+        },
+    }
+}
 
 impl RoomsPort for RealPort {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -519,16 +533,20 @@ impl RoomsPort for RealPort {
             let signed_in = inner.signed_in()?;
             start_dm(&signed_in, &user_id)
                 .await
-                .map_err(|error| match error {
-                    StartDmError::InvalidUserId { user_id, .. } => {
-                        ClientPortError::InvalidUserId { user_id }
-                    }
-                    StartDmError::OwnUserId => ClientPortError::OwnUserId,
-                    StartDmError::Request { .. } => ClientPortError::Failed {
-                        operation: "Starting the direct message",
-                        source: cause(&error),
-                    },
-                })
+                .map_err(|error| dm_error(&error))
+        })
+    }
+
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            start_group_dm(&signed_in, &user_ids)
+                .await
+                .map_err(|error| dm_error(&error))
         })
     }
 

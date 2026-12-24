@@ -280,6 +280,7 @@ impl RoomInfoArea {
                 typed: |typed| send(RoomInfoMsg::Person(typed)),
                 submit: || send(RoomInfoMsg::SubmitPerson),
                 picked: |user| send(RoomInfoMsg::PickPerson(user)),
+                add: None,
             };
             lines.push(picker.view(INVITE_FIELD, sends, pictures));
             lines.extend(
