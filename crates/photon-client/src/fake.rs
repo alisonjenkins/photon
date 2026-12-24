@@ -40,6 +40,7 @@ use crate::{
     Invited,
     ItemBody,
     ItemContent,
+    JoinRequest,
     JoinRequests,
     ListedRoom,
     Media,
@@ -89,6 +90,7 @@ pub enum Operation {
     PaginateBack,
     SendMessage,
     SendFile,
+    Edits,
     Source,
     RetrySend,
     DeleteUnsent,
@@ -298,6 +300,7 @@ struct State {
     access: HashMap<String, RoomAccess>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
+    new_devices: devices::NewDevices,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
     /// The homeserver's account page, if it has one.
@@ -313,6 +316,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// Who asks to join each room.
+    asking: HashMap<String, Vec<JoinRequest>>,
     /// The rooms this account asked to join, and what it said.
     requests: Vec<(String, Option<String>)>,
     /// The newest message each room notified about, and its newest mention, by whether it is one.
@@ -420,6 +425,7 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                asking: HashMap::new(),
                 requests: Vec::new(),
                 notified: HashMap::new(),
                 invited: Vec::new(),
@@ -440,6 +446,7 @@ impl FakeClient {
                 presence: None,
                 busy_presence: true,
                 devices: Vec::new(),
+                new_devices: devices::NewDevices::default(),
                 device_sign_out: devices::SignOutBy::default(),
                 server_page: None,
                 directory: Vec::new(),
@@ -900,6 +907,8 @@ impl FakeClient {
                 chosen: state.room_notify.get(room_id).copied(),
                 usual: NotifyMode::All,
             },
+            requests: state.asking.get(room_id).cloned().unwrap_or_default(),
+            may_refuse: room.powers.moderate,
             may_invite: !state.no_invites.iter().any(|id| id == room_id),
             may: RoomEditPowers {
                 name: room.powers.edit_room,
@@ -1063,8 +1072,16 @@ impl FakeClient {
         if joined || state.invited.contains(&invite) {
             return Ok(Invited::AlreadyThere);
         }
+        if let Some(asking) = state.asking.get_mut(room_id) {
+            asking.retain(|person| person.user_id != user_id);
+        }
         state.invited.push(invite);
         Ok(Invited::Sent)
+    }
+
+    /// Have these people ask to join `room_id`.
+    pub fn set_asking(&self, room_id: &str, people: Vec<JoinRequest>) {
+        self.state().asking.insert(room_id.to_owned(), people);
     }
 
     /// Ban these people from `room_id`.
@@ -1166,7 +1183,10 @@ impl FakeClient {
             .moderated
             .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
         let State {
-            members, banned, ..
+            asking,
+            members,
+            banned,
+            ..
         } = &mut *state;
         let members = members.entry(room_id.to_owned()).or_default();
         let banned = banned.entry(room_id.to_owned()).or_default();
@@ -1174,6 +1194,9 @@ impl FakeClient {
         match moderation {
             Moderation::Remove { .. } => {
                 at.map(|at| members.remove(at));
+                if let Some(asking) = asking.get_mut(room_id) {
+                    asking.retain(|person| person.user_id != user_id);
+                }
             }
             Moderation::Ban { .. } => banned.extend(at.map(|at| members.remove(at))),
             Moderation::Unban => banned.retain(|member| member.user_id != user_id),
@@ -1991,6 +2014,26 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Every version of the message `event_id` of `room_id`, newest first: what it says now, and
+    /// a made-up first version.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn message_edits(
+        &self,
+        _room_id: &str,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, FakeError> {
+        Self::check(&mut self.state(), Operation::Edits)?;
+        Ok([(120_000, "now"), (60_000, "first")]
+            .map(|(timestamp_ms, said)| crate::MessageVersion {
+                timestamp_ms,
+                body: Some(format!("{event_id} {said}")),
+            })
+            .into())
     }
 
     /// Report the message `event_id` of `room_id`; [`Self::reports`] hands it back.
