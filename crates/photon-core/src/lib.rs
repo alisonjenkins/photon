@@ -62,6 +62,7 @@ pub mod notifications;
 pub mod obs;
 pub mod outside_keys;
 mod online_waits;
+mod own_reactions;
 pub mod passphrase;
 pub mod paths;
 mod people;
