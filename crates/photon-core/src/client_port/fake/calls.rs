@@ -55,6 +55,7 @@ pub enum FakeCallCommand {
     ShareSound(AudioScope),
     StopShare,
     ShareAudio(AudioScope),
+    SharePaused(bool),
     FollowActiveTab {
         on: bool,
     },
@@ -480,6 +481,7 @@ fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
 /// No share is live and no stream is awaited.
 fn end_share(detail: &mut CallDetail) {
     detail.controls.screen_live = false;
+    detail.controls.screen_paused = false;
     detail.controls.screen_indicator = None;
     detail.controls.screen_audio_choices.clear();
     detail.controls.stream_waiting = false;
@@ -596,6 +598,11 @@ async fn run_fake_call(
                     share_screen(&mut detail, scope);
                     status.publish_detail(detail.clone());
                 }
+            }
+            Input::Request(CallControlRequest::SetSharePaused(paused)) => {
+                record(FakeCallCommand::SharePaused(paused));
+                detail.controls.screen_paused = paused && detail.controls.screen_live;
+                status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::SetFollowActiveTab(on)) => {
                 record(FakeCallCommand::FollowActiveTab { on });

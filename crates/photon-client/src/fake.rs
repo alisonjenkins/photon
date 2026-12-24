@@ -27,14 +27,18 @@ mod find_server;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
+use photon_api::room_rules::RoomAction;
 use crate::{
+    ChatEvent,
+    ChatPart,
+    Said,
     JoinRequest,
     JoinRequests,
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
     PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
-    RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
+    RoomEditPowers, RoomEntry, RoomKind, RoomLevels, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
 };
@@ -45,6 +49,25 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     reads: Some(WhoReads::Members),
     takes_requests: true,
 };
+
+/// What a room nobody changed asks for, of an admin or of an ordinary member.
+fn new_levels(admin: bool) -> RoomLevels {
+    RoomLevels {
+        own: if admin { 100 } else { 0 },
+        everyone: 0,
+        needed: RoomAction::ALL
+            .into_iter()
+            .map(|action| {
+                let level = match action {
+                    RoomAction::SendMessages | RoomAction::JoinCalls | RoomAction::Invite => 0,
+                    RoomAction::ChangeAccess | RoomAction::ChangeRoles => 100,
+                    _ => 50,
+                };
+                (action, level)
+            })
+            .collect(),
+    }
+}
 
 /// The two of `rooms` that the page `since` names, or the first two.
 fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
@@ -97,6 +120,7 @@ pub enum Operation {
     SpaceRooms,
     LookUpRoom,
     JoinRoom,
+    KeepDrafts,
     AskToJoin,
     TakeBackRequest,
     DeclineInvite,
@@ -114,6 +138,7 @@ pub enum Operation {
     RestartSync,
     Members,
     RoomDetails,
+    ChatHistory,
     Pins,
     SetPinned,
     EditRoom,
@@ -139,6 +164,8 @@ pub enum Operation {
     FindPeople,
     Ignored,
     SetIgnored,
+    InvitesBlocked,
+    BlockInvites,
     EventContext,
     EventNear,
     PaginateForward,
@@ -222,6 +249,8 @@ struct State {
     server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
+    /// What was last kept of the drafts; it goes with the session.
+    kept_drafts: Option<String>,
     rooms: Vec<RoomSummary>,
     timelines: HashMap<String, Vec<TimelineItem>>,
     reports: Vec<FakeReport>,
@@ -265,6 +294,8 @@ struct State {
     members: HashMap<String, Vec<RoomMember>>,
     /// The ids of the people the account ignores, sorted.
     ignored: BTreeSet<String>,
+    /// Whether every invite is refused; `None` for a homeserver that cannot.
+    invites_blocked: Option<bool>,
     /// Who is banned from each room, by room id.
     banned: HashMap<String, Vec<RoomMember>>,
     /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
@@ -281,6 +312,8 @@ struct State {
     topics: HashMap<String, String>,
     /// Who may join and read a room that is not as [`NEW_ROOM`].
     access: HashMap<String, RoomAccess>,
+    /// The power levels of a room that is not as [`new_levels`].
+    levels: HashMap<String, RoomLevels>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     new_devices: devices::NewDevices,
@@ -369,6 +402,7 @@ impl FakeClient {
                 server: find_server::everything(),
                 session: None,
                 saved: None,
+                kept_drafts: None,
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
                 reports: Vec::new(),
@@ -403,6 +437,7 @@ impl FakeClient {
                 members: HashMap::new(),
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
+                invites_blocked: Some(false),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),
@@ -416,6 +451,7 @@ impl FakeClient {
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
                 access: HashMap::new(),
+                levels: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -539,6 +575,38 @@ impl FakeClient {
         Ok(state.ignored.iter().cloned().collect())
     }
 
+    /// Whether every invite is refused already, or `None` for a homeserver that cannot.
+    #[must_use]
+    pub fn with_invites_blocked(self, blocked: Option<bool>) -> Self {
+        self.state().invites_blocked = blocked;
+        self
+    }
+
+    /// Whether every invite is refused.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn invites_blocked(&self) -> Result<Option<bool>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::InvitesBlocked)?;
+        Self::signed_in(&state, Operation::InvitesBlocked)?;
+        Ok(state.invites_blocked)
+    }
+
+    /// Refuse every invite, or take them again.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn block_invites(&self, block: bool) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::BlockInvites)?;
+        Self::signed_in(&state, Operation::BlockInvites)?;
+        state.invites_blocked = Some(block);
+        Ok(())
+    }
+
     /// Give the space `space_id` these rooms, as its server lists them.
     #[must_use]
     pub fn with_space_rooms(self, space_id: &str, rooms: Vec<ListedRoom>) -> Self {
@@ -586,6 +654,11 @@ impl FakeClient {
     /// Let these join and read `room_id`, which starts as [`NEW_ROOM`].
     pub fn set_access(&self, room_id: &str, access: RoomAccess) {
         self.state().access.insert(room_id.to_owned(), access);
+    }
+
+    /// Give `room_id` these power levels.
+    pub fn set_levels(&self, room_id: &str, levels: RoomLevels) {
+        self.state().levels.insert(room_id.to_owned(), levels);
     }
 
     /// Give `user_id` these profile fields.
@@ -829,7 +902,32 @@ impl FakeClient {
         let scripted = Self::check(&mut state, Operation::SignOut);
         state.session = None;
         state.saved = None;
+        state.kept_drafts = None;
         scripted
+    }
+
+    /// What [`Self::keep_drafts`] last kept.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    pub fn kept_drafts(&self) -> Result<Option<String>, FakeError> {
+        let state = self.state();
+        Self::signed_in(&state, Operation::KeepDrafts)?;
+        Ok(state.kept_drafts.clone())
+    }
+
+    /// Keep `drafts` until the account signs out.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in, and the failure set with
+    /// [`Self::fail_next`].
+    pub fn keep_drafts(&self, drafts: Option<String>) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::KeepDrafts)?;
+        Self::signed_in(&state, Operation::KeepDrafts)?;
+        state.kept_drafts = drafts;
+        drop(state);
+        Ok(())
     }
 
     /// # Errors
@@ -883,6 +981,11 @@ impl FakeClient {
             avatar: room.avatar.clone(),
             encrypted: Some(room.encrypted),
             access: state.access.get(room_id).copied().unwrap_or(NEW_ROOM),
+            levels: state
+                .levels
+                .get(room_id)
+                .cloned()
+                .unwrap_or_else(|| new_levels(room.powers.edit_room)),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
             notify: RoomNotify {
@@ -898,6 +1001,7 @@ impl FakeClient {
                 picture: room.powers.edit_room,
                 joins: room.powers.edit_room,
                 reads: room.powers.edit_room,
+                rules: room.powers.edit_room,
             },
         })
     }
@@ -979,6 +1083,51 @@ impl FakeClient {
         Ok(Pins {
             messages: messages.collect(),
             may_pin: room.powers.edit_room,
+        })
+    }
+
+    /// Ten of the messages of `room_id`, going back from `from`. The fake keeps no edits.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::ChatHistory`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn chat_history(
+        &self,
+        room_id: &str,
+        from: Option<String>,
+    ) -> Result<ChatPart, FakeError> {
+        const PART: usize = 10;
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChatHistory)?;
+        Self::signed_in(&state, Operation::ChatHistory)?;
+        let mut events: Vec<ChatEvent> = [&state.history, &state.timelines]
+            .into_iter()
+            .filter_map(|items| items.get(room_id))
+            .flatten()
+            .filter_map(|item| match &item.body {
+                ItemBody::Event(event) => Some(ChatEvent {
+                    event_id: remote_id(event)?.to_owned(),
+                    sender: event.sender.clone(),
+                    timestamp_ms: event.timestamp_ms,
+                    encrypted: matches!(event.decryption, Decryption::Decrypted { .. }),
+                    said: match event.decryption {
+                        Decryption::UnableToDecrypt { .. } => Said::Unreadable,
+                        _ => Said::Message(event.content.clone()),
+                    },
+                }),
+                _ => None,
+            })
+            .collect();
+        drop(state);
+        events.reverse();
+        let from = from.and_then(|from| from.parse().ok()).unwrap_or(0_usize);
+        let end = from.saturating_add(PART);
+        let next = (end < events.len()).then(|| end.to_string());
+        let events: Vec<_> = events.into_iter().skip(from).take(PART).collect();
+        Ok(ChatPart {
+            latest_ms: events.iter().map(|event| event.timestamp_ms).max(),
+            events,
+            next,
         })
     }
 
@@ -1202,6 +1351,7 @@ impl FakeClient {
         Self::signed_in(&state, Operation::EditRoom)?;
         let State {
             access,
+            levels,
             rooms,
             topics,
             ..
@@ -1232,6 +1382,16 @@ impl FakeClient {
             RoomEdit::Reads(who) => {
                 let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
                 access.reads = Some(who);
+            }
+            RoomEdit::Needs(action, level) => {
+                let levels = levels
+                    .entry(room_id.to_owned())
+                    .or_insert_with(|| new_levels(room.powers.edit_room));
+                for needed in &mut levels.needed {
+                    if needed.0 == action {
+                        needed.1 = level;
+                    }
+                }
             }
         }
         Ok(())
@@ -2437,17 +2597,36 @@ impl FakeClient {
     /// [`FakeError::InvalidUserId`] or [`FakeError::OwnUserId`], as the real client refuses them.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn start_dm(&self, user_id: &str) -> Result<String, FakeError> {
+        self.open_dm(&[user_id.to_owned()])
+    }
+
+    /// Open the direct chat with all of `user_ids`, as [`Self::start_dm`], named after them.
+    ///
+    /// # Errors
+    /// As [`Self::start_dm`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn start_group_dm(&self, user_ids: &[String]) -> Result<String, FakeError> {
+        self.open_dm(user_ids)
+    }
+
+    fn open_dm(&self, user_ids: &[String]) -> Result<String, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::StartDm)?;
         let own = Self::signed_in(&state, Operation::StartDm)?.user_id.clone();
         let own = UserId::parse(own).ok();
-        let target = dm_target(own.as_deref(), user_id).map_err(|error| match error {
-            StartDmError::OwnUserId => FakeError::OwnUserId,
-            _ => FakeError::InvalidUserId {
-                user_id: user_id.trim().to_owned(),
-            },
-        })?;
-        let target = target.to_string();
+        let target = |user_id: &String| {
+            dm_target(own.as_deref(), user_id)
+                .map(|target| target.to_string())
+                .map_err(|error| match error {
+                    StartDmError::OwnUserId => FakeError::OwnUserId,
+                    _ => FakeError::InvalidUserId {
+                        user_id: user_id.trim().to_owned(),
+                    },
+                })
+        };
+        let mut targets = user_ids.iter().map(target).collect::<Result<Vec<_>, _>>()?;
+        targets.sort_unstable();
+        let target = targets.join(", ");
         if let Some(room_id) = state.dms.get(&target)
             && state.rooms.iter().any(|room| room.room_id == *room_id)
         {

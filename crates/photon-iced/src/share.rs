@@ -11,7 +11,7 @@ use iced::widget::{column, container, row, text};
 use photon_api::UserId;
 use photon_api::calls::CallVm;
 use photon_api::frontend::ScreenShareView;
-use photon_api::share::{RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::share::{RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -125,7 +125,15 @@ pub const fn prompt_line(prompt: &SharePromptVm) -> &'static str {
 /// What the user's own live share sends.
 #[must_use]
 pub fn indicator_line(share: &ShareVm) -> String {
-    if share.video == SharedVideo::SoundOnly {
+    let sound_only = share.video == SharedVideo::SoundOnly;
+    if share.flow == ShareFlow::Paused {
+        return if sound_only {
+            "Your share is paused. The others hear nothing of it.".to_owned()
+        } else {
+            "Your share is paused. The others keep its last picture.".to_owned()
+        };
+    }
+    if sound_only {
         return match &share.audio {
             SharedAudio::Application { name } => format!("You are sharing only the sound of {name}"),
             SharedAudio::SystemMix | SharedAudio::Stream { .. } | SharedAudio::None => {
@@ -170,6 +178,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: true,
             audio_can_change: false,
+            flow: ShareFlow::Running,
         }
     }
 

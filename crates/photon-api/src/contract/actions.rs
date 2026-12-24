@@ -100,6 +100,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::ExportChat => Ok("chat_history"),
         UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ViewSource => Ok("message_source"),
         UserAction::EditRoom => Ok("edit_room"),
@@ -126,9 +127,13 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
+        | UserAction::PlayCallSound
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
+        | UserAction::PauseShare
         | UserAction::PickEmoji
+        | UserAction::FixSpelling
+        | UserAction::LearnWord
         | UserAction::PickSpace
         | UserAction::FilterRooms
         | UserAction::SortRooms
@@ -138,6 +143,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyMessages
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
+        | UserAction::RoomBack
+        | UserAction::RoomForward
         | UserAction::ShowShortcuts
         | UserAction::ShareSound
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
@@ -394,6 +401,7 @@ mod tests {
                 UserAction::ReactInCall,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
+                UserAction::ExportChat,
                 UserAction::SeeEdits,
                 UserAction::ViewSource,
                 UserAction::EditRoom,
