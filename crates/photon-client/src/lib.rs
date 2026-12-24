@@ -72,6 +72,7 @@ mod to_device;
 mod typing;
 mod unsent;
 mod unsigned_devices;
+mod valid_edit;
 pub mod verification;
 
 pub use account_notify::{

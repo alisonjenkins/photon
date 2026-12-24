@@ -4,6 +4,7 @@
 //! reaction is never encrypted, so its emoji is known even while the message is not.
 
 use futures_util::future::join_all;
+use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::events::reaction::SyncReactionEvent;
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
@@ -17,6 +18,7 @@ use super::index::{
     BATCH, PAGE_HITS, PAGE_READS, SearchMessagesError, matches, message_of, name_in, thread_root,
 };
 use super::{SearchHit, SearchPage, SearchQuery, SearchScope};
+use crate::valid_edit::is_valid_edit;
 
 /// One reaction, and what it is to.
 struct Given {
@@ -144,7 +146,15 @@ async fn hit(
     given: &Given,
 ) -> Result<Option<SearchHit>, SearchMessagesError> {
     let room = given.room.room_id();
-    let Some(message) = message(client, room, &given.to).await? else {
+    let Some(event) = events(client)
+        .await?
+        .find_event(room, &given.to)
+        .await
+        .map_err(unread)?
+    else {
+        return Ok(None);
+    };
+    let Some(message) = message_of(&event) else {
         return Ok(None);
     };
     let author = message.sender.as_str();
@@ -154,7 +164,7 @@ async fn hit(
     {
         return Ok(None);
     }
-    let says = newest(client, room, &message).await?;
+    let says = newest(client, room, &event, &message).await?;
     let text = says.msgtype.body();
     if !matches(query, &message, &says) || !query.words.iter().all(|words| words.are_in(text)) {
         return Ok(None);
@@ -170,19 +180,11 @@ async fn hit(
     }))
 }
 
-async fn message(
-    client: &Client,
-    room: &RoomId,
-    event_id: &matrix_sdk::ruma::EventId,
-) -> Result<Option<OriginalSyncRoomMessageEvent>, SearchMessagesError> {
-    let kept = events(client).await?.find_event(room, event_id).await;
-    Ok(kept.map_err(unread)?.as_ref().and_then(message_of))
-}
-
-/// What `message` says now, with its author's newest edit.
+/// What `message`, read from `event`, says now, with its author's newest edit.
 async fn newest(
     client: &Client,
     room: &RoomId,
+    event: &TimelineEvent,
     message: &OriginalSyncRoomMessageEvent,
 ) -> Result<RoomMessageEventContentWithoutRelation, SearchMessagesError> {
     let edits = events(client)
@@ -192,8 +194,9 @@ async fn newest(
         .map_err(unread)?;
     let newest = edits
         .iter()
-        .filter_map(|(edit, _)| message_of(edit))
-        .filter(|edit| edit.sender == message.sender)
+        .map(|(edit, _)| edit)
+        .filter(|edit| is_valid_edit(event, edit))
+        .filter_map(message_of)
         .max_by_key(|edit| edit.origin_server_ts);
     Ok(match newest.and_then(|edit| edit.content.relates_to) {
         Some(Relation::Replacement(edit)) => edit.new_content,
