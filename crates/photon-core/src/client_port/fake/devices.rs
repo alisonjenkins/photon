@@ -5,12 +5,19 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::NewDevice;
+use photon_client::LinkCommand;
+use photon_client::LinkStep;
 
 use super::*;
 use crate::client_port::DevicesPort;
+use crate::client_port::LinkEnd;
 use crate::client_port::Password;
+use crate::client_port::devices::link_end;
 
 impl DevicesPort for FakePort {
     fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
@@ -22,6 +29,15 @@ impl DevicesPort for FakePort {
                 .await
                 .map_err(|error| map_error("Listing your sessions", error))
         })
+    }
+
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        self.client.take_new_devices()
+    }
+
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        self.log_request("accept_new_devices");
+        self.client.accept_new_devices(&device_ids);
     }
 
     fn rename_device(
@@ -39,16 +55,16 @@ impl DevicesPort for FakePort {
         })
     }
 
-    fn sign_out_device(
+    fn sign_out_devices(
         &self,
-        device_id: String,
+        device_ids: Vec<String>,
         password: Option<Password>,
     ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
-        self.log_request("sign_out_device");
+        self.log_request("sign_out_devices");
         let client = self.client.clone();
         Box::pin(async move {
             client
-                .sign_out_device(&device_id, password.as_ref().map(Password::expose))
+                .sign_out_devices(&device_ids, password.as_ref().map(Password::expose))
                 .await
                 .map_err(|error| map_error("Signing the session out", error))
         })
@@ -73,6 +89,19 @@ impl DevicesPort for FakePort {
             });
             port.push_verification(VerificationUpdate::State(state));
             Ok(())
+        })
+    }
+
+    fn link_device(
+        &self,
+        steps: UnboundedSender<LinkStep>,
+        commands: UnboundedReceiver<LinkCommand>,
+    ) -> BoxFuture<'static, Result<LinkEnd, ClientPortError>> {
+        self.log_request("link_device");
+        let client = self.client.clone();
+        Box::pin(async move {
+            let linked = client.link_device(steps, commands).await;
+            link_end(linked.map_err(|error| map_error("Linking a device", error))?)
         })
     }
 }

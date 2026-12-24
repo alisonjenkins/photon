@@ -14,7 +14,11 @@ use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::readers::ReadersRow;
 use crate::polls::PollRow;
+use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
+
+/// What to say of a deleted message whose edits may still be there.
+pub const EDITS_LEFT: &str = "The message is deleted, but its edits may still be on the server.";
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +27,8 @@ pub enum TimelineError {
     NoRoomOpen,
     /// The homeserver or client refused; the cause is in the core's log.
     Failed { operation: &'static str },
+    /// The message is deleted, and what it was edited to may still be on the homeserver.
+    EditsLeft,
 }
 
 impl fmt::Display for TimelineError {
@@ -30,11 +36,16 @@ impl fmt::Display for TimelineError {
         match self {
             Self::NoRoomOpen => f.write_str("Open a room first."),
             Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+            Self::EditsLeft => f.write_str(EDITS_LEFT),
         }
     }
 }
 
 impl std::error::Error for TimelineError {}
+
+/// What the user reads when a photo or video was held back for the place it may tell.
+pub(crate) const DETAILS_NOT_REMOVED: &str = "Not sent: Photon could not remove the location from \
+     this photo or video. To send it as it is, turn that off in Settings, Privacy.";
 
 /// Why [`TimelineApi::send_file`] did not send, in a form a GUI can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +54,8 @@ pub enum SendFileFailed {
     NoRoomOpen,
     /// The homeserver or client refused; the cause is in the core's log.
     Failed,
+    /// The place it was made could not be taken out of a photo or video, so it was not sent.
+    DetailsNotRemoved,
 }
 
 impl fmt::Display for SendFileFailed {
@@ -50,6 +63,7 @@ impl fmt::Display for SendFileFailed {
         match self {
             Self::NoRoomOpen => f.write_str("Open a room first."),
             Self::Failed => f.write_str("Sending a file failed. The log has details."),
+            Self::DetailsNotRemoved => f.write_str(DETAILS_NOT_REMOVED),
         }
     }
 }
@@ -232,19 +246,22 @@ pub trait TimelineApi: Sized {
         message: &UnsentId,
     ) -> BoxFuture<Result<(), TimelineError>>;
 
-    /// Drop a message whose send failed, so it is never sent. Its row goes.
+    /// Drop a message whose send failed, from [`SendStatus::NotSent`], or that is still on its
+    /// way, from [`TimelineRow::cancel`]. Its row goes. It is never sent; one that was just
+    /// going out is deleted for everyone as soon as it has arrived.
     fn delete_unsent(
         &self,
         s: &Session<SignedIn>,
         message: &UnsentId,
     ) -> BoxFuture<Result<(), TimelineError>>;
 
-    /// Delete a message the user may delete.
+    /// Delete a message the user may delete. The room can read `reason`; a blank one is left out.
     fn redact(
         &self,
         s: &Session<SignedIn>,
         event: &EventId,
         cap: &CanRedact,
+        reason: &str,
     ) -> BoxFuture<Result<(), TimelineError>>;
 
     /// Replace the text of a message the user may edit with `body`. The new text arrives in
@@ -362,6 +379,8 @@ pub enum RowKind {
     /// The room was created: a [`RowKind::State`] line that a run of setup changes after it is
     /// summed up by.
     Created,
+    /// A message that was deleted: one muted line, folded with others like it.
+    Deleted,
 }
 
 impl RowKind {
@@ -573,8 +592,27 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// Ring the other person of a call that nobody took ([`CallBack`]).
+    pub call_back: Option<CallBack>,
     /// Report it to whoever runs the homeserver ([`crate::report`]).
     pub report: bool,
+}
+
+/// A way to call from the line of the chat's last call, when that call did not take place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallBack {
+    /// What the call that did not take place was for, so this one is for the same.
+    pub kind: CallKind,
+    /// This account made that call too.
+    pub again: bool,
+}
+
+impl CallBack {
+    /// The words on its button.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        if self.again { "Call again" } else { "Call back" }
+    }
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -600,6 +638,9 @@ pub struct TimelineRow {
     pub body: Arc<str>,
     /// Set for the user's own messages in flight.
     pub status: Option<SendStatus>,
+    /// Set while one of the user's own messages is on its way, to call it off with
+    /// [`TimelineApi::delete_unsent`].
+    pub cancel: Option<UnsentId>,
     /// The day this message opens, such as "Tuesday 14 November 2023" where this machine
     /// is, when it is the first message after a date divider.
     pub day: Option<Arc<str>>,
@@ -719,8 +760,8 @@ impl TimelineVm {
     }
 }
 
-/// A run of room notices, all on one day, that a GUI shows as one summary line, such as
-/// "Lace joined, rodji left and 3 more", until the person opens it.
+/// A run of room notices, or of deleted messages, all on one day, that a GUI shows as one
+/// summary line, such as "Lace joined, rodji left and 3 more", until the person opens it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct NoticeFold {
     /// The id of the run's first row, which also names the fold.
@@ -870,6 +911,10 @@ pub enum NotificationKind {
     Call,
     /// Someone the user waited for, who is in the room, came online.
     Online,
+    /// Someone reacted to a message of the user's.
+    Reaction,
+    /// Someone removed the user from the room, or banned them. It can't be opened.
+    Removed,
 }
 
 #[cfg(test)]
@@ -934,6 +979,7 @@ mod tests {
             time: "09:05".into(),
             body: body.into(),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: Some(format!("Bob: {body}").into()),
@@ -975,6 +1021,7 @@ mod tests {
         assert!(RowKind::Created.is_state());
         assert!(!RowKind::Message.is_state());
         assert!(!RowKind::Call.is_state());
+        assert!(!RowKind::Deleted.is_state());
     }
 
     #[test]

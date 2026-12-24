@@ -669,8 +669,8 @@ mod tests {
     /// tone appearing in genuinely-decoded (not concealed) frames -- audible as harsh
     /// "digital screeching". `conceal()` mutates the same stateful decoder used for real
     /// packets right before the real decode call that used to follow it in
-    /// `audio_pipeline::start_playback`/`livekit::room` (both now reverted to never call
-    /// `conceal()` automatically, based on this test's result). This test asks: does
+    /// the call's playback (now reverted to never call `conceal()` automatically, based on
+    /// this test's result). This test asks: does
     /// interleaving `conceal()` calls into an otherwise-continuous real decode stream
     /// change what the *real* packets decode to, compared to decoding the identical real
     /// packet sequence with no concealment calls at all? If str0m's `contiguous` flag is
@@ -756,8 +756,8 @@ mod tests {
         // Pins the confirmed hazard, not a desired outcome: real packets decoded right
         // after a `conceal()` call come out DIFFERENT from decoding the identical
         // bitstream with no concealment -- `conceal()` measurably pollutes decoder state
-        // that legitimate packets rely on. This is exactly why `audio_pipeline` and
-        // `livekit::room` no longer call `conceal()` automatically on `contiguous ==
+        // that legitimate packets rely on. This is exactly why
+        // `photon_webrtc::livekit::inbound` never calls `conceal()` on `contiguous ==
         // false`. If this assertion ever starts failing (i.e. the frames become
         // identical), that would mean the underlying `opus` crate/libopus behavior
         // changed and gap-triggered concealment could be safely reconsidered -- until
@@ -778,7 +778,7 @@ mod tests {
     /// `OpusDecoder`. This proves *why* that broke both streams -- decoding interleaved
     /// packets from two independent encoders through one decoder produces garbage -- and
     /// that giving each stream its own decoder (the actual fix, in
-    /// `photon_webrtc::audio_pipeline`/`livekit::room`) avoids it.
+    /// `photon_webrtc::livekit::inbound`) avoids it.
     #[test]
     #[allow(
         clippy::unwrap_used,

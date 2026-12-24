@@ -297,6 +297,21 @@ impl ProfileDraft {
         }
         edits
     }
+
+    /// Have `edits` save the status even where its words did not change, as when only its end
+    /// did. One without words is left out: there is nothing to end.
+    pub fn add_status_to(&self, edits: &mut Vec<ProfileEdit>) {
+        let blank = self.status_emoji.trim().is_empty() && self.status_text.trim().is_empty();
+        let there = edits
+            .iter()
+            .any(|edit| matches!(edit, ProfileEdit::Status { .. }));
+        if !blank && !there {
+            edits.push(ProfileEdit::Status {
+                emoji: Some(self.status_emoji.clone()),
+                text: Some(self.status_text.clone()),
+            });
+        }
+    }
 }
 
 /// Why a profile edit was not saved. The `Display` text is what the user reads.
@@ -309,6 +324,8 @@ pub enum ProfileSaveFailure {
     },
     /// The time zone is not a zone name. Never sent.
     NotATimeZone,
+    /// The day a status is to end is not a day ahead. Never sent.
+    NotADayAhead,
     /// The file is not a picture other clients show. Never sent.
     NotAPicture,
     NotSignedIn,
@@ -325,6 +342,9 @@ impl std::fmt::Display for ProfileSaveFailure {
         match self {
             Self::TooLong { field, max } => write!(f, "{field} is longer than {max} allows"),
             Self::NotATimeZone => f.write_str("That is not a time zone, such as Europe/London"),
+            Self::NotADayAhead => {
+                f.write_str("Write the day you are back as 2027-01-04, and after today")
+            }
             Self::NotAPicture => f.write_str("Choose a PNG, JPEG, GIF or WebP picture."),
             Self::NotSignedIn => f.write_str("Sign in to change your profile"),
             Self::Unsupported => f.write_str("This version cannot change your profile"),

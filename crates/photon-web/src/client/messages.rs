@@ -39,6 +39,16 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::MessageVersion>, ClientPortError>> {
+        self.forward("Reading a message's edits", move |port| {
+            port.message_edits(room_id, event_id)
+        })
+    }
+
     fn message_source(
         &self,
         room_id: String,
@@ -128,9 +138,10 @@ impl MessagesPort for WebClientPort {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Deleting a message", move |port| {
-            port.delete_message(room_id, event_id)
+            port.delete_message(room_id, event_id, reason)
         })
     }
 

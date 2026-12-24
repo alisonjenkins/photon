@@ -17,6 +17,7 @@ use photon_core::strings;
 use bevy::prelude::*;
 use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
 use photon_api::EventId;
+use photon_api::UnsentId;
 use photon_api::UserId;
 use photon_api::drafts::MentionSpan;
 use photon_api::parts::{RowActions, RowParts};
@@ -375,13 +376,16 @@ impl RowParts for Mirror<'_> {
         });
     }
 
-    fn status(&mut self, status: &core::SendStatus) {
+    fn status(&mut self, status: &core::SendStatus, _cancel: Option<&UnsentId>) {
         self.row.status = Some(status.label());
     }
 
     fn edited(&mut self) {
         self.row.edited = true;
     }
+
+    /// Left to the desktop client; the VR GUI calls from the call bar.
+    fn call_back(&mut self, _call: core::CallBack) {}
 
     fn actions(&mut self, actions: RowActions<'_>) {
         self.row.event_id = actions.event_id.map(ToString::to_string);

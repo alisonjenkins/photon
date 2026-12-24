@@ -4,14 +4,17 @@
 //! kept between launches in a file the wiring names ([`crate::Core::with_recent_emoji_file`]).
 
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use emojis::{Emoji, Group};
+use emojis::{Emoji, Group, SkinTone};
 use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::emoji::QuickReactions;
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
 
 use crate::recent_emoji;
+
+/// The longest text a reaction may be, in characters: a chip under a message holds it.
+pub const TEXT_REACTION_CHARS: usize = 40;
 
 /// How many recent emoji the picker keeps: two rows of ten.
 pub const KEPT: usize = 20;
@@ -32,9 +35,20 @@ pub const fn section_of(group: Group) -> EmojiSection {
     }
 }
 
-fn cell(emoji: &'static Emoji) -> EmojiCell {
+/// `emoji` in skin tone `tone`, when it comes in several and names none itself.
+#[must_use]
+pub fn toned(emoji: &'static Emoji, tone: SkinTone) -> &'static Emoji {
+    if emoji.skin_tone() == Some(SkinTone::Default) {
+        emoji.with_skin_tone(tone).unwrap_or(emoji)
+    } else {
+        emoji
+    }
+}
+
+/// `emoji` as the picker offers it: in `tone`, under the name every tone of it shares.
+fn cell(emoji: &'static Emoji, tone: SkinTone) -> EmojiCell {
     EmojiCell {
-        glyph: emoji.as_str(),
+        glyph: toned(emoji, tone).as_str(),
         name: emoji.name(),
         shortcode: emoji.shortcode(),
         category: section_of(emoji.group()),
@@ -81,9 +95,10 @@ pub fn search(query: &str) -> Vec<&'static Emoji> {
     found.into_iter().map(|(_, emoji)| emoji).collect()
 }
 
-/// The `recent` emoji, then every emoji by category in Unicode's order.
+/// The `recent` emoji, then every emoji by category in Unicode's order, each in `tone`.
 #[must_use]
-pub fn browse(recent: &[&'static Emoji]) -> EmojiVm {
+pub fn browse(recent: &[&'static Emoji], tone: SkinTone) -> EmojiVm {
+    let cell = |emoji| cell(emoji, tone);
     let mut results: Vec<EmojiCell> = recent.iter().copied().map(cell).collect();
     let mut runs = vec![EmojiRun {
         section: EmojiSection::Recent,
@@ -102,16 +117,29 @@ pub fn browse(recent: &[&'static Emoji]) -> EmojiVm {
     EmojiVm {
         results: results.into(),
         runs: runs.into(),
+        text: None,
     }
 }
 
-/// What the picker lists for `query`, with `recent` first when the query is blank.
+/// The reaction that `query` itself makes: its words with one space between them. `None` when
+/// it has none or too many letters.
+fn text_reaction(query: &str) -> Option<Arc<str>> {
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let text = words.join(" ");
+    let fits = !text.is_empty() && text.chars().count() <= TEXT_REACTION_CHARS;
+    fits.then(|| text.into())
+}
+
+/// What the picker lists for `query` in `tone`, with `recent` first when the query is blank.
 #[must_use]
-pub fn listed(query: &str, recent: &[&'static Emoji]) -> EmojiVm {
+pub fn listed(query: &str, recent: &[&'static Emoji], tone: SkinTone) -> EmojiVm {
     if query.trim().is_empty() {
-        return browse(recent);
+        return browse(recent, tone);
     }
-    let results: Vec<EmojiCell> = search(query).into_iter().map(cell).collect();
+    let results: Vec<EmojiCell> = search(query)
+        .into_iter()
+        .map(|emoji| cell(emoji, tone))
+        .collect();
     let runs = [EmojiRun {
         section: EmojiSection::Matches,
         start: 0,
@@ -120,16 +148,18 @@ pub fn listed(query: &str, recent: &[&'static Emoji]) -> EmojiVm {
     EmojiVm {
         results: results.into(),
         runs: runs.into(),
+        text: text_reaction(query),
     }
 }
 
-/// The reactions to offer at one press, with `recent` the emoji used last, newest first.
+/// The reactions to offer at one press in `tone`, with `recent` the emoji used last, newest
+/// first.
 ///
 /// The newest are in it, then the usual ones while there is room. A usual one keeps its own
 /// place, and the others fill the places left in Unicode's order, so using one that is there
 /// already moves none of them under the pointer.
 #[must_use]
-pub fn quick(recent: &[&'static Emoji]) -> QuickReactions {
+pub fn quick(recent: &[&'static Emoji], tone: SkinTone) -> QuickReactions {
     let mut chosen: Vec<&'static str> = Vec::with_capacity(QUICK_REACTIONS.len());
     for glyph in recent
         .iter()
@@ -148,11 +178,12 @@ pub fn quick(recent: &[&'static Emoji]) -> QuickReactions {
     others.sort_unstable();
     let mut others = others.into_iter().map(Emoji::as_str);
     QUICK_REACTIONS.map(|usual| {
-        if chosen.contains(&usual) {
+        let glyph = if chosen.contains(&usual) {
             usual
         } else {
             others.next().unwrap_or(usual)
-        }
+        };
+        emojis::get(glyph).map_or(glyph, |emoji| toned(emoji, tone).as_str())
     })
 }
 
@@ -194,21 +225,28 @@ impl EmojiShared {
     }
 
     #[must_use]
-    pub fn listed(&self, query: &str) -> EmojiVm {
-        listed(query, &self.recent())
+    pub fn listed(&self, query: &str, tone: SkinTone) -> EmojiVm {
+        listed(query, &self.recent(), tone)
     }
 
     /// The reactions to offer at one press.
     #[must_use]
-    pub fn quick(&self) -> QuickReactions {
-        quick(&self.recent())
+    pub fn quick(&self, tone: SkinTone) -> QuickReactions {
+        quick(&self.recent(), tone)
     }
 
     /// `glyph` was reacted with: first among the recent, and saved.
+    ///
+    /// It is kept without its skin tone, so one emoji is there once and follows the tone chosen
+    /// later.
     pub fn used(&self, glyph: &str) {
-        if emojis::get(glyph).is_none() {
+        let Some(emoji) = emojis::get(glyph) else {
             return;
-        }
+        };
+        let glyph = emoji
+            .with_skin_tone(SkinTone::Default)
+            .unwrap_or(emoji)
+            .as_str();
         let json = {
             let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
             recent_emoji::remember(&mut recent, glyph, KEPT);
@@ -289,7 +327,7 @@ mod tests {
     #[test]
     fn a_blank_query_lists_the_recent_then_every_category_in_order() {
         let rocket = emojis::get("🚀").expect("a rocket");
-        let vm = listed(" ", &[rocket]);
+        let vm = listed(" ", &[rocket], SkinTone::Default);
 
         assert_eq!(vm.results.len(), emojis::iter().count() + 1);
         assert_eq!(vm.results[0].glyph, "🚀");
@@ -323,7 +361,7 @@ mod tests {
 
     #[test]
     fn a_query_lists_its_matches_as_one_run() {
-        let vm = listed("rocket", &[]);
+        let vm = listed("rocket", &[], SkinTone::Default);
         assert_eq!(glyphs_of(&vm), ["🚀"]);
         assert_eq!(
             *vm.runs,
@@ -345,17 +383,44 @@ mod tests {
         shared.used("not an emoji");
         shared.used("👍");
 
-        let vm = shared.listed("");
+        let vm = shared.listed("", SkinTone::Default);
         assert_eq!(vm.runs[0].len, 2);
         assert_eq!(glyphs_of(&vm)[..2], ["👍", "🚀"]);
     }
 
     #[test]
+    fn a_tone_is_given_to_what_has_one_and_keeps_the_name() {
+        let vm = listed("thumbsup", &[], SkinTone::Medium);
+        assert_eq!(glyphs_of(&vm), ["👍🏽"]);
+        assert_eq!(vm.results[0].shortcode, Some("+1"));
+        assert_eq!(glyphs_of(&listed("rocket", &[], SkinTone::Medium)), ["🚀"]);
+        // Both people of a pair get the one tone.
+        assert_eq!(glyphs_of(&listed("handshake", &[], SkinTone::Dark))[..1], ["🤝🏿"]);
+        let all = listed("", &[], SkinTone::Dark);
+        assert_eq!(all.results.len(), emojis::iter().count());
+    }
+
+    #[test]
+    fn an_emoji_typed_in_a_tone_keeps_it() {
+        assert_eq!(glyphs_of(&listed("👍🏿", &[], SkinTone::Light)), ["👍🏿"]);
+    }
+
+    #[test]
+    fn a_recent_emoji_is_there_once_and_follows_the_tone() {
+        let shared = EmojiShared::default();
+        shared.used("👍🏽");
+        shared.used("👍");
+        let vm = shared.listed("", SkinTone::Dark);
+        assert_eq!(vm.runs[0].len, 1);
+        assert_eq!(vm.results[0].glyph, "👍🏿");
+    }
+
+    #[test]
     fn the_quick_reactions_are_the_usual_ones_until_others_are_used() {
         let shared = EmojiShared::default();
-        assert_eq!(shared.quick(), QUICK_REACTIONS);
+        assert_eq!(shared.quick(SkinTone::Default), QUICK_REACTIONS);
         shared.used("😂");
-        assert_eq!(shared.quick(), QUICK_REACTIONS, "using one of them moved it");
+        assert_eq!(shared.quick(SkinTone::Default), QUICK_REACTIONS, "using one of them moved it");
     }
 
     #[test]
@@ -363,13 +428,23 @@ mod tests {
         let shared = EmojiShared::default();
         shared.used("🎉");
         shared.used("🚀");
-        assert_eq!(shared.quick(), ["👍", "❤️", "😂", "😮", "🚀", "🎉"]);
+        assert_eq!(shared.quick(SkinTone::Default), ["👍", "❤️", "😂", "😮", "🚀", "🎉"]);
         shared.used("👀");
-        let both = shared.quick();
+        let both = shared.quick(SkinTone::Default);
         assert_eq!(both, ["👍", "❤️", "😂", "👀", "🚀", "🎉"]);
         // Using either again changes which is newest, and moves neither.
         shared.used("🚀");
-        assert_eq!(shared.quick(), both);
+        assert_eq!(shared.quick(SkinTone::Default), both);
+    }
+
+    #[test]
+    fn the_quick_reactions_follow_the_tone() {
+        let shared = EmojiShared::default();
+        shared.used("🙏🏿");
+        assert_eq!(
+            shared.quick(SkinTone::Medium),
+            ["👍🏽", "❤️", "😂", "😮", "😢", "🙏🏽"]
+        );
     }
 
     #[test]
@@ -379,7 +454,7 @@ mod tests {
         for glyph in ["🚀", "👀", "🙏", "🔥", "✅", "💯"] {
             shared.used(glyph);
         }
-        let quick = shared.quick();
+        let quick = shared.quick(SkinTone::Default);
         assert!(!quick.contains(&"🦑"), "the oldest stayed: {quick:?}");
         for glyph in ["🚀", "👀", "🙏", "🔥", "✅", "💯"] {
             assert!(quick.contains(&glyph), "{glyph} is missing: {quick:?}");
@@ -396,7 +471,7 @@ mod tests {
         EmojiShared::in_file(file.clone()).used("🚀");
         let again = EmojiShared::in_file(file.clone());
 
-        assert_eq!(glyphs_of(&again.listed(""))[..1], ["🚀"]);
+        assert_eq!(glyphs_of(&again.listed("", SkinTone::Default))[..1], ["🚀"]);
         let _ = std::fs::remove_file(&file);
     }
 }

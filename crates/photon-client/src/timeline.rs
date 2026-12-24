@@ -10,6 +10,7 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
@@ -30,6 +31,7 @@ use matrix_sdk_ui::timeline::{
 };
 use tokio::sync::mpsc;
 
+use crate::delete::Edits;
 use crate::media::Media;
 use crate::rooms::{TaskGuard, spawn_guarded};
 use crate::unsent::{self, SendFailure, send_failure};
@@ -651,7 +653,7 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
     crate::mentions::shown_body(body, formatted).into_owned()
 }
 
-fn map_message(msgtype: &MessageType) -> ItemContent {
+pub fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
             body: shown_text(&text.body, text.formatted.as_ref()),
@@ -723,7 +725,7 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
 }
 
 /// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
-fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+pub fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
     ItemContent::Sticker {
         body: sticker.body.clone(),
         media: Media::new(sticker.source.clone().into(), None),
@@ -1409,7 +1411,8 @@ impl TimelineSender {
         style: crate::MessageStyle,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
-        let content = crate::mentions::styled_content(body, mentions, style);
+        let mentions = crate::mentions::routed(&self.timeline.room().client(), mentions).await;
+        let content = crate::mentions::styled_content(body, &mentions, style);
         let sent = if let Some(event_id) = in_reply_to {
             let event_id =
                 EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
@@ -1529,6 +1532,19 @@ impl TimelineSender {
         unsent::delete(self.timeline.room(), transaction_id).await
     }
 
+    /// Every version of the message `event_id`, newest first, asked of the homeserver.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Edits`] when they
+    /// cannot be fetched.
+    #[tracing::instrument(name = "timeline.edits", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn edits(
+        &self,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, TimelineError> {
+        crate::edits::message_edits(self.timeline.room(), event_id).await
+    }
+
     /// The JSON of the message `event_id`, as it came: see [`crate::MessageSource`].
     ///
     /// # Errors
@@ -1618,7 +1634,7 @@ impl TimelineSender {
     /// Replaces the text of a message this account sent. The timeline shows the new text, marked
     /// edited, once the edit is sent.
     ///
-    /// People the message mentions stay mentioned while their name still stands in the new text;
+    /// People the message mentions, and rooms it links to, stay mentioned while their name still stands in the new text;
     /// the others are dropped. The edit notifies nobody the message already mentioned.
     ///
     /// # Errors
@@ -1664,13 +1680,14 @@ impl TimelineSender {
             .map(|mentions| mentions.user_ids.iter().cloned().collect())
             .unwrap_or_default();
         let room = message.mentions().is_some_and(|mentions| mentions.room);
-        let links = text
+        let formatted = text
             .formatted
             .as_ref()
-            .map(|formatted| crate::mentions::user_links(&formatted.body))
-            .unwrap_or_default();
+            .map_or("", |formatted| formatted.body.as_str());
+        let links = crate::mentions::user_links(formatted);
         let links = mention_names::shown_links(self.timeline.room(), body, links).await;
-        crate::mentions::kept_mentions(body, links, &mentioned, room)
+        let kept = crate::mentions::kept_mentions(body, links, &mentioned, room);
+        crate::mentions::with_kept_rooms(body, formatted, kept)
     }
 
     /// Send the message `event_id` on to the room `to`, as it reads now: see
@@ -1709,20 +1726,34 @@ impl TimelineSender {
             })
     }
 
-    /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
+    /// Deletes (redacts) a message, for `reason` if there is one, which everyone in the room
+    /// can read, and with it the edits its sender made to it. The timeline shows it as deleted
+    /// once the server has it.
     ///
     /// # Errors
     /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Redact`] when the
     /// event is not in the timeline or the server refuses, such as for someone else's message
-    /// without the power to delete it.
+    /// without the power to delete it; [`TimelineError::EditsLeft`] when the message is
+    /// deleted and what it was edited to may still be on the server.
     #[tracing::instrument(name = "timeline.redact", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
-    pub async fn redact(&self, event_id: &str) -> Result<(), TimelineError> {
+    pub async fn redact(
+        &self,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let parsed = EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
             event_id: event_id.to_owned(),
             source,
         })?;
+        let room = self.timeline.room();
+        let message = self.timeline.item_by_event_id(&parsed).await;
+        // Asked for first: a homeserver may not say what belongs to a deleted event.
+        let edits = match &message {
+            Some(message) => Some(Edits::of(room, &parsed, message.sender()).await),
+            None => None,
+        };
         self.timeline
-            .redact(&TimelineEventItemId::EventId(parsed), None)
+            .redact(&TimelineEventItemId::EventId(parsed), reason)
             .await
             .map_err(|source| TimelineError::Redact {
                 room_id: self.room_id.clone(),
@@ -1730,7 +1761,39 @@ impl TimelineSender {
                 source,
             })?;
         tracing::debug!("message deleted");
-        Ok(())
+        let Some(edits) = edits else {
+            return Ok(());
+        };
+        let edited = message.is_some_and(|message| {
+            let message = message.content().as_message();
+            message.is_some_and(matrix_sdk_ui::timeline::Message::is_edited)
+        });
+        // Not every homeserver can list them, and most messages have none.
+        let known = edits.all || (edits.is_empty() && !edited);
+        if edits.delete(room, reason).await && known {
+            Ok(())
+        } else {
+            Err(TimelineError::EditsLeft {
+                room_id: self.room_id.clone(),
+                event_id: event_id.to_owned(),
+            })
+        }
+    }
+
+    /// Marks the thread this timeline shows read up to its newest reply, with a receipt for the
+    /// thread alone. Resolves `false` when it was read already.
+    ///
+    /// # Errors
+    /// [`TimelineError::MarkRead`] when the request fails.
+    #[tracing::instrument(name = "timeline.mark_thread_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn mark_thread_read(&self) -> Result<bool, TimelineError> {
+        self.timeline
+            .mark_as_read(ReceiptType::Read)
+            .await
+            .map_err(|source| TimelineError::MarkRead {
+                room_id: self.room_id.clone(),
+                source,
+            })
     }
 
     /// Marks the latest event in the room read: a public read receipt, which clears its
