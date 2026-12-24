@@ -43,6 +43,7 @@ pub mod keys;
 pub mod leave;
 pub mod look;
 pub mod media;
+pub mod muted;
 #[cfg(all(feature = "bin", not(target_arch = "wasm32")))]
 pub mod logging;
 pub mod members;

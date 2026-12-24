@@ -910,6 +910,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
+        UserAction::MutePerson => control("profile.mute_person"),
         UserAction::SetPresence => control("profile.presence"),
         UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.

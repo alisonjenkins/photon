@@ -35,6 +35,8 @@ const PARSES: &str = "turns text into an id or a decision; asks for nothing";
 
 /// Every method, by trait. Sorted, so lanes adding calls do not collide.
 const METHODS: &[(&str, &str, By)] = &[
+    ("AccountNotifyApi", "mute_person", User(&[MutePerson])),
+    ("AccountNotifyApi", "muted_people", Gui(SHOWN)),
     ("AccountNotifyApi", "poll_account_notify", Gui(LOOP)),
     ("CallApi", "call", Gui(SHOWN)),
     ("CallApi", "choose_device", User(&[PickDevice])),

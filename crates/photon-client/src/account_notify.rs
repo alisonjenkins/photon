@@ -1,8 +1,12 @@
 //! The account's push rules for rooms with no choice of their own, and its keywords.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use matrix_sdk::Client;
+use matrix_sdk::ruma::push::{
+    Action, ConditionalPushRule, EventMatchConditionData, PushCondition, RuleKind,
+};
 use matrix_sdk::notification_settings::{IsEncrypted, IsOneToOne, NotificationSettings};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
@@ -57,6 +61,7 @@ pub async fn change_account_notify(
         NotifyChange::Groups(mode) => set_usual(rules, IsOneToOne::No, mode).await,
         NotifyChange::AddKeyword(word) => rules.add_keyword(word).await,
         NotifyChange::RemoveKeyword(word) => rules.remove_keyword(&word).await,
+        NotifyChange::Person { user, muted } => set_muted(rules, &user, muted).await,
     }
     .map_err(AccountNotifyError)?;
     tracing::info!("account notifications changed");
@@ -76,11 +81,68 @@ async fn set_usual(
     Ok(())
 }
 
+/// The person whom `rule` mutes, on or off: it is about everything they send and nothing else.
+/// Another client may have made it.
+fn mutes(rule: &ConditionalPushRule) -> Option<&str> {
+    match rule.conditions.as_slice() {
+        [PushCondition::EventMatch(is)] if is.key == "sender" => {
+            (!rule.actions.iter().any(Action::should_notify)).then_some(is.pattern.as_str())
+        }
+        _ => None,
+    }
+}
+
+async fn muted(rules: &NotificationSettings) -> Vec<String> {
+    let rules = rules.ruleset().await.override_;
+    let muted: BTreeSet<&str> = rules
+        .iter()
+        .filter(|rule| rule.enabled)
+        .filter_map(mutes)
+        .collect();
+    muted.into_iter().map(ToOwned::to_owned).collect()
+}
+
+/// Mute `user`, or not. The rule comes before a room's own and before mentions. Unmuting turns
+/// it off and leaves it, as the SDK offers no way to delete it.
+async fn set_muted(
+    rules: &NotificationSettings,
+    user: &str,
+    muted: bool,
+) -> Result<(), matrix_sdk::NotificationSettingsError> {
+    let known: Vec<String> = rules
+        .ruleset()
+        .await
+        .override_
+        .iter()
+        .filter(|rule| mutes(rule) == Some(user))
+        .map(|rule| rule.rule_id.clone())
+        .collect();
+    if known.is_empty() && muted {
+        let from_them = EventMatchConditionData::new("sender".to_owned(), user.to_owned());
+        return rules
+            .create_custom_conditional_push_rule(
+                // An id cannot hold a slash, which a user id can.
+                user.replace('/', "|"),
+                RuleKind::Override,
+                Vec::new(),
+                vec![PushCondition::EventMatch(from_them)],
+            )
+            .await;
+    }
+    for rule in known {
+        rules
+            .set_push_rule_enabled(RuleKind::Override, rule, muted)
+            .await?;
+    }
+    Ok(())
+}
+
 async fn read(rules: &NotificationSettings) -> AccountNotify {
     AccountNotify {
         direct: usual(rules, IsOneToOne::Yes).await,
         groups: usual(rules, IsOneToOne::No).await,
         keywords: rules.enabled_keywords().await.into_iter().collect(),
+        muted: muted(rules).await,
     }
 }
 

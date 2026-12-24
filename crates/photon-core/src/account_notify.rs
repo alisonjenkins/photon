@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use futures_util::future::{AbortHandle, AbortRegistration, Either, select};
-use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::account_notify::{AccountNotify, MutedVm, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_api::{Observable, UserId};
 use photon_api::settings::{Edit, Row, SettingsEditError};
 
 use crate::client_port::RoomsPort;
@@ -33,12 +34,14 @@ pub fn takes(row: &str) -> bool {
 /// The account's rules and the edits on their way to the homeserver.
 #[derive(Debug)]
 pub struct AccountNotifyShared {
+    muted: Arc<Observable<MutedVm>>,
     state: Mutex<State>,
 }
 
 #[derive(Debug)]
 struct State {
     settings: Arc<SettingsService>,
+    muted: Arc<Observable<MutedVm>>,
     /// Bumped at sign-out, so that nothing of the old account arrives after it.
     generation: u64,
     /// The rules as the homeserver has them; `None` until they are read.
@@ -47,6 +50,8 @@ struct State {
     pending: VecDeque<NotifyChange>,
     /// The last save was refused.
     failed: bool,
+    /// Whom the last refused change to who is muted was about.
+    failed_person: Option<UserId>,
     /// The rules were asked for since the sign-in.
     asked: bool,
     running: Option<Running>,
@@ -69,14 +74,18 @@ pub struct Start {
 
 impl AccountNotifyShared {
     #[must_use]
-    pub const fn new(settings: Arc<SettingsService>) -> Self {
+    pub fn new(settings: Arc<SettingsService>) -> Self {
+        let muted = Arc::new(Observable::new(MutedVm::default(), request_ui_wake));
         Self {
+            muted: Arc::clone(&muted),
             state: Mutex::new(State {
                 settings,
+                muted,
                 generation: 0,
                 rules: None,
                 pending: VecDeque::new(),
                 failed: false,
+                failed_person: None,
                 asked: false,
                 running: None,
             }),
@@ -100,6 +109,7 @@ impl AccountNotifyShared {
         state.rules = None;
         state.pending.clear();
         state.failed = false;
+        state.failed_person = None;
         state.asked = false;
         state.show();
     }
@@ -118,17 +128,25 @@ impl AccountNotifyShared {
                 page: PAGE.id.to_owned(),
                 row: row.to_owned(),
             })?;
-        if changes.is_empty() {
-            return Ok(());
-        }
-        state.pending.extend(changes);
-        state.failed = false;
-        state.show();
-        if let Some(running) = &state.running {
-            let _ = running.edited.unbounded_send(());
-        }
+        state.make(changes);
         drop(state);
         Ok(())
+    }
+
+    /// Who is muted.
+    pub fn muted(&self) -> &Observable<MutedVm> {
+        &self.muted
+    }
+
+    /// Show `user` as `muted` or not, and leave it to be saved. Nothing before the rules are
+    /// read.
+    pub fn mute(&self, user: &UserId, muted: bool) {
+        let mut state = self.state();
+        let user = user.to_string();
+        let now = state.shown().map(|shown| shown.muted.contains(&user));
+        if now.is_some_and(|now| now != muted) {
+            state.make(vec![NotifyChange::Person { user, muted }]);
+        }
     }
 
     /// Start the one future that reads and saves, if none runs and there is work for it.
@@ -187,11 +205,14 @@ impl AccountNotifyShared {
         if state.generation != generation {
             return;
         }
-        if let Some(change) = state.pending.pop_front()
-            && saved
-            && let Some(rules) = &mut state.rules
-        {
-            rules.apply(&change);
+        if let Some(change) = state.pending.pop_front() {
+            if !saved {
+                if let NotifyChange::Person { user, .. } = change {
+                    state.failed_person = Some(UserId::new(user));
+                }
+            } else if let Some(rules) = &mut state.rules {
+                rules.apply(&change);
+            }
         }
         state.failed |= !saved;
         state.show();
@@ -241,10 +262,32 @@ impl State {
         Some(shown)
     }
 
+    /// Show `changes` as made, and leave them to be saved.
+    fn make(&mut self, changes: Vec<NotifyChange>) {
+        if changes.is_empty() {
+            return;
+        }
+        self.pending.extend(changes);
+        self.failed = false;
+        self.failed_person = None;
+        self.show();
+        if let Some(running) = &self.running {
+            let _ = running.edited.unbounded_send(());
+        }
+    }
+
     fn show(&self) {
-        let rows = self
-            .shown()
-            .map_or_else(Vec::new, |shown| rows(&shown, self.failed));
+        let shown = self.shown();
+        let muted = MutedVm {
+            people: shown
+                .as_ref()
+                .map(|shown| shown.muted.iter().map(|user| UserId::new(user.as_str())).collect()),
+            failed: self.failed_person.clone(),
+        };
+        if *self.muted.snapshot() != muted {
+            self.muted.publish(muted);
+        }
+        let rows = shown.map_or_else(Vec::new, |shown| rows(&shown, self.failed));
         self.settings.show_more(PAGE.id, rows);
     }
 }

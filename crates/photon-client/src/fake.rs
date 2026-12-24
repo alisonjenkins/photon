@@ -361,6 +361,7 @@ impl FakeClient {
                     direct: Some(NotifyMode::All),
                     groups: Some(NotifyMode::All),
                     keywords: Vec::new(),
+                    muted: Vec::new(),
                 },
                 profiles: HashMap::new(),
                 presence: None,

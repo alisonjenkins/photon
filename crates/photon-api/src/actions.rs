@@ -216,6 +216,8 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Let nothing someone writes notify, or let it again, from their card.
+    MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     /// Ask to be told when a person comes online, from their card.

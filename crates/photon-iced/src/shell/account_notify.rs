@@ -2,6 +2,7 @@
 
 use iced::Task;
 use photon_api::PhotonCore;
+use photon_api::UserId;
 
 use super::Held;
 use super::Message;
@@ -16,5 +17,16 @@ impl<C: PhotonCore> Shell<C> {
         self.core
             .poll_account_notify(session)
             .map_or_else(Task::none, |work| Task::perform(work, |()| Message::Done))
+    }
+
+    /// Mute `user`, or hear of them again, from their profile card.
+    pub(super) fn mute_person(&mut self, user: UserId, muted: bool) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("muting someone ignored: nobody is signed in");
+            return Task::none();
+        };
+        self.core.mute_person(session, user, muted);
+        self.refresh();
+        self.poll_account_notify()
     }
 }

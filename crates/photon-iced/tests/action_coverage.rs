@@ -359,7 +359,7 @@ impl GuiHarness for Iced {
                 support::click(shell, "Room info");
                 support::click(shell, "Invite");
             }
-            UserAction::IgnorePerson => {
+            UserAction::IgnorePerson | UserAction::MutePerson => {
                 self.signed_in_shell()?;
                 let bob = photon_api::UserId::new("@bob:example.org");
                 self.send(Message::OpenProfile(bob))?;
@@ -527,6 +527,10 @@ impl GuiHarness for Iced {
             }
             UserAction::ModeratePerson => self.click("Remove")?,
             UserAction::IgnorePerson => self.click("Ignore")?,
+            // Saved by the task it starts, so that has to run.
+            UserAction::MutePerson => {
+                support::click(self.shell()?, "Mute notifications from them");
+            }
             UserAction::ManageSessions => self.send(Message::Sessions(SessionsMsg::Open))?,
             UserAction::RenameSession => {
                 let shell = self.shell()?;
@@ -672,6 +676,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "InvitePerson",
         "ModeratePerson",
         "IgnorePerson",
+        "MutePerson",
         "ManageSessions",
         "RenameSession",
         "EndSession",
