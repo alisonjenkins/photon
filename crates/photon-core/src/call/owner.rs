@@ -141,6 +141,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         keep_alive: _,
     } = parts;
     let own = keys.own.clone();
+    let quality = status.video_quality();
     let (incoming, mut keys) = keys.split();
     let mut incoming = Some(incoming);
     keys.tag(session.call_id().clone());
@@ -177,6 +178,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 status.voice().voice().music(),
             ),
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
+            cameras_held: session.cameras_held(),
             unsupported: unsupported
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -213,6 +215,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         };
         let connected = matches!(session.state(), CallState::Connected);
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
+        if session.hold_cameras(quality.low_bandwidth()) {
+            report(&session, &controls);
+        }
         let request = if let Some(retry_at) = waiting_until {
             if let Some(request) = wait_back_off(&mut requests, &keys, retry_at).await {
                 request
@@ -680,6 +685,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
+        cameras_held: false,
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
         minutes: None,
@@ -972,6 +978,7 @@ pub async fn fail_until_left(
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
+        cameras_held: false,
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
         minutes: None,
@@ -994,6 +1001,7 @@ pub async fn fail_until_left(
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
+        cameras_held: false,
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
         minutes: None,
