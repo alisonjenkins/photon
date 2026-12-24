@@ -122,6 +122,21 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
 }
 
 #[test]
+fn a_microphone_that_gives_only_silence_is_told_on_its_control() {
+    let (mut shell, _) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "No sound"));
+    let calls = shell.core().calls();
+    let (_, mut detail) = calls.detail();
+    detail.controls.microphone_silent = true;
+    calls.publish_detail(detail);
+    settle_shows(&mut shell, "No sound");
+}
+
+#[test]
 fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     support::sign_in(&mut shell);

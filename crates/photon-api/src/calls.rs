@@ -146,6 +146,8 @@ pub struct ParticipantRow {
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// The microphone is on and has given only silence since it opened.
+    pub microphone_silent: bool,
 }
 
 /// Who is in the call of the room open now, whether or not this device is in it.
