@@ -48,8 +48,10 @@ jobs:
           RUSTC_BOOTSTRAP: "1"
           TARGET: ${{ matrix.target }}
           SECONDS_EACH: ${{ github.event_name == 'pull_request' && '60' || '600' }}
+        # The target is named because the prebuilt cargo-fuzz is a musl program and would build
+        # for musl too, which the sanitizer cannot do.
         run: |
           mkdir -p "fuzz/corpus/$TARGET"
-          nix develop --command cargo fuzz run "$TARGET" \
+          nix develop --command cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" \
             "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
             -max_total_time="$SECONDS_EACH" -max_len=256 -print_final_stats=1
