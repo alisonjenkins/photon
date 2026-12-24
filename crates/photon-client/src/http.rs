@@ -125,6 +125,60 @@ const fn could_not_connect(_error: &reqwest::Error) -> bool {
     false
 }
 
+/// Most bytes of an answer that are read. The servers asked are not only our own: another
+/// member's names the token service of their server. The answers are small JSON documents.
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+
+/// Said instead of the body when there is more of it than [`MAX_RESPONSE_BYTES`].
+const TOO_LARGE: &str = "the response is too large";
+
+/// The body of `response`, given up as soon as it is longer than [`MAX_RESPONSE_BYTES`].
+#[cfg(not(target_arch = "wasm32"))]
+async fn read_body(mut response: reqwest::Response, host: &str) -> Result<Vec<u8>, HttpError> {
+    refuse_if_announced_too_large(&response, host)?;
+    let mut body = Vec::new();
+    while let Some(part) = response
+        .chunk()
+        .await
+        .map_err(|source| error(host, reason(&source)))?
+    {
+        if body.len().saturating_add(part.len()) > MAX_RESPONSE_BYTES {
+            return Err(error(host, TOO_LARGE));
+        }
+        body.extend_from_slice(&part);
+    }
+    Ok(body)
+}
+
+/// The body of `response`, unless it is longer than [`MAX_RESPONSE_BYTES`]. The browser hands
+/// over whole bodies only, so one whose length was not announced is measured once it is here.
+#[cfg(target_arch = "wasm32")]
+async fn read_body(response: reqwest::Response, host: &str) -> Result<Vec<u8>, HttpError> {
+    refuse_if_announced_too_large(&response, host)?;
+    let body = response
+        .bytes()
+        .await
+        .map_err(|source| error(host, reason(&source)))?;
+    if body.len() > MAX_RESPONSE_BYTES {
+        return Err(error(host, TOO_LARGE));
+    }
+    Ok(body.to_vec())
+}
+
+fn refuse_if_announced_too_large(
+    response: &reqwest::Response,
+    host: &str,
+) -> Result<(), HttpError> {
+    let fits = response.content_length().is_none_or(|announced| {
+        usize::try_from(announced).is_ok_and(|length| length <= MAX_RESPONSE_BYTES)
+    });
+    if fits {
+        Ok(())
+    } else {
+        Err(error(host, TOO_LARGE))
+    }
+}
+
 /// The status a homeserver answers with when the access token has lapsed.
 const UNAUTHORIZED: u16 = 401;
 
@@ -174,11 +228,7 @@ impl ClientHttp {
             .await
             .map_err(|source| error(&host, reason(&source)))?;
         let status = response.status().as_u16();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|source| error(&host, reason(&source)))?
-            .to_vec();
+        let body = read_body(response, &host).await?;
         Ok(HttpResponse { status, body })
     }
 }

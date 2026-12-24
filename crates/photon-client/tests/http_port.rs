@@ -388,3 +388,59 @@ async fn an_unauthenticated_401_is_not_retried() {
     assert_eq!(response.status, 401);
     assert_eq!(auth_headers(server.server(), "/x").await, vec![None]);
 }
+
+/// A server that answers with `length` bytes and no word on how many are coming.
+async fn unannounced(length: usize) -> String {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let address = listener.local_addr().expect("bound");
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("a request");
+        let mut request = [0_u8; 4096];
+        let _ = stream.read(&mut request).await;
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
+            .await;
+        // The client hangs up once it has had enough, which fails the write.
+        let _ = stream.write_all(&vec![b'x'; length]).await;
+    });
+    format!("http://{address}/")
+}
+
+#[tokio::test]
+async fn a_response_is_read_only_up_to_a_limit() {
+    const LIMIT: usize = 1024 * 1024;
+    let homeserver = MatrixMockServer::new().await;
+    let http = ClientHttp::new(signed_in(&homeserver).await);
+    let elsewhere = MockServer::start().await;
+    for (route, length) in [("/most", LIMIT), ("/more", LIMIT + 1)] {
+        Mock::given(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'x'; length]))
+            .mount(&elsewhere)
+            .await;
+    }
+
+    let most = http
+        .send(request(format!("{}/most", elsewhere.uri()), false))
+        .await
+        .expect("at the limit");
+    assert_eq!(most.body.len(), LIMIT);
+    let more = http
+        .send(request(format!("{}/more", elsewhere.uri()), false))
+        .await
+        .expect_err("past the limit");
+    assert!(more.reason.contains("too large"), "{more:?}");
+
+    let most = http
+        .send(request(unannounced(LIMIT).await, false))
+        .await
+        .expect("at the limit");
+    assert_eq!(most.body.len(), LIMIT);
+    let more = http
+        .send(request(unannounced(LIMIT + 1).await, false))
+        .await
+        .expect_err("past the limit");
+    assert!(more.reason.contains("too large"), "{more:?}");
+}
