@@ -11,6 +11,7 @@ use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
 use crate::commands::CommandsApi;
+use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
 use crate::edit_room::EditRoomApi;
@@ -125,6 +126,7 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + CommandsApi
+    + DeleteSeveralApi
     + DeviceCheckApi
     + RingInApi
     + RingingApi
@@ -185,6 +187,7 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + CommandsApi
+        + DeleteSeveralApi
         + DeviceCheckApi
         + RingInApi
         + RingingApi

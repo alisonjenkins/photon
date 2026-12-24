@@ -465,6 +465,7 @@ impl IcedFrontend {
             .view(&self.pictures)
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+            .or_else(|| self.timeline.selection.card())
             .or_else(|| self.emoji.card())
     }
 

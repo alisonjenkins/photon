@@ -60,6 +60,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ChatLogApi", "chat_log", User(&[CopyMessages])),
     ("CommandsApi", "read_command", User(&[Send])),
     ("CommandsApi", "suggest_commands", User(&[PickCommand])),
+    ("DeleteSeveralApi", "deletable", Gui(SHOWN)),
+    ("DeleteSeveralApi", "delete_several", User(&[Delete])),
     ("DeviceCheckApi", "choose_checked_device", User(&[CheckDevices])),
     ("DeviceCheckApi", "close_device_check", Gui(CLOSES)),
     ("DeviceCheckApi", "device_check", Gui(SHOWN)),
