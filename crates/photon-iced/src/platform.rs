@@ -143,6 +143,7 @@ fn assemble(
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),
     );
+    core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
     core.use_sound_files(Arc::new(sound_files));
     core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
