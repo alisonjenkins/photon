@@ -365,6 +365,7 @@ impl Frontend for BevyFrontend {
             | UserAction::LeaveRoom
             | UserAction::FilterRooms
             | UserAction::SortRooms
+            | UserAction::FoldSection
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread

@@ -6,7 +6,7 @@ mod support;
 
 use iced_test::simulator;
 use photon_api::navigation::{NavigationApi, RoomFilter, RoomSort};
-use photon_client::{RoomKind, RoomSummary, UnreadCounts};
+use photon_client::{RoomKind, RoomMarks, RoomSummary, RoomTag, UnreadCounts};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_client::fake::{FakeClient, Operation};
@@ -119,4 +119,38 @@ fn the_menu_sorts_the_list_by_name_and_back() {
     send(&mut shell, Message::RoomFilter(FilterMsg::Open));
     click(&mut shell, RoomSort::Newest.label());
     assert_eq!(order(&shell), newest);
+}
+
+#[test]
+fn a_heading_folds_its_rooms_away_and_shows_them_again() {
+    let marked = |tag: RoomTag| RoomMarks {
+        tag,
+        ..RoomMarks::default()
+    };
+    let client = client()
+        .with_room(room("!plain:example.org", "Plain"), Vec::new())
+        .with_room(
+            RoomSummary {
+                marks: marked(RoomTag::LowPriority),
+                unread: UnreadCounts {
+                    messages: 4,
+                    notifications: 4,
+                    highlights: 0,
+                },
+                ..room("!old:example.org", "Old club")
+            },
+            Vec::new(),
+        );
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Old club") && shows(&shell, "Rooms"));
+
+    click(&mut shell, "Low priority");
+    assert!(!shows(&shell, "Old club"), "its room still shows");
+    assert!(shows(&shell, "4"), "the heading does not say what is new");
+    assert!(shows(&shell, "Plain"), "another section folded");
+
+    click(&mut shell, "Low priority");
+    assert!(shows(&shell, "Old club"));
 }
