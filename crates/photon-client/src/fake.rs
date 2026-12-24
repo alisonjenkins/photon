@@ -1083,6 +1083,7 @@ impl FakeClient {
                     ItemContent::Text { body } => Some(PinnedWords {
                         sender: event.sender.clone(),
                         text: body.clone(),
+                        decryption: event.decryption.clone(),
                     }),
                     _ => None,
                 }),
@@ -2063,13 +2064,13 @@ impl FakeClient {
         Ok(())
     }
 
-    /// Delete the event `event_id`, which this account sent: it stays in the timeline as a
-    /// redacted placeholder, the way the server shows it.
+    /// Delete the event `event_id`, which this account sent or, with the power to, somebody
+    /// else's: it stays in the timeline as a redacted placeholder, the way the server shows it.
     ///
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added;
     /// [`FakeError::UnknownEvent`] for an event not in its timeline;
-    /// [`FakeError::NotDeletable`] for someone else's event.
+    /// [`FakeError::NotDeletable`] for someone else's event without the power to delete it.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn redact(
         &self,
@@ -2080,6 +2081,10 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::Redact)?;
         Self::signed_in(&state, Operation::Redact)?;
+        let others = state
+            .rooms
+            .iter()
+            .any(|room| room.room_id == room_id && room.powers.redact_others);
         let items = state
             .timelines
             .get_mut(room_id)
@@ -2096,7 +2101,7 @@ impl FakeClient {
                 room_id: room_id.to_owned(),
                 event_id: event_id.to_owned(),
             })?;
-        if event.send_state.is_none() {
+        if event.send_state.is_none() && !others {
             return Err(FakeError::NotDeletable {
                 room_id: room_id.to_owned(),
                 event_id: event_id.to_owned(),

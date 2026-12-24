@@ -1447,6 +1447,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
+        } else if self.gui.timeline_area().selection.is_asking() {
+            return self.selection(SelectionMsg::Keep);
         } else if self.gui.timeline_area().selection.is_on() {
             return self.selection(SelectionMsg::Stop);
         } else {
