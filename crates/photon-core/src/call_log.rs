@@ -25,7 +25,7 @@ const DAY_MS: u64 = 24 * 60 * MINUTE_MS;
 /// How a call ended for this account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum CallEnd {
+pub enum CallEnd {
     /// It rang here and nobody took it.
     Missed,
     Declined,
@@ -55,7 +55,7 @@ struct KeptPastCall {
 /// The calls of `user`, the newest first.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct KeptPastCalls {
+pub struct KeptPastCalls {
     user: String,
     calls: Vec<KeptPastCall>,
 }
@@ -152,7 +152,7 @@ impl CallLog {
     }
 
     /// A call that rang in `room` stopped, and this device was not in it.
-    pub(crate) fn rang(&self, room: &RoomId, kind: CallKind, end: CallEnd) {
+    pub fn rang(&self, room: &RoomId, kind: CallKind, end: CallEnd) {
         self.add(&self.state(), room, kind, end);
     }
 
@@ -219,6 +219,7 @@ impl CallLog {
             .position(|call| state.in_call && matches!(call.end, CallEnd::Joined { .. }));
         let left = going_on.map(|at| calls.swap_remove(at)).into_iter().collect();
         self.keep(&state, left);
+        drop(state);
     }
 
     /// Forget every call and whose they were: the account signed out.
@@ -227,6 +228,7 @@ impl CallLog {
         state.in_call = false;
         state.user.clear();
         self.keep(&state, Vec::new());
+        drop(state);
     }
 
     /// The calls to show, the newest first. `name` gives the name of a room this account is

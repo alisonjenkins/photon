@@ -115,7 +115,6 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
-    pub(crate) past_calls: PastCallsArea,
     pub(crate) forward: ForwardArea,
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
@@ -130,6 +129,8 @@ pub struct IcedFrontend {
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
     pub(crate) panels: PanelsArea,
+    /// The card of past calls.
+    pub(crate) past_calls: PastCallsArea,
     /// The pictures the timeline and the viewer show.
     pub(crate) pictures: Pictures,
     pub(crate) polls: PollsArea,

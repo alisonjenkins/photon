@@ -150,7 +150,8 @@ fn a_call_this_device_was_in_says_how_long_or_that_nobody_came() {
     run.in_call(&[USER, BOB]);
     run.in_call(&[USER]);
     let _idle = block_on(run.core.leave(call));
-    assert_eq!(run.lines()[0], "Video call, less than a minute");
+    let newest = run.lines().first().cloned();
+    assert_eq!(newest.as_deref(), Some("Video call, less than a minute"));
 }
 
 #[test]
