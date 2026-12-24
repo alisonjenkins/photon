@@ -14,12 +14,14 @@ mod calls;
 pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
+pub mod chat_log;
 pub mod client_port;
 mod commands;
 pub mod device_check;
 pub mod download_name;
 mod downloads;
 mod drafts;
+mod edits;
 pub mod emoji;
 mod encryption;
 mod events;
@@ -35,6 +37,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_disguise;
 mod low_light;
 pub mod links;
 pub mod local_time;
@@ -45,6 +48,7 @@ mod mentions;
 mod moderation;
 mod moving;
 mod navigation;
+mod new_sessions;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
@@ -58,6 +62,7 @@ pub mod picture;
 pub mod polls;
 mod presence;
 pub mod present;
+mod private_file;
 mod reactors;
 mod readers;
 pub mod profile;
@@ -78,6 +83,8 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 mod call_reactions;
+mod removed;
+mod ring_in;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -94,11 +101,13 @@ pub mod sounds;
 mod source;
 pub mod speakers;
 pub mod store_lock;
+mod status_end;
 mod streamer;
 pub mod strings;
 pub mod sync;
 pub mod thread;
 pub mod timeline;
+mod tray;
 mod typing;
 mod unread;
 mod vault;
@@ -154,8 +163,10 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     startup: settings::sections::startup::StartupPage,
+    tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
+    new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -165,6 +176,8 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    removed: removed::RemovedShared,
+    ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
@@ -189,6 +202,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     find_server: Arc<find_server::FindServerShared>,
@@ -201,6 +215,7 @@ pub struct Core<P> {
     leave: Arc<leave::LeaveShared>,
     report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
+    status_end: Arc<status_end::StatusEndShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
@@ -247,6 +262,7 @@ impl<P> Core<P> {
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
         let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
+        let status_end = Arc::new(status_end::StatusEndShared::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
         let sign_out = Arc::new(sign_out::SignOutShared::new());
@@ -259,20 +275,23 @@ impl<P> Core<P> {
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
-        let rooms = Arc::new(RoomsShared::new());
+        let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
+        let rooms = Arc::new(RoomsShared::new(Arc::clone(&tray)));
         let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
-            startup: settings::sections::startup::StartupPage::default(),
+            startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
+            tray,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
             sessions: Arc::new(sessions::SessionsShared::new()),
+            new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
             device_check,
             cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),
@@ -282,12 +301,15 @@ impl<P> Core<P> {
             )),
             watch: watch_calm::WatchShared::default(),
             sign_out,
+            edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            removed: removed::RemovedShared::new(),
+            ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
@@ -324,6 +346,7 @@ impl<P> Core<P> {
             leave: Arc::new(leave::LeaveShared::new()),
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
+            status_end,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]
@@ -361,6 +384,7 @@ impl<P> Core<P> {
         let (filter, sort) = room_filter::kept_in(&settings);
         self.rooms.filter(filter);
         self.rooms.sort(sort);
+        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -371,6 +395,7 @@ impl<P> Core<P> {
         self.camera_page.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
         self.own_sounds.use_settings(Arc::clone(&settings));
+        self.status_end.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
@@ -413,6 +438,7 @@ impl<P> Core<P> {
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
         self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
+        self.ring_in.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
@@ -465,6 +491,12 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Offer an icon in `tray`, and show it if the user switched it on before.
+    pub fn use_tray(&self, tray: Arc<dyn photon_platform::tray::Tray>) {
+        self.tray.use_tray(tray);
+        self.startup.show_tray(&self.settings);
     }
 
     /// Have the calls page turn `audio`, the switch the platform's call audio follows, and

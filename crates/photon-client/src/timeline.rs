@@ -1529,6 +1529,19 @@ impl TimelineSender {
         unsent::delete(self.timeline.room(), transaction_id).await
     }
 
+    /// Every version of the message `event_id`, newest first, asked of the homeserver.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Edits`] when they
+    /// cannot be fetched.
+    #[tracing::instrument(name = "timeline.edits", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn edits(
+        &self,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, TimelineError> {
+        crate::edits::message_edits(self.timeline.room(), event_id).await
+    }
+
     /// The JSON of the message `event_id`, as it came: see [`crate::MessageSource`].
     ///
     /// # Errors
@@ -1709,20 +1722,25 @@ impl TimelineSender {
             })
     }
 
-    /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
+    /// Deletes (redacts) a message, for `reason` if there is one, which everyone in the room
+    /// can read. The timeline shows it as deleted once the server has it.
     ///
     /// # Errors
     /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Redact`] when the
     /// event is not in the timeline or the server refuses, such as for someone else's message
     /// without the power to delete it.
     #[tracing::instrument(name = "timeline.redact", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
-    pub async fn redact(&self, event_id: &str) -> Result<(), TimelineError> {
+    pub async fn redact(
+        &self,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let parsed = EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
             event_id: event_id.to_owned(),
             source,
         })?;
         self.timeline
-            .redact(&TimelineEventItemId::EventId(parsed), None)
+            .redact(&TimelineEventItemId::EventId(parsed), reason)
             .await
             .map_err(|source| TimelineError::Redact {
                 room_id: self.room_id.clone(),

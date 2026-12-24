@@ -146,7 +146,32 @@ impl Events {
     /// in a call like the one they are in. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
-        let (wanted, quiet, in_call, at_rest, pops_up) = {
+        if self.snoozer().holds(&notice) {
+            tracing::debug!("notice held back; its room is snoozed");
+        } else if !self.pops_up(&notice) {
+            tracing::debug!("notice held back; its room does not pop up");
+        } else if self.wants_notices() {
+            self.push(Event::Notify(notice));
+        }
+    }
+
+    /// Whether the room of `notice` lets it pop up.
+    fn pops_up(&self, notice: &NotificationVm) -> bool {
+        let settings = Arc::clone(&self.gates().settings);
+        room_alerts::pops_up(&settings, notice)
+    }
+
+    /// Say `words` about a new sign-in to the account, unless notices are held back as for
+    /// [`Self::notify`].
+    pub fn notify_new_session(&self, words: String) {
+        if self.wants_notices() {
+            self.push(Event::NewSession(words));
+        }
+    }
+
+    /// Whether a notice goes out now.
+    fn wants_notices(&self) -> bool {
+        let (wanted, quiet, in_call, at_rest) = {
             let gates = self.gates();
             let prefs = gates
                 .settings
@@ -157,7 +182,6 @@ impl Events {
                 gates.quiet,
                 prefs.silence.holds(gates.call),
                 gates.in_quiet_hours(),
-                room_alerts::pops_up(&gates.settings, &notice),
             )
         };
         if quiet {
@@ -168,15 +192,12 @@ impl Events {
             tracing::debug!("notice held back; the user is in a call");
         } else if at_rest {
             tracing::debug!("notice held back; quiet hours or snoozed");
-        } else if self.snoozer().holds(&notice) {
-            tracing::debug!("notice held back; its room is snoozed");
-        } else if !pops_up {
-            tracing::debug!("notice held back; its room does not pop up");
         } else if wanted {
-            self.push(Event::Notify(notice));
+            return true;
         } else {
             tracing::debug!("notice held back; desktop notifications are off");
         }
+        false
     }
 
     /// Whether `notice` makes a sound: as its room's choice says, and not while that is snoozed.
@@ -302,11 +323,15 @@ const fn kind_of(event: &Event) -> &'static str {
     match event {
         Event::SignInFailed(_) => "sign_in_failed",
         Event::Notify(_) => "notify",
+        Event::NewSession(_) => "new_session",
         Event::PlaySound { .. } => "play_sound",
         Event::Toast(_) => "toast",
         Event::Open(_) => "open",
+        Event::OpenServerPage(_) => "open-server-page",
         Event::SaveDiagnostics => "save-diagnostics",
         Event::ClearSearchIndex => "clear-search-index",
+        Event::ShowWindow => "show-window",
+        Event::Quit => "quit",
         Event::Copy(_) => "copy",
     }
 }
