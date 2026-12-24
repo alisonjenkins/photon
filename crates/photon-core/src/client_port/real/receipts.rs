@@ -9,7 +9,11 @@ use super::*;
 use crate::client_port::ReceiptsPort;
 
 impl ReceiptsPort for RealPort {
-    fn mark_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let sender = inner
@@ -24,7 +28,7 @@ impl ReceiptsPort for RealPort {
                 room_id: room_id.clone(),
             })?;
             sender
-                .mark_read()
+                .mark_read(private)
                 .await
                 .map(drop)
                 .map_err(|error| map_timeline("Marking a room read", &room_id, &error))

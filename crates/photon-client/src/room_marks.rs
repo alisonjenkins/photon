@@ -113,7 +113,7 @@ async fn untag(room: &Room) -> matrix_sdk::Result<()> {
 }
 
 /// Mark the room `room_id` read up to its newest event, whether or not it is open, and take
-/// away a mark set by [`mark_room_unread`].
+/// away a mark set by [`mark_room_unread`]. With `private`, nobody else in the room is told.
 ///
 /// # Errors
 /// [`RoomMarkError::UnknownRoom`] before anything is sent; [`RoomMarkError::Open`] and
@@ -127,14 +127,18 @@ async fn untag(room: &Room) -> matrix_sdk::Result<()> {
     )
 )]
 #[tracing::instrument(name = "room.mark_read", skip(signed_in), fields(session_id = %signed_in.session_id))]
-pub async fn mark_room_read(signed_in: &SignedIn, room_id: &str) -> Result<(), RoomMarkError> {
+pub async fn mark_room_read(
+    signed_in: &SignedIn,
+    room_id: &str,
+    private: bool,
+) -> Result<(), RoomMarkError> {
     let room = room_of(signed_in, room_id)?;
     let timeline = room
         .timeline_builder()
         .build()
         .await
         .map_err(RoomMarkError::Open)?;
-    let had_events = read_to_end(&timeline)
+    let had_events = read_to_end(&timeline, private)
         .await
         .map_err(RoomMarkError::Request)?;
     tracing::info!(had_events, "room marked read from the list");
