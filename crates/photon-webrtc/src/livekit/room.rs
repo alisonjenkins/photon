@@ -1328,7 +1328,7 @@ fn send_room_event(tx: &mpsc::UnboundedSender<RoomEvent>, event: RoomEvent) {
 
 /// Wait for the `JoinResponse` from the signaling channel.
 async fn wait_for_join(
-    rx: &mut mpsc::UnboundedReceiver<signal_response::Message>,
+    rx: &mut mpsc::Receiver<signal_response::Message>,
 ) -> Result<JoinResponse, crate::error::WebRtcError> {
     let timeout = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         while let Some(msg) = rx.recv().await {
@@ -1353,7 +1353,7 @@ async fn wait_for_join(
 // across multiple functions with no behavioral benefit; length comes from an exhaustive match.
 #[allow(clippy::too_many_lines)]
 async fn signal_processing_loop(
-    mut signal_rx: mpsc::UnboundedReceiver<signal_response::Message>,
+    mut signal_rx: mpsc::Receiver<signal_response::Message>,
     signal_sender: SignalSender,
     publisher: crate::peer_connection::PeerConnectionHandle,
     subscriber: crate::peer_connection::PeerConnectionHandle,
