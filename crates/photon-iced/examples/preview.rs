@@ -2,11 +2,13 @@
 //!
 //! Signs in to the in-memory homeserver, which holds the same rooms, messages and people as
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
-//! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
+//! list can show; `PREVIEW_ROOM` names another room to open (`!releases:example.org` has
+//! pictures and files).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
+//! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
@@ -15,6 +17,7 @@
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
+//! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -40,6 +43,7 @@ use photon_client::{
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
 use photon_iced::identity_reset::IdentityResetMsg;
+use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
@@ -151,6 +155,37 @@ fn directory() -> Vec<photon_client::FoundUser> {
             avatar: avatar.map(ToOwned::to_owned),
         })
         .collect()
+}
+
+/// The Releases room's pictures and files, for its Files page.
+fn files() -> Vec<TimelineItem> {
+    let picture = |index, from, name: &str, avatar: usize| {
+        let mut item = message(index, from, "");
+        if let (ItemBody::Event(event), Some((key, _))) = (&mut item.body, AVATARS.get(avatar)) {
+            event.content = ItemContent::Image {
+                body: name.to_owned(),
+                media: photon_client::Media::plain(key),
+                width: Some(64),
+                height: Some(64),
+                moves: false,
+            };
+        }
+        item
+    };
+    let mut notes = message(42, "Ada", "");
+    if let ItemBody::Event(event) = &mut notes.body {
+        event.content = ItemContent::File {
+            name: "Release notes, second draft.pdf".to_owned(),
+            size: Some(2_400_000),
+            caption: None,
+            media: photon_client::Media::plain("mxc://example.org/notes"),
+        };
+    }
+    vec![
+        picture(41, "Linus", "icon-dark.png", 0),
+        notes,
+        picture(43, "Grace", "panels-with-the-new-glass.png", 1),
+    ]
 }
 
 /// The space the preview opens on: it holds the first three rooms.
@@ -371,6 +406,10 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let long = std::env::var_os("PREVIEW_LONG").map(|_| {
+        let lines: Vec<String> = (1..=70).map(|n| format!("Line {n} of the log")).collect();
+        message(36, "Linus", &lines.join("\n"))
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
@@ -379,6 +418,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(unsent)
+        .chain(long)
         .collect()
 }
 
@@ -498,7 +538,7 @@ fn client() -> FakeClient {
             with_avatar(room("!design:example.org", "Design", 4), AVATARS[1].0),
             vec![],
         )
-        .with_room(room("!releases:example.org", "Releases", 0), vec![])
+        .with_room(room("!releases:example.org", "Releases", 0), files())
         .with_room(room("!random:example.org", "Random", 12), vec![])
         .with_room(
             RoomSummary {
@@ -714,6 +754,11 @@ fn main() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_RESET").map_or_else(Task::none, |_| {
                     Task::done(Message::IdentityReset(IdentityResetMsg::Ask))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_LINK").map_or_else(Task::none, |_| {
+                    Task::done(Message::LinkDevice(LinkMsg::Start))
                 }),
             );
             if std::env::var_os("PREVIEW_SIGN_IN").is_some() {

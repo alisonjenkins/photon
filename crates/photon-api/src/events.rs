@@ -41,6 +41,9 @@ pub enum Event {
     /// The user asked, from a page the core shows, to delete the message search's index:
     /// [`SearchApi::clear_search_index`](crate::search::SearchApi::clear_search_index).
     ClearSearchIndex,
+    /// The user asked, from a page the core shows, to refuse every invite, or to take them again:
+    /// [`InviteBlockApi::block_invites`](crate::invite_block::InviteBlockApi::block_invites).
+    BlockInvites(bool),
     /// The user asked, away from the window, for the window: open it if it is closed.
     ShowWindow,
     /// The user asked, away from the window, to end the app.
@@ -80,6 +83,8 @@ pub enum Surface {
     Recovery,
     /// The list of the account's sessions.
     Sessions,
+    /// The card that signs another device in with a QR code.
+    LinkDevice,
     /// The card that confirms signing out.
     SignOut,
     /// The card of ignored people.

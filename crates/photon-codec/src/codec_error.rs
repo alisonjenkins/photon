@@ -126,6 +126,10 @@ pub enum CodecErrorKind {
     #[error("packet of {len} bytes exceeds the maximum libvpx will take")]
     PacketTooLarge { len: usize },
 
+    /// A picture of more macroblocks than any codec level Photon takes.
+    #[error("a picture of {width}x{height} is larger than any that is decoded")]
+    PictureTooLarge { width: u32, height: u32 },
+
     /// libvpx handed back a decoded image whose own structure this crate could not read --
     /// a missing stride, a missing plane, or geometry that will not fit `usize`. Every
     /// branch here is defensive: the driver is not documented to do any of this, and none

@@ -80,7 +80,7 @@ use photon_types::scaled_dimensions;
 use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
-use super::video_quality::{SendLimits, VideoQuality, VideoQualityControl};
+use super::video_quality::{FRAMERATE, SendLimits, VideoQuality, VideoQualityControl};
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
 
@@ -150,6 +150,15 @@ impl VideoProfile {
         looked.checked_add(self.frame_interval())
     }
 
+    /// When the next picture may be sent after one at `sent`, for a user who picked fewer than
+    /// the capture gives; `None` where every picture is sent.
+    fn spaced_from(limits: SendLimits, sent: Instant) -> Option<Instant> {
+        if limits.framerate >= FRAMERATE {
+            return None;
+        }
+        sent.checked_add(Duration::from_secs(1).checked_div(limits.framerate)?)
+    }
+
     /// When the last picture is sent again if no new one comes, `intervals` frame intervals
     /// after `from`; `None` for a track that does not repeat.
     fn repeat_after(&self, from: Instant, intervals: u32) -> Option<Instant> {
@@ -211,11 +220,12 @@ const MICROPHONE_AUDIO: AudioProfile = AudioProfile {
     tuning: AudioTuning::Voice,
 };
 
+/// What a share plays: a film, a game or music, so nothing in it is taken for speech.
 const SCREEN_AUDIO: AudioProfile = AudioProfile {
     label: "screen audio",
     track: TrackKind::ScreenAudio,
     stereo: true,
-    tuning: AudioTuning::Voice,
+    tuning: AudioTuning::Music,
 };
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1000,7 +1010,7 @@ impl VideoStage {
             width: size.0,
             height: size.1,
             bitrate_kbps: self.profile.limits.bitrate_kbps,
-            max_framerate: self.profile.max_framerate,
+            max_framerate: self.profile.limits.framerate,
         };
         match self.encoders.video_encoder(config) {
             Ok(encoder) => {
@@ -1169,6 +1179,8 @@ fn run_video(
     let mut wake_at: Option<Instant> = None;
     // When the last picture is sent again if no new one has come. `None`: never.
     let mut repeat_at: Option<Instant> = None;
+    // When the last new picture was sent.
+    let mut sent_at: Option<Instant> = None;
     loop {
         let fresh = wake_at.map_or_else(
             || queue.pop().map_or(Popped::Closed, Popped::Item),
@@ -1204,11 +1216,24 @@ fn run_video(
             wake_at = profile.next_look(started);
             continue;
         };
+        let limits = shared.quality.limits(stage.profile.track);
+        // Too soon for the rate picked: the newest picture waits here until it is time.
+        if unsent.is_some()
+            && let Some(due) = sent_at.and_then(|at| VideoProfile::spaced_from(limits, at))
+            && started < due
+        {
+            wake_at = Some(due);
+            continue;
+        }
         stage.use_codec(encodable(writer.video_codec(stage.profile.track)));
-        stage.use_limits(shared.quality.limits(stage.profile.track));
+        stage.use_limits(limits);
         let asked = writer.take_keyframe_request(stage.profile.track);
-        let out = match unsent.take() {
+        // While the user pauses the share only the picture sent last is sent again; the newest
+        // one waits here for the end of the pause.
+        let next = unsent.take_if(|_| !writer.paused(stage.profile.track));
+        let out = match next {
             Some(frame) => {
+                sent_at = Some(started);
                 let out = stage.push(frame, started, asked, preview);
                 // Counted from when the picture was done with, not from when it came: a
                 // repeat follows a silence, never a slow encode.
@@ -2020,6 +2045,14 @@ mod tests {
         assert_eq!(out.packets.len(), 1);
     }
 
+    /// The speech encoder would leave out much of a song or a film.
+    #[test]
+    fn screen_audio_is_sent_as_music() {
+        let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
+        assert_eq!(screen.push(&buffer(2)).packets.len(), 1);
+        assert_eq!(screen.tuning, AudioTuning::Music);
+    }
+
     #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
@@ -2045,6 +2078,7 @@ mod tests {
         keyframe_wanted: std::sync::atomic::AtomicBool,
         /// Set: every video track is published as H.264.
         h264: std::sync::atomic::AtomicBool,
+        paused: std::sync::atomic::AtomicBool,
     }
 
     impl MediaWriter for Recorder {
@@ -2063,6 +2097,10 @@ mod tests {
 
         fn take_keyframe_request(&self, _track: TrackKind) -> bool {
             self.keyframe_wanted.swap(false, Ordering::Relaxed)
+        }
+
+        fn paused(&self, _track: TrackKind) -> bool {
+            self.paused.load(Ordering::Relaxed)
         }
 
         fn video_codec(&self, _track: TrackKind) -> photon_platform::codec::VideoCodec {
@@ -2243,6 +2281,42 @@ mod tests {
         );
     }
 
+    /// A share of text is sent large but not often, and the last change is never left out.
+    #[test]
+    fn a_share_of_text_leaves_out_pictures_that_come_too_soon() {
+        let _gate = bind_gate();
+        let quality = Arc::new(VideoQualityControl::default());
+        quality.set(VideoQuality::Standard, VideoQuality::Text);
+        let choices = CallChoices {
+            quality,
+            ..CallChoices::default()
+        };
+        let pipeline = MediaPipeline::start_following(fake(), None, None, choices).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sink = pipeline.screen_sink();
+        let started = Instant::now();
+        for _ in 0..30 {
+            sink(jpeg(2560, 1440).into());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        sink(jpeg(1280, 720).into());
+        let last = Some((TrackKind::Screen, (1280, 720)));
+        while lock(&recorder.announced).last().copied() != last {
+            assert!(started.elapsed() < Duration::from_secs(5), "the last was lost");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // One at the start and one for each 100 ms after it, a repeat or two at the most.
+        let most = started.elapsed().as_millis() / 100 + 3;
+        let sent = lock(&recorder.written).len();
+        assert!(u128::try_from(sent).unwrap() <= most, "{sent} sent, not {most}");
+        assert_eq!(
+            lock(&recorder.announced).first().map(|(_, size)| *size),
+            Some((2560, 1440))
+        );
+    }
+
     /// A still screen gives no new picture, and must not go dark when the quality changes.
     #[test]
     fn a_still_screen_goes_on_being_sent_after_the_quality_changes() {
@@ -2414,6 +2488,47 @@ mod tests {
             matches!(shown, Some(VideoPicture::Rgba(_))),
             "the screen's own picture: {shown:?}"
         );
+    }
+
+    /// A paused share sends no new picture, answers a newcomer with the last one it sent, and
+    /// goes on with the newest.
+    #[test]
+    fn a_paused_share_keeps_to_the_last_picture_it_sent() {
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sizes = || -> Vec<_> {
+            let written = lock(&recorder.written).clone();
+            written.iter().map(|(_, packet)| sent_size(packet)).collect()
+        };
+        pipeline.screen_sink()(picture(320, 240).into());
+        assert!(wait_for_packets(&recorder, 1), "no first packet");
+
+        recorder.paused.store(true, Ordering::Relaxed);
+        let before = sizes().len();
+        pipeline.screen_sink()(picture(640, 480).into());
+        recorder.keyframe_wanted.store(true, Ordering::Relaxed);
+        assert!(
+            wait_for_packets(&recorder, before + 1),
+            "the newcomer got no picture"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            sizes().iter().all(|size| *size == Some((320, 240))),
+            "a picture made after the pause went out"
+        );
+
+        recorder.paused.store(false, Ordering::Relaxed);
+        let started = Instant::now();
+        while sizes().last() != Some(&Some((640, 480))) {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the newest picture did not go out after the pause"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// With no transport bound the self-view still shows the camera, decoded.
