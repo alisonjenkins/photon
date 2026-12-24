@@ -13,7 +13,7 @@ use matrix_sdk::search_index::SearchIndexStoreKind;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
 use photon_client::{
-    AccountSession, AuthKind, CorrelationId, Holds, SearchQuery, SearchScope, SearchWords,
+    AccountSession, AuthKind, CorrelationId, Decryption, Holds, SearchQuery, SearchScope, SearchWords,
     SessionMeta, SessionSecrets, SignedIn, clear_index, index_state, search_messages,
 };
 
@@ -279,6 +279,31 @@ async fn an_edited_message_is_found_by_what_it_says_now() {
         .expect("a search");
     assert_eq!(page.hits[0].text, "Dinner at eight?");
     assert_eq!(page.hits[0].sent_ms, DAY);
+}
+
+#[tokio::test]
+async fn a_result_says_when_it_was_not_encrypted_though_the_room_is() {
+    let account = talked().await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .plain()
+        .mount()
+        .await;
+    let marks = async |text: &str| {
+        let page = search_messages(&account.signed_in, &words(text), 0).await;
+        let hits = page.expect("a search").hits;
+        hits.into_iter().map(|hit| hit.decryption).collect::<Vec<_>>()
+    };
+    assert_eq!(marks("noon").await, [Decryption::Plain]);
+    let encryption = factory(food()).room_encryption();
+    account
+        .receives(JoinedRoomBuilder::new(food()).add_state_event(encryption))
+        .await;
+
+    assert_eq!(marks("noon").await, [Decryption::SentInClear]);
+    let elsewhere = marks("elsewhere").await;
+    assert_eq!(elsewhere, [Decryption::Plain], "that room is not encrypted");
 }
 
 #[tokio::test]
