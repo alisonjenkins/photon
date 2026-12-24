@@ -64,6 +64,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CloseRoomApi", "close_room", User(&[CloseRoom])),
     ("CommandsApi", "read_command", User(&[Send])),
     ("CommandsApi", "suggest_commands", User(&[PickCommand])),
+    ("ConnectionApi", "connection", Gui(SHOWN)),
+    ("ConnectionApi", "watch_connection", Gui(LOOP)),
     ("DeleteSeveralApi", "deletable", Gui(SHOWN)),
     ("DeleteSeveralApi", "delete_several", User(&[Delete])),
     ("DeviceCheckApi", "choose_checked_device", User(&[CheckDevices])),
@@ -202,6 +204,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("NavigationApi", "navigation", Gui(SHOWN)),
     ("NavigationApi", "show_rail_entry", User(&[PickSpace])),
     ("NavigationApi", "sort_rooms", User(&[SortRooms])),
+    ("NavigationApi", "spaces_of", Gui(SHOWN)),
     (
         "NavigationApi",
         "step_room",
