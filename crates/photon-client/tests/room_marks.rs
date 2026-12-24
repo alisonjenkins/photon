@@ -293,7 +293,7 @@ async fn reading_a_room_or_marking_all_of_it_unread_forgets_from_where() {
             .filter(|(_, end, body)| end == UNREAD_FROM && *body == json!({}))
             .count()
     };
-    mark_room_read(&alice.session, ROOM).await.expect("read");
+    mark_room_read(&alice.session, ROOM, false).await.expect("read");
     assert_eq!(forgotten(&alice.asked().await), 1);
     mark_room_unread(&alice.session, ROOM).await.expect("marked");
     assert_eq!(forgotten(&alice.asked().await), 2);
