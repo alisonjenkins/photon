@@ -133,6 +133,7 @@ fn a_tile_says_why_its_person_has_no_picture_or_sound() {
                 user,
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })
