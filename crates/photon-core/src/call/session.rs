@@ -25,6 +25,7 @@ use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
 use super::remote::{RemotePlayback, gain_of};
+use super::share_pause::SharePause;
 use crate::voice::VoiceControl;
 use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
@@ -355,6 +356,8 @@ pub struct CallSession<M, G, S> {
     local_previews: Vec<(TrackKind, FrameSlot)>,
     /// How the others play, kept so a later media session can be given it.
     playback: RemotePlayback,
+    /// Nobody is heard. Kept across media sessions like `playback`.
+    deafened: bool,
     /// The SFU identities the members may join under, kept so a later media session can be
     /// given them.
     identities: Vec<(String, ParticipantId)>,
@@ -368,6 +371,7 @@ pub struct CallSession<M, G, S> {
     told_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
+    share_pause: SharePause,
 }
 
 /// When our live membership lapses and when the call next tries to renew it, on the call's
@@ -409,12 +413,14 @@ where
             leave_failures: Vec::new(),
             local_previews: Vec::new(),
             playback: RemotePlayback::default(),
+            deafened: false,
             identities: Vec::new(),
             sfus: Vec::new(),
             camera_views: Vec::new(),
             cameras_held: false,
             told_views: Vec::new(),
             renewal: None,
+            share_pause: SharePause::default(),
         }
     }
 
@@ -489,7 +495,14 @@ where
     /// Where encoded frames of our tracks are written; `None` without a media session.
     #[must_use]
     pub fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
-        self.media.as_ref()?.media_writer()
+        let writer = self.media.as_ref()?.media_writer();
+        writer.map(|writer| self.share_pause.gate(writer))
+    }
+
+    /// Send nothing new of the local screen share, or go on sending it. Holds through a
+    /// reconnect.
+    pub fn pause_share(&self, paused: bool) {
+        self.share_pause.set(paused);
     }
 
     /// The tracks that arrived in a form this client cannot show since the last ask, each
@@ -607,6 +620,21 @@ where
         tracing::info!(call_id = %self.call_id, user_id, percent, "remote share volume set");
         if let Some(media) = self.media.as_ref() {
             media.set_share_volume(user_id, gain_of(percent));
+        }
+    }
+
+    /// Whether this user hears nobody.
+    #[must_use]
+    pub const fn deafened(&self) -> bool {
+        self.deafened
+    }
+
+    /// Plays nobody, or everybody again as they were set.
+    pub fn set_deafened(&mut self, deafened: bool) {
+        self.deafened = deafened;
+        tracing::info!(call_id = %self.call_id, deafened, "deafened set");
+        if let Some(media) = self.media.as_ref() {
+            media.set_deafened(deafened);
         }
     }
 
@@ -761,6 +789,9 @@ where
         }
         for (user_id, percent) in self.playback.share_volumes() {
             media.set_share_volume(user_id, gain_of(percent));
+        }
+        if self.deafened {
+            media.set_deafened(true);
         }
         for user_id in self.playback.watching() {
             media.set_share_audio_heard(user_id, true);
@@ -970,6 +1001,18 @@ where
             })?;
         self.remember_key(participant, index, key);
         Ok(())
+    }
+
+    /// Drops every frame key `participant` has: from the media session, and from those a later
+    /// one is given.
+    pub fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.frame_keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|stored| stored.participant != *participant);
+        if let Some(media) = self.media.as_ref() {
+            media.forget_frame_keys(participant);
+        }
     }
 
     /// Starts sending `track` mid-call. Publishing a kind that is already published returns its
@@ -1250,6 +1293,7 @@ where
             }
         }
         self.media = None;
+        self.share_pause.forget_writer();
         self.grant = None;
 
         match self
@@ -1335,6 +1379,7 @@ where
         self.to_resubscribe.clear();
         self.grant = None;
         self.media = None;
+        self.share_pause.forget_writer();
         if failed.is_empty() {
             CallEvent::MediaReleased
         } else {
