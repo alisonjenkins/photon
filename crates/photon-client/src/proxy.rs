@@ -9,6 +9,8 @@ use url::Host;
 use url::Url;
 use zeroize::Zeroizing;
 
+use crate::Connection;
+
 /// The proxy requests to the homeserver go through.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ProxyChoice {
@@ -164,18 +166,18 @@ fn is_plain_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
-/// Start building a client whose every request goes through `choice`. Build no other: one that
-/// went around the proxy would show the network what the user hides.
+/// Start building a client whose every request is made over `connection`. Build no other: one
+/// that went around the proxy would show the network what the user hides.
 ///
 /// # Errors
-/// [`ClientError`](crate::ClientError) when the proxy cannot be used.
+/// [`ClientError`](crate::ClientError) when the connection cannot be set up.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn client_builder(
-    choice: &ProxyChoice,
+    connection: &Connection,
 ) -> Result<matrix_sdk::ClientBuilder, crate::ClientError> {
     let builder = matrix_sdk::Client::builder();
-    let http = http_client(choice).map_err(|source| crate::ClientError::HttpClient {
-        proxy: choice.to_string(),
+    let http = http_client(connection).map_err(|source| crate::ClientError::HttpClient {
+        proxy: connection.proxy.to_string(),
         source,
     })?;
     Ok(match http {
@@ -184,26 +186,28 @@ pub fn client_builder(
     })
 }
 
-/// Start building a client. A page in a browser cannot choose a proxy of its own.
+/// Start building a client. A page in a browser cannot choose how it connects.
 ///
 /// # Errors
-/// [`ClientError`](crate::ClientError) when one was chosen.
+/// [`ClientError`](crate::ClientError) when anything was chosen.
 #[cfg(target_arch = "wasm32")]
 pub fn client_builder(
-    choice: &ProxyChoice,
+    connection: &Connection,
 ) -> Result<matrix_sdk::ClientBuilder, crate::ClientError> {
-    match choice {
-        ProxyChoice::System => Ok(matrix_sdk::Client::builder()),
-        ProxyChoice::Direct | ProxyChoice::Through(_) => Err(crate::ClientError::ProxyInBrowser),
+    if *connection == Connection::default() {
+        Ok(matrix_sdk::Client::builder())
+    } else {
+        Err(crate::ClientError::ConnectionInBrowser)
     }
 }
 
-/// The HTTP client for `choice`, or `None` to let the SDK build its own, which follows the system.
+/// The HTTP client for `connection`, or `None` to let the SDK build its own, which does as the
+/// system says.
 ///
 /// # Errors
-/// Whatever the HTTP library says of the proxy or of its own set-up.
+/// Whatever the HTTP library says of the proxy, a certificate or its own set-up.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn http_client(choice: &ProxyChoice) -> Result<Option<reqwest::Client>, reqwest::Error> {
+pub fn http_client(connection: &Connection) -> Result<Option<reqwest::Client>, reqwest::Error> {
     use std::time::Duration;
 
     // The SDK's own values: it applies them only to a client it builds itself.
@@ -212,9 +216,18 @@ pub fn http_client(choice: &ProxyChoice) -> Result<Option<reqwest::Client>, reqw
     const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(10);
     const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(5);
 
-    let builder = reqwest::Client::builder();
-    let builder = match choice {
-        ProxyChoice::System => return Ok(None),
+    if *connection == Connection::default() {
+        return Ok(None);
+    }
+    let authorities = connection
+        .authorities
+        .der()
+        .iter()
+        .map(|certificate| reqwest::Certificate::from_der(certificate))
+        .collect::<Result<Vec<_>, _>>()?;
+    let builder = reqwest::Client::builder().tls_certs_merge(authorities);
+    let builder = match &connection.proxy {
+        ProxyChoice::System => builder,
         ProxyChoice::Direct => builder.no_proxy(),
         // Not the SDK's own `proxy` setting: it logs the address, password included.
         ProxyChoice::Through(address) => builder

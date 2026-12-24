@@ -193,6 +193,14 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::Homeserver { homeserver, .. } => SessionFailure::Homeserver {
             homeserver: homeserver.clone(),
         },
+        ClientPortError::HomeserverCertificate {
+            homeserver,
+            problem,
+            ..
+        } => SessionFailure::HomeserverCertificate {
+            homeserver: homeserver.clone(),
+            problem: problem.to_string(),
+        },
         ClientPortError::Proxy { reason, .. } => SessionFailure::Proxy {
             reason: reason.clone(),
         },

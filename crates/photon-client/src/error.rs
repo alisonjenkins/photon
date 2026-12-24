@@ -20,8 +20,8 @@ pub enum ClientError {
         source: reqwest::Error,
     },
     #[cfg(target_arch = "wasm32")]
-    #[error("a page in a browser always uses the browser's own proxy settings")]
-    ProxyInBrowser,
+    #[error("a page in a browser always connects as the browser does")]
+    ConnectionInBrowser,
 }
 
 /// Why a stored session could not be restored.

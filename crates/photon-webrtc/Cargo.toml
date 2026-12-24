@@ -23,6 +23,8 @@ tokio-tungstenite = { workspace = true }
 # unification, so this crate's own builds (tests included) always have exactly one
 # rustls crypto provider to pick, the same aws-lc one matrix-sdk and str0m use.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# The system's certificate authorities, read as tokio-tungstenite reads them (livekit/trust.rs).
+rustls-native-certs = "0.8"
 futures-util = { workspace = true }
 prost = { workspace = true }
 url = { workspace = true }
@@ -37,6 +39,9 @@ h264-reader = { workspace = true, optional = true }
 whip-ingest = ["dep:httparse", "dep:subtle", "dep:h264-reader"]
 
 [dev-dependencies]
+# A server behind TLS with an authority of its own (photon-client/tests/tls).
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tracing-subscriber = { workspace = true }
 # `unversioned` exposes str0m's H264Packetizer/H264Depacketizer directly (str0m does not
 # consider this API covered by semver). Used only by

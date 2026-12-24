@@ -4,6 +4,8 @@
 #![allow(clippy::expect_used)]
 
 mod support;
+#[path = "../../photon-client/tests/tls/mod.rs"]
+mod tls;
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -19,6 +21,8 @@ use photon_api::settings::SettingsEditError;
 use photon_client::ProxyAddress;
 use photon_client::ProxyChoice;
 use photon_core::FakeCore;
+use photon_core::authorities::AuthorityPrefs;
+use photon_core::authorities::AuthoritySettings;
 use photon_core::proxy::ProxyError;
 use photon_core::proxy::ProxyPrefs;
 use photon_core::proxy::ProxySettings;
@@ -31,6 +35,7 @@ use photon_platform::fake::FakeSecretStore;
 use support::block_on;
 use support::fake_client;
 use support::fake_core;
+use tls::TestAuthority;
 
 const DIR: &str = "/settings";
 const WAIT: Duration = Duration::from_secs(10);
@@ -294,4 +299,81 @@ fn a_choice_that_cannot_be_kept_is_refused() {
     let network = Network::over(Arc::default(), None);
     let refused = network.edit("mode", Edit::Choose(DIRECT));
     assert!(matches!(refused, Err(SettingsEditError::Save { .. })));
+}
+
+/// Enter the path of a file that holds `bytes`.
+fn trust(network: &Network, bytes: &[u8]) -> Result<(), SettingsEditError> {
+    network
+        .storage
+        .write(Path::new("/home/me/ca.crt"), bytes)
+        .expect("written");
+    network.edit("authority", Edit::Text(" /home/me/ca.crt ".to_owned()))
+}
+
+fn trusted(network: &Network) -> Vec<Vec<u8>> {
+    AuthoritySettings::beside(network.settings.clone())
+        .read()
+        .expect("authorities")
+        .der()
+        .to_vec()
+}
+
+#[test]
+fn an_authority_is_trusted_from_its_file_until_it_is_forgotten() {
+    let network = Network::new();
+    assert!(trusted(&network).is_empty());
+    let authority = TestAuthority::new().der();
+    trust(&network, &authority).expect("trusted");
+    assert_eq!(trusted(&network), [authority]);
+    let page = network.text();
+    for said in [tls::NAME, "Valid until 2090-01-01", "SHA-256 "] {
+        assert!(page.contains(said), "{said}: {page}");
+    }
+
+    // The copy is what counts, not the file.
+    network
+        .storage
+        .write(Path::new("/home/me/ca.crt"), b"")
+        .expect("written");
+    assert_eq!(trusted(&network).len(), 1);
+
+    network
+        .edit("trusted", Edit::Action("forget_authority"))
+        .expect("forgotten");
+    assert!(trusted(&network).is_empty());
+    assert!(!network.text().contains(tls::NAME));
+}
+
+#[test]
+fn a_file_that_is_no_authority_is_refused_and_changes_nothing() {
+    let network = Network::new();
+    trust(&network, &TestAuthority::new().der()).expect("trusted");
+    let before = trusted(&network);
+    let refused = trust(&network, b"hello").expect_err("no certificate");
+    assert!(refused.to_string().contains("holds no certificate"), "{refused}");
+    for (path, reason) in [
+        ("/home/me/missing.pem", "no such file"),
+        ("ca.crt", "whole path"),
+    ] {
+        let refused = network
+            .edit("authority", Edit::Text(path.to_owned()))
+            .expect_err("no file");
+        assert!(matches!(refused, SettingsEditError::Refused { .. }));
+        assert!(refused.to_string().contains(reason), "{refused}");
+    }
+    assert_eq!(trusted(&network), before);
+}
+
+#[test]
+fn a_damaged_copy_is_said_and_can_be_forgotten() {
+    let storage = Arc::<MemoryStorage>::default();
+    let kept = setting_path::<AuthorityPrefs>(Path::new(DIR));
+    storage.write(&kept, b"broken").expect("written");
+    let network = Network::over(storage, Some(PathBuf::from(DIR)));
+    assert!(network.text().contains("the certificate settings cannot be read"));
+    network
+        .edit("trusted", Edit::Action("forget_authority"))
+        .expect("forgotten");
+    assert!(trusted(&network).is_empty());
+    assert!(!network.text().contains("cannot connect"));
 }

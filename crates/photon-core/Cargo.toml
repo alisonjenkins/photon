@@ -69,6 +69,9 @@ tokio = { workspace = true, features = ["test-util"] }
 dhat = "0.3"
 # A mock homeserver that doubles as an HTTP proxy.
 wiremock = "=0.6.5"
+# A server behind TLS with an authority of its own (photon-client/tests/tls).
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [dev-dependencies]
 photon-observability-test = { workspace = true }

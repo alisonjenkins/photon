@@ -31,6 +31,7 @@ use crate::engine::IoCommand;
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
+use crate::livekit::trust::SfuTrust;
 use crate::livekit::video_router::RemoteVideoRouter;
 use crate::peer_connection::PcEvent;
 
@@ -574,10 +575,25 @@ impl LiveKitRoom {
     ///
     /// Returns `Err` if the signaling connection fails, the `JoinResponse` is
     /// never received (or times out), or the transport cannot be created.
+    pub async fn connect(
+        sfu_url: &str,
+        token: &str,
+        correlation_id: CorrelationId,
+        e2ee: EncryptionPolicy,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<RoomEvent>), crate::error::WebRtcError> {
+        Self::connect_trusting(&SfuTrust::default(), sfu_url, token, correlation_id, e2ee).await
+    }
+
+    /// [`Self::connect`] to an SFU whose certificate comes from one of `trust`'s authorities.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::connect`].
     // Structured connect-attempt/failure logging at each fallible step, plus session
     // span setup, adds lines without adding branching complexity worth splitting out.
     #[allow(clippy::too_many_lines)]
-    pub async fn connect(
+    pub async fn connect_trusting(
+        trust: &SfuTrust,
         sfu_url: &str,
         token: &str,
         correlation_id: CorrelationId,
@@ -592,7 +608,8 @@ impl LiveKitRoom {
         // freshly-constructed `SignalClient` that nothing else could have touched. That
         // was an invariant, not a possible failure, and is now expressed by the type
         // signature instead of a branch that could never be taken.
-        let (signal_client, mut signal_rx) = match SignalClient::connect(sfu_url, token).await {
+        let (signal_client, mut signal_rx) = match SignalClient::connect(sfu_url, token, trust).await
+        {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!(reason = %e, "signaling connect failed");

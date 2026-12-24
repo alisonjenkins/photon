@@ -4,7 +4,7 @@ use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata:
 use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
 
 use crate::proxy::client_builder;
-use crate::{ClientError, ProxyChoice};
+use crate::{ClientError, Connection};
 
 /// A homeserver that answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub enum FindServerError {
     NotSecure { server: String },
 }
 
-/// [`find_server_through`] the system's own proxy settings.
+/// [`find_server_through`] the system's own connection settings.
 ///
 /// # Errors
 /// [`FindServerError`], as there.
@@ -48,13 +48,13 @@ pub enum FindServerError {
     )
 )]
 pub async fn find_server(server: &str) -> Result<FoundServer, FindServerError> {
-    find_server_through(&ProxyChoice::System, server).await
+    find_server_through(&Connection::default(), server).await
 }
 
 /// Find the homeserver of `server`, a server name such as `example.org` or an address such as
 /// `https://matrix.example.org`, and ask it how one signs in.
 ///
-/// Every request goes through `proxy`. Nothing is kept on this device.
+/// Every request is made over `connection`. Nothing is kept on this device.
 ///
 /// A way to sign in that the homeserver does not answer about counts as not offered.
 ///
@@ -70,10 +70,10 @@ pub async fn find_server(server: &str) -> Result<FoundServer, FindServerError> {
 )]
 #[tracing::instrument(name = "find_server", skip_all)]
 pub async fn find_server_through(
-    proxy: &ProxyChoice,
+    connection: &Connection,
     server: &str,
 ) -> Result<FoundServer, FindServerError> {
-    let client = client_builder(proxy)
+    let client = client_builder(connection)
         .map_err(|error| FindServerError::Connection(Box::new(error)))?
         .server_name_or_homeserver_url(server)
         .build()

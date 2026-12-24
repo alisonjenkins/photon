@@ -84,7 +84,13 @@ pub enum SessionFailure {
     Homeserver {
         homeserver: String,
     },
-    /// The proxy chosen on the network settings page cannot be used, so nothing was sent.
+    /// Something answered, but its certificate is not one Photon trusts.
+    HomeserverCertificate {
+        homeserver: String,
+        /// What is wrong with it and what to do, to follow "because".
+        problem: String,
+    },
+    /// The network settings cannot be used, so nothing was sent.
     Proxy {
         reason: String,
     },
@@ -113,6 +119,13 @@ impl fmt::Display for SessionFailure {
             Self::Homeserver { homeserver } => write!(
                 f,
                 "Could not reach a Matrix server at {homeserver}. Check the address."
+            ),
+            Self::HomeserverCertificate {
+                homeserver,
+                problem,
+            } => write!(
+                f,
+                "Photon did not connect to {homeserver}, because {problem}."
             ),
             Self::Proxy { reason } => write!(
                 f,

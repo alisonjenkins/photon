@@ -8,7 +8,7 @@ use tracing::Instrument;
 
 use crate::auth::{discard_new_store, log_out_best_effort, new_store_passphrase, store_is_new};
 use crate::error::PasswordSignInError;
-use crate::ProxyChoice;
+use crate::Connection;
 use crate::session::passphrase_text;
 use crate::{
     AccountSession, AuthKind, CorrelationId, SessionMeta, SessionSecrets, SignedIn, StoreLocation,
@@ -55,7 +55,7 @@ pub async fn sign_in_with_password(
     store: &StoreLocation,
 ) -> Result<SignedIn, PasswordSignInError> {
     sign_in_with_password_through(
-        &ProxyChoice::System,
+        &Connection::default(),
         credentials,
         device_display_name,
         secrets,
@@ -64,7 +64,7 @@ pub async fn sign_in_with_password(
     .await
 }
 
-/// [`sign_in_with_password`] with every request going through `proxy`, now and for as long as the
+/// [`sign_in_with_password`] with every request made over `connection`, now and for as long as the
 /// client lives.
 ///
 /// # Errors
@@ -77,7 +77,7 @@ pub async fn sign_in_with_password(
     )
 )]
 pub async fn sign_in_with_password_through(
-    proxy: &ProxyChoice,
+    connection: &Connection,
     credentials: &PasswordCredentials<'_>,
     device_display_name: &str,
     secrets: &dyn SecretStore,
@@ -87,7 +87,7 @@ pub async fn sign_in_with_password_through(
     let created_store = store_is_new(store);
     let session_id = CorrelationId::new();
     let result = sign_in(
-        proxy,
+        connection,
         credentials,
         device_display_name,
         secrets,
@@ -119,7 +119,7 @@ pub async fn sign_in_with_password_through(
     )
 )]
 async fn sign_in(
-    proxy: &ProxyChoice,
+    connection: &Connection,
     credentials: &PasswordCredentials<'_>,
     device_display_name: &str,
     secrets: &dyn SecretStore,
@@ -133,7 +133,7 @@ async fn sign_in(
         homeserver,
         store,
         Some(&passphrase_text(&store_passphrase)),
-        proxy,
+        connection,
     )
     .await
     .map_err(|source| PasswordSignInError::Client {

@@ -9364,18 +9364,25 @@ dependencies = [
  "photon-platform",
  "photon-types",
  "pulldown-cmark",
+ "rcgen",
  "reqwest",
+ "rustls",
+ "rustls-pki-types",
+ "rustls-webpki",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
+ "tokio-rustls",
  "tracing",
  "unicode-segmentation",
  "url",
  "wasm-bindgen",
  "web-sys",
  "wiremock",
+ "x509-cert",
  "zeroize",
 ]
 
@@ -9420,12 +9427,14 @@ dependencies = [
  "photon-observability-test",
  "photon-platform",
  "photon-types",
+ "rcgen",
  "regex",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
+ "tokio-rustls",
  "tracing",
  "tracing-subscriber",
  "url",
@@ -9740,13 +9749,16 @@ dependencies = [
  "photon-screen",
  "photon-types",
  "prost",
+ "rcgen",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "str0m",
  "subtle",
  "thiserror 2.0.24",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
@@ -12639,6 +12651,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
+name = "tls_codec"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0de2e01245e2bb89d6f05801c564fa27624dbd7b1846859876c7dad82e90bf6b"
+dependencies = [
+ "tls_codec_derive",
+ "zeroize",
+]
+
+[[package]]
+name = "tls_codec_derive"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d2e76690929402faae40aebdda620a2c0e25dd6d3b9afe48867dfd95991f4bd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "tokio"
 version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15059,6 +15092,7 @@ dependencies = [
  "const-oid",
  "der",
  "spki",
+ "tls_codec",
 ]
 
 [[package]]

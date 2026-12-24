@@ -16,6 +16,7 @@ use photon_api::settings::SettingsEditError;
 use photon_client::ProxyAddress;
 use photon_platform::SecretStore;
 
+use crate::authorities::AuthoritySettings;
 use crate::proxy::ProxyError;
 use crate::proxy::ProxyMode;
 use crate::proxy::ProxyPrefs;
@@ -24,6 +25,7 @@ use crate::proxy::keep_password;
 use crate::runtime::Spawner;
 use crate::settings::SettingsError;
 use crate::settings::SettingsService;
+use crate::settings::sections::authorities;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -71,7 +73,11 @@ enum State {
 }
 
 /// The page's rows for the choice as read from its file.
-fn rows(prefs: &Result<ProxyPrefs, SettingsError>, state: &State) -> Vec<Row> {
+fn rows(
+    prefs: &Result<ProxyPrefs, SettingsError>,
+    authorities: &AuthoritySettings,
+    state: &State,
+) -> Vec<Row> {
     let selected = prefs
         .as_ref()
         .ok()
@@ -128,6 +134,7 @@ fn rows(prefs: &Result<ProxyPrefs, SettingsError>, state: &State) -> Vec<Row> {
             format!("Because {problem}. It will not connect directly instead."),
         )),
     }
+    rows.extend(authorities::rows(authorities));
     rows.push(Row::note("when", "When it applies").hint(
         "To your next sign-in. If you are signed in already, restart Photon to use a change.",
     ));
@@ -137,7 +144,10 @@ fn rows(prefs: &Result<ProxyPrefs, SettingsError>, state: &State) -> Vec<Row> {
     ));
     rows.push(
         Row::note("browser", "Single sign-on")
-            .hint("The sign-in page opens in your web browser, which uses its own proxy settings."),
+            .hint(
+                "The sign-in page opens in your web browser, which uses its own proxy settings and \
+                 trusts its own certificate authorities.",
+            ),
     );
     rows
 }
@@ -224,6 +234,12 @@ impl NetworkPage {
                 page: PAGE.id.to_owned(),
                 reason: "this system has no settings folder".to_owned(),
             });
+        }
+        if authorities::owns(row) {
+            let trusted = AuthoritySettings::beside(place.settings);
+            authorities::edit(&trusted, row, edit)?;
+            self.show(&lock(&self.shown).state);
+            return Ok(());
         }
         let kept = place.settings.read();
         let (prefs, password) = match (row, edit) {
@@ -313,7 +329,11 @@ impl NetworkPage {
         let Some(place) = lock(&self.place).clone() else {
             return;
         };
-        let rows = rows(&place.settings.read(), state);
+        let rows = rows(
+            &place.settings.read(),
+            &AuthoritySettings::beside(place.settings),
+            state,
+        );
         lock(&self.settings).show(Page { info: PAGE, rows });
     }
 }

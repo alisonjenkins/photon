@@ -3,6 +3,8 @@
 
 pub mod account;
 pub mod appearance;
+#[cfg(not(target_arch = "wasm32"))]
+mod authorities;
 pub mod calls;
 pub mod camera;
 #[cfg(not(target_arch = "wasm32"))]

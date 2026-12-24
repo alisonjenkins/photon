@@ -7,6 +7,7 @@
 
 mod account_notify;
 mod api;
+pub mod authorities;
 pub mod avatars;
 pub mod call;
 mod call_story;

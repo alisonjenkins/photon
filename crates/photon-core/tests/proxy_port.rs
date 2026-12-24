@@ -4,6 +4,9 @@
 #![cfg(all(feature = "fake", not(target_arch = "wasm32")))]
 #![allow(clippy::expect_used)]
 
+#[path = "../../photon-client/tests/tls/mod.rs"]
+mod tls;
+
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
@@ -11,6 +14,7 @@ use std::sync::Arc;
 use photon_api::session::Password;
 use photon_api::session::PasswordSignIn;
 use photon_api::session::SsoSignIn;
+use photon_core::authorities::AuthoritySettings;
 use photon_core::client_port::ClientPortError;
 use photon_core::client_port::RealPort;
 use photon_core::client_port::RealPortConfig;
@@ -20,6 +24,7 @@ use photon_core::proxy::ProxyPrefs;
 use photon_core::proxy::ProxySettings;
 use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::MemoryStorage;
+use photon_core::settings::SettingsStorage;
 use photon_platform::SecretStore;
 use photon_platform::fake::FakeSecretStore;
 use serde_json::json;
@@ -181,4 +186,38 @@ async fn a_dead_proxy_is_named_and_the_homeserver_hears_nothing() {
         .expect_err("nothing answers at the proxy");
     assert!(found.to_string().contains(&address), "{found}");
     assert_eq!(heard(&server).await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_homeserver_of_the_users_own_authority_is_reached_once_that_is_trusted() {
+    let server = homeserver().await;
+    let authority = tls::TestAuthority::new();
+    let port_number = tls::in_front_of(*server.address(), authority.server(2090)).await;
+    let address = format!("https://localhost:{port_number}");
+    let storage = Arc::new(MemoryStorage::default());
+    let files: Arc<dyn SettingsStorage> = Arc::<MemoryStorage>::clone(&storage);
+    let settings = ProxySettings::kept_in(files, Some("/settings".into()));
+    let dir = tempfile::tempdir().expect("tempdir");
+    let port = port(dir.path(), &Arc::default(), &settings);
+
+    let said = "an authority this computer does not know";
+    let found = port.find_server(address.clone()).await;
+    let error = found.expect_err("not trusted yet");
+    assert!(error.to_string().contains(said), "{error}");
+    let error = port
+        .sign_in_password(alice(&address))
+        .await
+        .expect_err("not trusted yet");
+    assert!(error.to_string().contains(said), "{error}");
+    assert_eq!(heard(&server).await, 0);
+
+    storage
+        .write(Path::new("/ca.crt"), &authority.der())
+        .expect("written");
+    AuthoritySettings::beside(settings)
+        .trust_file("/ca.crt")
+        .expect("trusted");
+    port.sign_in_password(alice(&address))
+        .await
+        .expect("sign in");
 }

@@ -52,12 +52,15 @@ use photon_platform::capture::AudioFrameSink;
 use photon_platform::{BoxFuture, Traced};
 use photon_types::CorrelationId;
 use photon_webrtc::LiveKitCallMedia;
+use photon_webrtc::livekit::SfuTrust;
 use futures_channel::mpsc::UnboundedReceiver;
 
+use photon_core::authorities::AuthoritySettings;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::keys::KeyExchange;
 use photon_core::call::media_pipeline::MediaPipeline;
 use photon_core::call::multi_sfu::{HttpRemoteSfus, MultiSfu};
+use photon_core::proxy::ProxySettings;
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::delayed_leave::HeldLeave;
@@ -86,6 +89,7 @@ const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
 pub struct RealCallBuilder {
     port: Arc<dyn ClientPort + Send + Sync>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
+    authorities: AuthoritySettings,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -100,7 +104,16 @@ impl RealCallBuilder {
         Self {
             port,
             streams: None,
+            authorities: AuthoritySettings::beside(ProxySettings::system()),
         }
+    }
+
+    /// Let calls connect to a media server whose certificate comes from one of `authorities`,
+    /// read as each call starts.
+    #[must_use]
+    pub fn trusting(mut self, authorities: AuthoritySettings) -> Self {
+        self.authorities = authorities;
+        self
     }
 
     /// Let calls share the stream `provider` opens (OBS over WHIP).
@@ -120,6 +133,7 @@ impl CallBuilder for RealCallBuilder {
     ) -> BoxFuture<'static, ()> {
         let port = Arc::clone(&self.port);
         let streams = self.streams.clone();
+        let authorities = self.authorities.clone();
         Box::pin(async move {
             let account = match port.call_account() {
                 Ok(account) => account,
@@ -165,10 +179,14 @@ impl CallBuilder for RealCallBuilder {
                 .camera_effects()
                 .set_backends(crate::camera_effects::NativeCameraEffects::shared());
             let start = status.call_start();
+            let trust = sfu_trust(&authorities);
             let parts = assemble(
                 account,
                 &room_id,
-                &service_url.livekit_service_url,
+                MediaService {
+                    url: &service_url.livekit_service_url,
+                    trust,
+                },
                 streams,
                 voice,
                 Arc::clone(status.camera_effects()),
@@ -218,6 +236,25 @@ fn publish(camera: bool, microphone: bool) -> Vec<TrackKind> {
     camera.into_iter().chain(microphone).collect()
 }
 
+/// The service our homeserver advertises, and whose certificates its media servers may have.
+struct MediaService<'a> {
+    url: &'a str,
+    trust: SfuTrust,
+}
+
+/// The authorities the person added, for this call. Without them a media server they signed is not
+/// reached, and the call says so; one with a public certificate still is.
+fn sfu_trust(added: &AuthoritySettings) -> SfuTrust {
+    let trust = added
+        .read()
+        .map_err(|error| error.to_string())
+        .and_then(|added| SfuTrust::with(added.der()).map_err(|error| error.to_string()));
+    trust.unwrap_or_else(|reason| {
+        tracing::warn!(%reason, "the added certificate authorities are not used for this call");
+        SfuTrust::default()
+    })
+}
+
 /// Everything one call runs on. Opens no device and no socket: the session and controls do that
 /// when the call starts.
 // One list of the call's parts; splitting it would only move lines between helpers.
@@ -225,7 +262,10 @@ fn publish(camera: bool, microphone: bool) -> Vec<TrackKind> {
 fn assemble(
     account: CallAccount,
     room_id: &str,
-    livekit_service_url: &str,
+    MediaService {
+        url: livekit_service_url,
+        trust,
+    }: MediaService<'_>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
     voice: Arc<VoiceControl>,
     camera_effects: Arc<CameraEffectControl>,
@@ -282,7 +322,10 @@ fn assemble(
         livekit_service_url.starts_with("http://"),
     );
     let media = MultiSfu::new(
-        Arc::new(Traced::new(LiveKitCallMedia::default(), id.clone())),
+        Arc::new(Traced::new(
+            LiveKitCallMedia::default().trusting(trust),
+            id.clone(),
+        )),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
         livekit_service_url,
         server_name_of(&user_id),

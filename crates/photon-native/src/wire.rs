@@ -12,6 +12,7 @@ use photon_platform::{NetworkWatch, SecretStore, Traced};
 use photon_types::CorrelationId;
 use photon_core::client_port::{RealPort, RealPortConfig};
 use photon_core::paths;
+use photon_core::authorities::AuthoritySettings;
 use photon_core::proxy::ProxySettings;
 use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
@@ -110,14 +111,16 @@ pub fn wire_at(
 ) -> Result<Wired, WireError> {
     let id = CorrelationId::default();
     let secrets = secrets(options.secret_passphrase, &id);
+    let proxy = ProxySettings::kept_in(Arc::new(FsStorage), settings_dir);
     let port = RealPort::new(RealPortConfig {
         secrets: Arc::clone(&secrets),
         store,
-        proxy: ProxySettings::kept_in(Arc::new(FsStorage), settings_dir),
+        proxy: proxy.clone(),
         device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file,
     })?;
-    let calls = RealCallBuilder::new(Arc::new(port.clone()));
+    let calls = RealCallBuilder::new(Arc::new(port.clone()))
+        .trusting(AuthoritySettings::beside(proxy));
     Ok(Wired {
         port,
         secrets,

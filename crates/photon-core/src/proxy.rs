@@ -139,6 +139,11 @@ impl ProxySettings {
         self.place.is_some()
     }
 
+    /// Where the network settings are kept.
+    pub(crate) const fn place(&self) -> Option<&(Arc<dyn SettingsStorage>, PathBuf)> {
+        self.place.as_ref()
+    }
+
     /// The kept choice as it stands in the file.
     ///
     /// # Errors

@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::StreamExt;
 
 use photon_client::{
-    CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
+    CertificateProblem, Connection, CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
-    PasswordSignInError, PermalinkError, ProxyChoice, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
+    PasswordSignInError, PermalinkError, ProxyChoice, ProxyScheme, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
     RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
     TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_identity, accept_invite,
@@ -26,6 +26,7 @@ use super::{
     AccountInfo, ClientPortError, IdentitiesUpdate, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
+use crate::authorities::AuthoritySettings;
 use crate::proxy::ProxySettings;
 use crate::session_meta::SessionMetaFile;
 #[cfg(not(target_arch = "wasm32"))]
@@ -285,19 +286,26 @@ fn drop_in_runtime<T>(value: T, runtime: Option<&tokio::runtime::Handle>) {
 }
 
 impl Inner {
-    /// What the homeserver is reached through, as chosen now.
+    /// How the homeserver is reached, as chosen now.
     ///
     /// # Errors
     /// [`ClientPortError::Proxy`] when the choice cannot be used, so the caller sends nothing.
-    async fn proxy(&self) -> Result<ProxyChoice, ClientPortError> {
-        self.config
-            .proxy
+    async fn connection(&self) -> Result<Connection, ClientPortError> {
+        let settings = &self.config.proxy;
+        let proxy = settings
             .choice(&*self.config.secrets)
             .await
             .map_err(|error| ClientPortError::Proxy {
                 reason: error.to_string(),
                 source: cause(&error),
-            })
+            })?;
+        let authorities = AuthoritySettings::beside(settings.clone())
+            .read()
+            .map_err(|error| ClientPortError::Proxy {
+                reason: error.to_string(),
+                source: cause(&error),
+            })?;
+        Ok(Connection { proxy, authorities })
     }
 
     fn live(&self) -> std::sync::MutexGuard<'_, Option<Live>> {
@@ -412,10 +420,32 @@ fn saved_meta(file: Option<&SessionMetaFile>) -> Result<SessionMeta, ClientPortE
         .ok_or(ClientPortError::NoSavedSession)
 }
 
-/// Name the proxy in a failure to reach the homeserver: with one chosen, it is as likely the
-/// cause, and it alone knows whether the homeserver answers.
-fn through(proxy: &ProxyChoice, error: ClientPortError) -> ClientPortError {
-    match (proxy, error) {
+/// Say more of a failure to reach the homeserver, `shown`, which `error` caused.
+///
+/// A certificate that is not trusted is named. So is the proxy: with one chosen, it is as likely
+/// the cause, and it alone knows whether the homeserver answers.
+fn over(
+    connection: &Connection,
+    error: &(dyn std::error::Error + 'static),
+    shown: ClientPortError,
+) -> ClientPortError {
+    let proxy = &connection.proxy;
+    // An `https://` proxy has a certificate of its own, and the error does not say whose it was.
+    let whose_is_known = !matches!(
+        proxy,
+        ProxyChoice::Through(address) if address.scheme() == ProxyScheme::Https
+    );
+    let problem = CertificateProblem::behind(error).filter(|_| whose_is_known);
+    match (proxy, shown) {
+        (_, ClientPortError::Homeserver { homeserver, source })
+            if let Some(problem) = problem =>
+        {
+            ClientPortError::HomeserverCertificate {
+                homeserver,
+                problem,
+                source,
+            }
+        }
         (ProxyChoice::Through(_), ClientPortError::Homeserver { homeserver, source }) => {
             ClientPortError::HomeserverThroughProxy {
                 homeserver,

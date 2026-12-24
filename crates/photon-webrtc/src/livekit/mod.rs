@@ -22,10 +22,12 @@ pub mod room;
 mod roster;
 pub mod signaling;
 pub mod transport;
+mod trust;
 pub mod video_router;
 mod write_wake;
 
 pub use room::{LinkRating, LiveKitRoom, RoomEvent, SpeakerChange};
 pub use signaling::{SignalClient, SignalError};
 pub use transport::Transport;
+pub use trust::SfuTrust;
 pub use video_router::{InboundTrack, RemoteVideoRouter};

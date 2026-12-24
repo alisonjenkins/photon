@@ -120,6 +120,13 @@ fn shown(wanted: &Wanted, answer: Result<Answered, ClientPortError>) -> FindServ
                 proxy: proxy.into(),
             })
         }
+        Err(ClientPortError::HomeserverCertificate { problem, .. }) => {
+            tracing::warn!(%problem, "the homeserver's certificate is not trusted");
+            FindServerVm::Failed(FindServerFailure::Certificate {
+                server: name,
+                problem: problem.to_string().into(),
+            })
+        }
         Err(ClientPortError::HomeserverNotSecure) => {
             FindServerVm::Failed(FindServerFailure::NotSecure { server: name })
         }

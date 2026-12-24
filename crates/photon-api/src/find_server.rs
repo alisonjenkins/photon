@@ -36,7 +36,13 @@ pub enum FindServerFailure {
         /// The proxy as shown, without its password.
         proxy: Arc<str>,
     },
-    /// The proxy chosen on the network settings page cannot be used, so nothing was asked.
+    /// Something answers there, but its certificate is not one Photon trusts.
+    Certificate {
+        server: Arc<str>,
+        /// What is wrong with it and what to do, to follow "because".
+        problem: Arc<str>,
+    },
+    /// The network settings cannot be used, so nothing was asked.
     Proxy {
         reason: Arc<str>,
     },
@@ -66,6 +72,9 @@ impl fmt::Display for FindServerFailure {
                 f,
                 "No Matrix server answers at {server} through {proxy}. Check the name, and that the proxy is running."
             ),
+            Self::Certificate { server, problem } => {
+                write!(f, "Photon did not connect to {server}, because {problem}.")
+            }
             Self::Proxy { reason } => write!(
                 f,
                 "Photon did not connect, because {reason}. Check Settings, then Network."

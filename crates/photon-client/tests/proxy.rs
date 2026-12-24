@@ -16,6 +16,7 @@ use std::time::Duration;
 use matrix_sdk::config::SyncSettings;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use photon_client::AccountSession;
+use photon_client::Connection;
 use photon_client::OAuthSignInRequest;
 use photon_client::PasswordCredentials;
 use photon_client::ProxyAddress;
@@ -35,12 +36,12 @@ const ELSEWHERE: &str = "http://something.invalid";
 /// Every ASCII mark a password may hold that means something in an address.
 const PROXY_PASSWORD: &str = "LEAK:/?#[]@!$&'()*+,;=%25 \"<>\\^`{|}~";
 
-fn through(address: &str) -> ProxyChoice {
-    ProxyChoice::Through(ProxyAddress::parse(address).expect("proxy address"))
+fn through(address: &str) -> Connection {
+    ProxyChoice::Through(ProxyAddress::parse(address).expect("proxy address")).into()
 }
 
 /// `address` with a login whose password needs every kind of escaping.
-fn with_login(scheme: &str, address: SocketAddr) -> ProxyChoice {
+fn with_login(scheme: &str, address: SocketAddr) -> Connection {
     let mut url = url::Url::parse(&format!("{scheme}://{address}")).expect("url");
     url.set_username("me").expect("username");
     url.set_password(Some(&PROXY_PASSWORD.replace('%', "%25")))
@@ -49,7 +50,7 @@ fn with_login(scheme: &str, address: SocketAddr) -> ProxyChoice {
 }
 
 async fn sign_in(
-    proxy: &ProxyChoice,
+    proxy: &Connection,
     homeserver: &str,
     secrets: &FakeSecretStore,
     store: &Path,
@@ -243,7 +244,7 @@ async fn no_proxy_connects_directly() {
     let dir = tempfile::tempdir().expect("tempdir");
 
     sign_in(
-        &ProxyChoice::Direct,
+        &ProxyChoice::Direct.into(),
         &homeserver.uri(),
         &FakeSecretStore::default(),
         &dir.path().join("store"),
@@ -311,7 +312,7 @@ async fn a_restored_client_does_not_fall_back_to_a_direct_connection() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = dir.path().join("store");
     let secrets = FakeSecretStore::default();
-    let signed_in = sign_in(&ProxyChoice::Direct, &homeserver.uri(), &secrets, &store)
+    let signed_in = sign_in(&ProxyChoice::Direct.into(), &homeserver.uri(), &secrets, &store)
         .await
         .expect("sign in");
     let meta = signed_in.session.meta.clone();
