@@ -172,6 +172,17 @@ fn an_unchanged_choice_does_not_republish_the_prefs() {
 }
 
 #[test]
+fn low_bandwidth_is_followed_by_calls_and_kept() {
+    let core = fake_core(&fake_client());
+    let quality = core.calls().video_quality();
+    assert!(!quality.low_bandwidth(), "off until asked for");
+    core.edit_setting("calls", "low-bandwidth", Edit::Toggle(true))
+        .expect("the switch is the core's");
+    assert!(quality.low_bandwidth(), "a running call follows");
+    assert!(core.calls().video_quality().low_bandwidth());
+}
+
+#[test]
 fn the_device_button_shows_only_while_a_call_is_held_and_asks_for_the_picker() {
     let core = fake_core(&fake_client());
     let recorder = Arc::new(Recorder::default());

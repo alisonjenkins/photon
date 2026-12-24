@@ -4,7 +4,7 @@
 //! call's encode workers follow: a change in the middle of a call starts a new encoder at the
 //! next picture, so nobody has to rejoin or share again.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use photon_platform::call_media::TrackKind;
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,12 @@ pub struct SendLimits {
 /// The largest size a shared screen is sent at. The capture is told this too, so a monitor
 /// far larger is shrunk as it is read rather than converted whole and scaled for sending.
 pub const SCREEN_MAX_SIZE: (u32, u32) = (1920, 1080);
+
+/// How the camera is sent in low bandwidth mode: enough to see a face, on a poor upload.
+const LOW_BANDWIDTH_CAMERA: SendLimits = SendLimits {
+    max_size: (320, 180),
+    bitrate_kbps: 150,
+};
 
 impl VideoQuality {
     /// Every quality, in the order the settings list them.
@@ -81,12 +87,13 @@ impl VideoQuality {
     }
 }
 
-/// The qualities every call's camera and share follow. Read for each picture, so it is two
-/// numbers and no lock.
+/// The qualities every call's camera and share follow, and whether the call is to use as
+/// little data as it can (parity C8). Read for each picture, so it is numbers and no lock.
 #[derive(Debug, Default)]
 pub struct VideoQualityControl {
     camera: AtomicU8,
     screen: AtomicU8,
+    low_bandwidth: AtomicBool,
 }
 
 impl VideoQualityControl {
@@ -96,10 +103,29 @@ impl VideoQualityControl {
         self.screen.store(screen.code(), Ordering::Relaxed);
     }
 
+    /// Turn low bandwidth mode on or off: while on, the picked qualities wait.
+    pub fn set_low_bandwidth(&self, on: bool) {
+        self.low_bandwidth.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether other people's cameras are held back and the own pictures are sent small.
+    #[must_use]
+    pub fn low_bandwidth(&self) -> bool {
+        self.low_bandwidth.load(Ordering::Relaxed)
+    }
+
     /// How `track` is sent now; a track with no picture answers as the camera does.
     #[must_use]
     pub fn limits(&self, track: TrackKind) -> SendLimits {
-        if matches!(track, TrackKind::Screen) {
+        let screen = matches!(track, TrackKind::Screen);
+        if self.low_bandwidth() {
+            return if screen {
+                VideoQuality::SaveData.screen()
+            } else {
+                LOW_BANDWIDTH_CAMERA
+            };
+        }
+        if screen {
             VideoQuality::from_code(self.screen.load(Ordering::Relaxed)).screen()
         } else {
             VideoQuality::from_code(self.camera.load(Ordering::Relaxed)).camera()
@@ -129,6 +155,18 @@ mod tests {
                 assert_eq!(control.limits(TrackKind::Screen), screen.screen());
             }
         }
+    }
+
+    #[test]
+    fn low_bandwidth_is_below_every_choice_and_gives_the_choice_back() {
+        let control = VideoQualityControl::default();
+        control.set(VideoQuality::Sharper, VideoQuality::Sharper);
+        control.set_low_bandwidth(true);
+        let camera = control.limits(TrackKind::Camera).bitrate_kbps;
+        assert!(camera < VideoQuality::SaveData.camera().bitrate_kbps);
+        assert_eq!(control.limits(TrackKind::Screen), VideoQuality::SaveData.screen());
+        control.set_low_bandwidth(false);
+        assert_eq!(control.limits(TrackKind::Camera), VideoQuality::Sharper.camera());
     }
 
     #[test]

@@ -157,6 +157,37 @@ fn camera_tile(user: &str, device: &str) -> FrameTarget {
 }
 
 #[test]
+fn low_bandwidth_holds_every_camera_back_until_it_is_turned_off() {
+    let late = ParticipantId {
+        user_id: "@late:example.test".to_owned(),
+        device_id: "LATEDEVICE".to_owned(),
+    };
+    let hidden = |who: &ParticipantId| (who.clone(), CameraView::Hidden);
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = Call::connected(&harness);
+    assert!(call.run_until(|d| !d.tiles.is_empty()));
+
+    call.shared.video_quality().set_low_bandwidth(true);
+    assert!(call.run_until(|d| d.cameras_held && d.tiles.iter().all(|t| t.participant.is_none())));
+    assert_eq!(camera_views(&harness), [vec![hidden(&peer())]]);
+
+    harness.set_participants(vec![peer(), late.clone()]);
+    assert!(
+        call.run_until(|_| camera_views(&harness).last()
+            == Some(&vec![hidden(&peer()), hidden(&late)])),
+        "a joiner's camera was let through: {:?}",
+        camera_views(&harness)
+    );
+
+    harness.restart_sfu_without(Vec::new());
+    assert!(call.run_until(|_| camera_views(&harness).len() == 3), "forgotten on a reconnect");
+
+    call.shared.video_quality().set_low_bandwidth(false);
+    assert!(call.run_until(|d| !d.cameras_held && d.tiles.iter().any(|t| t.participant.is_some())));
+    assert_eq!(camera_views(&harness).last(), Some(&Vec::new()));
+}
+
+#[test]
 fn a_hidden_tile_pauses_its_camera_once_and_a_reconnect_keeps_it_paused() {
     let harness = FakeCallHarness::new(vec![peer()]);
     let call = Call::connected(&harness);

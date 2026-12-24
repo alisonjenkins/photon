@@ -362,6 +362,10 @@ pub struct CallSession<M, G, S> {
     sfus: Vec<(ParticipantId, SfuAddress)>,
     /// What is needed of each remote camera, kept across media sessions like `playback`.
     camera_views: Vec<(ParticipantId, CameraView)>,
+    /// Whether every remote camera is held back, whatever `camera_views` says.
+    cameras_held: bool,
+    /// What the media was last told of the cameras.
+    told_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
 }
@@ -408,6 +412,8 @@ where
             identities: Vec::new(),
             sfus: Vec::new(),
             camera_views: Vec::new(),
+            cameras_held: false,
+            told_views: Vec::new(),
             renewal: None,
         }
     }
@@ -616,8 +622,44 @@ where
             .count();
         tracing::debug!(call_id = %self.call_id, cameras = views.len(), hidden, "camera views set");
         self.camera_views = views;
+        self.tell_camera_views();
+    }
+
+    /// Holds back every remote camera while `held`, also of people who join later, or goes
+    /// back to receiving what the views say. Called often: it tells the media only what
+    /// changed. Returns whether `held` is new.
+    pub fn hold_cameras(&mut self, held: bool) -> bool {
+        let changed = self.cameras_held != held;
+        if changed {
+            tracing::info!(call_id = %self.call_id, held, "holding back remote cameras");
+            self.cameras_held = held;
+        }
+        if changed || held {
+            self.tell_camera_views();
+        }
+        changed
+    }
+
+    /// Whether every remote camera is held back.
+    #[must_use]
+    pub const fn cameras_held(&self) -> bool {
+        self.cameras_held
+    }
+
+    /// Gives the media what is needed of each camera now, if it was told otherwise.
+    fn tell_camera_views(&mut self) {
+        let views = if self.cameras_held {
+            let cameras = self.subscribed.iter().filter(|(_, kind, _)| *kind == TrackKind::Camera);
+            cameras.map(|(who, _, _)| (who.clone(), CameraView::Hidden)).collect()
+        } else {
+            self.camera_views.clone()
+        };
+        if views == self.told_views {
+            return;
+        }
+        self.told_views = views;
         if let Some(media) = self.media.as_ref() {
-            media.set_camera_views(self.camera_views.clone());
+            media.set_camera_views(self.told_views.clone());
         }
     }
 
@@ -729,8 +771,8 @@ where
         if !self.sfus.is_empty() {
             media.set_participant_sfus(self.sfus.clone());
         }
-        if !self.camera_views.is_empty() {
-            media.set_camera_views(self.camera_views.clone());
+        if !self.told_views.is_empty() {
+            media.set_camera_views(self.told_views.clone());
         }
     }
 

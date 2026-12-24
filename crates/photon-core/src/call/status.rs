@@ -50,6 +50,8 @@ pub struct CallDetail {
     /// page says.
     pub music: Vec<String>,
     pub remote: RemoteMedia,
+    /// Low bandwidth mode holds back the others' cameras.
+    pub cameras_held: bool,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
     /// The other homeservers' media servers the call should be on and is not.
