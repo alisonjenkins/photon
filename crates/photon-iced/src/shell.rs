@@ -1414,6 +1414,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::PasteAsText => self.paste_as_text(),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
     }
@@ -1424,6 +1425,9 @@ impl<C: PhotonCore> Shell<C> {
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
+        if self.long_paste(&draft, &action) {
+            return Task::none();
+        }
         let typed_colon = emoji_suggestions::types_colon(&action);
         let edits = self.gui.composer_area().perform(action);
         self.apply_draft_edits(edits);

@@ -79,6 +79,8 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// Paste as text: put the long paste that waits as a file in the field instead.
+    PasteAsText,
     /// Escape or Remove: drop the shown draft's attachment.
     RemoveAttachment,
 }
@@ -132,6 +134,8 @@ pub const EDITED_DELETED: &str =
     "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
+/// The button that puts a long paste, which waits as a file, in the field after all.
+pub const PASTE_AS_TEXT: &str = "Paste as text";
 /// The attachment's button that drops it.
 pub const REMOVE: &str = "Remove";
 /// The widest a pasted picture's preview is drawn, in logical pixels.
@@ -448,26 +452,7 @@ impl ComposerArea {
             );
         }
         if let Some(attachment) = self.attachment() {
-            let remove = Message::Composer(ComposerMsg::RemoveAttachment);
-            let mut pill = Row::<Element<'_, Message>>::new()
-                .spacing(8)
-                .align_y(iced::Center);
-            if let Some(preview) = &attachment.preview {
-                pill = pill.push(
-                    image(handle_of(preview))
-                        .width(preview.width.min(PREVIEW_SHOWN))
-                        .boxed(),
-                );
-            }
-            lines = lines.push(
-                pill.push(text(attachment.label()).size(12).boxed())
-                    .push(
-                        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
-                            .style(look::ghost)
-                            .boxed(),
-                    )
-                    .boxed(),
-            );
+            lines = lines.push(attachment_line(attachment));
         }
         let attach = focusable_button(
             text(ATTACH).size(look::size::SMALL),
@@ -504,6 +489,36 @@ impl ComposerArea {
         }
         lines.boxed()
     }
+}
+
+/// What waits to be sent before the text: its preview, its name, and what to do with it.
+fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
+    let remove = Message::Composer(ComposerMsg::RemoveAttachment);
+    let mut pill = Row::<Element<'_, Message>>::new()
+        .spacing(8)
+        .align_y(iced::Center);
+    if let Some(preview) = &attachment.preview {
+        pill = pill.push(
+            image(handle_of(preview))
+                .width(preview.width.min(PREVIEW_SHOWN))
+                .boxed(),
+        );
+    }
+    pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.pasted_text().is_some() {
+        let as_text = Message::Composer(ComposerMsg::PasteAsText);
+        pill = pill.push(
+            focusable_button(text(PASTE_AS_TEXT).size(look::size::SMALL), as_text)
+                .style(look::ghost)
+                .boxed(),
+        );
+    }
+    pill.push(
+        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
+            .style(look::ghost)
+            .boxed(),
+    )
+    .boxed()
 }
 
 /// The composer's field: the shared text field's frost and accent edge.
