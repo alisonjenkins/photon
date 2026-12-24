@@ -13,6 +13,8 @@ pub mod awake;
 pub mod camera_effects;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
+mod desktop_entry;
+#[cfg(target_os = "linux")]
 pub mod device_check;
 #[cfg(target_os = "linux")]
 pub mod devices;
@@ -29,6 +31,8 @@ pub mod games;
 pub mod idle;
 pub mod links;
 pub mod logging;
+#[cfg(target_os = "linux")]
+pub mod matrix_links;
 pub mod memory;
 #[cfg(target_os = "linux")]
 pub mod music;
