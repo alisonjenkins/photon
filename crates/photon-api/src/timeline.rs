@@ -880,6 +880,8 @@ pub enum NotificationKind {
     Online,
     /// Someone reacted to a message of the user's.
     Reaction,
+    /// Someone removed the user from the room, or banned them. It can't be opened.
+    Removed,
 }
 
 #[cfg(test)]

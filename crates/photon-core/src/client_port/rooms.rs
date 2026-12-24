@@ -15,6 +15,7 @@ use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::Reacted;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -313,6 +314,12 @@ pub trait RoomsPort {
     /// The next reaction by someone else to a message of this account, in a room that is not
     /// muted. `None` when nothing waits. Never blocks.
     fn poll_reacted(&self) -> Option<Reacted> {
+        None
+    }
+
+    /// The next room someone else removed the account from. `None` when nothing waits. Never
+    /// blocks.
+    fn poll_removed(&self) -> Option<Removed> {
         None
     }
 
@@ -660,6 +667,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn poll_reacted(&self) -> Option<Reacted> {
         (**self).poll_reacted()
+    }
+
+    fn poll_removed(&self) -> Option<Removed> {
+        (**self).poll_removed()
     }
 
     fn set_room_notify(

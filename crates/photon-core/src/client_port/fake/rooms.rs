@@ -13,6 +13,7 @@ use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::Reacted;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -29,9 +30,24 @@ impl FakePort {
             .unwrap_or_else(PoisonError::into_inner)
             .push_back(reacted);
     }
+
+    /// Deliver `removed` with the next poll, as sync does when someone removes the account.
+    pub fn deliver_removed(&self, removed: Removed) {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(removed);
+    }
 }
 
 impl RoomsPort for FakePort {
+    fn poll_removed(&self) -> Option<Removed> {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
     fn room_members(
         &self,
         room_id: String,
