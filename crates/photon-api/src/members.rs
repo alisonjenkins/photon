@@ -1,7 +1,7 @@
 //! A room's member list (spec 018 US2, spec 015 US2).
 //!
 //! The list groups the room's joined members by role, as Discord does: admins, then
-//! moderators, then everyone else, each group sorted by name. Clicking a member opens their
+//! moderators, then everyone else, then the room's bots, each group sorted by name. Clicking a member opens their
 //! profile card through [`ProfilesApi`](crate::profiles::ProfilesApi). One list is open at a
 //! time.
 
@@ -19,6 +19,8 @@ pub enum MemberGroup {
     /// Power level 50 to 99.
     Moderators,
     Members,
+    /// Not people: the bots that keep the room going, such as a bridge's to another network.
+    Bots,
     /// Not members: the people kept out, listed for who may let them back in.
     Banned,
 }
@@ -31,6 +33,7 @@ impl MemberGroup {
             Self::Admins => "Admins",
             Self::Moderators => "Moderators",
             Self::Members => "Members",
+            Self::Bots => "Bots",
             Self::Banned => "Banned",
         }
     }
@@ -78,7 +81,7 @@ pub struct MembersVm {
     pub room: RoomId,
     /// In [`MemberGroup`] order; empty groups are left out.
     pub groups: Arc<[MemberGroupVm]>,
-    /// How many members the groups hold together, without the banned.
+    /// How many people the groups hold together, without the bots and the banned.
     pub count: usize,
     /// The members have not been read yet.
     pub loading: bool,

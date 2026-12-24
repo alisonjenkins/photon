@@ -333,6 +333,7 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.encrypted = details.encrypted;
     vm.access = Some(details.access);
     vm.people = Some(details.people);
+    vm.bots = details.bots;
     vm.direct = details.direct;
     vm.may_invite = details.may_invite;
     // What is being saved shows until it is known to have failed.

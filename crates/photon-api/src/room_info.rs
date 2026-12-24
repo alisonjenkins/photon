@@ -33,6 +33,9 @@ pub struct RoomInfoVm {
     pub access: Option<RoomAccess>,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
+    /// How many bots that keep the room going have joined, such as a bridge's; `people` leaves
+    /// them out.
+    pub bots: u64,
     /// A direct chat with one person.
     pub direct: bool,
     /// The room has not been read yet.
@@ -69,12 +72,17 @@ impl RoomInfoVm {
         }
     }
 
-    /// How many people are in the room, in words; `None` until that is known.
+    /// How many people, and bots, are in the room, in words; `None` until that is known.
     #[must_use]
     pub fn people_line(&self) -> Option<String> {
-        self.people.map(|people| match people {
+        let people = match self.people? {
             1 => "1 person".to_owned(),
             people => format!("{people} people"),
+        };
+        Some(match self.bots {
+            0 => people,
+            1 => format!("{people} and 1 bot"),
+            bots => format!("{people} and {bots} bots"),
         })
     }
 }
@@ -113,6 +121,7 @@ mod tests {
             encrypted: None,
             access: None,
             people: None,
+            bots: 0,
             direct: false,
             loading: true,
             failed: false,
@@ -133,6 +142,18 @@ mod tests {
         assert_eq!(line(None), None);
         assert_eq!(line(Some(1)).as_deref(), Some("1 person"));
         assert_eq!(line(Some(2)).as_deref(), Some("2 people"));
+    }
+
+    #[test]
+    fn bots_are_counted_apart_from_people() {
+        let line = |bots| {
+            let people = Some(2);
+            RoomInfoVm { people, bots, ..vm() }.people_line()
+        };
+        assert_eq!(line(1).as_deref(), Some("2 people and 1 bot"));
+        assert_eq!(line(3).as_deref(), Some("2 people and 3 bots"));
+        let unread = RoomInfoVm { bots: 1, ..vm() };
+        assert_eq!(unread.people_line(), None);
     }
 
     #[test]

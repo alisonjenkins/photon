@@ -35,6 +35,7 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
             .iter()
             .any(|row| row.id == room && row.moderate.is_some())
             .then(|| self.port.banned_members(room.as_str().to_owned()));
+        let bots = self.port.room_bots(room.as_str().to_owned());
         let generation = self.members.open(room);
         let own = session.user().user_id.clone();
         let shared = Arc::clone(&self.members);
@@ -49,6 +50,12 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
                     }),
                     None => Vec::new(),
                 };
+                let bots = bots.await.unwrap_or_else(|error| {
+                    tracing::debug!(%error, "bots not read; the list takes them for people");
+                    Vec::new()
+                });
+                let bots = bots.iter().map(|id| UserId::new(id.as_str())).collect();
+                shared.bots_arrived(generation, bots);
                 shared.arrived(generation, answer, banned, &own);
                 // Then the presences of the members at the top of the list.
                 if let Some(targets) = shared.presence_targets(generation) {

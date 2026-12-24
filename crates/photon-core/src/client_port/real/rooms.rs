@@ -34,6 +34,7 @@ use photon_client::invite_user;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
+use photon_client::room_bots;
 use photon_client::room_details;
 use photon_client::account_notify;
 use photon_client::change_account_notify;
@@ -303,6 +304,17 @@ impl RoomsPort for RealPort {
             banned_members(&signed_in, &room_id)
                 .await
                 .map_err(|error| moderation_error(&error, "Reading who is banned", room_id))
+        })
+    }
+
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            Ok(room_bots(&signed_in, &room_id).await)
         })
     }
 

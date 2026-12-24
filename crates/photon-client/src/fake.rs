@@ -261,6 +261,8 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// The ids of the bots that keep each room going.
+    bots: HashMap<String, Vec<String>>,
     /// The ids of the people the account ignores, sorted.
     ignored: BTreeSet<String>,
     /// Who is banned from each room, by room id.
@@ -396,6 +398,7 @@ impl FakeClient {
                 unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                bots: HashMap::new(),
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
                 banned: HashMap::new(),
@@ -869,7 +872,11 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        let people = state.members.get(room_id).map_or(0, Vec::len);
+        let bots = state.bots.get(room_id);
+        let is_bot = |member: &&RoomMember| bots.is_some_and(|ids| ids.contains(&member.user_id));
+        let members = state.members.get(room_id).map_or(&[][..], Vec::as_slice);
+        let bots = members.iter().filter(is_bot).count();
+        let people = members.len().saturating_sub(bots);
         Ok(RoomDetails {
             name: room.display_name.clone(),
             topic: state.topics.get(room_id).cloned(),
@@ -877,6 +884,7 @@ impl FakeClient {
             encrypted: Some(room.encrypted),
             access: state.access.get(room_id).copied().unwrap_or(NEW_ROOM),
             people: u64::try_from(people).unwrap_or(u64::MAX),
+            bots: u64::try_from(bots).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
             notify: RoomNotify {
                 chosen: state.room_notify.get(room_id).copied(),
@@ -1047,6 +1055,19 @@ impl FakeClient {
         }
         state.invited.push(invite);
         Ok(Invited::Sent)
+    }
+
+    /// Name the members of `room_id` that are bots which keep it going.
+    #[must_use]
+    pub fn with_bots(self, room_id: &str, bots: Vec<String>) -> Self {
+        self.state().bots.insert(room_id.to_owned(), bots);
+        self
+    }
+
+    /// The bots named with [`Self::with_bots`].
+    #[must_use]
+    pub fn bots(&self, room_id: &str) -> Vec<String> {
+        self.state().bots.get(room_id).cloned().unwrap_or_default()
     }
 
     /// Ban these people from `room_id`.

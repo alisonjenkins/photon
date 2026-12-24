@@ -37,6 +37,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             encrypted: None,
             access: None,
             people: None,
+            bots: 0,
             direct: row.kind == RoomKind::Direct,
             loading: true,
             failed: false,

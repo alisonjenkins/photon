@@ -461,6 +461,7 @@ mod tests {
             encrypted: Some(true),
             access: None,
             people: Some(3),
+            bots: 0,
             direct: false,
             loading: false,
             failed: false,

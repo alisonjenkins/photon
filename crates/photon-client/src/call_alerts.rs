@@ -26,6 +26,7 @@ use photon_matrixrtc::membership_send::{SENT_EVENT_TYPE, state_key};
 use photon_platform::ui_wake;
 use serde_json::{Value, json};
 
+use crate::bots::bots_in;
 use crate::rooms::{CallMember, call_member};
 use crate::{CallIntent, SignedIn};
 
@@ -216,7 +217,7 @@ async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
         notification_id: read.id,
         caller: call_member(room, &caller).await,
         ring: read.ring,
-        direct: is_direct(room),
+        direct: is_direct(room).await,
         by_name: read.by_name,
         intent: read.intent,
         rings_for: read.rings_for,
@@ -345,7 +346,7 @@ pub async fn announce_call(
     intent: CallIntent,
 ) -> Result<(), AnnounceCallError> {
     let room = known_room(signed_in, room_id)?;
-    let ring = is_direct(&room);
+    let ring = is_direct(&room).await;
     notify(&room, None, ring, intent).await?;
     tracing::info!(ring, "told the room of the call");
     Ok(())
@@ -457,9 +458,13 @@ fn notification(membership: &str, ring: bool, intent: CallIntent, now: u64) -> V
 }
 
 /// Whether `room` is a chat between two people. The person called may not have it marked as
-/// direct, so two people count too.
-fn is_direct(room: &Room) -> bool {
-    room.direct_targets_length() > 0 || room.active_members_count() <= 2
+/// direct, so two people count too, whatever bots keep the room going.
+async fn is_direct(room: &Room) -> bool {
+    if room.direct_targets_length() > 0 || room.active_members_count() <= 2 {
+        return true;
+    }
+    let bots = u64::try_from(bots_in(room).await.len()).unwrap_or(u64::MAX);
+    room.active_members_count().saturating_sub(bots) <= 2
 }
 
 /// Why a call was not declined.

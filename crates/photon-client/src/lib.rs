@@ -18,6 +18,7 @@ use matrix_sdk_base::crypto::CollectStrategy;
 mod account_notify;
 mod attachment;
 pub mod auth;
+mod bots;
 mod call_alerts;
 mod call_reactions;
 mod call_members;
@@ -117,6 +118,7 @@ pub use identity_changes::{
 pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
+pub use bots::room_bots;
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
