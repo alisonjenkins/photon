@@ -341,6 +341,16 @@ fn thread_link(event: &EventItem) -> Option<ThreadLink> {
     })
 }
 
+/// What calls `event` off while it is on its way.
+fn cancel(event: &EventItem) -> Option<UnsentId> {
+    match (event.send_state.as_ref()?, &event.event_ref) {
+        (SendState::Sending, EventRef::LocalEcho { transaction_id }) => {
+            Some(UnsentId::new(transaction_id.as_str()))
+        }
+        _ => None,
+    }
+}
+
 fn status(event: &EventItem) -> Option<SendStatus> {
     match (event.send_state.as_ref()?, &event.event_ref) {
         (SendState::Sending, _) => Some(SendStatus::Sending),
@@ -681,6 +691,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         links,
         time: clock.time(event.timestamp_ms).into(),
         status: status(event),
+        cancel: cancel(event),
         thread: thread_link(event),
         event_id: remote_id(event).map(EventId::new),
         quote: event

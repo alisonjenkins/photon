@@ -15,6 +15,7 @@ use photon_core::strings;
 use bevy::prelude::*;
 use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
 use photon_api::EventId;
+use photon_api::UnsentId;
 use photon_api::UserId;
 use photon_api::drafts::MentionSpan;
 use photon_api::parts::{RowActions, RowParts};
@@ -370,7 +371,7 @@ impl RowParts for Mirror<'_> {
         });
     }
 
-    fn status(&mut self, status: &core::SendStatus) {
+    fn status(&mut self, status: &core::SendStatus, _cancel: Option<&UnsentId>) {
         self.row.status = Some(status.label());
     }
 

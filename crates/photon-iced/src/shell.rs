@@ -1581,6 +1581,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
+            Some(TimelineRequest::CancelSend { message }) => return self.cancel_send(&message),
             Some(TimelineRequest::DeleteUnsent { message }) => {
                 return self.delete_unsent(&message);
             }

@@ -227,7 +227,9 @@ pub trait TimelineApi: Sized {
         message: &UnsentId,
     ) -> BoxFuture<Result<(), TimelineError>>;
 
-    /// Drop a message whose send failed, so it is never sent. Its row goes.
+    /// Drop a message whose send failed, from [`SendStatus::NotSent`], or that is still on its
+    /// way, from [`TimelineRow::cancel`]. Its row goes. It is never sent; one that was just
+    /// going out is deleted for everyone as soon as it has arrived.
     fn delete_unsent(
         &self,
         s: &Session<SignedIn>,
@@ -590,6 +592,9 @@ pub struct TimelineRow {
     pub body: Arc<str>,
     /// Set for the user's own messages in flight.
     pub status: Option<SendStatus>,
+    /// Set while one of the user's own messages is on its way, to call it off with
+    /// [`TimelineApi::delete_unsent`].
+    pub cancel: Option<UnsentId>,
     /// The day this message opens, such as "Tuesday 14 November 2023" where this machine
     /// is, when it is the first message after a date divider.
     pub day: Option<Arc<str>>,
@@ -922,6 +927,7 @@ mod tests {
             time: "09:05".into(),
             body: body.into(),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: Some(format!("Bob: {body}").into()),
