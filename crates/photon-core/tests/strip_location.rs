@@ -53,6 +53,7 @@ fn send(client: &FakeClient, on: Option<bool>, parts: &[&[u8]]) -> Result<(), Se
     block_on(core.send_file(
         &session,
         FileToSend {
+            in_reply_to: None,
             // Its name does not say what it is.
             filename: "holiday".to_owned(),
             bytes: parts.concat(),
