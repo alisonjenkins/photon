@@ -635,6 +635,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             camera_on: detail.controls.camera_live,
             deafened: detail.controls.deafened,
         },
+        microphone_silent: detail.controls.microphone_silent,
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),

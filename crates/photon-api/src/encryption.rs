@@ -16,6 +16,7 @@ use crate::Observable;
 use crate::{RoomId, UserId};
 use crate::rooms::{RoomKind, RoomRow};
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::verification_ended::CancelReason;
 
 /// A recovery key, or the passphrase typed in its place. Shown once, never stored or logged:
 /// no `Display`, no `Clone`, a redacting `Debug`, and the text is wiped on drop.
@@ -118,7 +119,7 @@ pub enum VerificationState {
     Confirmed,
     Done,
     Cancelled {
-        reason: String,
+        reason: CancelReason,
         by_us: bool,
     },
 }
@@ -410,7 +411,7 @@ mod tests {
     #[test]
     fn only_done_and_cancelled_verifications_are_terminal() {
         let cancelled = VerificationState::Cancelled {
-            reason: "timed out".to_owned(),
+            reason: CancelReason::Timeout,
             by_us: false,
         };
         assert!(VerificationState::Done.is_terminal());
