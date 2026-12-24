@@ -2495,24 +2495,32 @@ fn record_egress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Med
     }
 }
 
+/// What our own receiver reports say of one inbound track.
+pub(crate) fn ingress_link(
+    pc: &PeerConnectionInner,
+    stats: &str0m::stats::MediaIngressStats,
+) -> crate::video_pipeline::LinkHealth {
+    let clock_hz = if mid_kind(pc, stats.mid) == Some("audio") {
+        AUDIO_CLOCK_HZ
+    } else {
+        VIDEO_CLOCK_HZ
+    };
+    crate::video_pipeline::LinkHealth::from_rtcp(
+        stats.loss,
+        stats.rtt,
+        // str0m sets both from the same report; until then its jitter is a plain zero.
+        stats.loss.map(|_| stats.jitter),
+        clock_hz,
+    )
+}
+
 /// Feed what our own receiver reports say about one inbound track into the counters.
 fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::MediaIngressStats) {
     let mid = stats.mid.to_string();
+    let link = ingress_link(pc, stats);
     if mid_kind(pc, stats.mid) == Some("audio") {
-        let link = crate::video_pipeline::LinkHealth::from_rtcp(
-            stats.loss,
-            stats.rtt,
-            Some(stats.jitter),
-            AUDIO_CLOCK_HZ,
-        );
         pc.diagnostics.inbound_audio(&mid).set_link(link);
     } else {
-        let link = crate::video_pipeline::LinkHealth::from_rtcp(
-            stats.loss,
-            stats.rtt,
-            Some(stats.jitter),
-            VIDEO_CLOCK_HZ,
-        );
         pc.diagnostics.inbound(&mid).set_link(link);
     }
 }
