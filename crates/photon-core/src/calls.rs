@@ -21,6 +21,7 @@ use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
+use crate::call::left_alone::{LeftAlone, Round};
 use crate::call::missing_servers;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
@@ -34,6 +35,7 @@ use crate::camera_effect::CameraEffectControl;
 use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::request_ui_wake;
+use crate::runtime::KeyClock;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
@@ -95,6 +97,7 @@ pub struct CallShared {
     speakers: Mutex<SpeakerChoice>,
     /// What the next call starts with.
     start: Mutex<CallStart>,
+    left_alone: Arc<LeftAlone>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
     /// What the running call was last told is needed of each camera.
@@ -160,6 +163,7 @@ impl CallShared {
             obs: Mutex::new(None),
             speakers: Mutex::default(),
             start: Mutex::default(),
+            left_alone: Arc::default(),
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             voice,
@@ -356,6 +360,7 @@ impl CallShared {
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = sound_of(&slot.detail, &detail);
+        let members = detail.members.clone();
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
@@ -363,11 +368,17 @@ impl CallShared {
             page.call(&vm);
         }
         self.events.set_call(own_call(&vm));
+        let left_alone = self
+            .left_alone
+            .see(matches!(vm.status, CallStatus::Connected), &members);
         self.vm.publish(vm);
         drop(obs);
         drop(publishing);
         if let Some(sound) = sound {
             self.events.play(sound);
+        }
+        if let Some(round) = left_alone {
+            self.end_if_left_alone(round);
         }
         if let Some(outcome) = outcome
             && let Some(waiter) = lock(&self.task).connected.take()
@@ -441,6 +452,33 @@ impl CallShared {
     /// The next call starts with `start`: the devices, and which of them are on.
     pub(crate) fn start_with(&self, start: CallStart) {
         *lock(&self.start) = start;
+    }
+
+    /// Whether the next call is in a direct chat, which may end when the other person leaves.
+    pub fn starts_in(&self, direct: bool) {
+        self.left_alone.starts(direct);
+    }
+
+    /// Time the wait for someone who left a direct call by `clock` from now on.
+    pub(crate) fn use_clock(&self, clock: Arc<dyn KeyClock + Send + Sync>) {
+        self.left_alone.use_clock(clock);
+    }
+
+    /// Leave the call if nobody comes back to it in time, and the user wants that.
+    fn end_if_left_alone(&self, round: Round) {
+        let Some(page) = self.page.clone() else {
+            return;
+        };
+        let Some(requests) = lock(&self.task).requests.clone() else {
+            return;
+        };
+        let stays = Arc::clone(&self.left_alone).stays(round);
+        self.spawn(Box::pin(async move {
+            if stays.await && page.ends_direct_calls() {
+                tracing::info!("leaving the direct call: the other person left it");
+                let _ = requests.unbounded_send(CallControlRequest::Leave);
+            }
+        }));
     }
 
     /// What a call that starts now starts with.
