@@ -65,6 +65,7 @@ pub mod near_rows;
 pub mod new_sessions;
 pub mod own_picture;
 pub mod panels;
+pub mod past_calls;
 pub mod people;
 pub mod picture_menu;
 pub mod pins;

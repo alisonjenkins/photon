@@ -55,6 +55,7 @@ use photon_api::session::SignInFailed;
 use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
 use photon_api::session::SignedOutAgain;
+use photon_api::timeline::EDITS_LEFT;
 use photon_api::timeline::TimelineError;
 use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
@@ -105,6 +106,7 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
+use crate::past_calls::PastCallsMsg;
 use crate::own_picture::OwnPictureMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
@@ -181,6 +183,7 @@ mod links;
 mod members;
 mod moderation;
 mod own_picture;
+mod past_calls;
 mod people;
 mod picture_menu;
 mod pictures;
@@ -188,6 +191,7 @@ mod pins;
 mod polls;
 mod pop_out;
 mod presence;
+mod quote;
 mod receipts;
 mod refresh;
 mod report;
@@ -365,6 +369,8 @@ pub enum Message {
     OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// Something on the card of past calls.
+    PastCalls(PastCallsMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Something on the menu of a picture, or a picture on its way to the clipboard.
@@ -861,6 +867,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenRoom(room) => self.pick_room(room),
             Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
+            Message::PastCalls(message) => self.past_calls(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
@@ -1454,6 +1461,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.export(ExportMsg::Close);
         } else if self.gui.jump_date.is_open() {
             return self.jump_date(JumpDateMsg::Close);
+        } else if self.gui.past_calls.is_open() {
+            self.gui.past_calls.close();
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
         } else if self.gui.timeline_area().saved.is_open() {
@@ -1585,6 +1594,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::Quote { event, selected } => self.quote(&event, &selected),
             ComposerMsg::PasteAsText => self.paste_as_text(),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
@@ -1784,7 +1794,10 @@ impl<C: PhotonCore> Shell<C> {
                 let reply = self.core.reply_to(&draft, &event);
                 self.gui.composer_area().show_reply(reply);
                 self.drafts_changed = true;
-                return iced::widget::operation::focus(composer::FIELD_ID);
+                return Task::batch([
+                    iced::widget::operation::focus(composer::FIELD_ID),
+                    quote::selected(event),
+                ]);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
                 return self.start_edit(event, &body, cap);
@@ -1798,7 +1811,11 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("deleting a message");
                 let deleted = self.core.redact(session, &event, &cap, &reason);
                 return Task::perform(deleted, |result| Message::TimelineActed {
-                    failed: "Deleting the message failed. The log has details.",
+                    failed: if result == Err(TimelineError::EditsLeft) {
+                        EDITS_LEFT
+                    } else {
+                        "Deleting the message failed. The log has details."
+                    },
                     result,
                 });
             }

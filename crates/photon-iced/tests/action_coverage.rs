@@ -294,7 +294,8 @@ impl GuiHarness for Iced {
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
             | UserAction::SearchMessages
-            | UserAction::ShowMentions => {
+            | UserAction::ShowMentions
+            | UserAction::ShowPastCalls => {
                 self.signed_in_shell()?;
             }
             UserAction::ReportMessage => {
@@ -601,6 +602,9 @@ impl GuiHarness for Iced {
             }
             UserAction::ShowMentions => {
                 support::click(self.shell()?, photon_iced::search::MENTIONS);
+            }
+            UserAction::ShowPastCalls => {
+                support::click(self.shell()?, photon_iced::past_calls::CALLS);
             }
             // The search waits for a pause in the typing, so what the typing starts is run.
             UserAction::FindPeople => {
