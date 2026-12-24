@@ -49,6 +49,7 @@ mod settings;
 mod share;
 mod sounds;
 mod source;
+mod space_folders;
 mod streamer;
 mod strings;
 mod voice;

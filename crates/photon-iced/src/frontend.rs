@@ -85,6 +85,7 @@ use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::source::SourceArea;
+use crate::space_folders::SpaceFoldersArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
@@ -149,6 +150,7 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    pub(crate) space_folders: SpaceFoldersArea,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -203,6 +205,7 @@ impl IcedFrontend {
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
+            space_folders: SpaceFoldersArea::default(),
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
@@ -430,6 +433,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.source.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.space_folders.card(self.rail.items(), self.rail.folders()) {
             return Some(card);
         }
         if let Some(card) = self.join.card(&self.pictures) {
@@ -808,6 +814,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
+        // The button at the rail's foot, then the card it opens.
+        UserAction::ArrangeSpaces => control("rail.folders"),
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),

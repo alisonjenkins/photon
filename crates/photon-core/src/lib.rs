@@ -94,6 +94,7 @@ pub mod sign_out;
 mod snooze;
 pub mod sounds;
 mod source;
+mod space_folders;
 pub mod speakers;
 pub mod store_lock;
 mod streamer;
@@ -193,6 +194,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     source: Arc<source::SourceShared>,
+    space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
@@ -286,6 +288,7 @@ impl<P> Core<P> {
             watch: watch_calm::WatchShared::default(),
             sign_out,
             source: Arc::new(source::SourceShared::new()),
+            space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
@@ -365,6 +368,7 @@ impl<P> Core<P> {
         let (filter, sort) = room_filter::kept_in(&settings);
         self.rooms.filter(filter);
         self.rooms.sort(sort);
+        self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));

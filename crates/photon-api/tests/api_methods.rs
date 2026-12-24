@@ -282,6 +282,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SourceApi", "close_source", Gui(CLOSES)),
     ("SourceApi", "open_source", User(&[ViewSource])),
     ("SourceApi", "source", Gui(SHOWN)),
+    ("SpaceFoldersApi", "change_space_folders", User(&[ArrangeSpaces])),
+    ("SpaceFoldersApi", "space_folders", Gui(SHOWN)),
     ("StreamerApi", "details_hidden", Gui(SHOWN)),
     ("StringsApi", "text", Gui(SHOWN)),
     ("SyncApi", "poll_sync", Gui(LOOP)),

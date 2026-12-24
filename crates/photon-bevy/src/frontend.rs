@@ -365,6 +365,7 @@ impl Frontend for BevyFrontend {
             | UserAction::FindServer
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
+            | UserAction::ArrangeSpaces
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::MarkAllRead
