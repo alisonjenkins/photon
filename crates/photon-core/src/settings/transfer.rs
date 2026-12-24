@@ -53,6 +53,7 @@ fn moved() -> impl Iterator<Item = Moved> {
         Moved::whole::<sections::streamer::StreamerPrefs>(),
         Moved::whole::<sections::time::TimePrefs>(),
         crate::room_filter::moved(),
+        crate::spelling::moved(),
         sections::voice::moved(),
     ])
 }
@@ -214,6 +215,7 @@ mod tests {
             "settings-voice.json",
             r#"{"push_to_talk": true, "ignore_upstream_on": ["Desk mic"]}"#,
         );
+        write(&old, "settings-spelling.json", r#"{"words": ["photon"]}"#);
         write(
             &old,
             "settings-call_volumes.json",
@@ -242,6 +244,7 @@ mod tests {
         take_waiting(&new, Path::new(DIR));
         assert!(text(&new, "settings-appearance.json").contains(r#""compact": true"#));
         assert!(text(&new, "settings-keep_awake.json").contains("false"));
+        assert!(text(&new, "settings-spelling.json").contains("photon"));
         assert!(text(&new, "settings-voice.json").contains(r#""push_to_talk": true"#));
     }
 
