@@ -49,6 +49,7 @@ pub enum Slot {
 }
 
 impl Slot {
+    #[must_use]
     pub const fn user(&self) -> &UserId {
         match self {
             Self::Video(target) => &target.user,
