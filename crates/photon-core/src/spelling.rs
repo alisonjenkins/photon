@@ -17,6 +17,7 @@ use spellbook::Dictionary;
 use tracing::Instrument as _;
 
 use crate::settings::{Setting, SettingsService};
+use crate::settings::transfer::Moved;
 
 mod words;
 
@@ -59,6 +60,12 @@ impl Default for SpellingPrefs {
 
 impl Setting for SpellingPrefs {
     const KEY: &'static str = "spelling";
+}
+
+/// The language and the user's own words travel to another computer.
+#[must_use]
+pub const fn moved() -> Moved {
+    Moved::whole::<SpellingPrefs>()
 }
 
 #[derive(Default)]
