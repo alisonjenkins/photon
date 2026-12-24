@@ -63,6 +63,10 @@ pub struct CallPrefs {
     pub speaking: SpeakingLook,
     /// Decode the camera's JPEG pictures on the GPU, where the GUI can.
     pub gpu_jpeg_decode: bool,
+    /// Show this user's own camera among the call's tiles.
+    pub show_own_camera: bool,
+    /// Show people who send no video while another person does.
+    pub show_without_video: bool,
 }
 
 impl Default for CallPrefs {
@@ -70,6 +74,8 @@ impl Default for CallPrefs {
         Self {
             speaking: SpeakingLook::default(),
             gpu_jpeg_decode: true,
+            show_own_camera: true,
+            show_without_video: true,
         }
     }
 }

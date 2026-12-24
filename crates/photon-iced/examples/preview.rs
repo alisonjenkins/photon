@@ -8,12 +8,14 @@
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
+//! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
 //! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
+//! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -370,6 +372,10 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let long = std::env::var_os("PREVIEW_LONG").map(|_| {
+        let lines: Vec<String> = (1..=70).map(|n| format!("Line {n} of the log")).collect();
+        message(36, "Linus", &lines.join("\n"))
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
@@ -378,6 +384,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(unsent)
+        .chain(long)
         .collect()
 }
 
@@ -659,6 +666,9 @@ fn main() -> iced::Result {
             was_verified: true,
         };
         client.set_changed_identities("!general:example.org", vec![ada]);
+    }
+    if std::env::var_os("PREVIEW_NEW_SESSION").is_some() {
+        client.sign_in_elsewhere("BROWSER", Some("Element Web: Firefox"));
     }
     if std::env::var_os("PREVIEW_KEYS").is_some() {
         client.set_encryption_status(photon_client::EncryptionStatus {
