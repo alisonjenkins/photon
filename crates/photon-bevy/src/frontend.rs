@@ -398,6 +398,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
+            | UserAction::HideCallReactions
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::CopyMessages
