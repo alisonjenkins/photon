@@ -5,7 +5,7 @@ on:
     # No `labeled`: these checks depend only on the commit, which already passed
     # them when it was pushed. Labelling a PR queue:ready used to re-run `light`
     # (about 22 minutes) on the same commit, and the merge train waited for it.
-    # `full ci`, the one job a label starts, lives in full-ci.yml.
+    # `full ci` lives in full-ci.yml and runs on the merge train and main.
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
