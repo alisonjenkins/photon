@@ -8,9 +8,11 @@ use std::time::Duration;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::ringing::CallKind;
-use photon_client::{CallAlert, CallIntent, CallMember, CallNotification, ItemBody, ItemContent};
+use photon_client::{CallAlert, CallIntent, CallMember, CallNotification};
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
+use photon_client::ItemBody;
+use photon_client::ItemContent;
 use support::keyboard::{Key, Keyboard};
 use support::{
     USER, click, client, message_from_bob, room, send, settle_shows, settle_until,
