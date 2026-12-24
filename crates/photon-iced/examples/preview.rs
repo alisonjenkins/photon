@@ -400,6 +400,14 @@ fn lunch_poll() -> Poll {
                 text: text.to_owned(),
                 votes,
                 mine,
+                others: ["Grace", "Linus", "Margaret"]
+                    .into_iter()
+                    .take(usize::try_from(votes).unwrap_or_default().saturating_sub(usize::from(mine)))
+                    .map(|name| Reactor {
+                        user_id: format!("@{}:example.org", name.to_lowercase()),
+                        display_name: Some(name.to_owned()),
+                    })
+                    .collect(),
             })
             .collect(),
         max_choices: 1,
@@ -420,7 +428,10 @@ See <a href=\"https://example.org/notes\">the notes</a> or run <code>just dev-ho
 <blockquote><p>It just works now.</p></blockquote>\
 <pre><code class=\"language-rust\">fn main() {\n    println!(\"hello, a line long enough that it \
 has to scroll sideways in the block instead of wrapping, however wide the window may be\");\n}\n\
-</code></pre><hr><p>The film: <span data-mx-spoiler=\"the ending\">they get home</span></p>";
+</code></pre><hr><p>The film: <span data-mx-spoiler=\"the ending\">they get home</span></p>\
+<table><thead><tr><th>Build</th><th>Time</th><th>What changed</th></tr></thead><tbody>\
+<tr><td>41</td><td>2 min</td><td>Smoother calls, and a cell long enough that its text wraps in the \
+column</td></tr><tr><td>42</td><td>1 min</td><td><em>Nothing</em></td></tr></tbody></table>";
 
 /// The extra rooms `PREVIEW_MANY_ROOMS` puts in the space, more than the list has room for.
 const MANY_ROOMS: [&str; 10] = [

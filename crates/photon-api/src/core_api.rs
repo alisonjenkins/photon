@@ -10,6 +10,7 @@ use crate::app_lock::AppLockApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::chat_log::ChatLogApi;
 use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -40,6 +41,7 @@ use crate::people::PeopleApi;
 use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
+use crate::ring_in::RingInApi;
 use crate::ringing::RingingApi;
 use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
@@ -85,6 +87,7 @@ pub trait PhotonCore:
     + InviteApi
     + CallApi
     + CameraEffectsApi
+    + ChatLogApi
     + ShareApi
     + SettingsApi
     + SoundsApi
@@ -124,6 +127,7 @@ pub trait PhotonCore:
     + SyncApi
     + CommandsApi
     + DeviceCheckApi
+    + RingInApi
     + RingingApi
     + AccountNotifyApi
     + AppLockApi
@@ -143,7 +147,8 @@ impl<T> PhotonCore for T where
         + IdentityResetApi
         + InviteApi
         + CallApi
-    + CameraEffectsApi
+        + CameraEffectsApi
+        + ChatLogApi
         + ShareApi
         + SettingsApi
         + SoundsApi
@@ -183,6 +188,7 @@ impl<T> PhotonCore for T where
         + SyncApi
         + CommandsApi
         + DeviceCheckApi
+        + RingInApi
         + RingingApi
         + AccountNotifyApi
         + AppLockApi
