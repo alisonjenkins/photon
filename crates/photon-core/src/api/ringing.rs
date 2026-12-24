@@ -50,6 +50,12 @@ impl<P: CallsPort> RingingApi for Core<P> {
         }
         self.ringing
             .follow(me, |room| self.rooms.people_in_call(room));
+        self.ringing.offer_cut_off(self.cut_off.poll(
+            me,
+            self.ringing.now_ms(),
+            |room| self.rooms.people_in_call(room),
+            |room| self.rooms.name_of(room),
+        ));
         self.outgoing
             .follow(me, |room| self.rooms.people_in_call(room));
         let calls = Arc::clone(&self.calls);
@@ -75,5 +81,11 @@ impl<P: CallsPort> RingingApi for Core<P> {
             }
             .instrument(tracing::info_span!("call.decline", %room)),
         )
+    }
+
+    #[tracing::instrument(name = "call.dismiss_cut_off", skip_all)]
+    fn dismiss_cut_off_call(&self) {
+        self.cut_off.forget();
+        self.ringing.offer_cut_off(None);
     }
 }
