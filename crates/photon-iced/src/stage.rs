@@ -14,6 +14,9 @@ use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::calls::LinkQuality;
 use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
+use photon_api::connection::ConnectionVm;
+use photon_api::connection::MEASURING;
+use photon_api::connection::picture_line;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -70,6 +73,8 @@ pub enum StageMsg {
     SetVolume(UserId, u8),
     /// Silence this person for the user alone, or play them again.
     ToggleMute(UserId),
+    /// Hide this person's emoji for the user alone, or show them again.
+    HideReactions(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -120,6 +125,8 @@ pub struct Stage {
     /// Shown large beside `pinned`, in the order they were picked.
     also_large: Vec<Slot>,
     menu: Option<UserId>,
+    /// How the person whose card is open reaches this device.
+    connection: Option<ConnectionVm>,
     hidden: Hidden,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
@@ -187,8 +194,29 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
+            // Whose emoji are hidden is the core's.
+            StageMsg::HideReactions(..)
+            | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
+    }
+
+    /// Whose card is open.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.menu.as_ref()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.connection = connection.cloned();
+    }
+
+    /// How `user` reaches this device, in the card's words.
+    fn connection_lines(&self, user: &UserId) -> Vec<String> {
+        self.connection
+            .as_ref()
+            .filter(|connection| &connection.user == user)
+            .map_or_else(|| vec![MEASURING.to_owned()], ConnectionVm::lines)
     }
 
     /// Lets go of the pin on `slot`, if that is what is pinned.
@@ -409,6 +437,10 @@ pub struct TileSizes {
     pub strip: f32,
 }
 
+/// The buttons of a person's volume card about the emoji they send.
+pub const HIDE_REACTIONS: &str = "Hide their reactions";
+/// See [`HIDE_REACTIONS`].
+pub const SHOW_REACTIONS: &str = "Show their reactions";
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
 /// Moves a screen or camera into a window of its own.
@@ -693,7 +725,7 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(slot, windows))).boxed(),
+                stack(std::iter::once(face).chain(self.volume_layers(slot, frames, windows))).boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -701,10 +733,27 @@ impl Stage {
         cell.boxed()
     }
 
+    /// The card's button that hides `user`'s emoji for this user alone, or shows them again.
+    fn reactions_button<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
+        let hides = self.reactions.hides(user);
+        focusable_button(
+            text(if hides { SHOW_REACTIONS } else { HIDE_REACTIONS }).size(look::size::SMALL),
+            StageMsg::HideReactions(user.clone(), !hides),
+        )
+        .padding([4, 8])
+        .style(if hides { look::selected_row } else { look::ghost })
+        .boxed()
+    }
+
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
-    fn volume_layers<'a>(&self, slot: &Slot, windows: &Windows) -> Vec<Element<'a, StageMsg>> {
+    fn volume_layers<'a>(
+        &self,
+        slot: &Slot,
+        frames: &VideoFrames,
+        windows: &Windows,
+    ) -> Vec<Element<'a, StageMsg>> {
         let user = slot.user();
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
@@ -765,9 +814,21 @@ impl Stage {
                 .style(look::ghost);
             card = card.push(window.boxed());
         }
+        let size = match slot {
+            Slot::Video(target) => frames.picture(target),
+            Slot::Person(_) => None,
+        }
+        .map(|picture| picture_line((picture.width, picture.height)));
+        let lines = self.connection_lines(user).into_iter().chain(size).map(|line| {
+            text(line)
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed()
+        });
+        let card = card.extend(lines);
         let card = card.extend(self.beside_button(slot));
         let card = opaque(
-            container(card)
+            container(card.push(self.reactions_button(user)))
                 .padding([6, 10])
                 .style(look::raised),
         );

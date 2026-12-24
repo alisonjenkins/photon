@@ -118,7 +118,7 @@ impl PinsArea {
         let words = container(text(words).size(look::size::BODY).wrapping(text::Wrapping::None))
             .width(Fill)
             .clip(true);
-        let title = text(title).size(look::size::SMALL).color(look::ACCENT);
+        let title = text(title).size(look::size::SMALL).style(look::accent_text);
         let title = row![title.boxed()]
             .spacing(8)
             .extend(pin.trust.map(trust::mark));

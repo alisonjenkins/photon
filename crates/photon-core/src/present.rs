@@ -8,7 +8,7 @@ use std::sync::Arc;
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
-    SendFailure, SendState, Sender, TimelineItem, Trust, TrustDoubt,
+    SendFailure, SendState, Sender, ThreadMessage, TimelineItem, Trust, TrustDoubt,
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UnsentId, UserId};
@@ -61,8 +61,29 @@ fn is_deletable(event: &EventItem, redact_others: bool) -> bool {
 }
 
 fn is_redacted(event: &EventItem) -> bool {
-    matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
+    is_deleted(&event.content)
 }
+
+/// Whether `content` is what is left of a deleted message.
+#[must_use]
+pub fn is_deleted(content: &ItemContent) -> bool {
+    matches!(content, ItemContent::Unsupported { event_type } if event_type == "redacted")
+}
+
+/// Who wrote `message`, and what it says.
+#[must_use]
+pub fn said(message: &ThreadMessage) -> (String, String) {
+    let sender = display_name(&message.sender);
+    let text = if matches!(message.decryption, Decryption::UnableToDecrypt { .. }) {
+        UNDECRYPTED.to_owned()
+    } else {
+        content_text(&message.content, &sender)
+    };
+    (sender, text)
+}
+
+/// What a message that could not be decrypted says.
+const UNDECRYPTED: &str = "Unable to decrypt this message.";
 
 /// A message the server has, that this account can read and that is not deleted. A poll stays
 /// where its votes are.
@@ -82,7 +103,7 @@ fn is_reportable(event: &EventItem) -> bool {
 
 fn body_text(event: &EventItem, sender: &str) -> String {
     if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
-        return "Unable to decrypt this message.".to_owned();
+        return UNDECRYPTED.to_owned();
     }
     content_text(&event.content, sender)
 }
@@ -886,6 +907,8 @@ fn span(mention: &Mention, shift: usize) -> Option<MentionSpan> {
     let target = match &mention.target {
         MentionTarget::User(user_id) => drafts::MentionTarget::User(UserId::new(user_id.as_str())),
         MentionTarget::Room => drafts::MentionTarget::Room,
+        // A received message's links to rooms are links in its formatted body.
+        MentionTarget::RoomLink(_) => return None,
     };
     Some(MentionSpan {
         start: mention.start.checked_add(shift)?,

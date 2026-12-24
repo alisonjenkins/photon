@@ -15,6 +15,7 @@ use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Reacted;
 use photon_client::Removed;
 use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
@@ -27,6 +28,14 @@ use super::*;
 use crate::client_port::RoomsPort;
 
 impl FakePort {
+    /// Deliver `reacted` with the next poll, as sync does when someone reacts.
+    pub fn deliver_reacted(&self, reacted: Reacted) {
+        self.reacted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reacted);
+    }
+
     /// Deliver `removed` with the next poll, as sync does when someone removes the account.
     pub fn deliver_removed(&self, removed: Removed) {
         self.removed
@@ -126,6 +135,19 @@ impl RoomsPort for FakePort {
                 .banned(&room_id)
                 .await
                 .map_err(|error| map_error("Reading who is banned", error))
+        })
+    }
+
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .invited_members(&room_id)
+                .await
+                .map_err(|error| map_error("Reading who is invited", error))
         })
     }
 
@@ -348,6 +370,13 @@ impl RoomsPort for FakePort {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         self.client.notified_message(room_id, mention)
+    }
+
+    fn poll_reacted(&self) -> Option<Reacted> {
+        self.reacted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
     }
 
     fn event_near(
@@ -727,6 +756,20 @@ impl RoomsPort for FakePort {
         Box::pin(async move {
             client
                 .set_room_tag(&room_id, tag)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
+    fn set_room_archived(&self, room_id: String, archived: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Archiving the room";
+        self.log_request("set_room_archived");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .set_room_archived(&room_id, archived)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await

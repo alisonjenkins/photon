@@ -89,6 +89,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        self.forward("Reading who is invited", move |port| {
+            port.invited_members(room_id)
+        })
+    }
+
     fn moderate(
         &self,
         room_id: String,
@@ -364,6 +373,16 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Moving the room in the list", move |port| {
             port.set_room_tag(room_id, tag)
+        })
+    }
+
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Archiving the room", move |port| {
+            port.set_room_archived(room_id, archived)
         })
     }
 

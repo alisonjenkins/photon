@@ -11,7 +11,7 @@ use crate::addresses::AddressesVm;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
 use crate::join_requests::JoinRequestsVm;
-use crate::room_access::{RoomAccess, WhoReads};
+use crate::room_access::{AccessSpace, RoomAccess, WhoReads};
 use crate::room_notify::RoomNotify;
 use crate::room_rules::RoomRule;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -34,6 +34,9 @@ pub struct RoomInfoVm {
     pub encrypted: Option<bool>,
     /// Who may join and read; `None` until the room is read.
     pub access: Option<RoomAccess>,
+    /// The spaces whose members can be let join: those this account is in that hold the room,
+    /// and any others let in now. Empty where the room cannot let them in.
+    pub spaces: Arc<[AccessSpace]>,
     /// Which role each action needs; empty until the room is read.
     pub rules: Arc<[RoomRule]>,
     /// The room's addresses, once the user asks for them.
@@ -143,6 +146,7 @@ mod tests {
             avatar: None,
             encrypted: None,
             access: None,
+            spaces: Arc::default(),
             rules: Arc::default(),
             addresses: AddressesVm::default(),
             people: None,

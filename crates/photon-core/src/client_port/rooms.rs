@@ -17,6 +17,7 @@ use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Reacted;
 use photon_client::Removed;
 use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
@@ -290,6 +291,19 @@ pub trait RoomsPort {
         })
     }
 
+    /// The people invited to the room `room_id` who have not answered yet.
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who is invited",
+            })
+        })
+    }
+
     /// The people banned from the room `room_id`.
     fn banned_members(
         &self,
@@ -363,6 +377,12 @@ pub trait RoomsPort {
     /// newest mention when `mention` is set. `None` where the port does not keep them.
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         let _ = (room_id, mention);
+        None
+    }
+
+    /// The next reaction by someone else to a message of this account, in a room that is not
+    /// muted. `None` when nothing waits. Never blocks.
+    fn poll_reacted(&self) -> Option<Reacted> {
         None
     }
 
@@ -546,6 +566,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// Archive `room_id` until something new is said in it, or bring it back.
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, archived));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Archiving a room",
+            })
+        })
+    }
+
     /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         drop(room_id);
@@ -720,6 +754,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).set_room_tag(room_id, tag)
     }
 
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_room_archived(room_id, archived)
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
     }
@@ -767,6 +809,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         (**self).notified_message(room_id, mention)
+    }
+
+    fn poll_reacted(&self) -> Option<Reacted> {
+        (**self).poll_reacted()
     }
 
     fn poll_removed(&self) -> Option<Removed> {
@@ -831,6 +877,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         (**self).banned_members(room_id)
+    }
+
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        (**self).invited_members(room_id)
     }
 
     fn moderate(

@@ -97,12 +97,16 @@ user_actions! {
     CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
+    /// Archive a room until something new is said in it, or bring it back.
+    ArchiveRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
     BrowseRooms,
     /// List the rooms of a space that the user is not in.
     ExploreSpace,
+    /// Join every room of a space that the account is not in.
+    JoinListedRooms,
     /// Send a message on to another room.
     Forward,
     /// Look up a room by its address or a link to it, and join it.
@@ -185,6 +189,8 @@ user_actions! {
     /// List the messages that mention the user, from every room.
     ShowMentions,
     // Calls and sharing.
+    /// List the calls of the past, to call back from.
+    ShowPastCalls,
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
     /// Check the microphone, camera and speaker before joining a call.
@@ -209,6 +215,8 @@ user_actions! {
     PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
@@ -234,6 +242,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// List the open room's threads, or close the list.
+    ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
     /// Open or close the open room's panel.
@@ -300,6 +310,10 @@ user_actions! {
     RestoreRecovery,
     /// Replace the recovery key with a new one.
     ChangeRecoveryKey,
+    /// Check that the recovery key the user kept is the right one.
+    CheckRecoveryKey,
+    /// Put away the reminder to check the recovery key.
+    PutOffKeyCheck,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
     /// Read room keys from a file another session or app saved.

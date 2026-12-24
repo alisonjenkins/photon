@@ -6,12 +6,14 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
 use crate::close_room::CloseRoomApi;
 use crate::commands::CommandsApi;
+use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -33,6 +35,7 @@ use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
 use crate::kept_drafts::KeptDraftsApi;
 use crate::jump_date::JumpDateApi;
+use crate::key_check::KeyCheckApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
@@ -72,6 +75,7 @@ use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
@@ -116,6 +120,7 @@ pub trait PhotonCore:
     + ForwardApi
     + JoinApi
     + JoinRequestsApi
+    + KeyCheckApi
     + KeymapApi
     + KeysApi
     + MediaApi
@@ -152,13 +157,16 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + ThreadListApi
     + CommandsApi
+    + ConnectionApi
     + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
     + RingInApi
     + RingingApi
     + AccountNotifyApi
+    + CallLogApi
     + CallReactionsApi
 {
 }
@@ -191,6 +199,7 @@ impl<T> PhotonCore for T where
         + ForwardApi
         + JoinApi
         + JoinRequestsApi
+        + KeyCheckApi
         + KeymapApi
         + KeysApi
         + MediaApi
@@ -227,13 +236,16 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + ThreadListApi
         + CommandsApi
+        + ConnectionApi
         + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi
         + RingInApi
         + RingingApi
         + AccountNotifyApi
+        + CallLogApi
         + CallReactionsApi
 {
 }

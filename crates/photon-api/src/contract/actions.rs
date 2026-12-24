@@ -77,6 +77,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::MarkRoomUnread => Ok("mark_room_unread"),
         UserAction::CopyRoomLink => Ok("room_permalink"),
         UserAction::TagRoom => Ok("set_room_tag"),
+        UserAction::ArchiveRoom => Ok("set_room_archived"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
         UserAction::ShowMessage => Ok("open_room_at"),
@@ -96,7 +97,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CreatePoll => Ok("create_poll"),
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
-        UserAction::JoinRoom => Ok("join_room"),
+        UserAction::JoinRoom | UserAction::JoinListedRooms => Ok("join_room"),
+        UserAction::ListThreads => Ok("threads"),
         UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
@@ -123,6 +125,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
+        UserAction::CheckRecoveryKey => Ok("check_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
         UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
@@ -148,9 +151,12 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyCode
         | UserAction::CopyMessages
         | UserAction::RevealSpoiler
+        | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
+        | UserAction::HideCallReactions
         | UserAction::RoomBack
         | UserAction::RoomForward
+        | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
@@ -382,9 +388,11 @@ mod tests {
                 UserAction::MarkRoomUnread,
                 UserAction::CopyRoomLink,
                 UserAction::TagRoom,
+                UserAction::ArchiveRoom,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
                 UserAction::ExploreSpace,
+                UserAction::JoinListedRooms,
                 UserAction::Forward,
                 UserAction::JoinRoom,
                 UserAction::AskToJoin,
@@ -404,6 +412,7 @@ mod tests {
                 UserAction::RingPerson,
                 UserAction::RaiseHand,
                 UserAction::ReactInCall,
+                UserAction::ListThreads,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
                 UserAction::SaveMessage,
@@ -430,6 +439,7 @@ mod tests {
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
+                UserAction::CheckRecoveryKey,
                 UserAction::ExportRoomKeys,
                 UserAction::ImportRoomKeys,
                 UserAction::ResetIdentity
