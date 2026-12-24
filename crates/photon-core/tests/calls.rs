@@ -133,6 +133,10 @@ impl ShareApi for Fake {
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {
         self.core.set_follow_active_tab(call, on);
     }
+
+    fn set_share_paused(&self, call: &Call<Joined>, paused: bool) {
+        self.core.set_share_paused(call, paused);
+    }
 }
 
 impl ShareSubject for Fake {}

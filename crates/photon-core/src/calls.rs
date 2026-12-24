@@ -14,8 +14,9 @@ use photon_api::calls::{
 };
 use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
-    ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
+    ObsEndpointVm, RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
+use photon_api::sounds::{BoardSound, SoundId};
 use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
@@ -41,6 +42,7 @@ use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
 use crate::sounds::call::sound_of;
+use crate::sounds::synth;
 use crate::voice::VoiceControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -134,6 +136,9 @@ impl Default for CallShared {
         Self::new()
     }
 }
+
+/// How loud a sound from the board goes out, against its samples: about as loud as a voice.
+const BOARD_GAIN: f32 = 0.6;
 
 impl CallShared {
     /// A service whose sounds go nowhere, for a frontend with no core of its own.
@@ -378,6 +383,10 @@ impl CallShared {
         if let Some(page) = &self.page {
             page.call(&vm);
         }
+        if vm.mute.microphone_muted {
+            // What is left of a sound would go out once the microphone is on again.
+            self.voice.sounds().stop();
+        }
         self.events.set_call(own_call(&vm));
         let left_alone = self
             .left_alone
@@ -602,6 +611,23 @@ impl CallShared {
         }
     }
 
+    /// Send `sound` out with the microphone, and play it here.
+    pub fn play_to_call(&self, sound: BoardSound) {
+        let call = self.vm.snapshot();
+        let sending = matches!(
+            call.status,
+            CallStatus::Connected | CallStatus::Reconnecting { .. }
+        ) && !call.mute.microphone_muted;
+        if !sending {
+            tracing::debug!("sound not played: no microphone is on in a call");
+            return;
+        }
+        let sound = SoundId::Board(sound);
+        if self.voice.sounds().play(&synth::clip(sound), BOARD_GAIN) {
+            self.events.play_own(sound);
+        }
+    }
+
     /// Ask the running task to leave; resolves once it ended, at once when none runs.
     pub fn leave(&self) -> impl Future<Output = ()> + use<> {
         let mut task = lock(&self.task);
@@ -769,6 +795,11 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
         audio_can_change: controls.screen_audio_choices.len() > 1,
+        flow: if controls.screen_paused {
+            ShareFlow::Paused
+        } else {
+            ShareFlow::Running
+        },
     })
 }
 
@@ -1134,6 +1165,7 @@ mod tests {
                 follow_active_tab: true,
                 transcoded: false,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }
@@ -1153,6 +1185,7 @@ mod tests {
                 follow_active_tab: false,
                 transcoded: true,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }
