@@ -169,6 +169,8 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::Upload => KeyChord::ctrl_shift(Key::U),
         // Discord and Teams.
         Action::ToggleMicrophone => KeyChord::ctrl_shift(Key::M),
+        // Discord.
+        Action::ToggleDeafen => KeyChord::ctrl_shift(Key::D),
         // Teams. Ctrl+Shift+C is the browser's element picker.
         Action::ToggleCamera => KeyChord::ctrl_shift(Key::O),
         // Teams.
@@ -183,8 +185,7 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::ToggleRoomList => KeyChord::ctrl_shift(Key::B),
         // Element's "toggle the right panel".
         Action::ToggleWatchChat => KeyChord::ctrl(Period),
-        // Rare and account-wide: Ctrl+Alt+Shift keeps them clear of everything else, and
-        // leaves Ctrl+Shift+D free for Discord's deafen.
+        // Rare and account-wide: Ctrl+Alt+Shift keeps them clear of everything else.
         Action::VerifyDevice => KeyChord::ctrl_shift(Key::V).with_alt(),
         Action::Recovery => KeyChord::ctrl_shift(Key::R).with_alt(),
         Action::SignOut => KeyChord::ctrl_shift(Key::O).with_alt(),
@@ -209,6 +210,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::CreateRoom => "Create a room",
         Action::Upload => "Upload a file",
         Action::ToggleMicrophone => "Mute or unmute",
+        Action::ToggleDeafen => "Deafen or undeafen",
         Action::ToggleCamera => "Camera on or off",
         Action::ToggleScreenShare => "Share your screen, or stop",
         Action::ToggleObsShare => "Share from OBS, or stop",
@@ -241,6 +243,7 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::CreateRoom => ActionGroup::Navigation,
         Action::SearchMessages | Action::Upload => ActionGroup::Messages,
         Action::ToggleMicrophone
+        | Action::ToggleDeafen
         | Action::ToggleCamera
         | Action::ToggleScreenShare
         | Action::ToggleObsShare

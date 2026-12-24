@@ -279,6 +279,10 @@ impl MediaSession for Session {
         self.at(|sfu| sfu.changes.push(format!("heard {user_id} {heard}")));
     }
 
+    fn set_deafened(&self, deafened: bool) {
+        self.at(|sfu| sfu.changes.push(format!("deafened {deafened}")));
+    }
+
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.at(|sfu| sfu.changes.push(format!("share {user_id} {gain}")));
     }
@@ -633,6 +637,7 @@ async fn how_people_play_reaches_every_server_now_and_later() {
     call.set_volume("@u:x", 0.5);
     call.set_share_volume("@u:x", 0.25);
     call.set_share_audio_heard("@u:x", true);
+    call.set_deafened(true);
     call.set_camera_views(vec![(who("@u:x"), CameraView::Hidden)]);
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
@@ -642,6 +647,7 @@ async fn how_people_play_reaches_every_server_now_and_later() {
         assert_eq!(
             changes,
             [
+                "deafened true",
                 "heard @u:x true",
                 "share @u:x 0.25",
                 "view @u:x Hidden",

@@ -28,6 +28,7 @@ pub enum CallBarMsg {
     Start(CallKind),
     Leave,
     ToggleMicrophone,
+    ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
@@ -323,6 +324,7 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
+    controls = controls.push(deafen(call));
     controls = controls.push(with_menu(
         camera_control(call),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -449,6 +451,23 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
         )
     } else {
         hint(control(Icon::Mic, "Mic", toggle, Style::Quiet), "Mute")
+    }
+}
+
+/// The control that silences everybody and the microphone at once, named for its state like
+/// [`mic`]: struck through and tinted while nobody is heard.
+fn deafen<'a>(call: &CallVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleDeafen;
+    if call.mute.deafened {
+        hint(
+            control(Icon::HeadphonesOff, "Deafened", toggle, Style::Off),
+            "Hear everyone again",
+        )
+    } else {
+        hint(
+            control(Icon::Headphones, "Sound", toggle, Style::Quiet),
+            "Deafen: mute everyone and your microphone",
+        )
     }
 }
 

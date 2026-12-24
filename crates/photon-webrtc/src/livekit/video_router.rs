@@ -56,6 +56,8 @@ struct Inner {
     share_volumes: HashMap<String, f32>,
     /// Whether voices are brought to one loudness, as the settings say.
     even_loudness: EvenLoudness,
+    /// Nobody is heard, whatever the volumes say.
+    deafened: bool,
     /// Screen-share track sid -> whether the SFU was last told to send it. The room joins
     /// with `auto_subscribe`, so a track missing here is being sent.
     share_subscribed: HashMap<String, bool>,
@@ -242,6 +244,11 @@ impl RemoteVideoRouter {
                 .is_some_and(|known| known.source == TrackSource::Microphone)
     }
 
+    /// Whether nobody is heard, not even someone not known yet. The volumes stay as set.
+    pub fn set_deafened(&self, deafened: bool) {
+        self.lock().deafened = deafened;
+    }
+
     /// Whether `user_id`'s screen-share audio is heard. It is not until asked for.
     pub fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         let mut inner = self.lock();
@@ -258,6 +265,9 @@ impl RemoteVideoRouter {
     #[must_use]
     pub fn audio_gain(&self, mid: &str) -> f32 {
         let inner = self.lock();
+        if inner.deafened {
+            return 0.0;
+        }
         let Some((participant, track)) = inner.mids.get(mid) else {
             return 1.0;
         };
@@ -715,6 +725,21 @@ mod tests {
 
         router.set_share_audio_heard("@a:x", false);
         assert!(router.audio_gain("0").abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn deafened_hears_nobody_and_afterwards_each_at_their_volume() {
+        let router = RemoteVideoRouter::default();
+        router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", mic())]));
+        router.note_mid("0", Some("PA_a|TR_a"));
+        router.set_volume("@a:x", 0.5);
+
+        router.set_deafened(true);
+        assert!(router.audio_gain("0").abs() < f32::EPSILON);
+        assert!(router.audio_gain("unknown yet").abs() < f32::EPSILON);
+
+        router.set_deafened(false);
+        assert!((router.audio_gain("0") - 0.5).abs() < f32::EPSILON);
     }
 
     #[test]

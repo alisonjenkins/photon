@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn every_default_label_is_pinned() {
         use Shortcut as S;
-        let expected: [(Shortcut, &str, &str); 25] = [
+        let expected: [(Shortcut, &str, &str); 26] = [
             (S::QuickSwitcher, "Ctrl+K", "\u{2318}K"),
             (S::PreviousRoom, "Alt+\u{2191}", "\u{2325}\u{2191}"),
             (S::NextRoom, "Alt+\u{2193}", "\u{2325}\u{2193}"),
@@ -313,6 +313,7 @@ mod tests {
             (S::CreateRoom, "Ctrl+Shift+N", "\u{21e7}\u{2318}N"),
             (S::Upload, "Ctrl+Shift+U", "\u{21e7}\u{2318}U"),
             (S::ToggleMicrophone, "Ctrl+Shift+M", "\u{21e7}\u{2318}M"),
+            (S::ToggleDeafen, "Ctrl+Shift+D", "\u{21e7}\u{2318}D"),
             (S::ToggleCamera, "Ctrl+Shift+O", "\u{21e7}\u{2318}O"),
             (S::ToggleScreenShare, "Ctrl+Shift+E", "\u{21e7}\u{2318}E"),
             (

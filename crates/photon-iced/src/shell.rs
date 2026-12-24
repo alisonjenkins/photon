@@ -1043,6 +1043,7 @@ impl<C: PhotonCore> Shell<C> {
                 return self.set_push_to_talk(on);
             }
             CallBarMsg::ToggleMicrophone
+            | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
@@ -1059,6 +1060,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.core
                     .set_microphone_muted(call, !vm.mute.microphone_muted);
             }
+            CallBarMsg::ToggleDeafen => self.core.set_deafened(call, !vm.mute.deafened),
             CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
             CallBarMsg::ToggleShare => {
                 if vm.local_share.is_some() {

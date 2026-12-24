@@ -175,6 +175,8 @@ user_actions! {
     ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
+    /// Hear nobody and mute the microphone in one press, or undo it.
+    ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Turn the camera on or off.

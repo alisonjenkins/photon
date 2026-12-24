@@ -135,6 +135,13 @@ fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     click(&mut shell, "Muted");
     settle_shows(&mut shell, "Mic");
 
+    click(&mut shell, "Sound");
+    settle_shows(&mut shell, "Deafened");
+    assert!(shows(&shell, "Muted"), "the microphone goes with it");
+    click(&mut shell, "Deafened");
+    settle_shows(&mut shell, "Sound");
+    assert!(shows(&shell, "Mic"), "and comes back with it");
+
     click(&mut shell, "Camera off");
     settle_shows(&mut shell, "Camera");
     assert!(!shows(&shell, "Camera off"));
@@ -152,6 +159,8 @@ fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     for wanted in [
         FakeCallCommand::Microphone { muted: true },
         FakeCallCommand::Microphone { muted: false },
+        FakeCallCommand::Deafen { on: true },
+        FakeCallCommand::Deafen { on: false },
         FakeCallCommand::Camera { on: true },
         FakeCallCommand::ShareScreen,
         FakeCallCommand::StopShare,

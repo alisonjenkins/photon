@@ -284,6 +284,11 @@ impl MediaSession for MultiSession {
         self.links.set_share_audio_heard(user_id, heard);
     }
 
+    fn set_deafened(&self, deafened: bool) {
+        self.home.set_deafened(deafened);
+        self.links.set_deafened(deafened);
+    }
+
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.home.set_share_volume(user_id, gain);
         self.links.set_share_volume(user_id, gain);

@@ -130,6 +130,7 @@ struct State {
     identities: Vec<(String, ParticipantId)>,
     volumes: HashMap<String, f32>,
     share_volumes: HashMap<String, f32>,
+    deafened: bool,
     shares_heard: HashMap<String, bool>,
     camera_views: Vec<(ParticipantId, CameraView)>,
 }
@@ -183,6 +184,9 @@ impl State {
         for (user_id, gain) in &self.share_volumes {
             up.session.set_share_volume(user_id, *gain);
         }
+        if self.deafened {
+            up.session.set_deafened(true);
+        }
         for (user_id, heard) in &self.shares_heard {
             up.session.set_share_audio_heard(user_id, *heard);
         }
@@ -223,6 +227,7 @@ impl Links {
                 identities: Vec::new(),
                 volumes: HashMap::new(),
                 share_volumes: HashMap::new(),
+                deafened: false,
                 shares_heard: HashMap::new(),
                 camera_views: Vec::new(),
             }),
@@ -531,6 +536,14 @@ impl Links {
         state.share_volumes.insert(user_id.to_owned(), gain);
         for up in state.sessions() {
             up.session.set_share_volume(user_id, gain);
+        }
+    }
+
+    pub(super) fn set_deafened(&self, deafened: bool) {
+        let mut state = self.lock();
+        state.deafened = deafened;
+        for up in state.sessions() {
+            up.session.set_deafened(deafened);
         }
     }
 

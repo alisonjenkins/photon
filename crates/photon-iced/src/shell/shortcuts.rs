@@ -74,6 +74,7 @@ impl<C: PhotonCore> Shell<C> {
                 CallBarMsg::Join
             }),
             Action::ToggleMicrophone => Message::CallBar(CallBarMsg::ToggleMicrophone),
+            Action::ToggleDeafen => Message::CallBar(CallBarMsg::ToggleDeafen),
             Action::ToggleCamera => Message::CallBar(CallBarMsg::ToggleCamera),
             Action::ToggleScreenShare => Message::CallBar(CallBarMsg::ToggleShare),
             Action::ToggleShareAudio => Message::CallBar(CallBarMsg::NextShareAudio),

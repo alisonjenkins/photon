@@ -1738,6 +1738,10 @@ impl platform::MediaSession for LiveKitMediaSession {
         self.video.set_share_volume(user_id, gain);
     }
 
+    fn set_deafened(&self, deafened: bool) {
+        self.video.set_deafened(deafened);
+    }
+
     fn set_camera_views(&self, views: Vec<(platform::ParticipantId, platform::CameraView)>) {
         let Ok(mut state) = self.state.lock() else {
             return;

@@ -146,6 +146,8 @@ pub struct ParticipantRow {
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// Nobody is heard, and the microphone is muted with it.
+    pub deafened: bool,
 }
 
 /// Who is in the call of the room open now, whether or not this device is in it.
@@ -387,6 +389,10 @@ pub trait CallApi: Sized {
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
 
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
+
+    /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
+    /// back as it was. Unmuting the microphone while deafened ends that as well.
+    fn set_deafened(&self, call: &Call<Joined>, deafened: bool);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
 
