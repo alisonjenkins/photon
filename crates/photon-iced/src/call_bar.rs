@@ -6,7 +6,7 @@ use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
-use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm};
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
@@ -69,6 +69,9 @@ pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
 
+/// What the camera's background menu calls [`BackgroundPick::Brighten`].
+pub const BRIGHTEN: &str = "Brighten when dark";
+
 /// A choice in the camera's background menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundPick {
@@ -77,10 +80,22 @@ pub enum BackgroundPick {
     StrongBlur,
     /// The background picture at this place in [`CameraEffectVm::backgrounds`].
     Picture(usize),
+    /// Brighten the picture when the room is dark, or stop; whatever is behind the person stays.
+    Brighten(bool),
 }
 
 impl BackgroundPick {
-    /// The effect this pick stands for in `effects`; `None` for a picture no longer offered.
+    /// The change this pick stands for in `effects`; `None` for a picture no longer offered.
+    #[must_use]
+    pub fn edit(self, effects: &CameraEffectVm) -> Option<CameraEffectEdit> {
+        if let Self::Brighten(on) = self {
+            return Some(CameraEffectEdit::Brighten(on));
+        }
+        self.effect(effects).map(CameraEffectEdit::Effect)
+    }
+
+    /// The effect this pick stands for in `effects`; `None` for a picture no longer offered,
+    /// and for the brightening, which is beside the effect.
     #[must_use]
     pub fn effect(self, effects: &CameraEffectVm) -> Option<CameraEffect> {
         match self {
@@ -91,6 +106,7 @@ impl BackgroundPick {
                 .backgrounds
                 .get(index)
                 .map(|choice| CameraEffect::Replace(choice.id.clone())),
+            Self::Brighten(_) => None,
         }
     }
 }
@@ -226,7 +242,8 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
         .boxed()
 }
 
-/// The background menu's buttons for `effects`, as label and pick, the chosen one ticked.
+/// The background menu's buttons for `effects`, as label and pick, the chosen one ticked; then
+/// brightening, ticked while it is on.
 #[must_use]
 pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPick)> {
     let fixed = [
@@ -239,6 +256,8 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
         .iter()
         .enumerate()
         .map(|(index, choice)| (&*choice.label, BackgroundPick::Picture(index)));
+    let brighten = effects.prefs.brighten;
+    let tick = if brighten { "\u{2713} " } else { "" };
     fixed
         .into_iter()
         .chain(pictures)
@@ -249,6 +268,10 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
                 (label.to_owned(), pick)
             }
         })
+        .chain([(
+            format!("{tick}{BRIGHTEN}"),
+            BackgroundPick::Brighten(!brighten),
+        )])
         .collect()
 }
 
@@ -663,7 +686,7 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["Off", "Blur", "Strong blur", "Dusk", "\u{2713} Ocean"]
+            ["Off", "Blur", "Strong blur", "Dusk", "\u{2713} Ocean", BRIGHTEN]
         );
         let off = camera_vm(CameraEffect::Off);
         assert_eq!(
@@ -687,6 +710,21 @@ mod tests {
             Some(CameraEffect::Replace(BackgroundId::BuiltIn("dusk".into())))
         );
         assert_eq!(BackgroundPick::Picture(2).effect(&vm), None);
+        assert_eq!(BackgroundPick::Picture(2).edit(&vm), None);
+    }
+
+    #[test]
+    fn the_background_menu_turns_brightening_on_and_off_beside_the_background() {
+        let mut vm = camera_vm(CameraEffect::Blur(BlurStrength::Light));
+        for (on, label) in [(false, BRIGHTEN), (true, "\u{2713} Brighten when dark")] {
+            vm.prefs.brighten = on;
+            let last = background_buttons(&vm).pop();
+            assert_eq!(last, Some((label.to_owned(), BackgroundPick::Brighten(!on))));
+            assert_eq!(
+                BackgroundPick::Brighten(!on).edit(&vm),
+                Some(CameraEffectEdit::Brighten(!on))
+            );
+        }
     }
 
     #[test]

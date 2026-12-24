@@ -32,6 +32,7 @@ const EFFECT: &str = "effect";
 const BACKGROUND: &str = "background";
 const PATH: &str = "path";
 const KEEP_OTHERS: &str = "keep_others";
+const BRIGHTEN: &str = "brighten";
 const SKIP_VIRTUAL: &str = "skip_virtual";
 
 /// The colour a removed background becomes unless the person picks another: a dark neutral
@@ -57,6 +58,7 @@ enum SavedEffect {
 /// The camera-effect choices in their file. Flat, so a field added later reads as its default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a switch of its own in the file")]
 struct SavedCamera {
     effect: SavedEffect,
     /// The removed background's colour, `[red, green, blue]`.
@@ -67,6 +69,7 @@ struct SavedCamera {
     picked: Option<String>,
     cpu_only: bool,
     keep_others: bool,
+    brighten: bool,
     skip_virtual_cameras: bool,
     effects_anyway_on: Vec<String>,
 }
@@ -94,6 +97,7 @@ impl From<&CameraEffectPrefs> for SavedCamera {
             picked: None,
             cpu_only: prefs.path == EffectPath::Cpu,
             keep_others: prefs.keep_others,
+            brighten: prefs.brighten,
             skip_virtual_cameras: prefs.skip_virtual_cameras,
             effects_anyway_on: prefs
                 .effects_anyway_on
@@ -156,6 +160,7 @@ impl SavedCamera {
                 EffectPath::Automatic
             },
             keep_others: self.keep_others,
+            brighten: self.brighten,
             skip_virtual_cameras: self.skip_virtual_cameras,
             effects_anyway_on,
         }
@@ -241,6 +246,14 @@ pub fn rows(vm: &CameraEffectVm) -> Vec<Row> {
         .hint("Off, someone passing behind you is covered along with the room."),
     );
     rows.push(
+        Row::toggle(
+            BRIGHTEN,
+            "Brighten the picture when it is dark",
+            prefs.brighten,
+        )
+        .hint("Lifts the shadows as far as the room needs. Uses a little more battery."),
+    );
+    rows.push(
         Row::choice(
             PATH,
             "Run effects on",
@@ -277,6 +290,7 @@ fn camera_edit(vm: &CameraEffectVm, row: &str, edit: &Edit) -> Option<CameraEffe
         (PATH, Edit::Choose(0)) => Some(CameraEffectEdit::Path(EffectPath::Automatic)),
         (PATH, Edit::Choose(1)) => Some(CameraEffectEdit::Path(EffectPath::Cpu)),
         (KEEP_OTHERS, Edit::Toggle(on)) => Some(CameraEffectEdit::KeepOthers(*on)),
+        (BRIGHTEN, Edit::Toggle(on)) => Some(CameraEffectEdit::Brighten(*on)),
         (SKIP_VIRTUAL, Edit::Toggle(on)) => Some(CameraEffectEdit::SkipVirtualCameras(*on)),
         _ => None,
     }
@@ -363,6 +377,7 @@ impl CameraPage {
         } else {
             InFront::Nearest
         });
+        self.control.set_brighten(vm.prefs.brighten);
         self.control.set(self.backdrop(&vm.in_effect));
     }
 
@@ -498,6 +513,7 @@ mod tests {
                 .apply(CameraEffectEdit::Effect(effect.clone()))
                 .apply(CameraEffectEdit::Path(EffectPath::Cpu))
                 .apply(CameraEffectEdit::KeepOthers(true))
+                .apply(CameraEffectEdit::Brighten(true))
                 .apply(CameraEffectEdit::SkipVirtualCameras(false))
                 .apply(CameraEffectEdit::EffectsAnyway {
                     camera: "obs".into(),
@@ -539,6 +555,17 @@ mod tests {
         assert_eq!(page.control().in_front(), InFront::Everyone);
         let next_run = CameraPage::new(settings);
         assert_eq!(next_run.control().in_front(), InFront::Everyone);
+    }
+
+    #[test]
+    fn the_camera_is_brightened_once_the_page_says_so_and_in_the_next_run() {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        let page = CameraPage::new(Arc::clone(&settings));
+        assert!(!page.control().brightens());
+        assert_eq!(page.edit(BRIGHTEN, &Edit::Toggle(true)), Ok(()));
+        assert!(page.control().brightens());
+        assert_eq!(page.control().backdrop(), None, "the background is its own");
+        assert!(CameraPage::new(settings).control().brightens());
     }
 
     #[test]

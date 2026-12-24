@@ -33,6 +33,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod low_light;
 pub mod links;
 pub mod local_time;
 pub mod media;

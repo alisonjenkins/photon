@@ -3,7 +3,7 @@
 //! The Camera page sets the backdrop in effect on a [`CameraEffectControl`], which every call
 //! shares; the camera's encode worker holds a [`CameraEffectRunner`] that catches up with it
 //! on each picture and runs the platform's effect in place, just before the encoder. With no
-//! backdrop the camera takes the path it always did, untouched. An effect that cannot be made
+//! backdrop, and no brightening, the camera takes the path it always did, untouched. An effect that cannot be made
 //! or fails is dropped until the choice or the back-end changes, logged once, and the camera
 //! goes on as captured.
 
@@ -18,12 +18,15 @@ use photon_platform::camera_effect::{
 use photon_types::I420Frame;
 
 use crate::call::controls::error_chain;
+use crate::low_light::LowLight;
 
 type Backends = Arc<dyn CameraEffectBackends + Send + Sync>;
 
 struct Control {
     backdrop: Option<Backdrop>,
     in_front: InFront,
+    /// Brighten the picture when the room is dark.
+    brighten: bool,
     backends: Backends,
 }
 
@@ -49,6 +52,7 @@ impl Default for CameraEffectControl {
             state: Mutex::new(Control {
                 backdrop: None,
                 in_front: InFront::default(),
+                brighten: false,
                 backends: Arc::new(NoCameraEffects),
             }),
             version: AtomicU64::new(0),
@@ -80,6 +84,26 @@ impl CameraEffectControl {
         if before != in_front {
             self.version.fetch_add(1, Ordering::Release);
         }
+    }
+
+    /// Brighten dark pictures from the next one on, or stop.
+    pub fn set_brighten(&self, brighten: bool) {
+        let before = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::replace(&mut state.brighten, brighten)
+        };
+        if before != brighten {
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Whether dark pictures are brightened now.
+    #[must_use]
+    pub fn brightens(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .brighten
     }
 
     /// Make effects with `backends` from the next picture; the one running now is dropped.
@@ -148,6 +172,8 @@ pub struct CameraEffectRunner {
     /// The control's version the effect was made for; `None` before the first picture.
     seen: Option<u64>,
     effect: Option<Box<dyn FrameEffect>>,
+    /// Brightens dark pictures, before the effect looks for the person in them.
+    low_light: Option<LowLight>,
     /// When this worker first ran an effect: the clock for pictures that carry no time.
     started: Option<Instant>,
 }
@@ -168,17 +194,22 @@ impl CameraEffectRunner {
             control,
             seen: None,
             effect: None,
+            low_light: None,
             started: None,
         }
     }
 
-    /// Catch up with the control, and say whether an effect runs on the next picture. When
-    /// none does, the camera takes its usual path, untouched.
+    /// Catch up with the control, and say whether anything is done to the next picture. When
+    /// nothing is, the camera takes its usual path, untouched.
     pub fn refresh(&mut self) -> bool {
         let version = self.control.version();
         if self.seen != Some(version) {
             self.seen = Some(version);
             let (backdrop, in_front, backends) = self.control.snapshot();
+            self.low_light = self
+                .control
+                .brightens()
+                .then(|| self.low_light.take().unwrap_or_default());
             self.effect =
                 backdrop.and_then(|backdrop| match backends.effect(&backdrop, in_front) {
                     Ok(effect) => Some(effect),
@@ -192,10 +223,10 @@ impl CameraEffectRunner {
                     }
                 });
         }
-        self.effect.is_some()
+        self.effect.is_some() || self.low_light.is_some()
     }
 
-    /// Run the effect on `frame`, which reached the worker at `now`, in place. One that fails
+    /// Brighten `frame` if asked to, and run the effect on `frame`, which reached the worker at `now`, in place. One that fails
     /// is dropped until the choice changes, and `frame` goes on as it was.
     ///
     /// A picture decoded or converted on the way here carries no time (0). It is given the
@@ -203,14 +234,20 @@ impl CameraEffectRunner {
     /// every picture at 0 the effect read them all as one moment and never looked for the
     /// person again after the first (seen 2026-12-21: the mask stayed where it started).
     pub fn apply(&mut self, frame: &mut I420Frame, now: Instant) {
-        let Some(effect) = self.effect.as_mut() else {
+        if self.effect.is_none() && self.low_light.is_none() {
             return;
-        };
+        }
         if frame.timestamp_us() == 0 {
             let started = *self.started.get_or_insert(now);
             let since = now.saturating_duration_since(started).as_micros();
             frame.set_timestamp_us(u64::try_from(since).unwrap_or(u64::MAX));
         }
+        if let Some(low_light) = self.low_light.as_mut() {
+            low_light.apply(frame);
+        }
+        let Some(effect) = self.effect.as_mut() else {
+            return;
+        };
         if let Err(error) = effect.apply(frame) {
             tracing::warn!(
                 error = %error_chain(&error),
@@ -357,6 +394,29 @@ mod tests {
         runner.apply(&mut picture, Instant::now());
         assert_eq!(luma(&picture), 50);
         assert_eq!(made.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_dark_picture_is_brightened_with_or_without_a_backdrop() {
+        let (control, _) = painted(Some(0));
+        let mut runner = CameraEffectRunner::new(Arc::clone(&control));
+        control.set_brighten(true);
+        assert!(runner.refresh());
+        let mut alone = frame();
+        runner.apply(&mut alone, Instant::now());
+        assert!(luma(&alone) > 60, "{}", luma(&alone));
+
+        // A backdrop that fails is dropped; the brightening goes on.
+        control.set(Some(Backdrop::Blur { strong: false }));
+        for _ in 0..2 {
+            assert!(runner.refresh());
+            let mut picture = frame();
+            runner.apply(&mut picture, Instant::now());
+            assert!(luma(&picture) > 60);
+        }
+        control.set_brighten(false);
+        control.set(None);
+        assert!(!runner.refresh());
     }
 
     #[test]
