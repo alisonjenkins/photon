@@ -26,10 +26,10 @@ fn shell(ask: bool) -> (Shell<FakeCore>, FakePort) {
         .with_room(chat, Vec::new())
         .with_room(room(GENERAL, "General"), Vec::new());
     let (mut shell, port) = shell_with_port(client);
-    shell
+    let set = shell
         .core()
-        .edit_setting("calls", "ring-ask", Edit::Toggle(ask))
-        .unwrap();
+        .edit_setting("calls", "ring-ask", Edit::Toggle(ask));
+    assert!(set.is_ok(), "{set:?}");
     sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
     (shell, port)
