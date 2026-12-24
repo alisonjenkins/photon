@@ -14,6 +14,7 @@ mod calls;
 pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
+pub mod chat_log;
 pub mod client_port;
 mod commands;
 pub mod device_check;
@@ -58,6 +59,7 @@ pub mod picture;
 pub mod polls;
 mod presence;
 pub mod present;
+mod private_file;
 mod reactors;
 mod readers;
 pub mod profile;
@@ -78,6 +80,7 @@ pub mod room_step;
 pub mod room_switcher;
 mod call_reactions;
 mod removed;
+mod ring_in;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -166,6 +169,7 @@ pub struct Core<P> {
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     removed: removed::RemovedShared,
+    ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
@@ -290,6 +294,7 @@ impl<P> Core<P> {
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
             removed: removed::RemovedShared::new(),
+            ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
@@ -415,6 +420,7 @@ impl<P> Core<P> {
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
         self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
+        self.ring_in.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
