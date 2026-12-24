@@ -7,6 +7,7 @@ use std::sync::Arc;
 use iced_test::simulator;
 use photon_api::Volume;
 use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
+use photon_api::connection::{Carries, ConnectionVm, MEASURING, TrackConnection};
 use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
 use photon_iced::call::CallArea;
@@ -178,6 +179,50 @@ fn mute_for_me_sets_the_volume_to_nothing_and_offers_unmute() {
     assert!(shows(&area, "Unmute for me"));
 }
 
+/// Each person's place, to two decimals.
+fn placed(slots: &[Slot]) -> Vec<(String, f32)> {
+    photon_iced::stage::places(slots)
+        .into_iter()
+        .map(|(user, place)| (user.as_str().to_owned(), (place * 100.0).round() / 100.0))
+        .collect()
+}
+
+#[test]
+fn people_are_heard_from_their_place_in_the_grid() {
+    let near = |area: &CallArea, wanted: &[f32]| {
+        let places = area.places();
+        places.len() == wanted.len()
+            && places
+                .iter()
+                .zip(wanted)
+                .all(|((_, place), wanted)| (place - wanted).abs() < 0.01)
+    };
+    assert!(near(&area(&[]), &[]));
+    assert!(near(&area(&["alice"]), &[0.0]));
+    assert!(near(&area(&["alice", "bob"]), &[-0.5, 0.5]));
+    // Two rows: the second has one tile, which takes the whole width.
+    assert!(near(&area(&["alice", "bob", "carol"]), &[-0.5, 0.5, 0.0]));
+}
+
+#[test]
+fn a_person_with_a_camera_and_a_share_is_heard_from_their_face() {
+    use photon_api::frames::{FrameTarget, VideoTrack};
+    let video = |name: &str, track| {
+        Slot::Video(FrameTarget {
+            user: UserId::new(format!("@{name}:x")),
+            device: photon_api::ids::DeviceId::new("D"),
+            track,
+        })
+    };
+    let slots = [video("a", VideoTrack::Screen), video("a", VideoTrack::Camera)];
+    assert_eq!(placed(&slots), [("@a:x".to_owned(), 0.5)]);
+    let slots = [video("a", VideoTrack::Screen), video("b", VideoTrack::Camera)];
+    assert_eq!(
+        placed(&slots),
+        [("@b:x".to_owned(), 0.5), ("@a:x".to_owned(), -0.5)]
+    );
+}
+
 #[test]
 fn a_call_that_ends_forgets_the_volumes() {
     let mut area = area(&["alice"]);
@@ -187,6 +232,33 @@ fn a_call_that_ends_forgets_the_volumes() {
     assert_eq!(change.map(|c| c.volume), Some(Volume::new(0)));
     let back = area.stage_update(StageMsg::ToggleMute(alice()));
     assert_eq!(back.map(|c| c.volume), Some(Volume::new(100)));
+}
+
+#[test]
+fn the_open_card_says_how_its_person_reaches_this_device_and_nobody_elses() {
+    let mut area = area(&["alice", "bob"]);
+    let of = |name: &str| ConnectionVm {
+        user: UserId::new(format!("@{name}:example.org")),
+        own: false,
+        unmeasured: false,
+        tracks: vec![TrackConnection {
+            carries: Carries::Voice,
+            kbps: 32,
+            fps: None,
+            lost_percent: Some(0.4),
+            jitter_ms: None,
+        }],
+        round_trip_ms: Some(24.0),
+    };
+    assert!(!shows(&area, MEASURING), "no card is open");
+
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(shows(&area, MEASURING));
+    area.show_connection(Some(&of("bob")));
+    assert!(shows(&area, MEASURING), "Bob's figures on Alice's card");
+    area.show_connection(Some(&of("alice")));
+    assert!(shows(&area, "Voice: 32 kb/s, 0.4% lost"));
+    assert!(shows(&area, "Call server: 24 ms there and back"));
 }
 
 #[test]

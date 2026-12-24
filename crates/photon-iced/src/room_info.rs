@@ -7,6 +7,7 @@ use iced::Element;
 use iced::Fill;
 use iced::Widget as _;
 use iced::widget::Column;
+use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
 use iced::widget::text_editor;
@@ -15,6 +16,8 @@ use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
 use photon_api::join_requests::Answer;
+use photon_api::navigation::RailEntry;
+use photon_api::navigation::RailItem;
 use photon_api::people::PeopleVm;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
@@ -43,6 +46,9 @@ pub const NAME_FIELD: &str = "room-info-name";
 /// The invite search's field, which takes focus when it opens.
 pub const INVITE_FIELD: &str = "room-info-invite";
 
+/// How big a space's panel is as a card.
+const CARD: iced::Size = iced::Size::new(380.0, 520.0);
+
 /// The room's picture across.
 const PICTURE: f32 = 72.0;
 
@@ -51,6 +57,8 @@ const PICTURE: f32 = 72.0;
 pub enum RoomInfoMsg {
     /// The Room info button: open the open room's panel, or close it.
     Toggle,
+    /// Open the panel of this space, as a card.
+    Space(RoomId),
     /// The panel's Close.
     Close,
     /// A read of the room ended; `true` when the panel goes on following it.
@@ -111,11 +119,15 @@ struct Form {
 #[derive(Debug, Default)]
 pub struct RoomInfoArea {
     panel: Option<RoomInfoVm>,
+    /// The panel is a space's, shown as a card: no chat stands beside it.
+    space: bool,
     form: Option<Form>,
     /// The search for someone to invite, while it is open.
     invite: Option<PeoplePicker>,
     /// Why no picture was chosen.
     choose_failure: Option<String>,
+    /// The spaces the room is in, and the entry the room list shows.
+    spaces: (Vec<RailItem>, RailEntry),
     /// The lists of who may join and read.
     access: AccessArea,
     /// The list of what each role may do.
@@ -134,6 +146,22 @@ impl RoomInfoArea {
             self.rules = RulesArea::default();
         }
         self.panel = panel.cloned();
+    }
+
+    /// Whether the panel about to open is a space's.
+    pub const fn set_space(&mut self, space: bool) {
+        self.space = space;
+    }
+
+    /// A space's panel is open.
+    #[must_use]
+    pub const fn is_space(&self) -> bool {
+        self.space && self.panel.is_some()
+    }
+
+    /// Take the spaces the panel's room is in, and the entry the room list shows.
+    pub fn show_spaces(&mut self, spaces: Vec<RailItem>, shown: RailEntry) {
+        self.spaces = (spaces, shown);
     }
 
     /// The name and topic are being changed.
@@ -301,9 +329,21 @@ impl RoomInfoArea {
         lines
     }
 
-    /// The open panel, or nothing when none is open.
+    /// The open panel beside the chat, or nothing when none is open there.
     #[must_use]
     pub fn view(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
+        (!self.space).then(|| self.page(pictures)).flatten()
+    }
+
+    /// A space's panel, as a card.
+    #[must_use]
+    pub fn card(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
+        let page = self.space.then(|| self.page(pictures)).flatten()?;
+        let card = container(page).width(CARD.width).height(CARD.height);
+        Some(card.boxed())
+    }
+
+    fn page(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
         let panel = self.panel.as_ref()?;
         let picture = self
             .wanted_picture()
@@ -334,12 +374,14 @@ impl RoomInfoArea {
             lines = lines.push(quiet("Loading the room…".to_owned()));
         } else if panel.failed {
             lines = lines.push(quiet("The room's details could not be loaded.".to_owned()));
-        } else {
+        } else if !self.space {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
-        lines = lines.extend(self.access.view(panel));
-        lines = lines.extend(self.rules.view(panel));
-        if let Some(people) = panel.people_line() {
+        lines = lines.extend(self.access.view(panel, self.space));
+        lines = lines.extend(self.rules.view(panel, self.space));
+        if let Some(people) = panel.people_line().filter(|_| self.space) {
+            lines = lines.push(quiet(people));
+        } else if let Some(people) = panel.people_line() {
             lines = lines.push(
                 focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
                     .style(look::secondary)
@@ -347,20 +389,24 @@ impl RoomInfoArea {
             );
         }
         lines = lines.extend(crate::join_requests::lines(panel, pictures));
+        lines = lines.extend(space_lines(&self.spaces.0, &self.spaces.1));
         lines = lines.extend(self.invite_lines(panel, pictures));
-        lines = lines.extend(notify_lines(panel));
+        // Nobody writes in a space, so nothing in it notifies and there is no chat to export.
+        if !self.space {
+            lines = lines.extend(notify_lines(panel));
+        }
+        let (title, close, leave) = if self.space {
+            ("Space settings", "Close", "Leave space")
+        } else {
+            ("Room info", "Close room info", "Leave room")
+        };
         // Beside each other, so that leaving stays in view in a low window.
-        lines = lines.push(
-            row![
-                ExportArea::opener(panel.room.clone()),
-                LeaveArea::opener(panel.room.clone())
-            ]
-            .spacing(8)
-            .boxed(),
-        );
+        let export = (!self.space).then(|| ExportArea::opener(panel.room.clone()));
+        let leave = LeaveArea::opener(leave, panel.room.clone());
+        lines = lines.push(row![].extend(export).push(leave).spacing(8).boxed());
         Some(side::page(
-            "Room info".to_owned(),
-            "Close room info",
+            title.to_owned(),
+            close,
             Message::RoomInfo(RoomInfoMsg::Close),
             lines.boxed(),
         ))
@@ -371,6 +417,34 @@ fn small(label: &'static str, message: RoomInfoMsg) -> Element<'static, Message>
     focusable_button(text(label).size(look::size::SMALL), send(message))
         .style(look::ghost)
         .boxed()
+}
+
+/// The spaces the room is in. Pressing one shows its rooms in the room list.
+fn space_lines<'a>(spaces: &'a [RailItem], shown: &RailEntry) -> Option<Element<'a, Message>> {
+    if spaces.is_empty() {
+        return None;
+    }
+    let rows = spaces.iter().map(|space| {
+        focusable_button(
+            text(space.title.to_string()).size(look::size::BODY),
+            Message::ShowRailEntry(space.entry.clone()),
+        )
+        .width(Fill)
+        .padding([5, 10])
+        .style(if space.entry == *shown {
+            look::selected_row
+        } else {
+            look::plain_row
+        })
+        .boxed()
+    });
+    let label = if spaces.len() == 1 { "Space" } else { "Spaces" };
+    let heading = text(label).size(look::size::SMALL).width(Fill).boxed();
+    Some(
+        Column::with_children(std::iter::once(heading).chain(rows))
+            .spacing(2)
+            .boxed(),
+    )
 }
 
 /// Which messages notify, once the room is read.
@@ -496,6 +570,7 @@ mod tests {
             avatar: Some(Arc::from("mxc://example.org/room")),
             encrypted: Some(true),
             access: None,
+            spaces: Arc::default(),
             rules: Arc::default(),
             people: Some(3),
             direct: false,
