@@ -1,4 +1,5 @@
-//! The appearance page: how large text is, how close messages are, and which changes in a room show between messages.
+//! The appearance page: how large text is, how close messages are, what Enter does, and
+//! which changes in a room show between messages.
 
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ pub const PAGE: PageInfo = PageInfo {
 };
 
 const COMPACT: &str = "compact";
+const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
 const PROFILES: &str = "profile-changes";
 const TEXT_SIZE: &str = "text-size";
@@ -34,6 +36,8 @@ const SIZES: [(u16, &str); 6] = [
 pub struct AppearancePrefs {
     /// Messages take as little room as they can.
     pub compact: bool,
+    /// Enter sends the message being written, rather than adding a line to it.
+    pub enter_sends: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
     /// Show people changing their name or picture.
@@ -46,6 +50,7 @@ impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
             compact: Appearance::default().compact,
+            enter_sends: Appearance::default().enter_sends,
             show_joins: true,
             show_profile_changes: true,
             text_size: Appearance::default().text_size,
@@ -72,6 +77,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
         .map_or_else(Appearance::default, |(text_size, _)| Appearance {
             text_size: *text_size,
             compact: prefs.compact,
+            enter_sends: prefs.enter_sends,
         })
 }
 
@@ -102,6 +108,8 @@ impl SettingsPage for AppearancePrefs {
             .hint("Buttons, pictures and spacing grow with the text."),
             Row::toggle(COMPACT, "Compact messages", self.compact)
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
+            Row::toggle(ENTER_SENDS, "Enter sends the message", self.enter_sends)
+                .hint("When off, Enter adds a line. Ctrl+Enter sends either way."),
             Row::toggle(JOINS, "Show joins and leaves", self.show_joins)
                 .hint("Invites, removals and bans show either way."),
             Row::toggle(
@@ -120,6 +128,7 @@ impl SettingsPage for AppearancePrefs {
                     Applied::of(&mut self.text_size, *size)
                 }),
             (COMPACT, Edit::Toggle(compact)) => Applied::of(&mut self.compact, *compact),
+            (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             _ => Applied::NotMine,
