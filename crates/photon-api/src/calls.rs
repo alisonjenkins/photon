@@ -146,6 +146,8 @@ pub struct ParticipantRow {
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// Nobody is heard, and the microphone is muted with it.
+    pub deafened: bool,
 }
 
 /// Who is in the call of the room open now, whether or not this device is in it.
@@ -236,6 +238,8 @@ pub struct CallVm {
     pub room: Option<RoomId>,
     pub participants: Arc<[ParticipantRow]>,
     pub mute: MuteVm,
+    /// The microphone is on and has given only silence since it opened.
+    pub microphone_silent: bool,
     pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,
@@ -259,6 +263,8 @@ pub struct CallVm {
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
+    /// Whole minutes since the first person joined the call; `None` until it is up here.
+    pub minutes: Option<u64>,
 }
 
 impl CallVm {
@@ -387,6 +393,10 @@ pub trait CallApi: Sized {
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
 
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
+
+    /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
+    /// back as it was. Unmuting the microphone while deafened ends that as well.
+    fn set_deafened(&self, call: &Call<Joined>, deafened: bool);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
 

@@ -8,11 +8,15 @@ use iced::Widget as _;
 use iced::widget::{Row, Space, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Element, Fill, FillPortion};
 
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
+
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::look::space;
 use crate::panels::{Divider, GAP, PanelMsg, Placed, Rooms, Stage, toggle_label};
 use crate::shell::Message;
+use crate::shortcuts::with_keys;
 use crate::side;
 use crate::side::Side;
 
@@ -38,6 +42,8 @@ pub struct Areas<'a> {
     pub settings: Element<'a, Message>,
     /// The button that folds the chat of a call away, or shows it again.
     pub chat_button: Option<Element<'a, Message>>,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    pub keys: &'a KeymapVm,
     /// Where the panels go in this window.
     pub placed: Placed,
 }
@@ -53,6 +59,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     .padding([3, 8])
     .style(look::ghost)
     .boxed();
+    let toggle = with_keys(toggle, areas.keys, Action::ToggleRoomList);
     if matches!(placed.stage, Some(Stage::Alone)) {
         return watch_party(areas, toggle);
     }

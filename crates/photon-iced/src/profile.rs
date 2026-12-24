@@ -12,17 +12,21 @@ use iced::widget::{column, row, scrollable, text, text_input};
 use photon_api::frontend::ProfileView;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_api::ring_in::RingIn;
 use photon_api::profiles::MyPresenceVm;
 use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::{
     ProfileCardVm, ProfileDraft, ProfileDraftField, ProfileEdit, ProfileSaveFailure, StatusVm,
 };
 
+use photon_api::streamer::HIDDEN;
+
 use crate::focusable_button::focusable_button;
 use crate::ignore::IgnoreArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::moderation::ModerationArea;
+use crate::muted::MutedArea;
 use crate::own_picture::OwnPictureArea;
 use crate::room_list::disc;
 use crate::shell::Message;
@@ -39,10 +43,16 @@ pub struct ProfileArea {
     pub(crate) moderation: ModerationArea,
     /// Who is ignored, for the card to say and change.
     pub(crate) ignore: IgnoreArea,
+    /// Who is muted, for the card to say and change.
+    pub(crate) muted: MutedArea,
     /// One's own presence, which one's own card offers to change.
     mine: MyPresenceVm,
     /// Changing one's own picture, which one's own card offers.
     pub(crate) own_picture: OwnPictureArea,
+    /// Streamer mode hides one's own address.
+    pub(crate) hidden: bool,
+    /// Whether the open card's person can be rung into the call, or rings already.
+    ring_in: Option<RingIn>,
 }
 
 /// Something on the profile editor, or a save it started that ended.
@@ -78,6 +88,11 @@ impl ProfileArea {
     /// Show one's own presence, as one's own card's picker offers it.
     pub fn show_my_presence(&mut self, mine: &MyPresenceVm) {
         self.mine = mine.clone();
+    }
+
+    /// Offer to ring the open card's person into the call, or say that they ring.
+    pub const fn show_ring_in(&mut self, offer: Option<RingIn>) {
+        self.ring_in = offer;
     }
 
     /// A card is open.
@@ -151,21 +166,34 @@ impl ProfileArea {
         if let Some(question) = self.moderation.question(&card.user, &card.title) {
             return Some(question);
         }
+        let named = card.title.as_ref() != card.user.as_str();
+        let address = if self.hidden && card.is_me {
+            HIDDEN
+        } else {
+            card.user.as_str()
+        };
+        let title = if named { card.title.as_ref() } else { address };
         let picture = self
             .wanted_picture()
             .and_then(|(key, size)| pictures.get(&key, size));
-        let mut lines = column![disc(card.user.as_str(), &card.title, picture, PICTURE)]
+        let mut lines = column![disc(card.user.as_str(), title, picture, PICTURE)]
             .extend(card.is_me.then(|| self.own_picture.view(card.avatar.is_some())))
-            .push(text(card.title.as_ref()).size(22).boxed())
+            .push(text(title).size(22).boxed())
             .spacing(6);
-        if card.title.as_ref() != card.user.as_str() {
-            lines = lines.push(text(card.user.as_str()).size(12).boxed());
+        if named {
+            lines = lines.push(text(address).size(12).boxed());
         }
         if let Some(pronouns) = &card.pronouns {
             lines = lines.push(text(pronouns.as_ref()).size(12).boxed());
         }
         if let Some(presence) = card.presence {
             lines = lines.push(text(presence.line()).size(12).boxed());
+        }
+        if let Some(waiting) = card.tell_when_online {
+            lines = lines.push(tell_when_online(card, waiting));
+        }
+        if let Some(ring) = self.ring_in {
+            lines = lines.push(ring_in(card, ring));
         }
         if let Some(name) = &card.also_known_as {
             lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
@@ -195,6 +223,11 @@ impl ProfileArea {
         }
         if let Some(place) = self.moderation.section(&card.user) {
             lines = lines.push(place);
+        }
+        if !card.is_me
+            && let Some(muted) = self.muted.section(&card.user)
+        {
+            lines = lines.push(muted);
         }
         if !card.is_me
             && let Some(ignore) = self.ignore.section(&card.user)
@@ -272,6 +305,30 @@ fn presence_picker(mine: &MyPresenceVm) -> Element<'_, Message> {
     picker.boxed()
 }
 
+/// The button that waits for `card`'s person to come online, or stops while `waiting`.
+fn tell_when_online(card: &ProfileCardVm, waiting: bool) -> Element<'_, Message> {
+    let label = if waiting {
+        "Waiting for them to come online. Stop?"
+    } else {
+        "Tell me when they come online"
+    };
+    let press = Message::TellWhenOnline {
+        user: card.user.clone(),
+        on: !waiting,
+    };
+    focusable_button(text(label).size(12), press).boxed()
+}
+
+/// The button that rings `card`'s person into the call, and what came of the last press.
+fn ring_in(card: &ProfileCardVm, ring: RingIn) -> Element<'_, Message> {
+    let words = text(ring.label()).size(12);
+    if ring.can_ring() {
+        focusable_button(words, Message::RingPerson(card.user.clone())).boxed()
+    } else {
+        words.boxed()
+    }
+}
+
 /// A status as one line: its emoji, then its text, whichever are set.
 fn status_line(status: &StatusVm) -> Option<String> {
     match (status.emoji.as_deref(), status.text.as_deref()) {
@@ -316,6 +373,27 @@ mod tests {
     }
 
     #[test]
+    fn streamer_mode_hides_ones_own_address_and_nobody_elses() {
+        let mut area = ProfileArea {
+            hidden: true,
+            ..ProfileArea::default()
+        };
+        area.show_profile(Some(&bob()));
+        assert!(shows(&area, "@bob:example.org"));
+        let mut mine = ProfileCardVm {
+            is_me: true,
+            ..bob()
+        };
+        area.show_profile(Some(&mine));
+        assert!(!shows(&area, "@bob:example.org"));
+        mine.title = Arc::from("Bobby");
+        area.show_profile(Some(&mine));
+        assert!(shows(&area, "Bobby"));
+        assert!(shows(&area, HIDDEN));
+        assert!(!shows(&area, "@bob:example.org"));
+    }
+
+    #[test]
     fn a_filled_card_shows_each_field_that_is_set() {
         let mut area = ProfileArea::default();
         area.show_profile(Some(&ProfileCardVm {
@@ -352,6 +430,29 @@ mod tests {
         }
         assert!(!shows(&area, "Loading profile…"));
         assert!(!shows(&area, "This is you"));
+    }
+
+    #[test]
+    fn a_card_offers_to_wait_for_someone_only_when_the_core_says_so() {
+        let mut area = ProfileArea::default();
+        let mut pressed = |tell_when_online, label: &str| {
+            area.show_profile(Some(&ProfileCardVm {
+                tell_when_online,
+                ..bob()
+            }));
+            let mut ui = simulator(area.view(&Pictures::default())?);
+            ui.click(label).ok()?;
+            ui.into_messages().next()
+        };
+        let ask = |on| Message::TellWhenOnline {
+            user: bob().user,
+            on,
+        };
+        let offer = "Tell me when they come online";
+        assert_eq!(pressed(Some(false), offer), Some(ask(true)));
+        assert_eq!(pressed(None, offer), None);
+        let waiting = "Waiting for them to come online. Stop?";
+        assert_eq!(pressed(Some(true), waiting), Some(ask(false)));
     }
 
     #[test]

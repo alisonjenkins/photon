@@ -43,6 +43,7 @@ fn summary(id: &str, name: &str, membership: PortMembership) -> RoomSummary {
         kind: PortKind::Room,
         powers: RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
     }
 }
 
@@ -174,6 +175,10 @@ impl LeaveApi for Subject {
         s: &Session<SignedIn>,
     ) -> Option<BoxFuture<Result<RoomId, RoomsFailure>>> {
         self.0.confirm_leave(s)
+    }
+
+    fn hand_over(&self, s: &Session<SignedIn>, user: &UserId) -> Option<BoxFuture<()>> {
+        self.0.hand_over(s, user)
     }
 
     fn keep_room(&self) {

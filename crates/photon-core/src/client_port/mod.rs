@@ -25,11 +25,13 @@ mod real;
 mod calls;
 mod devices;
 mod encryption;
+mod identity_reset;
 mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
@@ -37,12 +39,15 @@ mod typing;
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
 pub use encryption::EncryptionPort;
+pub use encryption::ImportedKeys;
+pub use identity_reset::IdentityResetPort;
 pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
 pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
 pub use search::IndexState;
 pub use search::SearchPort;
+pub use server_page::ServerPagePort;
 pub use session::SessionPort;
 pub use threads::ThreadsPort;
 pub use typing::TypingPort;
@@ -137,6 +142,9 @@ pub enum VerificationUpdate {
 pub enum ClientPortError {
     #[error("The username or password is wrong.")]
     BadCredentials,
+    /// The homeserver found would be sent the password in the clear.
+    #[error("the homeserver does not encrypt its connections")]
+    HomeserverNotSecure,
     #[error("Could not reach a Matrix server at {homeserver}. Check the address.")]
     Homeserver {
         homeserver: String,
@@ -169,6 +177,10 @@ pub enum ClientPortError {
     BackupExists,
     #[error("Enter your recovery key or passphrase first.")]
     EmptyRecoveryKey,
+    #[error("That file is not an export of room keys.")]
+    NotAKeyExport,
+    #[error("That passphrase does not open the file.")]
+    WrongExportPassphrase,
     #[error("There is no verification to do that on.")]
     NoVerification,
     #[error("Sign in first.")]
@@ -228,6 +240,8 @@ pub struct OutgoingFile {
     pub bytes: Vec<u8>,
     /// What is written with it.
     pub caption: Option<String>,
+    /// The message it answers. One sent to a thread answers none.
+    pub in_reply_to: Option<String>,
 }
 
 // The file and its caption stay out of logs.
@@ -257,8 +271,9 @@ pub struct OutgoingText {
 /// Everything the UI asks of the Matrix client.
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
-/// [`MessagesPort`], [`SearchPort`], [`TypingPort`], [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
-/// [`EncryptionPort`] and
+/// [`MessagesPort`], [`SearchPort`], [`TypingPort`],
+/// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
+/// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
 /// every method.
 ///
@@ -275,9 +290,11 @@ pub trait ClientPort:
     + TypingPort
     + ProfilesPort
     + ReceiptsPort
+    + ServerPagePort
     + ThreadsPort
     + DevicesPort
     + EncryptionPort
+    + IdentityResetPort
     + CallsPort
 {
 }
@@ -292,9 +309,11 @@ impl<T> ClientPort for T where
         + TypingPort
         + ProfilesPort
         + ReceiptsPort
+        + ServerPagePort
         + ThreadsPort
         + DevicesPort
         + EncryptionPort
+        + IdentityResetPort
         + CallsPort
 {
 }

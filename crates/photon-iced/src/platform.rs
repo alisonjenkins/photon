@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use photon_platform::BoxAny;
 use photon_platform::SecretStore;
+use photon_platform::loudness::EvenLoudness;
 use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
 use photon_core::call::presence_feed::ClientPresence;
@@ -142,6 +143,7 @@ fn assemble(
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),
     );
+    core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
     core.use_sound_files(Arc::new(sound_files));
     let core = Arc::new(core);
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
@@ -151,7 +153,11 @@ fn assemble(
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
-    let calls = calls.with_stream_provider(obs.provider());
+    let even_loudness = EvenLoudness::default();
+    core.use_even_loudness(even_loudness.clone());
+    let calls = calls
+        .with_stream_provider(obs.provider())
+        .with_even_loudness(even_loudness);
     let spawner = executor.spawner();
     core.calls()
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
@@ -164,6 +170,7 @@ fn assemble(
         let spawner = executor.spawner();
         core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
     }
+    core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);

@@ -4,6 +4,8 @@
 use matrix_sdk::ruma::{OwnedUserId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_base::crypto::EncryptionSettings;
+use photon_client::room_keys::ImportError;
+use photon_client::room_keys::Imported;
 use photon_client::{CorrelationId, RecoveryKey, room_keys};
 use photon_observability_test::LogCapture;
 
@@ -45,19 +47,15 @@ async fn another_client_reads_the_export_with_the_passphrase_alone() {
     let written = std::fs::read_to_string(&path).expect("the file");
     assert!(written.starts_with("-----BEGIN MEGOLM SESSION DATA-----"));
     let other = server.client_builder().build().await;
-    assert!(
-        other
-            .encryption()
-            .import_room_keys(path.clone(), "wrong")
-            .await
-            .is_err()
-    );
-    let imported = other
-        .encryption()
-        .import_room_keys(path, PASSPHRASE)
-        .await
-        .expect("imported");
-    assert_eq!((imported.imported_count, imported.total_count), (1, 1));
+    let wrong = RecoveryKey::new("wrong".to_owned());
+    assert!(matches!(
+        room_keys::import(&other, &id, path.clone(), &wrong).await,
+        Err(ImportError::WrongPassphrase)
+    ));
+    let first = room_keys::import(&other, &id, path.clone(), &passphrase).await;
+    assert_eq!(first.expect("imported"), Imported { new: 1, total: 1 });
+    let again = room_keys::import(&other, &id, path, &passphrase).await;
+    assert_eq!(again.expect("imported"), Imported { new: 0, total: 1 });
 
     let spans = capture.spans();
     assert!(
@@ -86,4 +84,30 @@ async fn a_folder_that_is_gone_is_an_error() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_file_that_is_no_export_is_told_from_a_wrong_passphrase() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let folder = tempfile::tempdir().expect("temp dir");
+    let path = folder.path().join("keys.txt");
+    let passphrase = RecoveryKey::new(PASSPHRASE.to_owned());
+    let id = CorrelationId::new();
+    for content in [
+        b"a shopping list".as_slice(),
+        &[0xff, 0xd8, 0xff],
+        b"-----BEGIN MEGOLM SESSION DATA-----\n!!!\n-----END MEGOLM SESSION DATA-----",
+    ] {
+        std::fs::write(&path, content).expect("written");
+        let read = room_keys::import(&client, &id, path.clone(), &passphrase).await;
+        assert!(
+            matches!(read, Err(ImportError::NotAnExport(_))),
+            "{content:?} gave {read:?}"
+        );
+    }
+
+    let gone = folder.path().join("gone.txt");
+    let read = room_keys::import(&client, &id, gone, &passphrase).await;
+    assert!(matches!(read, Err(ImportError::Read(_))), "{read:?}");
 }

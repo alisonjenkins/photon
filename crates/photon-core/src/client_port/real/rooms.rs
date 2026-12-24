@@ -15,6 +15,7 @@ use photon_client::ModerationError;
 use photon_client::RoomMember;
 use photon_client::RoomPage;
 use photon_client::SpaceRoomsError;
+use photon_client::ask_to_join;
 use photon_client::banned_members;
 use photon_client::join_room;
 use photon_client::look_up_room;
@@ -40,6 +41,7 @@ use photon_client::set_room_notify;
 use photon_client::set_pinned;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
+use photon_client::take_back_request;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -143,6 +145,23 @@ impl RoomsPort for RealPort {
                 live.thread = None;
             }
             Ok(OpenedRoom { room_id })
+        })
+    }
+
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::event_near(&signed_in, &room_id, unix_ms)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Finding a day",
+                    source: cause(&error),
+                })
         })
     }
 
@@ -455,15 +474,20 @@ impl RoomsPort for RealPort {
             let signed_in = inner.signed_in()?;
             event_permalink(&signed_in, &room_id, &event_id)
                 .await
-                .map_err(|error| match error {
-                    PermalinkError::InvalidId { .. } | PermalinkError::UnknownRoom { .. } => {
-                        ClientPortError::UnknownRoom { room_id }
-                    }
-                    PermalinkError::Routing(_) => ClientPortError::Failed {
-                        operation: "Copying the message link",
-                        source: cause(&error),
-                    },
-                })
+                .map_err(|error| map_permalink("Copying the message link", room_id, &error))
+        })
+    }
+
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::room_permalink(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_permalink("Copying the room's link", room_id, &error))
         })
     }
 
@@ -571,6 +595,34 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            ask_to_join(&signed_in, &address, &via, reason)
+                .await
+                .map_err(|error| map_join("Asking to join the room", address, &error))
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            take_back_request(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_join("Taking back the request", room_id, &error))
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -591,11 +643,15 @@ impl RoomsPort for RealPort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
-            photon_client::mark_room_read(&signed_in, &room_id)
+            photon_client::mark_room_read(&signed_in, &room_id, private)
                 .await
                 .map_err(|error| map_mark("Marking the room read", error))
         })
@@ -683,6 +739,22 @@ fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
         RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
             operation,
             source: cause(&error),
+        },
+    }
+}
+
+fn map_permalink(
+    operation: &'static str,
+    room_id: String,
+    error: &PermalinkError,
+) -> ClientPortError {
+    match error {
+        PermalinkError::InvalidId { .. } | PermalinkError::UnknownRoom { .. } => {
+            ClientPortError::UnknownRoom { room_id }
+        }
+        PermalinkError::Routing(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
         },
     }
 }

@@ -64,6 +64,7 @@ fn every_method_runs_in_its_own_span_and_none_shows_the_password() {
         session,
         SsoSignIn {
             homeserver: "example.org".to_owned(),
+            create_account: false,
         },
     ))
     .expect("single sign-on signs in");
