@@ -30,6 +30,8 @@ pub const OPEN_SESSIONS: &str = "open-sessions";
 pub const OPEN_SERVER_PAGE: &str = "open-server-page";
 /// The button that opens the homeserver's page for closing the account.
 pub const OPEN_CLOSE_ACCOUNT: &str = "open-close-account";
+/// The button that opens the card that signs another device in.
+pub const LINK_DEVICE: &str = "link-device";
 /// The button that opens the sign-out card.
 pub const SIGN_OUT: &str = "sign-out";
 
@@ -39,6 +41,7 @@ pub fn surface_of(action: &str) -> Option<Surface> {
     match action {
         OPEN_RECOVERY => Some(Surface::Recovery),
         OPEN_SESSIONS => Some(Surface::Sessions),
+        LINK_DEVICE => Some(Surface::LinkDevice),
         SIGN_OUT => Some(Surface::SignOut),
         _ => None,
     }
@@ -78,6 +81,9 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidde
         Row::note("server-page", "Password and email")
             .hint("Changed on your server's own page, in your browser.")
             .action(OPEN_SERVER_PAGE, "Open page"),
+        Row::note("link-device", "Link another device")
+            .hint("Sign in on a phone or computer by scanning a QR code with it.")
+            .action(LINK_DEVICE, "Show code…"),
         Row::note("sign-out", "Sign out of this device")
             .hint("Leaves any call first. Ctrl+Alt+Shift+O.")
             .action(SIGN_OUT, "Sign out…"),

@@ -39,6 +39,7 @@ impl<C: PhotonCore> Shell<C> {
         // One page shows at a time.
         self.core.close_search();
         let read = self.core.open_members(session, room);
+        self.core.close_room_files();
         self.core.close_room_info();
         self.refresh();
         let read = read.map_or_else(Task::none, |read| {
