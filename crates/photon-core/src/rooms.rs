@@ -13,7 +13,7 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -48,6 +48,8 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// How it orders them.
+    sort: RoomSort,
     /// The user hid the rail, so the list shows every chat.
     rail_hidden: bool,
     /// The rooms of the calls that rang out since the room was last opened.
@@ -120,6 +122,13 @@ impl RoomsShared {
             .any(|summary| summary.room_id == room && matches!(summary.kind, PortKind::Direct))
     }
 
+    /// What `room` is called in the room list, if it is there.
+    pub fn name_of(&self, room: &str) -> Option<Arc<str>> {
+        let rows = self.list.snapshot();
+        let row = rows.iter().find(|row| row.id.as_str() == room);
+        row.map(|row| Arc::clone(&row.name))
+    }
+
     /// The user ids of the people in `room`'s call, as the room list has them.
     pub fn people_in_call(&self, room: &str) -> Vec<String> {
         self.lock()
@@ -174,6 +183,16 @@ impl RoomsShared {
         drop(state);
     }
 
+    /// Order the list by `sort`.
+    pub fn sort(&self, sort: RoomSort) {
+        let mut state = self.lock();
+        if state.sort != sort {
+            state.sort = sort;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
     /// The room `step` leads to from the open one, among those listed.
     pub fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let state = self.lock();
@@ -223,10 +242,11 @@ impl RoomsShared {
                 && before.visible.contains(open)
         });
         let loaded = state.vm.loaded;
+        let (filter, sort) = (state.filter, state.sort);
         let nav = if state.rail_hidden {
-            navigation::nav_without_rail(rows, state.filter, kept, loaded)
+            navigation::nav_without_rail(rows, filter, sort, kept, loaded)
         } else {
-            navigation::nav_of(rows, &mut state.shown, state.filter, kept, loaded)
+            navigation::nav_of(rows, &mut state.shown, filter, sort, kept, loaded)
         };
         if *before != nav {
             self.nav.publish(nav);
@@ -303,6 +323,7 @@ impl RoomsShared {
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
             filter: state.filter,
+            sort: state.sort,
             rail_hidden: state.rail_hidden,
             ..State::default()
         };

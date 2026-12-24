@@ -7,7 +7,7 @@ mod support;
 use std::sync::Arc;
 
 use photon_api::RoomId;
-use photon_api::navigation::{NavigationApi, RailEntry, RoomFilter, RoomStep};
+use photon_api::navigation::{NavigationApi, RailEntry, RoomFilter, RoomSort, RoomStep};
 use photon_api::rooms::RoomsApi;
 use photon_client::fake::FakeClient;
 use photon_client::{Membership, RoomKind, RoomMarks, RoomSummary, RoomTag, UnreadCounts};
@@ -115,20 +115,20 @@ fn the_open_room_stays_under_unread_once_read_until_another_opens() {
     let (core, session) = started(&client);
     core.filter_rooms(RoomFilter::Unread);
     block_on(core.open_room(&session, RoomId::new(UNREAD))).expect("it opens");
-    block_on(client.mark_read(UNREAD)).expect("it is read");
+    block_on(client.mark_read(UNREAD, false)).expect("it is read");
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);
     assert!(listed(&core).contains(&UNREAD.to_owned()), "it left at once");
 
     block_on(core.open_room(&session, RoomId::new(PLAIN))).expect("it opens");
-    block_on(client.mark_read(CLUB_ROOM)).expect("it is read");
+    block_on(client.mark_read(CLUB_ROOM, false)).expect("it is read");
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);
     assert_eq!(listed(&core), [INVITE]);
 }
 
 #[test]
-fn the_filter_is_kept_for_the_next_launch() {
+fn the_filter_and_the_order_are_kept_for_the_next_launch() {
     let kept: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
     let launch = || {
         let storage: Arc<dyn SettingsStorage> = Arc::clone(&kept);
@@ -137,10 +137,50 @@ fn the_filter_is_kept_for_the_next_launch() {
         core.with_settings(settings)
     };
     launch().filter_rooms(RoomFilter::Favourites);
+    launch().sort_rooms(RoomSort::Name);
+    let nav = launch().navigation().snapshot();
+    assert_eq!(nav.filter, RoomFilter::Favourites);
+    assert_eq!(nav.sort, RoomSort::Name);
+}
+
+#[test]
+fn by_name_invites_and_favourites_still_come_first_and_low_priority_last() {
+    let named = |id: &str, name: &str, tag: RoomTag| RoomSummary {
+        display_name: name.to_owned(),
+        marks: RoomMarks {
+            tag,
+            ..RoomMarks::default()
+        },
+        ..room_summary(id)
+    };
+    let client = [
+        named("!low:example.org", "aardvark", RoomTag::LowPriority),
+        named("!zoo:example.org", "Zoo", RoomTag::None),
+        named("!bees:example.org", "bees", RoomTag::None),
+        named("!ants:example.org", "Ants", RoomTag::None),
+        named("!top:example.org", "Yaks", RoomTag::Favourite),
+        RoomSummary {
+            membership: Membership::Invited,
+            ..named(INVITE, "Zebras", RoomTag::None)
+        },
+    ]
+    .into_iter()
+    .fold(fake_client(), |client, room| client.with_room(room, Vec::new()));
+    let (core, _session) = started(&client);
+    core.sort_rooms(RoomSort::Name);
     assert_eq!(
-        launch().navigation().snapshot().filter,
-        RoomFilter::Favourites
+        listed(&core),
+        [
+            INVITE,
+            "!top:example.org",
+            "!ants:example.org",
+            "!bees:example.org",
+            "!zoo:example.org",
+            "!low:example.org",
+        ]
     );
+    let first = core.step_room(RoomStep::Next).expect("a room to step to");
+    assert_eq!(first.as_str(), INVITE, "stepping goes by another order");
 }
 
 #[test]
@@ -158,6 +198,9 @@ fn without_the_rail_the_list_shows_every_chat_until_it_is_back() {
     core.filter_rooms(RoomFilter::People);
     assert_eq!(listed(&core), [BOB]);
     core.filter_rooms(RoomFilter::All);
+    core.sort_rooms(RoomSort::Name);
+    assert_eq!(listed(&core).first().map(String::as_str), Some(INVITE), "not by name");
+    core.sort_rooms(RoomSort::Newest);
 
     core.hide_rail(false);
     let nav = core.navigation().snapshot();
@@ -172,7 +215,7 @@ fn without_the_rail_the_open_room_stays_under_unread_once_read() {
     core.hide_rail(true);
     core.filter_rooms(RoomFilter::Unread);
     block_on(core.open_room(&session, RoomId::new(UNREAD))).expect("it opens");
-    block_on(client.mark_read(UNREAD)).expect("it is read");
+    block_on(client.mark_read(UNREAD, false)).expect("it is read");
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);
     assert_eq!(listed(&core), [CLUB_ROOM, UNREAD, INVITE]);

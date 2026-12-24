@@ -27,6 +27,12 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 focus(BUTTON)
             }
+            FilterMsg::Sort(sort) => {
+                self.gui.room_list.set_picking_filter(false);
+                self.core.sort_rooms(sort);
+                self.refresh();
+                focus(BUTTON)
+            }
             FilterMsg::HideSpaces(hidden) => {
                 self.gui.room_list.set_picking_filter(false);
                 self.core.hide_rail(hidden);

@@ -11,6 +11,7 @@ use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font}
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
+use photon_api::keymap::KeymapVm;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry};
@@ -63,6 +64,8 @@ pub struct RoomListArea {
     picking_filter: bool,
     /// How marking every listed room read goes.
     marking: MarkAllReadVm,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    keys: KeymapVm,
     /// The core's on-screen text.
     text: fn(MessageId) -> &'static str,
 }
@@ -102,8 +105,14 @@ impl RoomListArea {
             menu: None,
             picking_filter: false,
             marking: MarkAllReadVm::default(),
+            keys: KeymapVm::default(),
             text,
         }
+    }
+
+    /// Name the shortcuts of `keymap` in the tips of the buttons.
+    pub fn show_keys(&mut self, keymap: &KeymapVm) {
+        self.keys.clone_from(keymap);
     }
 
     /// Open or close the menu of the filter.
@@ -227,13 +236,7 @@ impl RoomListArea {
         .padding([6, 8]);
         let heading = row![
             heading,
-            room_filter::view(
-                self.nav.filter,
-                self.picking_filter,
-                self.nav.rail_hidden,
-                self.nav.unread,
-                &self.marking,
-            )
+            room_filter::view(&self.nav, self.picking_filter, &self.marking)
         ]
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
@@ -264,7 +267,7 @@ impl RoomListArea {
         }
         if self.state.loaded {
             list = list.push(
-                container(DialogsArea::openers(self.space()))
+                container(DialogsArea::openers(self.space(), &self.keys))
                     .padding(Padding::ZERO.top(look::space::CARD_PADDING))
                     .boxed(),
             );
