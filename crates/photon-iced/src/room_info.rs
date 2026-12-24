@@ -9,6 +9,7 @@ use iced::Element;
 use iced::Fill;
 use iced::Widget as _;
 use iced::widget::Column;
+use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
 use iced::widget::text_editor;
@@ -40,6 +41,9 @@ pub const NAME_FIELD: &str = "room-info-name";
 /// The invite search's field, which takes focus when it opens.
 pub const INVITE_FIELD: &str = "room-info-invite";
 
+/// How big a space's panel is as a card.
+const CARD: iced::Size = iced::Size::new(380.0, 520.0);
+
 /// The room's picture across.
 const PICTURE: f32 = 72.0;
 
@@ -48,6 +52,8 @@ const PICTURE: f32 = 72.0;
 pub enum RoomInfoMsg {
     /// The Room info button: open the open room's panel, or close it.
     Toggle,
+    /// Open the panel of this space, as a card.
+    Space(RoomId),
     /// The panel's Close.
     Close,
     /// A read of the room ended; `true` when the panel goes on following it.
@@ -102,6 +108,8 @@ struct Form {
 #[derive(Debug, Default)]
 pub struct RoomInfoArea {
     panel: Option<RoomInfoVm>,
+    /// The panel is a space's, shown as a card: no chat stands beside it.
+    space: bool,
     form: Option<Form>,
     /// The search for someone to invite, while it is open.
     invite: Option<PeoplePicker>,
@@ -119,6 +127,17 @@ impl RoomInfoArea {
             self.choose_failure = None;
         }
         self.panel = panel.cloned();
+    }
+
+    /// Whether the panel about to open is a space's.
+    pub const fn set_space(&mut self, space: bool) {
+        self.space = space;
+    }
+
+    /// A space's panel is open.
+    #[must_use]
+    pub const fn is_space(&self) -> bool {
+        self.space && self.panel.is_some()
     }
 
     /// The name and topic are being changed.
@@ -267,9 +286,21 @@ impl RoomInfoArea {
         lines
     }
 
-    /// The open panel, or nothing when none is open.
+    /// The open panel beside the chat, or nothing when none is open there.
     #[must_use]
     pub fn view(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
+        (!self.space).then(|| self.page(pictures)).flatten()
+    }
+
+    /// A space's panel, as a card.
+    #[must_use]
+    pub fn card(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
+        let page = self.space.then(|| self.page(pictures)).flatten()?;
+        let card = container(page).width(CARD.width).height(CARD.height);
+        Some(card.boxed())
+    }
+
+    fn page(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
         let panel = self.panel.as_ref()?;
         let picture = self
             .wanted_picture()
@@ -300,10 +331,12 @@ impl RoomInfoArea {
             lines = lines.push(quiet("Loading the room…".to_owned()));
         } else if panel.failed {
             lines = lines.push(quiet("The room's details could not be loaded.".to_owned()));
-        } else {
+        } else if !self.space {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
-        if let Some(people) = panel.people_line() {
+        if let Some(people) = panel.people_line().filter(|_| self.space) {
+            lines = lines.push(quiet(people));
+        } else if let Some(people) = panel.people_line() {
             lines = lines.push(
                 focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
                     .style(look::secondary)
@@ -311,11 +344,19 @@ impl RoomInfoArea {
             );
         }
         lines = lines.extend(self.invite_lines(panel, pictures));
-        lines = lines.extend(notify_lines(panel));
-        lines = lines.push(LeaveArea::opener(panel.room.clone()));
+        // Nobody writes in a space, so nothing in it notifies.
+        if !self.space {
+            lines = lines.extend(notify_lines(panel));
+        }
+        let (title, close, leave) = if self.space {
+            ("Space settings", "Close", "Leave space")
+        } else {
+            ("Room info", "Close room info", "Leave room")
+        };
+        lines = lines.push(LeaveArea::opener(leave, panel.room.clone()));
         Some(side::page(
-            "Room info".to_owned(),
-            "Close room info",
+            title.to_owned(),
+            close,
             Message::RoomInfo(RoomInfoMsg::Close),
             lines.boxed(),
         ))

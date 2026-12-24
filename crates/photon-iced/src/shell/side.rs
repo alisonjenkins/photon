@@ -30,6 +30,10 @@ impl<C: PhotonCore> Shell<C> {
         if self.gui.members_area().is_open() {
             return self.open_members();
         }
+        if self.gui.room_info.is_space() {
+            // The space's card gives way to the room that was opened.
+            return self.room_info(RoomInfoMsg::Close);
+        }
         if self.gui.room_info.is_open() {
             return self.open_room_info();
         }

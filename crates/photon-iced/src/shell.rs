@@ -1256,6 +1256,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
+        } else if self.gui.room_info.is_space() {
+            return self.room_info(RoomInfoMsg::Close);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
         } else if self.gui.profile_area().ignore.is_open() {

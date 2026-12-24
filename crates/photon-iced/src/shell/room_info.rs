@@ -19,6 +19,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn room_info(&mut self, message: RoomInfoMsg) -> Task<Message> {
         match message {
             RoomInfoMsg::Toggle if !self.gui.room_info.is_open() => self.open_room_info(),
+            RoomInfoMsg::Space(space) => self.open_panel(space, true),
             RoomInfoMsg::Toggle | RoomInfoMsg::Close => {
                 self.core.close_room_info();
                 self.refresh();
@@ -173,18 +174,24 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Open the open room's panel in place of the page there is, and run the read that fills it.
     pub(super) fn open_room_info(&mut self) -> Task<Message> {
-        let Held::SignedIn(session) = &self.session else {
-            tracing::debug!("room panel ignored: nobody is signed in");
-            return Task::none();
-        };
         let Some(room) = self.core.timeline().snapshot().room.clone() else {
             tracing::debug!("room panel ignored: no room is open");
+            return Task::none();
+        };
+        self.open_panel(room, false)
+    }
+
+    /// Open the panel of `room`, which is a space or the open room.
+    fn open_panel(&mut self, room: RoomId, space: bool) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("room panel ignored: nobody is signed in");
             return Task::none();
         };
         // One page shows at a time.
         self.core.close_search();
         let read = self.core.open_room_info(session, room);
         self.core.close_members();
+        self.gui.room_info.set_space(space);
         self.refresh();
         read.map_or_else(Task::none, |read| {
             Task::perform(read, |goes_on| {

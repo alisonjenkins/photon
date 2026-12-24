@@ -53,10 +53,10 @@ impl LeaveArea {
         self.card.is_some()
     }
 
-    /// The button that opens the card for `room`.
+    /// The button that opens the card for `room`, called `label`.
     #[must_use]
-    pub fn opener(room: RoomId) -> Element<'static, Message> {
-        focusable_button(text("Leave room"), Message::Leave(LeaveMsg::Ask(room))).boxed()
+    pub fn opener(label: &'static str, room: RoomId) -> Element<'static, Message> {
+        focusable_button(text(label), Message::Leave(LeaveMsg::Ask(room))).boxed()
     }
 
     /// The card, or `None` while it is closed. "Leave" shows only while the core would take it.
