@@ -72,18 +72,10 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(Event::ClearSearchIndex);
             return Ok(());
         }
-        if page == account_page::PAGE.id
-            && let Edit::Action(action) = edit
-            && let Some(surface) = account_page::surface_of(action)
+        if let Edit::Action(action) = edit
+            && let Some(event) = opened_by(page, action)
         {
-            self.events.push(Event::Open(surface));
-            return Ok(());
-        }
-        if page == account_page::PAGE.id
-            && let Edit::Action(action) = edit
-            && let Some(what) = account_page::server_page_of(action)
-        {
-            self.events.push(Event::OpenServerPage(what));
+            self.events.push(event);
             return Ok(());
         }
         if page == privacy_page::PAGE.id
@@ -91,13 +83,6 @@ impl<P> SettingsApi for Core<P> {
             && let Edit::Toggle(block) = edit
         {
             self.events.push(Event::BlockInvites(block));
-            return Ok(());
-        }
-        if page == privacy_page::PAGE.id
-            && let Edit::Action(action) = edit
-            && let Some(surface) = privacy_page::surface_of(action)
-        {
-            self.events.push(Event::Open(surface));
             return Ok(());
         }
         if page == appearance_page::PAGE.id {
@@ -157,5 +142,18 @@ impl<P> SettingsApi for Core<P> {
 
     fn call_prefs(&self) -> &Observable<CallPrefs> {
         self.calls_page.prefs()
+    }
+}
+
+/// The event for the button `action` on `page`, if the button only opens something.
+fn opened_by(page: &str, action: &str) -> Option<Event> {
+    if page == account_page::PAGE.id {
+        account_page::surface_of(action)
+            .map(Event::Open)
+            .or_else(|| account_page::server_page_of(action).map(Event::OpenServerPage))
+    } else if page == privacy_page::PAGE.id {
+        privacy_page::surface_of(action).map(Event::Open)
+    } else {
+        None
     }
 }
