@@ -50,6 +50,7 @@ pub struct BevyFrontend {
     camera_effects: CameraEffectsPanel,
     device_check: Unsupported<VrOnly>,
     call_reactions: Unsupported<VrOnly>,
+    live_stats: Unsupported<VrOnly>,
     ringing: Unsupported<VrOnly>,
 }
 
@@ -73,6 +74,7 @@ impl BevyFrontend {
             camera_effects: CameraEffectsPanel::new(),
             device_check: Unsupported::new(),
             call_reactions: Unsupported::new(),
+            live_stats: Unsupported::new(),
             ringing: Unsupported::new(),
         }
     }
@@ -271,6 +273,7 @@ impl Frontend for BevyFrontend {
     type DeviceCheck = Unsupported<VrOnly>;
     type Ringing = Unsupported<VrOnly>;
     type CallReactions = Unsupported<VrOnly>;
+    type LiveStats = Unsupported<VrOnly>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -336,6 +339,10 @@ impl Frontend for BevyFrontend {
         &mut self.call_reactions
     }
 
+    fn live_stats(&mut self) -> &mut Self::LiveStats {
+        &mut self.live_stats
+    }
+
     fn ringing(&mut self) -> &mut Self::Ringing {
         &mut self.ringing
     }
@@ -386,6 +393,7 @@ impl Frontend for BevyFrontend {
             | UserAction::DeclineCall
             | UserAction::RaiseHand
             | UserAction::ReactInCall
+            | UserAction::ShowLiveStats
             | UserAction::PushToTalk
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo

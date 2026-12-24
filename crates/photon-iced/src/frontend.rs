@@ -20,6 +20,7 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::DeviceCheckView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
+use photon_api::frontend::LiveStatsView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::NotificationView;
 use photon_api::frontend::ProfileView;
@@ -276,6 +277,10 @@ impl IcedFrontend {
                 "Call reactions",
                 <<Self as Frontend>::CallReactions as CallReactionsView>::SUPPORTED,
             ),
+            (
+                "Live stats",
+                <<Self as Frontend>::LiveStats as LiveStatsView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -345,6 +350,7 @@ impl IcedFrontend {
                         self.camera_effects.shown(),
                         self.call.reactions(),
                         self.call.bar_menu(),
+                        self.call.live_stats(),
                     ),
                 ]
                 .spacing(8);
@@ -701,6 +707,7 @@ impl Frontend for IcedFrontend {
     type Ringing = RingingArea;
     // The tiles and the bar show them, so the call area holds them.
     type CallReactions = CallArea;
+    type LiveStats = CallArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -763,6 +770,10 @@ impl Frontend for IcedFrontend {
     }
 
     fn call_reactions(&mut self) -> &mut Self::CallReactions {
+        &mut self.call
+    }
+
+    fn live_stats(&mut self) -> &mut Self::LiveStats {
         &mut self.call
     }
 
@@ -891,6 +902,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::DeclineCall => control("ringing.decline"),
         UserAction::RaiseHand => control("call_bar.hand"),
         UserAction::ReactInCall => control("call_bar.react"),
+        UserAction::ShowLiveStats => control("call_bar.stats"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),

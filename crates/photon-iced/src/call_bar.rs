@@ -7,6 +7,7 @@ use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::live_stats::LiveStatsVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
@@ -47,6 +48,8 @@ pub enum CallBarMsg {
     RaiseHand(bool),
     /// Show this emoji on this user's tile for everyone.
     React(CallEmoji),
+    /// Open the live connection readout, or close it.
+    LiveStats(bool),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -300,6 +303,7 @@ pub fn view<'a>(
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
     menu: Option<BarMenu>,
+    stats: &LiveStatsVm,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
     let up = is_up(&call.status);
@@ -354,6 +358,7 @@ pub fn view<'a>(
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
+        .push(crate::live_stats::toggle(stats))
         .push(icon_button(
             Icon::Sliders,
             "Devices",

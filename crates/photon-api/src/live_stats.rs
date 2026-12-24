@@ -6,7 +6,10 @@
 
 use std::sync::Arc;
 
+use crate::Observable;
 use crate::UserId;
+use crate::calls::Call;
+use crate::calls::Joined;
 
 /// The pictures of one camera or shared screen. `None` is "not known yet".
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -54,4 +57,12 @@ impl LiveStatsVm {
     pub const fn is_open(&self) -> bool {
         !matches!(self, Self::Closed)
     }
+}
+
+/// The live connection readout of the running call.
+pub trait LiveStatsApi: Sized {
+    fn live_stats(&self) -> &Observable<LiveStatsVm>;
+
+    /// Open or close the readout. It closes by itself when the call ends.
+    fn show_live_stats(&self, call: &Call<Joined>, open: bool);
 }

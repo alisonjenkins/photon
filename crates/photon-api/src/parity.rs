@@ -10,6 +10,7 @@
 use std::fmt::Write as _;
 
 use crate::actions::{UserAction, WayIn};
+use crate::frontend::LiveStatsView;
 use crate::frontend::{
     CallView, CameraEffectsView, ComposerView, DeviceCheckView, EncryptionView, Frontend, KeymapView, MembersView,
     NotificationView, ProfileView, RingingView, CallReactionsView, RoomListView, ScreenShareView, SettingsView, SignInView,
@@ -63,6 +64,7 @@ pub fn declined_views<F: Frontend>() -> Vec<Declined> {
             "Call reactions",
             <F::CallReactions as CallReactionsView>::SUPPORTED,
         ),
+        view::<F::LiveStats>("Live stats", <F::LiveStats as LiveStatsView>::SUPPORTED),
     ];
     views.into_iter().flatten().collect()
 }

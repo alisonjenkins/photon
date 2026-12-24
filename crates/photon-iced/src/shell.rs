@@ -150,6 +150,7 @@ mod jump_date;
 mod keys;
 mod leave;
 mod links;
+mod live_stats;
 mod members;
 mod moderation;
 mod own_picture;
@@ -1038,6 +1039,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::LiveStats(open) => {
+                self.open_live_stats(open);
+                return Task::none();
+            }
             CallBarMsg::PushToTalk(on) => {
                 self.gui.call_area().close_bar_menu();
                 return self.set_push_to_talk(on);
@@ -1089,6 +1094,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::React(_)
+            | CallBarMsg::LiveStats(_)
             | CallBarMsg::Profile(_)
             | CallBarMsg::PushToTalk(_)
             | CallBarMsg::Start(_) => {}
