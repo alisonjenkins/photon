@@ -326,8 +326,15 @@ impl RoomInfoArea {
         }
         lines = lines.extend(self.invite_lines(panel, pictures));
         lines = lines.extend(notify_lines(panel));
-        lines = lines.push(ExportArea::opener(panel.room.clone()));
-        lines = lines.push(LeaveArea::opener(panel.room.clone()));
+        // Beside each other, so that leaving stays in view in a low window.
+        lines = lines.push(
+            row![
+                ExportArea::opener(panel.room.clone()),
+                LeaveArea::opener(panel.room.clone())
+            ]
+            .spacing(8)
+            .boxed(),
+        );
         Some(side::page(
             "Room info".to_owned(),
             "Close room info",
