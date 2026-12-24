@@ -16,6 +16,7 @@
 //! `PREVIEW_LINK=1` ends General with a link and what it leads to.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
+//! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -374,6 +375,10 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let long = std::env::var_os("PREVIEW_LONG").map(|_| {
+        let lines: Vec<String> = (1..=70).map(|n| format!("Line {n} of the log")).collect();
+        message(36, "Linus", &lines.join("\n"))
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
@@ -383,6 +388,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(doubted.into_iter().flatten())
         .chain(linked)
         .chain(unsent)
+        .chain(long)
         .collect()
 }
 
