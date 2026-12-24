@@ -795,6 +795,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
     match action {
         UserAction::UnlockStore => control("vault.unlock"),
         UserAction::ForgetSavedSignIn => control("vault.forget"),
+        UserAction::FindServer => control("sign_in.find_server"),
         UserAction::SignInPassword => control("sign_in.password"),
         UserAction::SignInSso => control("sign_in.sso"),
         UserAction::CancelSignIn => control("sign_in.cancel"),
@@ -807,6 +808,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickSpace => control("rail.entry"),
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
+        UserAction::SortRooms => control("room_list.sort"),
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
@@ -882,6 +884,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
+        // Show in folder, on the line that says a file was saved.
+        UserAction::ShowSavedFile => control("files.show_saved"),
         // A message's picture, which opens the picture viewer.
         UserAction::ViewPicture => control("timeline.picture"),
         // A link in a message, or its Open button in the message's action bar.
@@ -918,6 +922,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ManageSessions => control("settings.sessions"),
         UserAction::RenameSession => control("sessions.rename"),
         UserAction::EndSession => control("sessions.sign_out"),
+        // Beside Password and email, and Close your account, on the same page.
+        UserAction::OpenServerPage => control("settings.server_page"),
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),

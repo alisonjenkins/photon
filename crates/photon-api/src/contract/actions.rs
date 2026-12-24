@@ -67,6 +67,7 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 #[allow(clippy::too_many_lines, reason = "one line for each action")]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
+        UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignOut => Ok("sign_out"),
@@ -105,6 +106,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::RenameSession => Ok("rename_device"),
         UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
@@ -120,11 +122,13 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickEmoji
         | UserAction::PickSpace
         | UserAction::FilterRooms
+        | UserAction::SortRooms
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
-        | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
+        | UserAction::ShowShortcuts
+        | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
         | UserAction::NextUnreadRoom
@@ -342,6 +346,7 @@ mod tests {
         assert_eq!(
             coverage.covered().collect::<Vec<_>>(),
             [
+                UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
                 UserAction::SignOut,
@@ -384,6 +389,7 @@ mod tests {
                 UserAction::ManageSessions,
                 UserAction::RenameSession,
                 UserAction::EndSession,
+                UserAction::OpenServerPage,
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,

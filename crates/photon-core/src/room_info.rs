@@ -12,6 +12,7 @@ use photon_api::UserId;
 use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
 use photon_api::invite::{InviteFailure, InviteState};
 use photon_api::join_requests::{Answer, JoinRequest};
+use photon_api::room_access::WhoJoins;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 use photon_client::RoomDetails;
@@ -362,6 +363,12 @@ fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
         }
         RoomEdit::Picture(bytes) => Some(RoomEdit::Picture(bytes)),
         RoomEdit::NoPicture => read.avatar.is_some().then_some(RoomEdit::NoPicture),
+        RoomEdit::Joins(choice) => {
+            (read.access.joins != WhoJoins::Chosen(choice)).then_some(RoomEdit::Joins(choice))
+        }
+        RoomEdit::Reads(who) => {
+            (read.access.reads != Some(who)).then_some(RoomEdit::Reads(who))
+        }
     }
 }
 
@@ -384,6 +391,7 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.topic = details.topic.as_deref().map(Arc::from);
     vm.avatar = details.avatar.as_ref().map(|media| Arc::from(media.key()));
     vm.encrypted = details.encrypted;
+    vm.access = Some(details.access);
     vm.people = Some(details.people);
     vm.direct = details.direct;
     vm.may_invite = details.may_invite;
@@ -397,5 +405,7 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
         name: details.may.name,
         topic: details.may.topic,
         picture: details.may.picture,
+        joins: details.may.joins,
+        reads: details.may.reads,
     };
 }

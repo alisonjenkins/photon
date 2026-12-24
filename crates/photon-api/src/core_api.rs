@@ -21,6 +21,7 @@ use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
+use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
@@ -45,6 +46,7 @@ use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
 use crate::search::SearchApi;
+use crate::server_page::ServerPageApi;
 use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
@@ -100,7 +102,9 @@ pub trait PhotonCore:
     + PollsApi
     + PinsApi
     + ExploreApi
+    + FindServerApi
     + SearchApi
+    + ServerPageApi
     + SessionsApi
     + ProfilesApi
     + MembersApi
@@ -157,7 +161,9 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PinsApi
         + ExploreApi
+        + FindServerApi
         + SearchApi
+        + ServerPageApi
         + SessionsApi
         + ProfilesApi
         + MembersApi

@@ -8,10 +8,12 @@ use matrix_sdk::notification_settings::NotificationSettings;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::events::room::member::SyncRoomMemberEvent;
 use matrix_sdk::{EncryptionState, Room};
+use photon_api::room_access::RoomAccess;
 use photon_api::room_notify::RoomNotify;
 
 use crate::edit_room::edit_powers;
 use crate::join_requests::{JoinRequest, join_requests};
+use crate::room_access::room_access;
 use crate::room_notify::room_notify;
 use crate::{Media, RoomEditPowers, RoomKind, RoomSummary, SignedIn};
 
@@ -24,6 +26,8 @@ pub struct RoomDetails {
     pub avatar: Option<Media>,
     /// `None` when the homeserver has not said.
     pub encrypted: Option<bool>,
+    /// Who may join and read.
+    pub access: RoomAccess,
     /// How many people have joined.
     pub people: u64,
     pub direct: bool,
@@ -120,6 +124,7 @@ async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
             EncryptionState::Unknown => None,
             state => Some(state.is_encrypted()),
         },
+        access: room_access(room),
         people: room.joined_members_count(),
         direct: summary.kind == RoomKind::Direct,
         may: edit_powers(&levels, me),
