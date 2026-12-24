@@ -85,6 +85,8 @@ user_actions! {
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
     MarkRoomUnread,
+    /// Copy a link to a room of the list.
+    CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Look for people by name, to chat with or invite.
@@ -179,12 +181,16 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Ring one more person into the call.
+    RingPerson,
     /// Raise a hand in the call, or lower it.
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
+    /// Hear nobody and mute the microphone in one press, or undo it.
+    ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Turn the camera on or off.
@@ -216,6 +222,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// See what an edited message said before.
+    SeeEdits,
     /// See the JSON a message came as.
     ViewSource,
     /// Ask again for the key of a message that will not decrypt.
@@ -262,6 +270,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Read room keys from a file another session or app saved.
+    ImportRoomKeys,
     /// Give the account a new identity, after the card says what is lost.
     ResetIdentity,
     // App.

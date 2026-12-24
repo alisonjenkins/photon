@@ -27,6 +27,7 @@ mod devices;
 mod diff;
 mod dm;
 mod edit_room;
+mod edits;
 mod error;
 mod event_near;
 #[cfg(feature = "fake")]
@@ -52,6 +53,11 @@ mod notified;
 mod people;
 mod permalink;
 mod polls;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "so far only the message search asks, which the browser has not")
+)]
+mod origin;
 mod pins;
 mod presence;
 mod profile;
@@ -69,6 +75,7 @@ mod send_queue;
 mod server_page;
 mod session;
 mod session_watch;
+mod slow_join;
 mod source;
 mod space_rooms;
 mod timeline;
@@ -76,6 +83,7 @@ mod to_device;
 mod typing;
 mod unsent;
 mod unsigned_devices;
+mod valid_edit;
 pub mod verification;
 
 pub use account_notify::{
@@ -94,7 +102,7 @@ pub use call_reactions::{
 };
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
-    decline_call,
+    decline_call, ring_person, RINGS_FOR,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
@@ -106,6 +114,7 @@ pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
+pub use edits::MessageVersion;
 pub use find_server::{FindServerError, FoundServer, find_server};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
@@ -134,7 +143,7 @@ pub use moderation::{
 };
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
-pub use permalink::{PermalinkError, event_permalink};
+pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;
