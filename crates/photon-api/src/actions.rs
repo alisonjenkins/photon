@@ -148,6 +148,8 @@ user_actions! {
     ShowSavedFile,
     /// View a picture full size.
     ViewPicture,
+    /// Copy several messages as one text.
+    CopyMessages,
     /// Copy a message's permalink.
     CopyPermalink,
     /// Open a link in a message.
@@ -224,6 +226,8 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Let nothing someone writes notify, or let it again, from their card.
+    MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     /// Ask to be told when a person comes online, from their card.
@@ -235,6 +239,8 @@ user_actions! {
     RenameSession,
     /// Sign another of the account's sessions out, after the list asks.
     EndSession,
+    /// Open the homeserver's own page for the password and email, or to close the account.
+    OpenServerPage,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,

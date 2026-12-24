@@ -45,6 +45,9 @@ impl MediaApi for Fake {
     fn picture(&self, key: &MediaKey, size: PictureSize) -> photon_api::media::PictureRequest {
         self.core.picture(key, size)
     }
+    fn downloads(&self) -> Arc<photon_api::Observable<Vec<photon_api::media::Download>>> {
+        self.core.downloads()
+    }
     fn saving_line(&self, requested: &str) -> String {
         self.core.saving_line(requested)
     }
