@@ -31,6 +31,16 @@ pub struct MentionSpan {
     pub target: MentionTarget,
 }
 
+/// A paste longer than this, in characters, waits as a text file rather than filling the field.
+pub const LONG_PASTE_CHARS: usize = 8_000;
+
+/// The most text that a message carries, in bytes. A homeserver takes events of 64 KiB, and a
+/// message can hold its text twice, plain and formatted.
+pub const MOST_MESSAGE_BYTES: usize = 24_000;
+
+/// The name of the file that a long paste becomes.
+pub const PASTED_TEXT_NAME: &str = "pasted-text.txt";
+
 /// A picture or file waiting on a draft, to be sent before its text.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DraftAttachment {
@@ -44,6 +54,24 @@ pub struct DraftAttachment {
 }
 
 impl DraftAttachment {
+    /// `text` as a file, if a paste of it is too long to read well as a message.
+    #[must_use]
+    pub fn of_long_paste(text: &str) -> Option<Self> {
+        text.chars().nth(LONG_PASTE_CHARS).map(|_| Self {
+            filename: PASTED_TEXT_NAME.into(),
+            bytes: text.as_bytes().into(),
+            preview: None,
+        })
+    }
+
+    /// The text of a long paste, if a message can carry it after all.
+    #[must_use]
+    pub fn pasted_text(&self) -> Option<&str> {
+        (*self.filename == *PASTED_TEXT_NAME && self.bytes.len() <= MOST_MESSAGE_BYTES)
+            .then(|| std::str::from_utf8(&self.bytes).ok())
+            .flatten()
+    }
+
     /// The line above the field: its name, its size, and the keys that act on it.
     #[must_use]
     pub fn label(&self) -> String {
@@ -336,5 +364,27 @@ mod tests {
         let logged = format!("{reply:?}");
         assert!(logged.contains("$a"), "{logged}");
         assert!(!logged.contains("secret"), "{logged}");
+    }
+
+    #[test]
+    fn only_a_long_paste_becomes_a_file() {
+        assert_eq!(
+            DraftAttachment::of_long_paste(&"é".repeat(LONG_PASTE_CHARS)),
+            None
+        );
+        let long = "é".repeat(LONG_PASTE_CHARS + 1);
+        let file = DraftAttachment::of_long_paste(&long);
+        assert_eq!(
+            file.as_ref().and_then(DraftAttachment::pasted_text),
+            Some(&*long)
+        );
+        assert_eq!(file.map(|file| file.filename), Some(PASTED_TEXT_NAME.into()));
+    }
+
+    #[test]
+    fn a_paste_no_message_can_carry_stays_a_file() {
+        let file = DraftAttachment::of_long_paste(&"a".repeat(MOST_MESSAGE_BYTES + 1));
+        assert!(file.is_some());
+        assert_eq!(file.as_ref().and_then(DraftAttachment::pasted_text), None);
     }
 }

@@ -12,9 +12,12 @@ use photon_client::{ItemBody, ItemContent, TimelineItem};
 use iced::futures::executor::block_on;
 use iced::widget::text_editor::{Action, Edit};
 use photon_api::drafts::DraftAttachment;
+use photon_api::drafts::LONG_PASTE_CHARS;
+use photon_api::drafts::MOST_MESSAGE_BYTES;
+use photon_api::drafts::PASTED_TEXT_NAME;
 use photon_core::FakeCore;
 use photon_iced::attach::{Attachments, MAX_ATTACH_BYTES};
-use photon_iced::composer::{ATTACH, ComposerMsg, REMOVE};
+use photon_iced::composer::{ATTACH, ComposerMsg, PASTE_AS_TEXT, REMOVE};
 use photon_iced::send_files::CAPTION;
 use photon_iced::send_files::LEAVE_OUT;
 use photon_iced::send_files::SEND_FILES;
@@ -343,4 +346,52 @@ fn attach_does_nothing_until_a_room_is_open() {
     send(&mut shell, Message::CoreChanged);
     send(&mut shell, Message::Composer(ComposerMsg::Attach));
     assert_eq!(*desk.chooses.lock().expect("chooses"), 1, "the open room's chooser");
+}
+
+fn paste_text(shell: &mut Shell<FakeCore>, text: &str) {
+    let paste = Action::Edit(Edit::Paste(Arc::new(text.to_owned())));
+    send(shell, Message::Composer(ComposerMsg::Edit(paste)));
+}
+
+#[test]
+fn a_long_paste_waits_as_a_file_and_can_be_text_after_all() {
+    let (mut shell, client) = opened(&Arc::new(Desk::default()));
+    let long = "a line of a log\n".repeat(1_000);
+    type_text(&mut shell, "see: ");
+    paste_text(&mut shell, &long);
+    assert_eq!(shell.gui().composer_area().text(), "see: ");
+    assert!(shell.gui().composer_area().attachment().is_some());
+
+    click(&mut shell, PASTE_AS_TEXT);
+    assert_eq!(shell.gui().composer_area().text(), format!("see: {long}"));
+    assert_eq!(shell.gui().composer_area().attachment(), None);
+    assert!(items(&client, GENERAL).is_empty(), "something was sent");
+}
+
+#[test]
+fn a_long_paste_is_sent_whole_as_a_text_file() {
+    let (mut shell, client) = opened(&Arc::new(Desk::default()));
+    paste_text(&mut shell, &"x".repeat(MOST_MESSAGE_BYTES + 1));
+    assert!(
+        !shows(&shell, PASTE_AS_TEXT),
+        "no message can carry this much"
+    );
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+    let ItemContent::Message(message) = content(&items(&client, GENERAL)[0]).clone() else {
+        panic!("not a message");
+    };
+    let ItemBody::File(file) = message.body else {
+        panic!("not a file");
+    };
+    assert_eq!(file.filename, PASTED_TEXT_NAME);
+}
+
+#[test]
+fn a_short_paste_goes_in_the_field() {
+    let (mut shell, _client) = opened(&Arc::new(Desk::default()));
+    let short = "x".repeat(LONG_PASTE_CHARS);
+    paste_text(&mut shell, &short);
+    assert_eq!(shell.gui().composer_area().text(), short);
+    assert_eq!(shell.gui().composer_area().attachment(), None);
 }
