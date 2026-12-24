@@ -384,6 +384,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CreatePoll
             | UserAction::SearchMessages
             | UserAction::ShowMentions
+            | UserAction::ShowPastCalls
             | UserAction::ExploreSpace
             | UserAction::JoinListedRooms
             | UserAction::Forward

@@ -24,6 +24,7 @@ pub mod games;
 pub mod idle;
 pub mod local_actor;
 pub mod loudness;
+pub mod matrix_links;
 pub mod maybe_send;
 pub mod music;
 pub mod network;

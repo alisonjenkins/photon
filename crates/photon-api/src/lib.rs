@@ -6,6 +6,7 @@
 pub mod accent;
 pub mod account_notify;
 pub mod actions;
+pub mod call_log;
 pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;
@@ -84,6 +85,7 @@ pub mod settings;
 pub mod settings_search;
 pub mod share;
 pub mod share_zoom;
+pub mod smaller;
 pub mod sounds;
 pub mod edits;
 pub mod source;
