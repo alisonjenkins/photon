@@ -31,7 +31,8 @@ impl SoundPlayer {
     #[must_use]
     pub fn new(output: Arc<dyn SoundOutput + Send + Sync>) -> Self {
         let clips = SoundId::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .map(|sound| (sound, synth::clip(sound)))
             .collect();
         Self {
@@ -134,7 +135,7 @@ mod tests {
     #[test]
     fn every_sound_has_a_clip() {
         let (player, recorder) = player();
-        for sound in SoundId::ALL {
+        for sound in SoundId::ALL.iter().copied() {
             player.play(sound, 100);
         }
         assert_eq!(recorder.0.lock().unwrap().len(), SoundId::ALL.len());
