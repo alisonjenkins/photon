@@ -41,6 +41,10 @@ pub fn ignored_rows() -> Vec<Row> {
 }
 
 /// What the privacy page keeps.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a choice of its own on the page"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrivacyPrefs {
