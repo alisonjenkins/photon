@@ -31,6 +31,7 @@ mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
+mod find_server;
 mod http;
 mod identity_changes;
 mod ignore;
@@ -100,6 +101,7 @@ pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
+pub use find_server::{FindServerError, FoundServer, find_server};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,

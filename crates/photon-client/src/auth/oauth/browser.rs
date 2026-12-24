@@ -59,6 +59,7 @@ pub(super) async fn sign_in(
             redirect_uri: redirect_uri.clone(),
             client_uri,
             client_name: request.client_name,
+            create_account: request.create_account,
         },
         store,
     )

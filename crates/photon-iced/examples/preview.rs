@@ -9,6 +9,7 @@
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
+//! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
@@ -687,6 +688,9 @@ fn main() -> iced::Result {
                     Task::done(Message::LinkDevice(LinkMsg::Start))
                 }),
             );
+            if std::env::var_os("PREVIEW_SIGN_IN").is_some() {
+                return (shell, open);
+            }
             (shell, Task::batch([open, sign_in]))
         },
         Shell::update,

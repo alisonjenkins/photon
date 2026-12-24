@@ -38,6 +38,8 @@ macro_rules! user_actions {
 
 user_actions! {
     // Session.
+    /// Say which server the account is on, or a user ID to find it from.
+    FindServer,
     /// Send the sign-in form with a password.
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.

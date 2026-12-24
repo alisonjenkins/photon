@@ -113,6 +113,7 @@ use crate::share_zoom::zoom_key;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
+use crate::sign_in::FindServerMsg;
 use crate::sign_out::SignOutMsg;
 use crate::source::SourceMsg;
 use crate::stage::StageMsg;
@@ -137,6 +138,7 @@ mod diagnostics;
 mod emoji_picker;
 mod emoji_suggestions;
 mod explore;
+mod find_server;
 mod forward;
 mod fullscreen;
 mod idle;
@@ -227,6 +229,8 @@ pub enum Message {
     Composer(ComposerMsg),
     /// The core published something new.
     CoreChanged,
+    /// Make a new account on the homeserver's own page.
+    CreateAccount,
     /// Decline the call that rings in a room.
     DeclineCall(RoomId),
     /// Something on the device check before a call.
@@ -251,6 +255,8 @@ pub enum Message {
     Explore(ExploreMsg),
     /// Saving a message's file, or a save that ended.
     Files(FilesMsg),
+    /// Something about finding the homeserver to sign in to.
+    FindServer(FindServerMsg),
     /// Tab: move keyboard focus to the next text field.
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
@@ -704,6 +710,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Command(message) => self.command(message),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
+            Message::CreateAccount => self.submit_sso(true),
             Message::DeclineCall(room) => self.decline_call(&room),
             Message::DeviceCheck(message) => self.device_check(message),
             Message::DevicePicker(message) => self.device_picker(message),
@@ -716,6 +723,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Escape(id) => self.escape(id),
             Message::Explore(message) => self.explore(message),
             Message::Files(message) => self.files(message),
+            Message::FindServer(message) => self.find_server(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
             Message::Forward(message) => self.forward(message),
@@ -771,7 +779,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
-            Message::SubmitSso => self.submit_sso(),
+            Message::SubmitSso => self.submit_sso(false),
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
@@ -1954,16 +1962,16 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
-    /// Hand the homeserver to the core's single sign-on, under the same guard as a password
+    /// Hand the homeserver to the core's single sign-on, to sign in or for a new account, under the same guard as a password
     /// sign-in. The core opens the browser and waits; the result is a `SignInFinished`.
-    fn submit_sso(&mut self) -> Task<Message> {
+    fn submit_sso(&mut self, create_account: bool) -> Task<Message> {
         let Held::SignedOut(session) = std::mem::replace(&mut self.session, Held::Lent) else {
             tracing::debug!("single sign-on ignored: a session is signed in or busy");
             return Task::none();
         };
-        let request = self.gui.sign_in_area().sso_request();
+        let request = self.gui.sign_in_area().sso_request(create_account);
         self.gui.sign_in_area().set_sso_waiting(true);
-        tracing::info!("signing in through single sign-on");
+        tracing::info!(create_account, "signing in through single sign-on");
         Task::perform(self.core.sign_in_sso(session, request), |result| {
             Message::SignInFinished(Handoff::new(result))
         })
