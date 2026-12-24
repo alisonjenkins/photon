@@ -31,6 +31,8 @@ use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::people::PeoplePicker;
 use crate::people::Sends;
+use crate::room_access::AccessArea;
+use crate::room_access::AccessMsg;
 use crate::room_list::disc;
 use crate::shell::Message;
 use crate::side;
@@ -75,6 +77,8 @@ pub enum RoomInfoMsg {
     RemovePicture,
     /// A save of the name and topic ended; `true` when it was saved.
     Saved(bool),
+    /// Something about who may join and read.
+    Access(AccessMsg),
     /// Open the search for someone to invite, or close it.
     Invite,
     /// Text typed into that search.
@@ -89,8 +93,8 @@ pub enum RoomInfoMsg {
     Notify(Option<NotifyMode>),
     /// That was saved, or not; the panel says which.
     NotifySaved,
-    /// A save of the picture ended; the panel says how.
-    PictureSaved,
+    /// A save of the picture or of who gets in ended; the panel says how.
+    PanelSaved,
 }
 
 const fn send(message: RoomInfoMsg) -> Message {
@@ -115,6 +119,8 @@ pub struct RoomInfoArea {
     invite: Option<PeoplePicker>,
     /// Why no picture was chosen.
     choose_failure: Option<String>,
+    /// The lists of who may join and read.
+    access: AccessArea,
 }
 
 impl RoomInfoArea {
@@ -125,6 +131,7 @@ impl RoomInfoArea {
             self.form = None;
             self.invite = None;
             self.choose_failure = None;
+            self.access = AccessArea::default();
         }
         self.panel = panel.cloned();
     }
@@ -208,6 +215,11 @@ impl RoomInfoArea {
     /// Say why no picture was chosen; `None` once one is.
     pub fn choosing_ended(&mut self, failure: Option<String>) {
         self.choose_failure = failure;
+    }
+
+    /// The lists of who may join and read.
+    pub const fn access_mut(&mut self) -> &mut AccessArea {
+        &mut self.access
     }
 
     /// The name and topic as typed, each only if this account may change it.
@@ -334,6 +346,7 @@ impl RoomInfoArea {
         } else if !self.space {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
+        lines = lines.extend(self.access.view(panel, self.space));
         if let Some(people) = panel.people_line().filter(|_| self.space) {
             lines = lines.push(quiet(people));
         } else if let Some(people) = panel.people_line() {
@@ -487,6 +500,7 @@ mod tests {
             topic: Some(Arc::from("Plans and lunch")),
             avatar: Some(Arc::from("mxc://example.org/room")),
             encrypted: Some(true),
+            access: None,
             people: Some(3),
             direct: false,
             loading: false,
