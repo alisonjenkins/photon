@@ -47,6 +47,7 @@ use photon_api::profiles::PresenceChoice;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::rooms::RoomsFailure;
+use photon_api::server_page::ServerPageFailed;
 use photon_api::session::Session;
 use photon_api::session::SessionSlot;
 use photon_api::session::SignInFailed;
@@ -175,6 +176,7 @@ mod room_info;
 mod room_menu;
 mod search;
 mod send_files;
+mod server_page;
 mod sessions;
 mod shortcuts;
 mod side;
@@ -349,6 +351,8 @@ pub enum Message {
     Search(SearchMsg),
     /// Something about files to send.
     SendFiles(SendFilesMsg),
+    /// The homeserver said where its own account page is, or why it has none.
+    ServerPageFound(Result<Arc<str>, ServerPageFailed>),
     /// Something on the list of the account's sessions.
     Sessions(SessionsMsg),
     /// Pick one's own presence from one's own card.
@@ -782,6 +786,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
             Message::SendFiles(message) => self.send_files(message),
+            Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
@@ -1250,6 +1255,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.ask_sign_out();
                     self.refresh();
                 }
+                Event::OpenServerPage(what) => tasks.push(self.find_server_page(what)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
