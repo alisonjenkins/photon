@@ -452,18 +452,20 @@ impl Host {
     /// Take back a track that was handed out.
     fn check_in(&mut self, id: u32, mut track: Track) {
         // Its stream may have been published again meanwhile. What it did counts there.
-        let next = self.tracks.values_mut().find(|other| {
+        let next = self.tracks.iter_mut().find(|(_, other)| {
             track.has_a_past()
                 && other.stream.is_some()
                 && other.stream == track.stream
                 && !other.has_a_past()
         });
-        if let Some(next) = next {
+        if let Some((&next_id, next)) = next {
             let codec = next.codec;
             let stream = next.stream.take();
             *next = track.hand_over();
             next.codec = codec;
             next.stream = stream;
+            // It may have begun there.
+            self.forget_in_shared(next_id);
         }
         self.tracks.insert(id, track);
     }

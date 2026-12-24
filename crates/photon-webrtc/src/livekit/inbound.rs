@@ -13,6 +13,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::time::{Duration, Instant};
 
 use photon_codec::opus_codec::DECODE_FAILURE_REPORT_EVERY;
 use photon_codec::{Pause, RemoteAudioDecoder, RemoteDecoders, RemoteVideoDecoder, VideoCodec};
@@ -29,6 +30,10 @@ use crate::video_pipeline::is_keyframe;
 /// Packets of one video track waiting for its decoder: a few seconds of video. Beyond that
 /// the picture would only fall further behind.
 const VIDEO_QUEUE: usize = 128;
+/// Most video tracks decoded at once. Far more than anybody can look at.
+const VIDEO_TRACKS: usize = 64;
+/// A track that sent nothing for this long makes room for another.
+const IDLE: Duration = Duration::from_secs(10);
 /// Failures of one video track between two log lines about it.
 const VIDEO_FAILURE_REPORT_EVERY: u64 = 100;
 
@@ -185,19 +190,34 @@ struct VideoPacket {
 }
 
 /// Everyone's video: the near ends of the queues to the decode threads, which end when this is
-/// dropped. A thread for each mid, so that nobody waits for a picture that is slow to decode;
-/// mids are reused, so there are only ever as many as tracks were shown at once.
+/// dropped. Each mid has a thread, so that nobody waits for a picture that is slow to decode.
 pub struct InboundVideo {
     worker: VideoWorker,
-    queues: HashMap<String, SyncSender<VideoPacket>>,
+    /// By mid, and at most [`VIDEO_TRACKS`].
+    queues: HashMap<String, VideoQueue>,
     router: Arc<RemoteVideoRouter>,
     needs: Arc<KeyframeNeeds>,
-    /// How often each mid has been announced. The SFU reuses mids, and the next sender must
-    /// not be decoded against the last one's pictures.
+    /// Which announcement of each mid this is, counted over all of them. The SFU reuses mids,
+    /// and the next sender must not be decoded against the last one's pictures.
     senders: HashMap<String, u64>,
+    announced: u64,
+    /// The mid each stream is decoded from.
+    newest: HashMap<Stream, String>,
     /// Mids that lost a packet to a full queue. What follows builds on it, so nothing more is
     /// queued until a keyframe.
     behind: HashSet<String>,
+}
+
+/// The near end of the queue to one decode thread.
+struct VideoQueue {
+    packets: SyncSender<VideoPacket>,
+    used: Instant,
+}
+
+impl VideoQueue {
+    fn is_idle(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.used) >= IDLE
+    }
 }
 
 impl InboundVideo {
@@ -220,16 +240,32 @@ impl InboundVideo {
             router,
             needs,
             senders: HashMap::new(),
+            announced: 0,
+            newest: HashMap::new(),
             behind: HashSet::new(),
         }
     }
 
-    /// The queue to the decode thread of `mid`, started now if need be.
-    fn queue(&mut self, mid: &str) -> std::io::Result<&SyncSender<VideoPacket>> {
+    /// The queue to the decode thread of `mid`, started now if need be. `None` when no more
+    /// can be decoded at once.
+    fn queue(&mut self, mid: &str, now: Instant) -> std::io::Result<Option<&mut VideoQueue>> {
+        if !self.queues.contains_key(mid) && self.queues.len() >= VIDEO_TRACKS {
+            // Mids of people who left keep theirs until it is wanted.
+            let idle = self
+                .queues
+                .iter()
+                .filter(|(_, queue)| queue.is_idle(now))
+                .min_by_key(|(_, queue)| queue.used)
+                .map(|(mid, _)| mid.clone());
+            let Some(idle) = idle else {
+                return Ok(None);
+            };
+            self.queues.remove(&idle);
+        }
         match self.queues.entry(mid.to_owned()) {
-            Entry::Occupied(queue) => Ok(queue.into_mut()),
+            Entry::Occupied(queue) => Ok(Some(queue.into_mut())),
             Entry::Vacant(place) => {
-                let (queue, packets) = sync_channel(VIDEO_QUEUE);
+                let (sender, packets) = sync_channel(VIDEO_QUEUE);
                 let worker = self.worker.another();
                 let span = tracing::Span::current();
                 std::thread::Builder::new()
@@ -238,20 +274,62 @@ impl InboundVideo {
                         let _entered = span.enter();
                         worker.run(&packets);
                     })?;
-                Ok(place.insert(queue))
+                Ok(Some(place.insert(VideoQueue {
+                    packets: sender,
+                    used: now,
+                })))
             }
         }
     }
 
     /// `mid` was announced, and what comes on it next is a new sender's.
     pub fn forget(&mut self, mid: &str) {
-        let sender = self.senders.entry(mid.to_owned()).or_default();
-        *sender = sender.saturating_add(1);
+        self.announced = self.announced.saturating_add(1);
+        self.senders.insert(mid.to_owned(), self.announced);
         self.behind.remove(mid);
+    }
+
+    /// Which sender `mid` belongs to now.
+    fn sender(&mut self, mid: &str) -> u64 {
+        if let Some(&sender) = self.senders.get(mid) {
+            return sender;
+        }
+        self.forget(mid);
+        self.announced
+    }
+
+    /// Whether `mid` is what `stream` is decoded from. A device shows one picture for each
+    /// source, so of several tracks only the one announced last is, as long as it sends
+    /// anything.
+    fn is_newest(&mut self, stream: &Stream, mid: &str, sender: u64, now: Instant) -> bool {
+        let Some(other) = self.newest.get(stream) else {
+            self.newest.insert(stream.clone(), mid.to_owned());
+            return true;
+        };
+        if other == mid {
+            return true;
+        }
+        let sends = self
+            .queues
+            .get(other)
+            .is_some_and(|queue| !queue.is_idle(now));
+        if sends && self.senders.get(other).is_some_and(|&other| other > sender) {
+            return false;
+        }
+        // Unless the other mid carries somebody else by now.
+        if self.router.stream_of(other).as_ref() == Some(stream) {
+            self.queues.remove(other);
+        }
+        self.newest.insert(stream.clone(), mid.to_owned());
+        true
     }
 
     /// Queue one packet for decoding. Never waits.
     pub fn show(&mut self, mid: String, codec: VideoCodec, data: PlaintextMedia) {
+        self.show_at(mid, codec, data, Instant::now());
+    }
+
+    fn show_at(&mut self, mid: String, codec: VideoCodec, data: PlaintextMedia, now: Instant) {
         if self.behind.contains(&mid) {
             if !is_keyframe(codec, data.as_bytes()) {
                 self.router.count_inbound(&mid, true, false);
@@ -259,16 +337,29 @@ impl InboundVideo {
             }
             self.behind.remove(&mid);
         }
+        let sender = self.sender(&mid);
+        let stream = self.router.stream_of(&mid);
+        if let Some(stream) = &stream
+            && !self.is_newest(stream, &mid, sender, now)
+        {
+            self.router.count_inbound(&mid, true, false);
+            return;
+        }
         let packet = VideoPacket {
-            sender: self.senders.get(&mid).copied().unwrap_or_default(),
+            sender,
             codec,
             data,
-            stream: self.router.stream_of(&mid),
+            stream,
             slot: self.router.slot_for_mid(&mid),
             mid,
         };
-        let queue = match self.queue(&packet.mid) {
-            Ok(queue) => queue,
+        let queue = match self.queue(&packet.mid, now) {
+            Ok(Some(queue)) => queue,
+            Ok(None) => {
+                tracing::debug!(mid = packet.mid, "too many video tracks to decode this one");
+                self.router.count_inbound(&packet.mid, true, false);
+                return;
+            }
             Err(error) => {
                 // Tried again at the next packet.
                 tracing::error!(mid = packet.mid, %error, "no thread to decode a video track on");
@@ -276,8 +367,9 @@ impl InboundVideo {
                 return;
             }
         };
+        queue.used = now;
         if let Err(TrySendError::Full(packet) | TrySendError::Disconnected(packet)) =
-            queue.try_send(packet)
+            queue.packets.try_send(packet)
         {
             tracing::warn!(
                 mid = packet.mid,
@@ -449,7 +541,6 @@ impl VideoWorker {
 mod tests {
     use std::sync::Mutex;
     use std::sync::mpsc::{Sender, channel};
-    use std::time::Duration;
 
     use photon_codec::RemoteDecodeError;
     use photon_types::AudioFrame;
@@ -593,6 +684,50 @@ mod tests {
         assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME]);
     }
 
+    /// Two cameras from one device are one picture: the one announced last, unless it stops.
+    #[test]
+    fn of_two_tracks_of_one_stream_the_last_is_decoded() {
+        let router = Arc::new(RemoteVideoRouter::default());
+        two_tracks(&router);
+        let (decoders, seen) = watched(None);
+        let needs = Arc::new(KeyframeNeeds::default());
+        let mut video = InboundVideo::new(decoders, router, subscriptions(), needs);
+        video.forget("0");
+        video.forget("1");
+        let start = Instant::now();
+        let mut show = |mid: &str, number: u8, at: Instant| {
+            let packet = packet(&[KEYFRAME, 8, number]);
+            video.show_at(mid.to_owned(), VideoCodec::Vp8, packet, at);
+        };
+        show("0", 0, start);
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME, 8, 0]);
+        show("1", 1, start);
+        show("0", 2, start);
+        show("1", 3, start);
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME, 8, 1]);
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME, 8, 3]);
+        show("0", 4, start.checked_add(IDLE).unwrap());
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME, 8, 4]);
+    }
+
+    #[test]
+    fn only_so_many_tracks_are_decoded_and_idle_ones_make_room() {
+        let (decoders, seen) = watched(None);
+        let (mut video, _) = video(decoders);
+        let start = Instant::now();
+        let mut show = |mid: usize, at: Instant| {
+            video.show_at(mid.to_string(), VideoCodec::Vp8, packet(&[KEYFRAME]), at);
+            seen.recv_timeout(Duration::from_millis(200)).is_ok()
+        };
+        for mid in 0..VIDEO_TRACKS {
+            assert!(show(mid, start));
+        }
+        assert!(!show(VIDEO_TRACKS, start));
+        let later = start.checked_add(IDLE).unwrap();
+        assert!(show(1, later));
+        assert!(show(VIDEO_TRACKS, later));
+    }
+
     /// A mid announced again carries another sender, whose packets must not meet the last
     /// one's decoder. The other mids keep theirs.
     #[test]
@@ -725,6 +860,25 @@ mod tests {
         }
     }
 
+    /// Mids "0" and "1", both the camera of one device.
+    fn two_tracks(router: &RemoteVideoRouter) {
+        use livekit_protocol::{ParticipantInfo, TrackInfo, TrackSource};
+
+        let camera = |sid: &str| TrackInfo {
+            sid: sid.to_owned(),
+            source: TrackSource::Camera.into(),
+            ..TrackInfo::default()
+        };
+        router.note_participant(&ParticipantInfo {
+            sid: "PA_a".to_owned(),
+            identity: "@a:x:A".to_owned(),
+            tracks: vec![camera("TR_0"), camera("TR_1")],
+            ..ParticipantInfo::default()
+        });
+        router.note_mid("0", Some("PA_a|TR_0"));
+        router.note_mid("1", Some("PA_a|TR_1"));
+    }
+
     /// What the decoder gives up on is not received any more, sound or picture.
     #[test]
     fn a_paused_stream_is_unsubscribed_from() {
@@ -786,7 +940,7 @@ mod tests {
     fn a_refused_keyframe_asks_for_another() {
         let (decoders, seen) = watched(None);
         let (mut video, needs) = video(decoders);
-        needs.frame("3", true, true, std::time::Instant::now());
+        needs.frame("3", true, true, Instant::now());
         assert!(!needs.needs_keyframe("3"));
 
         video.show("3".to_owned(), VideoCodec::Vp8, packet(&[KEYFRAME, 1]));

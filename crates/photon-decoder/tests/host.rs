@@ -615,6 +615,30 @@ fn an_ordinary_track_is_never_moved() {
     assert_eq!(track.state(), TrackState::Shared);
 }
 
+/// The new track has begun in the shared child, and takes over what the old one did.
+#[test]
+fn publishing_again_while_the_last_track_is_decoded_does_not_start_over() {
+    let bench = Bench::new();
+    let camera = || bench.host.track_of(TrackCodec::Vp8, Some("camera"));
+    let mut old = camera();
+    let _ = old.decode(LIE);
+    bench.pass(Duration::from_secs(5));
+    let (arrived, is_there) = channel();
+    let (go_on, may_go_on) = channel();
+    bench
+        .sandbox
+        .seen(|seen| seen.waiting = Some((arrived, may_go_on)));
+    let waiting = std::thread::spawn(move || old.decode(WAIT).is_err());
+    is_there.recv_timeout(Duration::from_secs(10)).unwrap();
+    let mut new = camera();
+    assert!(shows(&mut new, KEYFRAME));
+    assert_eq!(new.state(), TrackState::Shared);
+    go_on.send(()).unwrap();
+    assert!(waiting.join().unwrap());
+    assert_eq!(new.state(), TrackState::Alone);
+    assert_eq!(bench.sandbox.seen(|seen| seen.forgotten.clone()), [1]);
+}
+
 #[test]
 fn nobody_waits_for_a_track_that_is_alone() {
     let bench = Bench::new();
