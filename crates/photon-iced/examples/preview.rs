@@ -377,6 +377,14 @@ fn lunch_poll() -> Poll {
                 text: text.to_owned(),
                 votes,
                 mine,
+                others: ["Grace", "Linus", "Margaret"]
+                    .into_iter()
+                    .take(usize::try_from(votes).unwrap_or_default().saturating_sub(usize::from(mine)))
+                    .map(|name| Reactor {
+                        user_id: format!("@{}:example.org", name.to_lowercase()),
+                        display_name: Some(name.to_owned()),
+                    })
+                    .collect(),
             })
             .collect(),
         max_choices: 1,

@@ -6,6 +6,8 @@ use photon_api::polls::PollAnswerRow;
 use photon_api::polls::PollRow;
 use photon_client::Poll;
 
+use crate::reactors::people;
+
 fn votes(count: u32) -> String {
     match count {
         0 => "No votes yet".to_owned(),
@@ -63,6 +65,10 @@ pub fn poll_row(poll: &Poll, sent: bool, own: bool) -> PollRow {
                     count: answer.votes,
                     percent: percent(answer.votes, poll.voters),
                     winner: poll.ended && answer.votes > 0 && Some(answer.votes) == most,
+                }),
+                who: (shown && answer.votes > 0).then(|| {
+                    let who = people(answer.mine, &answer.others, answer.votes);
+                    format!("{who} voted for this").into()
                 }),
             })
             .collect(),
@@ -144,6 +150,7 @@ mod tests {
                     text: id.to_owned(),
                     votes,
                     mine,
+                    others: Vec::new(),
                 })
                 .collect(),
             max_choices,
@@ -194,6 +201,30 @@ mod tests {
             &*row.standing,
             "3 votes. Pick any number. Results show when the poll ends."
         );
+    }
+
+    #[test]
+    fn who_voted_is_told_unless_the_poll_keeps_it_back() {
+        let mut told = poll(1, &[("a", 3, true), ("b", 0, false)]);
+        if let Some(answer) = told.answers.first_mut() {
+            answer.others = vec![photon_client::Reactor {
+                user_id: "@bob:example.org".to_owned(),
+                display_name: Some("Bob".to_owned()),
+            }];
+        }
+        let who = |poll: &Poll| -> Vec<Option<String>> {
+            let row = poll_row(poll, true, false);
+            row.answers
+                .iter()
+                .map(|answer| answer.who.as_deref().map(ToOwned::to_owned))
+                .collect()
+        };
+        let said = "You, Bob and 1 other voted for this".to_owned();
+        assert_eq!(who(&told), [Some(said), None]);
+        told.disclosed = false;
+        assert_eq!(who(&told), [None, None]);
+        told.ended = true;
+        assert!(who(&told).iter().any(Option::is_some));
     }
 
     #[test]

@@ -55,12 +55,15 @@ async fn a_poll_counts_each_persons_last_vote_and_knows_ones_own() {
             let answers: Vec<_> = poll
                 .answers
                 .iter()
-                .map(|answer| (answer.text.as_str(), answer.votes, answer.mine))
+                .map(|answer| {
+                    let others = answer.others.iter().map(|voter| voter.user_id.as_str());
+                    (answer.votes, answer.mine, others.collect::<Vec<_>>())
+                })
                 .collect();
             poll.question == "Lunch?"
                 && poll.voters == 2
                 && !poll.ended
-                && answers == [("Noodles", 2, true), ("Soup", 0, false)]
+                && answers == [(2, true, vec![bob.as_str()]), (0, false, vec![])]
         });
         if counted {
             return;

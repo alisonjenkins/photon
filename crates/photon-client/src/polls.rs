@@ -20,6 +20,7 @@ use matrix_sdk::ruma::events::poll::unstable_start::UnstablePollStartEventConten
 use matrix_sdk_ui::timeline::PollState;
 use matrix_sdk_ui::timeline::Timeline;
 
+use crate::Reactor;
 use crate::TimelineError;
 
 /// A poll as it stands.
@@ -45,6 +46,8 @@ pub struct PollAnswer {
     pub votes: u32,
     /// This account picked it.
     pub mine: bool,
+    /// The others who picked it.
+    pub others: Vec<Reactor>,
 }
 
 /// A poll to start.
@@ -90,6 +93,15 @@ pub fn map_poll(state: &PollState, own: Option<&UserId>) -> Poll {
                 PollAnswer {
                     votes: count(voted.map_or(0, Vec::len)),
                     mine: voted.is_some_and(|people| people.iter().any(|voter| Some(&**voter) == own)),
+                    others: voted
+                        .into_iter()
+                        .flatten()
+                        .filter(|voter| Some(&***voter) != own)
+                        .map(|voter| Reactor {
+                            user_id: voter.to_string(),
+                            display_name: None,
+                        })
+                        .collect(),
                     id: answer.id,
                     text: answer.text,
                 }

@@ -245,6 +245,7 @@ pub fn own_poll(id: &str, question: &str, answers: &[&str]) -> TimelineItem {
                     text: (*answer).to_owned(),
                     votes: u32::from(index == 0),
                     mine: false,
+                    others: Vec::new(),
                 })
                 .collect(),
             max_choices: 1,

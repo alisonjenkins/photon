@@ -1,4 +1,4 @@
-//! Who reacted to a message with one emoji, in words.
+//! Who reacted to a message with one emoji, or voted for an answer, in words.
 
 use photon_client::Reaction;
 use photon_client::Reactor;
@@ -19,17 +19,16 @@ fn name(reactor: &Reactor) -> &str {
         })
 }
 
-/// "You, Bob and Carol reacted with :+1:".
-#[must_use]
-pub fn who_reacted(reaction: &Reaction) -> String {
-    let own = reaction.mine.then_some("You");
+/// "You, Bob and 2 others": `mine` when this account is one of the `count` people.
+pub fn people(mine: bool, others: &[Reactor], count: u32) -> String {
+    let own = mine.then_some("You");
     let mut people: Vec<String> = own
         .into_iter()
-        .chain(reaction.others.iter().map(name))
+        .chain(others.iter().map(name))
         .take(NAMED)
         .map(ToOwned::to_owned)
         .collect();
-    let all = usize::try_from(reaction.count).unwrap_or(usize::MAX);
+    let all = usize::try_from(count).unwrap_or(usize::MAX);
     match all.saturating_sub(people.len()) {
         0 => {}
         1 if people.is_empty() => people.push("1 person".to_owned()),
@@ -37,15 +36,22 @@ pub fn who_reacted(reaction: &Reaction) -> String {
         many if people.is_empty() => people.push(format!("{many} people")),
         many => people.push(format!("{many} others")),
     }
+    let last = people.pop().unwrap_or_default();
+    if people.is_empty() {
+        last
+    } else {
+        format!("{} and {last}", people.join(", "))
+    }
+}
+
+/// "You, Bob and Carol reacted with :+1:".
+#[must_use]
+pub fn who_reacted(reaction: &Reaction) -> String {
     let key = emojis::get(&reaction.key)
         .and_then(emojis::Emoji::shortcode)
         .map_or_else(|| reaction.key.clone(), |code| format!(":{code}:"));
-    let last = people.pop().unwrap_or_default();
-    if people.is_empty() {
-        format!("{last} reacted with {key}")
-    } else {
-        format!("{} and {last} reacted with {key}", people.join(", "))
-    }
+    let who = people(reaction.mine, &reaction.others, reaction.count);
+    format!("{who} reacted with {key}")
 }
 
 #[cfg(test)]
