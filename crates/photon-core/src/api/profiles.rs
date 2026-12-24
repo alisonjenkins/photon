@@ -238,9 +238,11 @@ impl<P> Core<P> {
     }
 
     /// Read the wall clock from `clock`, in milliseconds since the Unix epoch, for the time
-    /// shown on a profile card, for the quiet hours and for the end of a status.
+    /// shown on a profile card, for the quiet hours, for the reminder about the recovery key and
+    /// for the end of a status.
     pub fn set_wall_clock(&self, clock: fn() -> u64) {
         self.events.use_wall_clock(clock);
+        self.key_check.use_wall_clock(clock);
         self.profiles.set_wall_clock(clock);
         self.status_end.use_wall_clock(clock);
     }

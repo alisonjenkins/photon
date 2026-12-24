@@ -49,6 +49,8 @@ use crate::room_filter;
 use crate::removed;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
+use crate::past_calls::CALLS;
+use crate::past_calls::PastCallsMsg;
 use crate::search::MENTIONS;
 use crate::search::SearchMsg;
 use crate::shell::Message;
@@ -295,6 +297,11 @@ impl RoomListArea {
                 Icon::Smile,
                 friends::TITLE,
                 Message::Friends(FriendsMsg::Open),
+            ));
+            list = list.push(dialogs::line(
+                Icon::Phone,
+                CALLS,
+                Message::PastCalls(PastCallsMsg::Open),
             ));
         }
         if !self.visible.is_empty() {
