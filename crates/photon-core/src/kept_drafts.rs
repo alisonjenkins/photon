@@ -53,9 +53,12 @@ struct KeptReply {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct KeptPerson {
-    /// Nobody for a name that means the whole room.
+    /// Nobody for a name that means the whole room, or another one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     user: Option<String>,
+    /// The other room it links to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    other: Option<String>,
     name: String,
 }
 
@@ -82,12 +85,17 @@ impl KeptDraft {
             }),
             people: people
                 .into_iter()
-                .map(|person| KeptPerson {
-                    user: match person.target {
-                        MentionTarget::User(user) => Some(user.to_string()),
-                        MentionTarget::Room => None,
-                    },
-                    name: person.name.to_string(),
+                .map(|person| {
+                    let (user, other) = match person.target {
+                        MentionTarget::User(user) => (Some(user.to_string()), None),
+                        MentionTarget::Room => (None, None),
+                        MentionTarget::OtherRoom(other) => (None, Some(other.to_string())),
+                    };
+                    KeptPerson {
+                        user,
+                        other,
+                        name: person.name.to_string(),
+                    }
                 })
                 .collect(),
         })
@@ -115,9 +123,11 @@ impl KeptDraft {
         self.people
             .iter()
             .map(|person| MentionCandidate {
-                target: person.user.as_ref().map_or(MentionTarget::Room, |user| {
-                    MentionTarget::User(UserId::new(user.as_str()))
-                }),
+                target: match (&person.user, &person.other) {
+                    (Some(user), _) => MentionTarget::User(UserId::new(user.as_str())),
+                    (None, Some(other)) => MentionTarget::OtherRoom(RoomId::new(other.as_str())),
+                    (None, None) => MentionTarget::Room,
+                },
                 name: person.name.as_str().into(),
                 avatar: None,
             })
