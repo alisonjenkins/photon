@@ -20,6 +20,7 @@ mod attachment;
 pub mod auth;
 mod call_alerts;
 mod call_reactions;
+mod call_trust;
 mod call_members;
 mod create_room;
 mod devices;
@@ -81,6 +82,7 @@ pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
     retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
 };
+pub use call_trust::{CallTrustError, TrustWatch, call_device_trust};
 pub use call_reactions::{
     CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,
     react_in_call,

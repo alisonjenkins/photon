@@ -159,6 +159,7 @@ mod presence;
 mod receipts;
 mod refresh;
 mod call_reactions;
+mod call_trust;
 mod ringing;
 mod room_filter;
 mod room_info;
@@ -940,6 +941,7 @@ impl<C: PhotonCore> Shell<C> {
         self.drain();
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
+        let trust = self.poll_call_trust();
         self.refresh();
         let mut tasks: Vec<_> = self
             .alerts
@@ -949,6 +951,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(ringing);
         tasks.push(reactions);
+        tasks.push(trust);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_asks());
@@ -1615,6 +1618,9 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::Verify(user) => {
+                return self.update(Message::Encryption(EncryptionMsg::VerifyChanged(user)));
+            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {

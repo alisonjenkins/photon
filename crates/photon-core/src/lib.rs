@@ -71,6 +71,7 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 mod call_reactions;
+mod call_trust;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -156,6 +157,7 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    call_trust: Arc<call_trust::CallTrustShared>,
     ringing: Arc<ringing::RingingShared>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
@@ -263,6 +265,7 @@ impl<P> Core<P> {
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            call_trust: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),

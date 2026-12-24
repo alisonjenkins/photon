@@ -12,6 +12,7 @@ use std::marker::PhantomData;
 use crate::DraftId;
 use crate::actions::{UserAction, WayIn};
 use crate::call_reactions::CallReactionsVm;
+use crate::call_trust::CallTrustVm;
 use crate::calls::{CallVm, MissingServerVm};
 use crate::camera_effects::CameraEffectVm;
 use crate::device_check::DeviceCheckVm;
@@ -179,6 +180,10 @@ pub trait CallView {
     /// it. Empty clears it.
     fn show_missing_servers(&mut self, servers: &[MissingServerVm]);
 
+    /// Say what is known about each other person in the call and their device: a badge on the
+    /// tile of whoever needs a look, and the words on everyone's card.
+    fn show_call_trust(&mut self, trust: &CallTrustVm);
+
     /// Where the call's decoded video goes.
     fn frames(&mut self) -> &mut impl FrameSink;
 }
@@ -189,6 +194,8 @@ impl<R: Reason> CallView for Unsupported<R> {
     fn show_call(&mut self, _: &CallVm) {}
 
     fn show_missing_servers(&mut self, _: &[MissingServerVm]) {}
+
+    fn show_call_trust(&mut self, _: &CallTrustVm) {}
 
     fn frames(&mut self) -> &mut impl FrameSink {
         self
@@ -468,6 +475,8 @@ mod tests {
         fn show_call(&mut self, _: &CallVm) {}
 
         fn show_missing_servers(&mut self, _: &[MissingServerVm]) {}
+
+        fn show_call_trust(&mut self, _: &CallTrustVm) {}
 
         fn frames(&mut self) -> &mut impl FrameSink {
             &mut self.0

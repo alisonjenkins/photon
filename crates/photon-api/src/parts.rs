@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::call_trust::CallTrust;
 use crate::calls::LinkQuality;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
@@ -237,6 +238,8 @@ pub struct TileVm {
     pub microphone_muted: bool,
     /// The person sends music (the Music and teaching profile), so others hear it unfiltered.
     pub music: bool,
+    /// What is known about the person and their device, once it was looked up.
+    pub trust: Option<CallTrust>,
     /// How the person's connection to the call holds up.
     pub connection: LinkQuality,
     /// Why the tile cannot show its media, when it cannot.
@@ -257,6 +260,8 @@ pub trait TileParts {
     fn mute_badge(&mut self);
     /// Not called unless the person sends music (spec 020 D6).
     fn music_badge(&mut self);
+    /// Not called unless the person or their device needs a look: `badge` says why.
+    fn trust_badge(&mut self, badge: &str);
     /// Not called unless the person's connection is poor or lost, which `connection` says.
     fn connection_badge(&mut self, connection: LinkQuality);
     /// Not called unless the person is speaking; the look of it is a setting.
@@ -281,6 +286,7 @@ impl TileVm {
             speaking,
             microphone_muted,
             music,
+            trust,
             connection,
             unsupported,
             hand,
@@ -293,6 +299,9 @@ impl TileVm {
         }
         if *music {
             parts.music_badge();
+        }
+        if let Some(badge) = trust.and_then(CallTrust::badge) {
+            parts.trust_badge(badge);
         }
         if *connection != LinkQuality::Fine {
             parts.connection_badge(*connection);
@@ -637,6 +646,9 @@ mod tests {
         fn music_badge(&mut self) {
             self.0.push("music_badge".to_owned());
         }
+        fn trust_badge(&mut self, badge: &str) {
+            self.0.push(format!("trust_badge {badge}"));
+        }
         fn connection_badge(&mut self, connection: LinkQuality) {
             self.0.push(format!("connection_badge {connection:?}"));
         }
@@ -665,6 +677,7 @@ mod tests {
             speaking: false,
             microphone_muted: false,
             music: false,
+            trust: None,
             connection: LinkQuality::Fine,
             unsupported: None,
             hand: None,
@@ -692,6 +705,7 @@ mod tests {
             speaking: true,
             microphone_muted: true,
             music: true,
+            trust: Some(CallTrust::UnsignedDevice),
             connection: LinkQuality::Poor,
             unsupported: Some(Arc::from("This video cannot be shown")),
             hand: Some(2),
@@ -705,6 +719,7 @@ mod tests {
                 "name Alice",
                 "mute_badge",
                 "music_badge",
+                "trust_badge Unverified device",
                 "connection_badge Poor",
                 "speaking",
                 "avatar_card",
