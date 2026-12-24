@@ -41,6 +41,7 @@ pub const DEVICES: &str = "devices";
 pub const SPEAKER: &str = "speaker";
 /// The row that turns the check of the devices before a call on and off.
 pub const DEVICE_CHECK: &str = "device_check";
+const VOICE_PLACES: &str = "voice-places";
 const EVEN_LOUDNESS: &str = "even-loudness";
 const KEEP_AWAKE: &str = "keep-awake";
 /// The row for whether calls start with the microphone on.
@@ -49,7 +50,6 @@ pub const MICROPHONE_ON: &str = "microphone_on";
 pub const CAMERA_ON: &str = "camera_on";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
-const VOICE_PLACES: &str = "voice-places";
 const CAMERA_QUALITY: &str = "camera-quality";
 const SHARE_QUALITY: &str = "share-quality";
 

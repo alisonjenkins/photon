@@ -122,6 +122,42 @@ fn mute_for_me_sets_the_volume_to_nothing_and_offers_unmute() {
 }
 
 #[test]
+fn people_are_heard_from_their_place_in_the_grid() {
+    let near = |area: &CallArea, wanted: &[f32]| {
+        let places = area.places();
+        places.len() == wanted.len()
+            && places
+                .iter()
+                .zip(wanted)
+                .all(|((_, place), wanted)| (place - wanted).abs() < 0.01)
+    };
+    assert!(near(&area(&[]), &[]));
+    assert!(near(&area(&["alice"]), &[0.0]));
+    assert!(near(&area(&["alice", "bob"]), &[-0.5, 0.5]));
+    // Two rows: the second has one tile, which takes the whole width.
+    assert!(near(&area(&["alice", "bob", "carol"]), &[-0.5, 0.5, 0.0]));
+}
+
+#[test]
+fn a_person_with_a_camera_and_a_share_is_heard_from_their_face() {
+    use photon_api::frames::{FrameTarget, VideoTrack};
+    let video = |name: &str, track| {
+        Slot::Video(FrameTarget {
+            user: UserId::new(format!("@{name}:x")),
+            device: photon_api::ids::DeviceId::new("D"),
+            track,
+        })
+    };
+    let slots = [video("a", VideoTrack::Screen), video("a", VideoTrack::Camera)];
+    assert_eq!(placed(&slots), [("@a:x".to_owned(), 0.5)]);
+    let slots = [video("a", VideoTrack::Screen), video("b", VideoTrack::Camera)];
+    assert_eq!(
+        placed(&slots),
+        [("@b:x".to_owned(), 0.5), ("@a:x".to_owned(), -0.5)]
+    );
+}
+
+#[test]
 fn a_call_that_ends_forgets_the_volumes() {
     let mut area = area(&["alice"]);
     area.stage_update(StageMsg::SetVolume(alice(), 20));
@@ -206,40 +242,4 @@ fn placed(slots: &[Slot]) -> Vec<(String, f32)> {
         .into_iter()
         .map(|(user, place)| (user.as_str().to_owned(), (place * 100.0).round() / 100.0))
         .collect()
-}
-
-#[test]
-fn people_are_heard_from_their_place_in_the_grid() {
-    let near = |area: &CallArea, wanted: &[f32]| {
-        let places = area.places();
-        places.len() == wanted.len()
-            && places
-                .iter()
-                .zip(wanted)
-                .all(|((_, place), wanted)| (place - wanted).abs() < 0.01)
-    };
-    assert!(near(&area(&[]), &[]));
-    assert!(near(&area(&["alice"]), &[0.0]));
-    assert!(near(&area(&["alice", "bob"]), &[-0.5, 0.5]));
-    // Two rows: the second has one tile, which takes the whole width.
-    assert!(near(&area(&["alice", "bob", "carol"]), &[-0.5, 0.5, 0.0]));
-}
-
-#[test]
-fn a_person_with_a_camera_and_a_share_is_heard_from_their_face() {
-    use photon_api::frames::{FrameTarget, VideoTrack};
-    let video = |name: &str, track| {
-        Slot::Video(FrameTarget {
-            user: UserId::new(format!("@{name}:x")),
-            device: photon_api::ids::DeviceId::new("D"),
-            track,
-        })
-    };
-    let slots = [video("a", VideoTrack::Screen), video("a", VideoTrack::Camera)];
-    assert_eq!(placed(&slots), [("@a:x".to_owned(), 0.5)]);
-    let slots = [video("a", VideoTrack::Screen), video("b", VideoTrack::Camera)];
-    assert_eq!(
-        placed(&slots),
-        [("@b:x".to_owned(), 0.5), ("@a:x".to_owned(), -0.5)]
-    );
 }
