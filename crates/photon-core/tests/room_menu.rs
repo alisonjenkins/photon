@@ -5,6 +5,8 @@
 mod support;
 
 use photon_api::RoomId;
+use photon_api::navigation::NavigationApi;
+use photon_api::navigation::RoomFilter;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
@@ -196,4 +198,29 @@ fn a_menu_whose_room_cannot_be_read_still_works() {
     assert!(!shown.muted && !shown.busy && shown.failure.is_none());
     core.close_room_menu();
     assert!(core.read_room_menu(&session).is_none());
+}
+
+#[test]
+fn an_archived_room_is_only_in_the_archived_list_until_it_is_brought_back() {
+    let (core, session, _) = listed();
+    let shown = |filter| {
+        core.filter_rooms(filter);
+        let nav = core.navigation().snapshot();
+        nav.visible.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let archive = |archived| {
+        core.open_room_menu(&RoomId::new(PLANS));
+        block_on(core.archive_room(&session, archived).expect("it asks"));
+    };
+    archive(true);
+    assert_eq!(shown(RoomFilter::All), [GAMES, TEAM, INVITE]);
+    assert_eq!(shown(RoomFilter::Archived), [PLANS]);
+    core.poll_room_list(&session);
+    assert_eq!(shown(RoomFilter::Archived), [PLANS], "after the sync");
+
+    core.open_room_menu(&RoomId::new(PLANS));
+    assert_eq!(menu(&core).map(|menu| menu.archived), Some(true));
+    archive(false);
+    assert_eq!(shown(RoomFilter::All), [GAMES, PLANS, TEAM, INVITE]);
+    assert_eq!(shown(RoomFilter::Archived), <[&str; 0]>::default());
 }
