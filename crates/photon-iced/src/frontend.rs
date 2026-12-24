@@ -43,6 +43,7 @@ use crate::call::CallArea;
 use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::composer_hint;
 use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
@@ -298,7 +299,7 @@ impl IcedFrontend {
         let base = layout::arrange(Areas {
             banner: self.banner.view(),
             sign_in: self.sign_in.view(),
-            rail: self.rail.view(&self.pictures),
+            rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
@@ -587,7 +588,12 @@ impl IcedFrontend {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().boxed();
         }
-        self.composer.view(self.suggesting())
+        let draft = self.composer.draft();
+        let room = draft
+            .and_then(composer_hint::room_of)
+            .and_then(|room| self.room_list.row(room));
+        self.composer
+            .view(self.suggesting(), composer_hint::hint(draft, room))
     }
 
     /// A suggestion list is open above the composer, so the field hands it the keys that move
@@ -817,6 +823,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
+        UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
