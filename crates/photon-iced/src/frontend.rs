@@ -85,6 +85,7 @@ use crate::shortcuts::with_keys;
 use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
+use crate::edits::EditsArea;
 use crate::source::SourceArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
@@ -110,6 +111,7 @@ pub struct IcedFrontend {
     pub(crate) device_check: DeviceCheckArea,
     pub(crate) devices: DevicePickerArea,
     pub(crate) dialogs: DialogsArea,
+    pub(crate) edits: EditsArea,
     /// The emoji picker card, to react to a message with any emoji.
     pub(crate) emoji: EmojiPickerArea,
     /// The list a typed `:name` opens; part of the composer, as `mentions` is.
@@ -173,6 +175,7 @@ impl IcedFrontend {
             device_check: DeviceCheckArea::default(),
             devices: DevicePickerArea::default(),
             dialogs: DialogsArea::default(),
+            edits: EditsArea::default(),
             emoji: EmojiPickerArea::default(),
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
@@ -430,6 +433,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
+            return Some(card);
+        }
+        if let Some(card) = self.edits.card() {
             return Some(card);
         }
         if let Some(card) = self.source.card() {
@@ -894,6 +900,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Copy on the bar that shows while messages are being picked.
         UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
+        UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
@@ -918,6 +925,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
@@ -958,6 +966,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // The mark on an edited message.
+        UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
         UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.

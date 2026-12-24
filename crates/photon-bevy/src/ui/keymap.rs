@@ -313,6 +313,7 @@ mod tests {
             (S::CreateRoom, "Ctrl+Shift+N", "\u{21e7}\u{2318}N"),
             (S::Upload, "Ctrl+Shift+U", "\u{21e7}\u{2318}U"),
             (S::ToggleMicrophone, "Ctrl+Shift+M", "\u{21e7}\u{2318}M"),
+            (S::ToggleDeafen, "Ctrl+Shift+D", "\u{21e7}\u{2318}D"),
             (S::ToggleCamera, "Ctrl+Shift+O", "\u{21e7}\u{2318}O"),
             (S::ToggleScreenShare, "Ctrl+Shift+E", "\u{21e7}\u{2318}E"),
             (
