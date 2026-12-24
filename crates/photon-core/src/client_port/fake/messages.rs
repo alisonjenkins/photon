@@ -6,6 +6,7 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::KeyAsked;
 use photon_client::MessageVersion;
 use photon_client::MessageSource;
 
@@ -101,6 +102,21 @@ impl MessagesPort for FakePort {
                 .message_source(&room_id, &event_id)
                 .await
                 .map_err(|error| map_error("Reading a message's source", error))
+        })
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        self.log_request("ask_for_key");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .ask_for_key(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Asking for a message's key", error))
         })
     }
 

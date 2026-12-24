@@ -10,11 +10,14 @@ use iced::Widget as _;
 use iced::time::Instant;
 use iced::widget::{column, row, shader, text};
 use iced::window;
+use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
+use photon_api::connection::ConnectionVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
+use photon_api::ids::UserId;
 use photon_api::ringing::OutgoingCallVm;
 
 use crate::call_bar::BarMenu;
@@ -60,6 +63,10 @@ impl CallView for CallArea {
             .collect();
     }
 
+    fn show_call_trust(&mut self, trust: &CallTrustVm) {
+        self.stage.show_trust(trust);
+    }
+
     fn frames(&mut self) -> &mut impl FrameSink {
         &mut self.frames
     }
@@ -100,9 +107,27 @@ impl CallArea {
         &self.frames
     }
 
+    /// Where across the stage each person in the call is; see [`crate::stage::places`].
+    #[must_use]
+    pub fn places(&self) -> Vec<(photon_api::UserId, f32)> {
+        let targets = self.frames.pictures().map(|(target, _)| target);
+        crate::stage::places(&self.stage.slots(&self.call.participants, targets))
+    }
+
     /// Apply a stage message; the volume the core should play a person at, if it changed one.
     pub fn stage_update(&mut self, message: StageMsg) -> Option<VolumeChange> {
         self.stage.update(message)
+    }
+
+    /// Whose card is open on the stage.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.stage.open_card()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.stage.show_connection(connection);
     }
 
     /// Whether a call is held (joining, in it, reconnecting, failed or leaving), so the
