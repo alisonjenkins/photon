@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod server_page;
 mod devices;
 pub use devices::SignOutBy;
 mod identity_reset;
@@ -27,6 +28,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
+    JoinRequests,
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
@@ -73,6 +75,7 @@ pub enum Operation {
     PaginateBack,
     SendMessage,
     SendFile,
+    Edits,
     Source,
     RetrySend,
     DeleteUnsent,
@@ -93,6 +96,8 @@ pub enum Operation {
     SpaceRooms,
     LookUpRoom,
     JoinRoom,
+    AskToJoin,
+    TakeBackRequest,
     DeclineInvite,
     StartDm,
     EncryptionStatus,
@@ -101,6 +106,7 @@ pub enum Operation {
     SetupRecovery,
     ChangeRecoveryKey,
     ExportRoomKeys,
+    ImportRoomKeys,
     ResetIdentity,
     RenewRecovery,
     Verify,
@@ -113,6 +119,7 @@ pub enum Operation {
     AccountDevices,
     RenameDevice,
     SignOutDevice,
+    ServerPage,
     SetRoomNotify,
     ChangeAccountNotify,
     InviteUser,
@@ -219,6 +226,8 @@ struct State {
     reports: Vec<FakeReport>,
     /// Items older than each room's timeline, oldest first, that paging back reveals.
     history: HashMap<String, Vec<TimelineItem>>,
+    /// The events deleted, in order, with the reason given for each.
+    delete_reasons: Vec<(String, Option<String>)>,
     status: EncryptionStatus,
     verification: VerificationState,
     recovery_key: Option<String>,
@@ -275,6 +284,8 @@ struct State {
     devices: Vec<crate::AccountDevice>,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
+    /// The homeserver's account page, if it has one.
+    server_page: Option<String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -286,6 +297,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// The rooms this account asked to join, and what it said.
+    requests: Vec<(String, Option<String>)>,
     /// The newest message each room notified about, and its newest mention, by whether it is one.
     notified: HashMap<(String, bool), String>,
     /// Each user's profile fields, by user id.
@@ -356,6 +369,7 @@ impl FakeClient {
                 timelines: HashMap::new(),
                 reports: Vec::new(),
                 history: HashMap::new(),
+                delete_reasons: Vec::new(),
                 status: EncryptionStatus {
                     recovery: RecoveryStatus::Unknown,
                     backup: BackupStatus::Disabled,
@@ -390,6 +404,7 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                requests: Vec::new(),
                 notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
@@ -402,12 +417,14 @@ impl FakeClient {
                     groups: Some(NotifyMode::All),
                     everyone: Some(true),
                     keywords: Vec::new(),
+                    muted: Vec::new(),
                 },
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
                 devices: Vec::new(),
                 device_sign_out: devices::SignOutBy::default(),
+                server_page: None,
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),
@@ -1638,6 +1655,7 @@ impl FakeClient {
             text: text.clone(),
             votes: 0,
             mine: false,
+            others: Vec::new(),
         });
         let content = ItemContent::Poll(Poll {
             question: poll.question.clone(),
@@ -1779,7 +1797,12 @@ impl FakeClient {
     /// [`FakeError::UnknownEvent`] for an event not in its timeline;
     /// [`FakeError::NotDeletable`] for someone else's event.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn redact(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+    pub async fn redact(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::Redact)?;
         Self::signed_in(&state, Operation::Redact)?;
@@ -1810,7 +1833,16 @@ impl FakeClient {
         };
         event.reactions.clear();
         event.edited = false;
+        state
+            .delete_reasons
+            .push((event_id.to_owned(), reason.map(ToOwned::to_owned)));
         Ok(())
+    }
+
+    /// The events deleted so far, in order, with the reason given for each.
+    #[must_use]
+    pub fn delete_reasons(&self) -> Vec<(String, Option<String>)> {
+        self.state().delete_reasons.clone()
     }
 
     /// Leave the next message or file this account sends unsent for `reason`, queued as the real
@@ -1859,6 +1891,26 @@ impl FakeClient {
         self.append_own(to, Operation::Forward, content, None, None)
     }
 
+    /// Every version of the message `event_id` of `room_id`, newest first: what it says now, and
+    /// a made-up first version.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn message_edits(
+        &self,
+        _room_id: &str,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, FakeError> {
+        Self::check(&mut self.state(), Operation::Edits)?;
+        Ok([(120_000, "now"), (60_000, "first")]
+            .map(|(timestamp_ms, said)| crate::MessageVersion {
+                timestamp_ms,
+                body: Some(format!("{event_id} {said}")),
+            })
+            .into())
+    }
+
     /// Report the message `event_id` of `room_id`; [`Self::reports`] hands it back.
     ///
     /// # Errors
@@ -1904,7 +1956,7 @@ impl FakeClient {
         })
     }
 
-    /// Drop the unsent message queued as `transaction_id`.
+    /// Drop the message queued as `transaction_id`, unsent or still on its way.
     ///
     /// # Errors
     /// As [`Self::retry_send`].
@@ -1939,7 +1991,7 @@ impl FakeClient {
             .iter()
             .position(|item| match &item.body {
                 ItemBody::Event(event) => {
-                    matches!(event.send_state, Some(SendState::Failed { .. }))
+                    matches!(event.send_state, Some(SendState::Failed { .. } | SendState::Sending))
                         && matches!(&event.event_ref, EventRef::LocalEcho { transaction_id: id } if id == transaction_id)
                 }
                 _ => false,
@@ -2206,6 +2258,69 @@ impl FakeClient {
             .cloned()
             .ok_or_else(|| FakeError::UnknownRoom {
                 room_id: address.to_owned(),
+            })
+    }
+
+    /// Ask to be let in to the room put at `address` with [`Self::with_room_elsewhere`].
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for an address nothing was put at; [`FakeError::NotInvited`]
+    /// for a room that takes no requests; [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn ask_to_join(
+        &self,
+        address: &str,
+        reason: Option<String>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::AskToJoin)?;
+        Self::signed_in(&state, Operation::AskToJoin)?;
+        let State {
+            elsewhere,
+            requests,
+            ..
+        } = &mut *state;
+        let found = elsewhere
+            .get_mut(address)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: address.to_owned(),
+            })?;
+        if found.requests != JoinRequests::Open {
+            return Err(FakeError::NotInvited);
+        }
+        found.requests = JoinRequests::Sent;
+        requests.push((found.room_id.clone(), reason));
+        Ok(())
+    }
+
+    /// Each room this account asked to join, and what it said.
+    #[must_use]
+    pub fn asked_to_join(&self) -> Vec<(String, Option<String>)> {
+        self.state().requests.clone()
+    }
+
+    /// Take back the request to join `room_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not asked; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn take_back_request(&self, room_id: &str) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::TakeBackRequest)?;
+        Self::signed_in(&state, Operation::TakeBackRequest)?;
+        let State {
+            elsewhere,
+            requests,
+            ..
+        } = &mut *state;
+        requests.retain(|(asked, _)| asked != room_id);
+        elsewhere
+            .values_mut()
+            .find(|room| room.room_id == room_id && room.requests == JoinRequests::Sent)
+            .map(|room| room.requests = JoinRequests::Open)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
             })
     }
 
@@ -2654,7 +2769,7 @@ impl FakeClient {
         self.advance(
             |state| matches!(state, VerificationState::ShowingEmoji(_)),
             VerificationState::Cancelled {
-                reason: "The emoji did not match.".to_owned(),
+                reason: crate::CancelReason::Mismatch,
                 by_us: true,
             },
         )
@@ -2669,7 +2784,7 @@ impl FakeClient {
         self.advance(
             |_| true,
             VerificationState::Cancelled {
-                reason: "Cancelled.".to_owned(),
+                reason: crate::CancelReason::Pressed,
                 by_us: true,
             },
         )
@@ -2694,7 +2809,8 @@ impl FakeClient {
         state.status = EncryptionStatus {
             recovery: RecoveryStatus::Enabled,
             backup: BackupStatus::Enabled {
-                version: Some("1".to_owned()),
+                saved: Some(1),
+                left: Some(0),
             },
             older_history: OlderHistory::Available,
         };
@@ -2737,6 +2853,21 @@ impl FakeClient {
                 message: error.to_string(),
             }
         })
+    }
+}
+
+impl FakeClient {
+    /// Read an export [`Self::export_room_keys`] wrote, and count its keys: the new ones, and
+    /// all of them. It has one, which is always new.
+    ///
+    /// # Errors
+    /// The failure a test asked for, or that nobody is signed in.
+    pub fn import_room_keys(&self) -> Result<(usize, usize), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ImportRoomKeys)?;
+        Self::signed_in(&state, Operation::ImportRoomKeys)?;
+        drop(state);
+        Ok((1, 1))
     }
 }
 

@@ -31,6 +31,7 @@ mod profiles;
 mod receipts;
 mod rooms;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
@@ -38,6 +39,7 @@ mod typing;
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
 pub use encryption::EncryptionPort;
+pub use encryption::ImportedKeys;
 pub use identity_reset::IdentityResetPort;
 pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
@@ -45,6 +47,7 @@ pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
 pub use search::IndexState;
 pub use search::SearchPort;
+pub use server_page::ServerPagePort;
 pub use session::SessionPort;
 pub use threads::ThreadsPort;
 pub use typing::TypingPort;
@@ -174,6 +177,10 @@ pub enum ClientPortError {
     BackupExists,
     #[error("Enter your recovery key or passphrase first.")]
     EmptyRecoveryKey,
+    #[error("That file is not an export of room keys.")]
+    NotAKeyExport,
+    #[error("That passphrase does not open the file.")]
+    WrongExportPassphrase,
     #[error("There is no verification to do that on.")]
     NoVerification,
     #[error("Sign in first.")]
@@ -283,6 +290,7 @@ pub trait ClientPort:
     + TypingPort
     + ProfilesPort
     + ReceiptsPort
+    + ServerPagePort
     + ThreadsPort
     + DevicesPort
     + EncryptionPort
@@ -301,6 +309,7 @@ impl<T> ClientPort for T where
         + TypingPort
         + ProfilesPort
         + ReceiptsPort
+        + ServerPagePort
         + ThreadsPort
         + DevicesPort
         + EncryptionPort

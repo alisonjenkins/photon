@@ -19,6 +19,7 @@ use matrix_sdk::ruma::events::room::message::SyncRoomMessageEvent;
 
 use crate::Sender;
 use crate::SignedIn;
+use crate::valid_edit::is_valid_edit;
 
 /// How many pinned messages are read, newest pins first. Anyone with the power can pin any
 /// number, and each one not known here is a request.
@@ -226,7 +227,11 @@ async fn words(signed_in: &SignedIn, room: &Room, event_id: &EventId) -> Option<
     if signed_in.client.is_user_ignored(&message.sender).await {
         return None;
     }
-    let edits = edits.iter().filter_map(message_of).collect();
+    let edits = edits
+        .iter()
+        .filter(|edit| is_valid_edit(&event, edit))
+        .filter_map(message_of)
+        .collect();
     let text = latest_text(&message, edits);
     let member = room.get_member_no_sync(&message.sender).await.ok().flatten();
     Some(PinnedWords {
