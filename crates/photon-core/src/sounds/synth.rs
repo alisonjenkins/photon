@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn every_sound_is_short_peaks_at_the_limit_and_starts_and_ends_silent() {
-        for sound in Sound::ALL {
+        for sound in Sound::ALL.iter().copied() {
             let clip = clip(sound);
             assert_eq!(clip.sample_rate, SAMPLE_RATE);
             let seconds = clip.duration().as_secs_f32();
