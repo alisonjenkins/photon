@@ -18,6 +18,7 @@ use photon_client::Moderation;
 use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesPart;
 use photon_client::RoomPage;
 use photon_client::RoomTag;
 
@@ -132,6 +133,17 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Creating a room",
+            })
+        })
+    }
+
+    /// Create the space `space` with the signed-in account and return its id. It reaches the
+    /// room list like a room.
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(space);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Creating a space",
             })
         })
     }
@@ -340,6 +352,20 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing the room's notifications",
+            })
+        })
+    }
+
+    /// The pictures and files of the room `room_id` sent before `from`, or the newest ones.
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        drop((room_id, from));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the room's files",
             })
         })
     }
@@ -573,6 +599,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).create_room(room)
     }
 
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).create_space(space)
+    }
+
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).start_dm(user_id)
     }
@@ -662,6 +692,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
+    }
+
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        (**self).room_files(room_id, from)
     }
 
     fn chat_history(
