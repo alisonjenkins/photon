@@ -201,6 +201,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Starting the direct message", move |port| {
+            port.start_group_dm(user_ids)
+        })
+    }
+
     fn event_permalink(
         &self,
         room_id: String,

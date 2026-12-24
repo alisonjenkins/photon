@@ -43,7 +43,12 @@ pub struct Sends {
     pub submit: fn() -> Message,
     /// A person in the list was chosen.
     pub picked: fn(UserId) -> Message,
+    /// "Add" beside a person was chosen; without it there is no such button.
+    pub add: Option<fn(UserId) -> Message>,
 }
+
+/// The button beside a person that adds them to those already chosen.
+pub const ADD: &str = "Add";
 
 /// The field's text, and the core's people as last shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,6 +74,12 @@ impl PeoplePicker {
     #[must_use]
     pub fn typed(&self) -> &str {
         &self.typed
+    }
+
+    /// `user`, if the search found them.
+    #[must_use]
+    pub fn found(&self, user: &UserId) -> Option<&FoundPerson> {
+        self.people.people.iter().find(|person| person.user == *user)
     }
 
     /// Whom Enter means. Blank text is handed on, for the core to say what is missing; text
@@ -166,10 +177,18 @@ fn person_row<'a>(
     ]
     .spacing(10)
     .align_y(iced::Alignment::Center);
-    focusable_button(line, (sends.picked)(person.user.clone()))
+    let pick = focusable_button(line, (sends.picked)(person.user.clone()))
         .width(Fill)
         .padding([4, 10])
         .style(look::ghost)
+        .boxed();
+    let Some(add) = sends.add else {
+        return pick;
+    };
+    let add = focusable_button(text(ADD).size(look::size::SMALL), add(person.user.clone()));
+    row![pick, add]
+        .spacing(4)
+        .align_y(iced::Alignment::Center)
         .boxed()
 }
 
@@ -184,6 +203,7 @@ mod tests {
         typed: |text| Message::Dialog(DialogMsg::User(text)),
         submit: || Message::Dialog(DialogMsg::Submit),
         picked: |user| Message::Dialog(DialogMsg::PickPerson(user)),
+        add: None,
     };
 
     fn person(id: &str, name: &str) -> FoundPerson {
