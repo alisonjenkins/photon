@@ -11,12 +11,12 @@ use futures_util::StreamExt;
 use photon_client::{
     CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
-    PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
+    PasswordSignInError, PermalinkError, ProxyChoice, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
     RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
     TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_identity, accept_invite,
     carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, leave_room, recovery,
-    retire_ended_session, room_members, sign_in_with_oauth, sign_in_with_password, sign_out,
+    retire_ended_session, room_members, sign_in_with_oauth_through, sign_in_with_password_through, sign_out,
     start_dm, verification,
 };
 use photon_platform::{BoxFuture, SecretStore, ui_wake};
@@ -26,6 +26,7 @@ use super::{
     AccountInfo, ClientPortError, IdentitiesUpdate, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
+use crate::proxy::ProxySettings;
 use crate::session_meta::SessionMetaFile;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::store_lock::StoreLock;
@@ -63,6 +64,8 @@ pub struct RealPortConfig {
     pub secrets: Arc<dyn SecretStore>,
     /// Where the client keeps its store.
     pub store: StoreLocation,
+    /// Which proxy the homeserver is reached through, read at each sign-in and restore.
+    pub proxy: ProxySettings,
     /// The device name shown in the user's session list.
     pub device_name: String,
     /// Where the signed-in account's [`SessionMeta`] is kept between launches. `None` (a
@@ -277,6 +280,21 @@ fn drop_in_runtime<T>(value: T, runtime: Option<&tokio::runtime::Handle>) {
 }
 
 impl Inner {
+    /// What the homeserver is reached through, as chosen now.
+    ///
+    /// # Errors
+    /// [`ClientPortError::Proxy`] when the choice cannot be used, so the caller sends nothing.
+    async fn proxy(&self) -> Result<ProxyChoice, ClientPortError> {
+        self.config
+            .proxy
+            .choice(&*self.config.secrets)
+            .await
+            .map_err(|error| ClientPortError::Proxy {
+                reason: error.to_string(),
+                source: cause(&error),
+            })
+    }
+
     fn live(&self) -> std::sync::MutexGuard<'_, Option<Live>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -386,6 +404,21 @@ fn saved_meta(file: Option<&SessionMetaFile>) -> Result<SessionMeta, ClientPortE
             source: cause(&error),
         })?
         .ok_or(ClientPortError::NoSavedSession)
+}
+
+/// Name the proxy in a failure to reach the homeserver: with one chosen, it is as likely the
+/// cause, and it alone knows whether the homeserver answers.
+fn through(proxy: &ProxyChoice, error: ClientPortError) -> ClientPortError {
+    match (proxy, error) {
+        (ProxyChoice::Through(_), ClientPortError::Homeserver { homeserver, source }) => {
+            ClientPortError::HomeserverThroughProxy {
+                homeserver,
+                proxy: proxy.to_string(),
+                source,
+            }
+        }
+        (_, error) => error,
+    }
 }
 
 fn map_sso(error: &OAuthSignInError) -> ClientPortError {
@@ -526,6 +559,7 @@ mod tests {
         RealPort::new(RealPortConfig {
             secrets: Arc::new(photon_platform::fake::FakeSecretStore::default()),
             store: store.to_path_buf(),
+            proxy: ProxySettings::system(),
             device_name: "Photon".to_owned(),
             session_file: None,
         })

@@ -143,3 +143,29 @@ fn a_closed_sign_in_window_reads_as_cancelled() {
         SessionFailure::Cancelled
     );
 }
+
+#[test]
+fn an_unusable_proxy_says_why_nothing_was_sent() {
+    let failure = refused_as(|| ClientPortError::Proxy {
+        reason: "no proxy address is entered".to_owned(),
+        source: "unset".into(),
+    });
+    assert_eq!(
+        failure.to_string(),
+        "Photon did not connect, because no proxy address is entered. Check Settings, then Network."
+    );
+}
+
+#[test]
+fn a_homeserver_not_reached_through_a_proxy_names_both() {
+    let failure = refused_as(|| ClientPortError::HomeserverThroughProxy {
+        homeserver: "example.org".to_owned(),
+        proxy: "the proxy socks5h://127.0.0.1:9050".to_owned(),
+        source: "connection refused".into(),
+    });
+    assert_eq!(
+        failure.to_string(),
+        "Could not reach a Matrix server at example.org through the proxy \
+         socks5h://127.0.0.1:9050. Check that the proxy is running, and both addresses."
+    );
+}

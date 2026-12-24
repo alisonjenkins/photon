@@ -193,6 +193,15 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::Homeserver { homeserver, .. } => SessionFailure::Homeserver {
             homeserver: homeserver.clone(),
         },
+        ClientPortError::Proxy { reason, .. } => SessionFailure::Proxy {
+            reason: reason.clone(),
+        },
+        ClientPortError::HomeserverThroughProxy {
+            homeserver, proxy, ..
+        } => SessionFailure::HomeserverThroughProxy {
+            homeserver: homeserver.clone(),
+            proxy: proxy.clone(),
+        },
         ClientPortError::SsoUnavailable => SessionFailure::SsoUnavailable,
         ClientPortError::BrowserNotOpened => SessionFailure::BrowserNotOpened,
         ClientPortError::SsoTimedOut => SessionFailure::SsoTimedOut,

@@ -94,8 +94,12 @@ pub fn open_at(
     executor: &Executor,
 ) -> Result<RealAccount, WireError> {
     let alerts = Alerts::default();
-    let wired =
-        photon_native::wire::wire_at(options(&alerts, Some(passphrase)), store, session_file)?;
+    let wired = photon_native::wire::wire_at(
+        options(&alerts, Some(passphrase)),
+        store,
+        session_file,
+        kept.clone(),
+    )?;
     Ok(assemble(wired, alerts, executor, obs_secrets, kept))
 }
 

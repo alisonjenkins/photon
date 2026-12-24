@@ -67,6 +67,8 @@ tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }
 # Counts heap allocations on the frame path (tests/frames_allocation.rs).
 dhat = "0.3"
+# A mock homeserver that doubles as an HTTP proxy.
+wiremock = "=0.6.5"
 
 [dev-dependencies]
 photon-observability-test = { workspace = true }

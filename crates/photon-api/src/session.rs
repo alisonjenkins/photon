@@ -82,6 +82,15 @@ pub enum SessionFailure {
     Homeserver {
         homeserver: String,
     },
+    /// The proxy chosen on the network settings page cannot be used, so nothing was sent.
+    Proxy {
+        reason: String,
+    },
+    HomeserverThroughProxy {
+        homeserver: String,
+        /// The proxy as shown, without its password.
+        proxy: String,
+    },
     SsoUnavailable,
     BrowserNotOpened,
     SsoTimedOut,
@@ -102,6 +111,14 @@ impl fmt::Display for SessionFailure {
             Self::Homeserver { homeserver } => write!(
                 f,
                 "Could not reach a Matrix server at {homeserver}. Check the address."
+            ),
+            Self::Proxy { reason } => write!(
+                f,
+                "Photon did not connect, because {reason}. Check Settings, then Network."
+            ),
+            Self::HomeserverThroughProxy { homeserver, proxy } => write!(
+                f,
+                "Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses."
             ),
             Self::SsoUnavailable => f.write_str(
                 "Single sign-on is not available in this build. Sign in with your password.",

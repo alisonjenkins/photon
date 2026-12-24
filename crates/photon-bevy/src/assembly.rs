@@ -5,10 +5,12 @@
 //! the views, the scene and Save diagnostics on top. Headless tests run the first with
 //! `MinimalPlugins`; `main` runs the second with Bevy's default plugins.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy::prelude::*;
 use photon_client::StoreLocation;
+use photon_core::proxy::ProxySettings;
 use photon_platform::SecretStore;
 
 use crate::client_bridge::{ClientHandle, SessionControl};
@@ -49,7 +51,7 @@ impl SetupError {
 }
 
 /// Build the real client over `secrets`, keeping its store at `store` and the signed-in
-/// account's metadata in `session_file`.
+/// account's metadata in `session_file`. Requests go through the proxy chosen in `settings_dir`.
 ///
 /// # Errors
 /// [`SetupError`] when a needed piece is missing, or another Photon has the store.
@@ -57,12 +59,17 @@ pub fn real_port_from(
     secrets: Option<Box<dyn SecretStore>>,
     store: Option<StoreLocation>,
     session_file: Option<SessionMetaFile>,
+    settings_dir: Option<PathBuf>,
 ) -> Result<RealPort, SetupError> {
     let secrets = secrets.ok_or(SetupError::NoSecretStore)?;
     let store = store.ok_or(SetupError::NoDataDir)?;
     Ok(RealPort::new(RealPortConfig {
         secrets: Arc::from(secrets),
         store,
+        proxy: ProxySettings::kept_in(
+            Arc::new(crate::settings::store::PlatformStorage),
+            settings_dir,
+        ),
         device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file,
     })?)
@@ -77,6 +84,7 @@ pub fn real_port(secrets: Option<Box<dyn SecretStore>>) -> Result<RealPort, Setu
         secrets,
         crate::platform::default_store_location(),
         crate::platform::default_session_meta_path().map(SessionMetaFile::new),
+        crate::platform::default_settings_dir(),
     )
 }
 

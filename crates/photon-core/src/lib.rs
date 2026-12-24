@@ -58,6 +58,7 @@ mod reactors;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod proxy;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;

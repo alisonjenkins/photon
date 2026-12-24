@@ -15,19 +15,21 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
+            let proxy = inner.proxy().await?;
             let credentials = PasswordCredentials {
                 homeserver: &request.homeserver,
                 username: &request.username,
                 password: request.password.expose(),
             };
-            let signed_in = sign_in_with_password(
+            let signed_in = sign_in_with_password_through(
+                &proxy,
                 &credentials,
                 &inner.config.device_name,
                 &*inner.config.secrets,
                 &inner.config.store,
             )
             .await
-            .map_err(|error| map_sign_in(&error))?;
+            .map_err(|error| through(&proxy, map_sign_in(&error)))?;
             // The password has done its job; zero it before the slower sync start.
             drop(request);
             inner.carry_over(&signed_in).await;
@@ -41,20 +43,22 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
+            let proxy = inner.proxy().await?;
             let oauth = OAuthSignInRequest {
                 homeserver: &request.homeserver,
                 client_name: photon_types::product::DISPLAY_NAME,
                 client_uri: CLIENT_URI,
                 timeout: SSO_TIMEOUT,
             };
-            let signed_in = sign_in_with_oauth(
+            let signed_in = sign_in_with_oauth_through(
+                &proxy,
                 &oauth,
                 |url| crate::runtime::open_in_browser(url.as_str()).map_err(Into::into),
                 &*inner.config.secrets,
                 &inner.config.store,
             )
             .await
-            .map_err(|error| map_sso(&error))?;
+            .map_err(|error| through(&proxy, map_sso(&error)))?;
             inner.carry_over(&signed_in).await;
             inner.go_live(signed_in).await
         })
@@ -64,9 +68,15 @@ impl SessionPort for RealPort {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let meta = saved_meta(inner.config.session_file.as_ref())?;
-            let signed_in = SignedIn::restore(meta, &*inner.config.secrets, &inner.config.store)
-                .await
-                .map_err(|error| map_restore(&error))?;
+            let proxy = inner.proxy().await?;
+            let signed_in = SignedIn::restore_through(
+                &proxy,
+                meta,
+                &*inner.config.secrets,
+                &inner.config.store,
+            )
+            .await
+            .map_err(|error| through(&proxy, map_restore(&error)))?;
             inner.go_live(signed_in).await
         })
     }
