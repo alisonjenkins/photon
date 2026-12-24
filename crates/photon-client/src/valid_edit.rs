@@ -91,6 +91,9 @@ mod tests {
     fn a_plain_message_is_changed_by_its_sender_alone() {
         let message = plain(&message());
         assert!(is_valid_edit(&message, &plain(&edit(ALICE))));
-        assert!(!is_valid_edit(&message, &plain(&edit("@mallory:example.org"))));
+        assert!(!is_valid_edit(
+            &message,
+            &plain(&edit("@mallory:example.org"))
+        ));
     }
 }
