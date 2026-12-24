@@ -40,6 +40,7 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
 use photon_api::links::PermalinkFailed;
+use photon_api::media::SavedFile;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RoomStep;
 use photon_api::profiles::PresenceChoice;
@@ -105,6 +106,7 @@ use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
+use crate::saved_line;
 use crate::search::SearchMsg;
 use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
@@ -511,6 +513,8 @@ pub struct Shell<C> {
     /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads.", or
     /// of the diagnostics.
     file_notice: Option<String>,
+    /// The file that was just saved, and the line that says so.
+    saved: Option<(String, SavedFile)>,
     /// The lines "Save diagnostics" writes, and where.
     diagnostics: Diagnostics,
     /// Opens a link outside Photon; tests swap in one that only records.
@@ -637,6 +641,7 @@ impl<C: PhotonCore> Shell<C> {
             desktop_idle: None,
             notice: None,
             file_notice: None,
+            saved: None,
             diagnostics: Diagnostics::default(),
             open_link: Arc::new(photon_native::links::open_external),
             outside: asked::Outside::default(),
@@ -2015,7 +2020,9 @@ impl<C: PhotonCore> Shell<C> {
             lines = lines.push(text(notice).boxed());
         }
         if let Some(notice) = &self.file_notice {
-            lines = lines.push(text(notice.as_str()).boxed());
+            // Another line may have taken its place, which is not about the file.
+            let saved = self.saved.as_ref().filter(|(line, _)| line == notice);
+            lines = lines.push(saved_line::view(notice, saved.is_some()));
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {

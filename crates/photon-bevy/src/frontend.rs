@@ -402,6 +402,7 @@ impl Frontend for BevyFrontend {
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
