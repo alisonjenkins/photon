@@ -14,6 +14,8 @@ use support::{click, client, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
 const RANDOM: &str = "!random:example.org";
+const INVITE_ONLY: &str = "Who can join: Only people who are invited";
+const JOIN_WARNING: &str = "Anyone who finds this room will be able to join it.";
 
 /// General's panel is open, and the file chooser hands over `file`.
 fn in_general(edit_room: bool, file: &'static [u8]) -> (Shell<FakeCore>, FakeClient) {
@@ -123,4 +125,54 @@ fn a_picture_chosen_for_one_room_never_lands_on_the_next() {
     send(&mut shell, Message::RoomInfo(late));
     follow(&mut shell);
     assert!(!shows(&shell, "Remove picture"), "Random got the picture");
+}
+
+#[test]
+fn letting_anyone_join_is_asked_about_first() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, INVITE_ONLY);
+    click(&mut shell, "Anyone");
+    assert!(shows(&shell, JOIN_WARNING));
+    click(&mut shell, "Keep as it is");
+    follow(&mut shell);
+    assert!(shows(&shell, INVITE_ONLY) && !shows(&shell, JOIN_WARNING));
+
+    click(&mut shell, "Anyone");
+    click(&mut shell, "Let anyone join");
+    follow(&mut shell);
+    assert!(shows(&shell, "Who can join: Anyone"));
+    assert!(!shows(&shell, "Let anyone join"), "the list stayed open");
+}
+
+#[test]
+fn who_can_read_is_chosen_at_once() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, "Who can read messages: Members, from the start");
+    click(&mut shell, "Members, from when they joined");
+    follow(&mut shell);
+    assert!(shows(
+        &shell,
+        "Who can read messages: Members, from when they joined"
+    ));
+}
+
+#[test]
+fn who_gets_in_is_only_read_without_the_power() {
+    let (mut shell, _) = in_general(false, b"");
+    assert!(shows(&shell, INVITE_ONLY));
+    click(&mut shell, INVITE_ONLY);
+    assert!(!shows(&shell, "People who ask and are let in"));
+}
+
+#[test]
+fn another_rooms_panel_does_not_ask_about_the_last_ones_choice() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, INVITE_ONLY);
+    click(&mut shell, "Anyone");
+    click(&mut shell, "Random");
+    send(&mut shell, Message::CoreChanged);
+    if !shows(&shell, INVITE_ONLY) {
+        click(&mut shell, "Room info");
+    }
+    assert!(shows(&shell, INVITE_ONLY) && !shows(&shell, JOIN_WARNING));
 }
