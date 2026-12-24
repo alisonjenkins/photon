@@ -299,19 +299,28 @@ pub(crate) fn maybe_decrypt_event(
 }
 
 /// Decrypt a frame of stream `mid`, under its sender's keys alone when `senders` names one.
+///
+/// Notes whether it opened, so the app can say when no frame does.
 fn open_frame(
     ctx: &E2eeContext,
     data: &WireMedia,
     kind: E2eeMediaKind,
     mid: &str,
     senders: Option<&RemoteVideoRouter>,
+    diagnostics: &PcDiagnostics,
 ) -> Result<Option<PlaintextMedia>, E2eeError> {
     let sender = senders.and_then(|senders| senders.user_of_mid(mid));
-    ctx.decrypt_frame_from_sender(data, kind, mid, |participant| {
+    let opened = ctx.decrypt_frame_from_sender(data, kind, mid, |participant| {
         sender
             .as_deref()
             .is_none_or(|sender| user_in(participant) == sender)
-    })
+    });
+    if matches!(opened, Ok(Some(_))) {
+        diagnostics.locked.opened(mid);
+    } else {
+        diagnostics.locked.failed(mid, std::time::Instant::now());
+    }
+    opened
 }
 
 /// [`maybe_decrypt_event`] on a connection whose streams `senders` names.
@@ -373,7 +382,7 @@ pub(crate) fn decrypt_event_from(
             data,
             contiguous,
         } => {
-            match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders) {
+            match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders, diagnostics) {
                 Ok(Some(decrypted)) => Some(PcEvent::AudioData {
                     mid,
                     data: decrypted,
@@ -414,7 +423,7 @@ pub(crate) fn decrypt_event_from(
                 }
                 return None;
             };
-            match open_frame(ctx, &data, kind, &mid, senders) {
+            match open_frame(ctx, &data, kind, &mid, senders, diagnostics) {
                 Ok(Some(decrypted)) => {
                     track.record_decrypted();
                     Some(PcEvent::VideoData { mid, data: decrypted, codec, contiguous })
@@ -855,6 +864,58 @@ mod tests {
             (s.decrypt_failures_no_key, s.decrypt_failures_bad_key),
             (0, 1)
         );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn sound_and_video_without_a_key_are_locked_until_the_key_opens_them() {
+        let sender = E2eeContext::new(E2eeOptions::default());
+        sender.set_local_identity("alice");
+        sender.set_key("alice", 0, b"test-key-material-1234567890abc");
+        let events = || {
+            let sound = WirePcEvent::AudioData {
+                mid: "1".to_owned(),
+                data: sender
+                    .encrypt_frame(
+                        &PlaintextMedia::from_encoder(vec![1; 40]),
+                        photon_e2ee::MediaKind::Audio,
+                    )
+                    .expect("encrypt"),
+                contiguous: true,
+            };
+            let picture = sender
+                .encrypt_frame(&vp8_plaintext(), photon_e2ee::MediaKind::VideoVp8)
+                .expect("encrypt");
+            [sound, video_frame("3", picture)]
+        };
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        let diagnostics = PcDiagnostics::default();
+        let ago = |millis| {
+            std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_millis(millis))
+                .expect("the clock started earlier")
+        };
+        let locked = || {
+            let mut mids = diagnostics.locked.at(std::time::Instant::now());
+            mids.sort();
+            mids
+        };
+        for mid in ["1", "3"] {
+            // They have failed for as long as it takes to count.
+            diagnostics.locked.failed(mid, ago(3_000));
+            diagnostics.locked.failed(mid, ago(1_500));
+        }
+
+        for event in events() {
+            assert!(maybe_decrypt_event(event, Some(&receiver), &diagnostics).is_none());
+        }
+        assert_eq!(locked(), ["1", "3"]);
+
+        receiver.set_key("alice", 0, b"test-key-material-1234567890abc");
+        for event in events() {
+            assert!(maybe_decrypt_event(event, Some(&receiver), &diagnostics).is_some());
+        }
+        assert!(locked().is_empty());
     }
 
     #[test]

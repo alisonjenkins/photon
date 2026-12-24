@@ -15,7 +15,7 @@ use photon_api::call_reactions::CallReactionsVm;
 use photon_api::call_trust::CallTrust;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
-use photon_api::calls::{ParticipantRow, SpeakingLook};
+use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -133,6 +133,8 @@ pub struct Stage {
     reactions: CallReactionsVm,
     /// What is known about each other person, for the tiles and cards.
     trust: CallTrustVm,
+    /// Whose picture or sound cannot play, and why, for the tiles.
+    notices: Arc<[UnsupportedVm]>,
 }
 
 impl Stage {
@@ -238,6 +240,28 @@ impl Stage {
     /// What is known about each other person in the call.
     pub fn show_trust(&mut self, trust: &CallTrustVm) {
         self.trust.clone_from(trust);
+    }
+
+    /// Whose picture or sound cannot play now, and why.
+    pub fn show_notices(&mut self, notices: &Arc<[UnsupportedVm]>) {
+        self.notices.clone_from(notices);
+    }
+
+    /// What the tile of `slot` says of media that cannot play. A share that never showed a
+    /// picture has no tile, so its person's own tile speaks for it.
+    fn notice(&self, slot: &Slot, frames: &VideoFrames) -> Option<Arc<str>> {
+        let user = slot.user();
+        if matches!(slot, Slot::Video(target) if target.track == VideoTrack::Screen) {
+            return tile_notice(&self.notices, user, TileKind::Screen);
+        }
+        let screen_shown = frames
+            .pictures()
+            .any(|(target, _)| target.track == VideoTrack::Screen && &target.user == user);
+        tile_notice(&self.notices, user, TileKind::Camera).or_else(|| {
+            (!screen_shown)
+                .then(|| tile_notice(&self.notices, user, TileKind::Screen))
+                .flatten()
+        })
     }
 
     #[must_use]
@@ -564,7 +588,10 @@ impl Stage {
         zoomable: Option<&FrameTarget>,
         height: f32,
     ) -> Element<'a, StageMsg> {
-        let tile = tile_vm(slot, people, &self.reactions, self.trust.of(slot.user()));
+        let tile = TileVm {
+            unsupported: self.notice(slot, frames),
+            ..tile_vm(slot, people, &self.reactions, self.trust.of(slot.user()))
+        };
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
             Slot::Video(target) => frames.picture(target).map(|picture| {
