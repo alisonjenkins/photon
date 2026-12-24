@@ -158,6 +158,7 @@ pub enum Operation {
     SetRoomNotify,
     ChangeAccountNotify,
     InviteUser,
+    InvitedPeople,
     MemberPowers,
     Banned,
     Moderate,
@@ -1286,6 +1287,12 @@ impl FakeClient {
         self.state().invited.clone()
     }
 
+    /// Have `user_id` be invited to `room_id`, by nobody in particular.
+    pub fn set_invited(&self, room_id: &str, user_id: &str) {
+        let invite = (room_id.to_owned(), user_id.to_owned());
+        self.state().invited.push(invite);
+    }
+
     /// Invite `user_id` to `room_id`, unless they are one of its members or were invited.
     ///
     /// # Errors
@@ -1383,6 +1390,26 @@ impl FakeClient {
         })
     }
 
+    /// The people invited to `room_id` who have not joined.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::InvitedPeople`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn invited_members(&self, room_id: &str) -> Result<Vec<RoomMember>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::InvitedPeople)?;
+        Self::signed_in(&state, Operation::InvitedPeople)?;
+        let invited = state.invited.iter().filter(|(room, _)| room == room_id);
+        Ok(invited
+            .map(|(_, user_id)| RoomMember {
+                user_id: user_id.clone(),
+                display_name: None,
+                avatar: None,
+                power_level: 0,
+            })
+            .collect())
+    }
+
     /// The people banned from `room_id`.
     ///
     /// # Errors
@@ -1415,6 +1442,7 @@ impl FakeClient {
             .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
         let State {
             asking,
+            invited,
             members,
             banned,
             ..
@@ -1425,6 +1453,7 @@ impl FakeClient {
         match moderation {
             Moderation::Remove { .. } => {
                 at.map(|at| members.remove(at));
+                invited.retain(|(room, user)| room != room_id || user != user_id);
                 if let Some(asking) = asking.get_mut(room_id) {
                     asking.retain(|person| person.user_id != user_id);
                 }
