@@ -20,7 +20,7 @@ mod view;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use photon_client::{BackupStatus, OlderHistory, RecoveryKey, RecoveryStatus};
+use photon_client::{OlderHistory, RecoveryKey, RecoveryStatus};
 use photon_api::encryption::{EncryptionFailure, EncryptionVm};
 use photon_api::frontend::EncryptionView;
 use photon_api::strings::MessageId;
