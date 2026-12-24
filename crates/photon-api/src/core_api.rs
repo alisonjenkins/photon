@@ -23,10 +23,12 @@ use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
+use crate::jump_date::JumpDateApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
+use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
@@ -47,6 +49,7 @@ use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::source::SourceApi;
+use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
@@ -82,6 +85,7 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + SourceApi
+    + StreamerApi
     + StringsApi
     + ForwardApi
     + JoinApi
@@ -100,11 +104,13 @@ pub trait PhotonCore:
     + IgnoreApi
     + ModerationApi
     + RoomInfoApi
+    + MarkAllReadApi
     + RoomMenuApi
     + RoomNotifyApi
     + VaultApi
     + VoiceApi
     + JumpApi
+    + JumpDateApi
     + LeaveApi
     + LinksApi
     + EmojiApi
@@ -134,6 +140,7 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + SourceApi
+        + StreamerApi
         + StringsApi
         + ForwardApi
         + JoinApi
@@ -152,11 +159,13 @@ impl<T> PhotonCore for T where
         + IgnoreApi
         + ModerationApi
         + RoomInfoApi
+        + MarkAllReadApi
         + RoomMenuApi
         + RoomNotifyApi
         + VaultApi
     + VoiceApi
         + JumpApi
+        + JumpDateApi
         + LeaveApi
         + LinksApi
         + EmojiApi
