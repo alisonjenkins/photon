@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use photon_client::{CallAccount, CallKeyInbox, ClientToDevice};
 use photon_matrixrtc::keys::EVENT_TYPE;
+use photon_matrixrtc::share_watch;
 use photon_matrixrtc::to_device::{ToDeviceMessage, ToDevicePort};
 use futures_util::StreamExt as _;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -122,6 +123,44 @@ async fn a_call_key_event_that_arrived_in_the_clear_is_dropped() {
         .await;
 
     assert!(feed.events.try_recv().is_err(), "nothing was delivered");
+}
+
+#[tokio::test]
+async fn word_of_a_watched_share_arrives_encrypted_and_in_the_clear_is_dropped() {
+    let server = MatrixMockServer::new().await;
+    server.mock_crypto_endpoints_preset().await;
+    let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
+    let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
+    let _guard = server
+        .capture_put_to_device_traffic(queue.clone())
+        .await;
+    let mut feed = CallKeyInbox::start(&bob).feed(ROOM);
+    let watching = ToDeviceMessage {
+        content: share_watch::content(ROOM, true),
+        ..message("@bob:example.org", "B0B0B0B0B", &share_watch::event_type())
+    };
+    let in_the_clear = json!({
+        "sender": "@mallory:example.org",
+        "type": watching.event_type,
+        "content": watching.content,
+    });
+    server
+        .mock_sync()
+        .ok_and_run(&bob, |builder| {
+            builder.add_to_device_event(in_the_clear);
+        })
+        .await;
+    assert!(feed.events.try_recv().is_err(), "a plaintext word was trusted");
+
+    ClientToDevice::new(alice).send(watching).await.expect("sent");
+    server
+        .sync_back_pending_to_device_messages(queue, &bob)
+        .await;
+
+    let received = feed.events.next().await.expect("an event");
+    assert_eq!(received.event_type, share_watch::event_type());
+    assert_eq!(received.user_id, "@alice:example.org");
+    assert_eq!(share_watch::is_watching(&received.content), Some(true));
 }
 
 #[tokio::test]

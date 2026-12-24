@@ -38,7 +38,7 @@ use photon_api::strings::MessageId;
 use photon_api::timeline::CallBack;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
-    TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
+    TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill,
 };
 use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
@@ -79,8 +79,11 @@ use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
 use crate::pins::PinsArea;
+use crate::room_files::FILES;
+use crate::room_files::RoomFilesMsg;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
+use crate::saved::SavedArea;
 use crate::search::SearchMsg;
 use crate::selection::SELECT;
 use crate::selection::SelectionArea;
@@ -89,6 +92,8 @@ use crate::shell::Message;
 use crate::shortcuts::with_keys;
 use crate::transfers;
 use crate::trust;
+use crate::thread_list::ThreadListMsg;
+use crate::typing::typing_view;
 use crate::unsent;
 
 /// The box a message's picture is drawn inside, in logical pixels.
@@ -314,6 +319,8 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The messages saved for later.
+    pub saved: SavedArea,
     /// The messages picked to copy together.
     pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
@@ -901,6 +908,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            saved: &self.saved,
             say,
             compact: self.compact,
             names: self.names,
@@ -914,7 +922,9 @@ let look = Look {
                 row![
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
+                    opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
                     self.search_opener(),
+                    opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
                 ]
                 .spacing(4)
                 .boxed(),
@@ -924,13 +934,6 @@ let look = Look {
             lines = lines.push(line);
         }
         lines = self.push_rows(lines, &vm.rows, &self.lines, true, look);
-        if !vm.typing.is_empty() {
-            lines = lines.push(
-                text(typing_line(&vm.typing).unwrap_or_default())
-                    .size(12)
-                    .boxed(),
-            );
-        }
         if let Some(failure) = vm.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
@@ -962,7 +965,7 @@ let look = Look {
             || container(space().height(0).boxed()),
             |banner| container(banner).padding(iced::Padding::ZERO.bottom(6)),
         );
-        column![banner, rows].boxed()
+        column![banner, rows, typing_view(&vm.typing)].boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -1437,11 +1440,11 @@ fn mention_font() -> Font {
 }
 
 /// The tint behind a message that mentions this account.
-fn mention_style(_theme: &Theme) -> container::Style {
+fn mention_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(look::ACCENT.scale_alpha(0.10).into()),
+        background: Some(look::accent(theme).scale_alpha(0.10).into()),
         border: iced::Border {
-            color: look::ACCENT.scale_alpha(0.45),
+            color: look::accent(theme).scale_alpha(0.45),
             width: 1.0,
             radius: look::radius::ROW.into(),
         },
@@ -1537,7 +1540,7 @@ fn who_reacted<'a>(pill: Element<'a, Message>, chip: &ReactionChip) -> Element<'
 
 /// A reaction chip: a rounded frost pill, edged in the accent when it is this account's.
 pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
+    move |theme, status| {
         let frost = match status {
             button::Status::Hovered | button::Status::Pressed => photon_api::style::BADGE,
             button::Status::Active | button::Status::Disabled => {
@@ -1545,7 +1548,10 @@ pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> butto
             }
         };
         let (fill, edge) = if mine {
-            (look::ACCENT.scale_alpha(0.18), look::ACCENT.scale_alpha(0.7))
+            (
+                look::accent(theme).scale_alpha(0.18),
+                look::accent(theme).scale_alpha(0.7),
+            )
         } else {
             (look::color(frost), look::color(photon_api::style::LINE_2))
         };
@@ -1654,6 +1660,7 @@ pub fn link_label(href: &str) -> String {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    saved: &'a SavedArea,
     say: Words,
     compact: bool,
     names: Names,
@@ -1790,7 +1797,7 @@ impl RowParts for RowLines<'_> {
             container(iced::widget::Space::new())
                 .width(2)
                 .height(16)
-                .style(|_| container::Style::default().background(look::ACCENT)),
+                .style(|theme| container::Style::default().background(look::accent(theme))),
             text(quote.to_owned())
                 .size(look::size::SMALL)
                 .color(look::TEXT_2)
@@ -2051,7 +2058,7 @@ impl RowParts for RowLines<'_> {
             focusable_button(
                 text(link.label.to_string())
                     .size(look::size::SMALL)
-                    .color(look::ACCENT),
+                    .style(look::accent_text),
                 open,
             )
             .padding([2, 8])
@@ -2192,6 +2199,8 @@ impl<'a> RowLines<'a> {
         if let Some((label, press)) = self.look.pins.offer(event) {
             menu = menu.push(menu_line(label, press));
         }
+        let (label, press) = self.look.saved.offer(event);
+        menu = menu.push(menu_line(label, press));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
@@ -2728,6 +2737,7 @@ pub(crate) mod tests {
                 event: EventId::new("$e1"),
                 sender: None,
                 text: Arc::from("pinned words"),
+                trust: None,
             }]),
             may_pin: false,
         }));
@@ -2810,6 +2820,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn messages_stay_where_they_are_as_people_start_and_stop_typing() {
+        let mut area = numbered(0..60);
+        let newest = |area: &TimelineArea| {
+            let pictures = Pictures::default();
+            let mut ui = drawn(area, &pictures, 300.0);
+            ui.find("message 59").ok()?.visible_bounds()
+        };
+        let before = newest(&area);
+        assert!(before.is_some(), "the newest message is not drawn");
+        let mut vm = area.timeline.clone();
+        let long: Arc<str> = "a very long name ".repeat(40).into();
+        for names in [vec![Arc::from("Bob")], vec![Arc::from("Bob"), long]] {
+            vm.typing = names.into();
+            area.show_timeline(&vm);
+            assert_eq!(newest(&area), before);
+        }
+    }
+
+    #[test]
     fn a_picture_that_loads_is_measured_again_and_an_unchanged_row_is_not() {
         let mut pictured = row_with("", false);
         pictured.attachment = Some(Attachment::Image {
@@ -2827,6 +2856,7 @@ pub(crate) mod tests {
                 shift: false,
                 pictures,
                 pins: &area.pins,
+                saved: &area.saved,
                 say,
             };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
@@ -2902,7 +2932,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

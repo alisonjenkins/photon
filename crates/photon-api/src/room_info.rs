@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
 use crate::join_requests::JoinRequestsVm;
-use crate::room_access::RoomAccess;
+use crate::room_access::{AccessSpace, RoomAccess, WhoReads};
 use crate::room_notify::RoomNotify;
 use crate::room_rules::RoomRule;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -33,6 +33,9 @@ pub struct RoomInfoVm {
     pub encrypted: Option<bool>,
     /// Who may join and read; `None` until the room is read.
     pub access: Option<RoomAccess>,
+    /// The spaces whose members can be let join: those this account is in that hold the room,
+    /// and any others let in now. Empty where the room cannot let them in.
+    pub spaces: Arc<[AccessSpace]>,
     /// Which role each action needs; empty until the room is read.
     pub rules: Arc<[RoomRule]>,
     /// How many people have joined; `None` until the room is read.
@@ -73,6 +76,28 @@ impl RoomInfoVm {
             Some(false) => "Messages are not encrypted.",
             None => "Not known yet whether messages are encrypted.",
         }
+    }
+
+    /// What somebody invited now gets to read; `None` while the room's rule is not known.
+    ///
+    /// Earlier encrypted messages open only with keys. This account sends the ones it has along
+    /// with the invite, so the note promises nothing there.
+    #[must_use]
+    pub fn invite_note(&self) -> Option<&'static str> {
+        Some(match (self.access?.reads?, self.encrypted) {
+            (WhoReads::SinceJoined, _) => {
+                "People you invite can read only what is sent after they join."
+            }
+            (WhoReads::SinceInvited, _) => {
+                "People you invite can read only what is sent after you invite them."
+            }
+            (WhoReads::Members | WhoReads::Anyone, Some(false)) => {
+                "People you invite can read earlier messages."
+            }
+            (WhoReads::Members | WhoReads::Anyone, _) => {
+                "People you invite may be able to read earlier messages."
+            }
+        })
     }
 
     /// How many people are in the room, in words; `None` until that is known.
@@ -118,6 +143,7 @@ mod tests {
             avatar: None,
             encrypted: None,
             access: None,
+            spaces: Arc::default(),
             rules: Arc::default(),
             people: None,
             direct: false,
@@ -149,5 +175,35 @@ mod tests {
         assert_ne!(line(None), line(Some(true)));
         assert_ne!(line(None), line(Some(false)));
         assert_ne!(line(Some(true)), line(Some(false)));
+    }
+
+    #[test]
+    fn someone_inviting_hears_what_the_other_gets_to_read() {
+        let note = |reads, encrypted| {
+            RoomInfoVm {
+                encrypted,
+                access: Some(RoomAccess {
+                    reads,
+                    ..RoomAccess::default()
+                }),
+                ..vm()
+            }
+            .invite_note()
+            .unwrap_or_default()
+        };
+        for encrypted in [None, Some(false), Some(true)] {
+            assert!(note(Some(WhoReads::SinceJoined), encrypted).contains("after they join"));
+            assert!(
+                note(Some(WhoReads::SinceInvited), encrypted).contains("after you invite them")
+            );
+            assert_eq!(note(None, encrypted), "", "a rule nobody knows was explained");
+        }
+        for reads in [WhoReads::Members, WhoReads::Anyone] {
+            assert!(note(Some(reads), Some(false)).contains("can read earlier"));
+            for encrypted in [None, Some(true)] {
+                assert!(note(Some(reads), encrypted).contains("may be able to read earlier"));
+            }
+        }
+        assert_eq!(vm().invite_note(), None, "the room is not read yet");
     }
 }

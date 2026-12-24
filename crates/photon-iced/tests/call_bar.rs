@@ -122,6 +122,27 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
 }
 
 #[test]
+fn talking_while_muted_turns_the_microphone_control_into_a_warning_that_unmutes() {
+    let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    let calls = shell.core().calls();
+    let (_, mut detail) = calls.detail();
+    detail.controls.microphone_live = false;
+    detail.controls.talking_muted = true;
+    calls.publish_detail(detail);
+    settle_shows(&mut shell, "Muted!");
+
+    click(&mut shell, "Muted!");
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::Microphone { muted: false })
+    );
+}
+
+#[test]
 fn a_microphone_that_gives_only_silence_is_told_on_its_control() {
     let (mut shell, _) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     support::sign_in(&mut shell);
@@ -338,12 +359,14 @@ fn a_new_share_is_offered_by_name_and_watched_only_when_chosen() {
 fn the_live_share_says_what_it_sends_and_follow_tab_shows_only_then() {
     let (mut shell, port) = joined_shell();
     assert!(!shows(&shell, "Follow active tab"), "nothing is shared yet");
+    assert!(!shows(&shell, "0 watching"), "nothing is shared yet");
 
     click(&mut shell, "Share screen");
     settle_shows(
         &mut shell,
         "You are sharing monitor Fake monitor, with no audio",
     );
+    assert!(shows(&shell, "0 watching"));
     click(&mut shell, "Follow active tab");
     settle_shows(&mut shell, "Stop following tab");
     assert_eq!(
