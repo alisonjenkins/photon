@@ -55,6 +55,7 @@ use photon_api::session::SignInFailed;
 use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
 use photon_api::session::SignedOutAgain;
+use photon_api::timeline::EDITS_LEFT;
 use photon_api::timeline::TimelineError;
 use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
@@ -1791,7 +1792,11 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("deleting a message");
                 let deleted = self.core.redact(session, &event, &cap, &reason);
                 return Task::perform(deleted, |result| Message::TimelineActed {
-                    failed: "Deleting the message failed. The log has details.",
+                    failed: if result == Err(TimelineError::EditsLeft) {
+                        EDITS_LEFT
+                    } else {
+                        "Deleting the message failed. The log has details."
+                    },
                     result,
                 });
             }

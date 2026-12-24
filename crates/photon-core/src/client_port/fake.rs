@@ -211,6 +211,7 @@ fn map_error(operation: &'static str, error: FakeError) -> ClientPortError {
         FakeError::InvalidRecoveryKey => ClientPortError::InvalidRecoveryKey,
         FakeError::BackupExists => ClientPortError::BackupExists,
         FakeError::NoVerification => ClientPortError::NoVerification,
+        FakeError::EditsLeft { .. } => ClientPortError::EditsLeft,
         FakeError::InvalidUserId { user_id } => ClientPortError::InvalidUserId { user_id },
         FakeError::OwnUserId => ClientPortError::OwnUserId,
         FakeError::NotDirect { room_id } => ClientPortError::NotDirect { room_id },

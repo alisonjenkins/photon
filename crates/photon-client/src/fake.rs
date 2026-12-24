@@ -225,6 +225,8 @@ pub enum FakeError {
     NotEditable { room_id: String, event_id: String },
     #[error("{event_id} in {room_id} is not this account's message")]
     NotDeletable { room_id: String, event_id: String },
+    #[error("the edits of the deleted {event_id} in {room_id} are still there")]
+    EditsLeft { room_id: String, event_id: String },
     #[error("no message {transaction_id} waits to be sent in {room_id}")]
     NotQueued {
         room_id: String,
@@ -274,6 +276,8 @@ struct State {
     history: HashMap<String, Vec<TimelineItem>>,
     /// The events deleted, in order, with the reason given for each.
     delete_reasons: Vec<(String, Option<String>)>,
+    /// The next message deleted leaves its edits behind.
+    edits_stay: bool,
     status: EncryptionStatus,
     verification: VerificationState,
     recovery_key: Option<String>,
@@ -433,6 +437,7 @@ impl FakeClient {
                 reports: Vec::new(),
                 history: HashMap::new(),
                 delete_reasons: Vec::new(),
+                edits_stay: false,
                 status: EncryptionStatus {
                     recovery: RecoveryStatus::Unknown,
                     backup: BackupStatus::Disabled,
@@ -2237,7 +2242,8 @@ impl FakeClient {
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added;
     /// [`FakeError::UnknownEvent`] for an event not in its timeline;
-    /// [`FakeError::NotDeletable`] for someone else's event without the power to delete it.
+    /// [`FakeError::NotDeletable`] for someone else's event without the power to delete it;
+    /// [`FakeError::EditsLeft`] once after [`Self::keep_next_edits`].
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn redact(
         &self,
@@ -2282,7 +2288,18 @@ impl FakeClient {
         state
             .delete_reasons
             .push((event_id.to_owned(), reason.map(ToOwned::to_owned)));
+        if std::mem::take(&mut state.edits_stay) {
+            return Err(FakeError::EditsLeft {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            });
+        }
         Ok(())
+    }
+
+    /// Delete the next message but not its edits.
+    pub fn keep_next_edits(&self) {
+        self.state().edits_stay = true;
     }
 
     /// The events deleted so far, in order, with the reason given for each.
