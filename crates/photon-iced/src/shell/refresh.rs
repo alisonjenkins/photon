@@ -43,9 +43,11 @@ pub(super) struct Shown {
     call_reactions: Seen,
     camera_effects: Seen,
     device_check: Seen,
+    drafted_rooms: Seen,
     edits: Seen,
     encryption: Seen,
     explore: Seen,
+    export: Seen,
     find_server: Seen,
     forward: Seen,
     identity_reset: Seen,
@@ -129,8 +131,10 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_prefs();
         self.show_camera_effects();
         self.show_device_check();
+        self.show_drafted_rooms();
         self.show_encryption();
         self.show_explore();
+        self.show_export();
         self.show_find_server();
         self.show_forward();
         self.show_identity_reset();
@@ -251,6 +255,13 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_drafted_rooms(&mut self) {
+        let drafted = self.core.drafted_rooms();
+        if self.shown.drafted_rooms.moved(drafted.version()) {
+            self.gui.room_list.show_drafted(drafted.snapshot());
+        }
+    }
+
     fn show_encryption(&mut self) {
         let encryption = self.core.encryption();
         let version = encryption.version();
@@ -259,6 +270,13 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_export(&mut self) {
+        let card = self.core.exporting();
+        if self.shown.export.moved(card.version()) {
+            self.gui.export.show(card.snapshot().as_ref().as_ref());
         }
     }
 
