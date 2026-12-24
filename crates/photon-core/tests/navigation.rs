@@ -31,6 +31,7 @@ fn summary(id: &str, name: &str, kind: RoomKind, notifying: u64, mentions: u64) 
     RoomSummary {
         powers: RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -152,6 +153,21 @@ fn the_rail_titles_name_people_home_and_the_space() {
     assert_eq!(&*nav.title, "Home");
     core.show_rail_entry(RailEntry::Space(id(&core, SEED.space)));
     assert_eq!(&*core.navigation().snapshot().title, "Work");
+}
+
+#[test]
+fn a_room_names_every_top_level_space_it_is_in() {
+    let mut rooms = rooms();
+    rooms.push(space("!club:example.org", "Club", &[SEED.design]));
+    let (core, _session) = loaded(&seeded(rooms));
+    let spaces = |room: &str| -> Vec<String> {
+        let spaces = core.spaces_of(&id(&core, room));
+        spaces.iter().map(|item| item.title.to_string()).collect()
+    };
+    assert_eq!(spaces(SEED.team), ["Work"]);
+    assert_eq!(spaces(SEED.design), ["Work", "Club"], "one through a subspace");
+    assert!(spaces(SEED.lone).is_empty());
+    assert!(spaces("!unknown:example.org").is_empty());
 }
 
 #[test]

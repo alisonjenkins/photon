@@ -67,13 +67,17 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 #[allow(clippy::too_many_lines, reason = "one line for each action")]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
+        UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignOut => Ok("sign_out"),
         UserAction::LeaveRoom => Ok("leave_room"),
+        UserAction::ReportMessage => Ok("report_message"),
         UserAction::MarkAllRead | UserAction::MarkRoomRead => Ok("mark_room_read"),
         UserAction::MarkRoomUnread => Ok("mark_room_unread"),
+        UserAction::CopyRoomLink => Ok("room_permalink"),
         UserAction::TagRoom => Ok("set_room_tag"),
+        UserAction::ArchiveRoom => Ok("set_room_archived"),
         UserAction::SetOwnSection => Ok("set_own_section"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
@@ -84,6 +88,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AnswerCall => Ok("join_call"),
         UserAction::DeclineCall => Ok("decline_call"),
         UserAction::RaiseHand => Ok("raise_hand"),
+        UserAction::RingPerson => Ok("ring_person"),
         UserAction::ReactInCall => Ok("send_call_reaction"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
@@ -93,38 +98,67 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CreatePoll => Ok("create_poll"),
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
-        UserAction::JoinRoom => Ok("join_room"),
+        UserAction::JoinRoom | UserAction::JoinListedRooms => Ok("join_room"),
+        UserAction::ListThreads => Ok("threads"),
+        UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::SaveMessage => Ok("set_saved"),
+        UserAction::ListSaved => Ok("saved_messages"),
+        UserAction::ExportChat => Ok("chat_history"),
+        UserAction::SeeEdits => Ok("message_edits"),
+        UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
-        UserAction::InvitePerson => Ok("invite_user"),
+        UserAction::CreateSpace => Ok("create_space"),
+        UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
+        UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
+        UserAction::AcceptSession => Ok("accept_new_devices"),
         UserAction::RenameSession => Ok("rename_device"),
-        UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::LinkDevice => Ok("link_device"),
+        UserAction::EndSession => Ok("sign_out_devices"),
+        UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
+        UserAction::CheckRecoveryKey => Ok("check_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
+        UserAction::ImportRoomKeys => Ok("import_room_keys"),
+        UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
+        | UserAction::CloseRoom
         | UserAction::CheckDevices
+        | UserAction::ToggleDeafen
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
+        | UserAction::PlayCallSound
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
+        | UserAction::PauseShare
         | UserAction::PickEmoji
+        | UserAction::FixSpelling
+        | UserAction::LearnWord
         | UserAction::PickSpace
         | UserAction::FilterRooms
         | UserAction::SortRooms
         | UserAction::FoldSection
+        | UserAction::HideSpaces
         | UserAction::PushToTalk
         | UserAction::CopyCode
+        | UserAction::CopyMessages
         | UserAction::RevealSpoiler
-        | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
+        | UserAction::PutOffKeyCheck
+        | UserAction::TellWhenOnline
+        | UserAction::HideCallReactions
+        | UserAction::RoomBack
+        | UserAction::RoomForward
+        | UserAction::ShowShortcuts
+        | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
         | UserAction::NextUnreadRoom
@@ -342,21 +376,27 @@ mod tests {
         assert_eq!(
             coverage.covered().collect::<Vec<_>>(),
             [
+                UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
                 UserAction::SignOut,
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,
+                UserAction::ReportMessage,
                 UserAction::MarkAllRead,
                 UserAction::MarkRoomRead,
                 UserAction::MarkRoomUnread,
+                UserAction::CopyRoomLink,
                 UserAction::TagRoom,
+                UserAction::ArchiveRoom,
                 UserAction::SetOwnSection,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
                 UserAction::ExploreSpace,
+                UserAction::JoinListedRooms,
                 UserAction::Forward,
                 UserAction::JoinRoom,
+                UserAction::AskToJoin,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
                 UserAction::VotePoll,
@@ -370,23 +410,39 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::RingPerson,
                 UserAction::RaiseHand,
                 UserAction::ReactInCall,
+                UserAction::ListThreads,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
+                UserAction::SaveMessage,
+                UserAction::ListSaved,
+                UserAction::ExportChat,
+                UserAction::SeeEdits,
+                UserAction::ToggleRoomFiles,
                 UserAction::ViewSource,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
+                UserAction::CreateSpace,
                 UserAction::InvitePerson,
+                UserAction::AnswerJoinRequest,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
+                UserAction::MutePerson,
                 UserAction::ManageSessions,
+                UserAction::AcceptSession,
                 UserAction::RenameSession,
+                UserAction::LinkDevice,
                 UserAction::EndSession,
+                UserAction::OpenServerPage,
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
-                UserAction::ExportRoomKeys
+                UserAction::CheckRecoveryKey,
+                UserAction::ExportRoomKeys,
+                UserAction::ImportRoomKeys,
+                UserAction::ResetIdentity
             ]
         );
         assert!(

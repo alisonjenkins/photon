@@ -81,6 +81,8 @@ pub struct RoomRow {
     pub mentions: u32,
     /// Where the user keeps the room in the list. The list is already in that order.
     pub tag: RoomTag,
+    /// Put away until something new is said in it: only the archived filter lists it.
+    pub archived: bool,
     /// The heading of the user's own that they put the room under.
     pub own_section: Option<Arc<str>>,
     /// The room's picture's `mxc://` URI, if it has one.
@@ -93,6 +95,9 @@ pub struct RoomRow {
     pub call_kind: Option<CallKind>,
     /// A call rang here and was not taken, and the room has not been opened since.
     pub missed_call: bool,
+    /// The room was upgraded and the account is in the one that took its place. Lists leave it
+    /// out; the new room's first notice links to it.
+    pub replaced: bool,
     /// The row's place in the list, from 0. The list is already in this order.
     pub order_key: u32,
     /// Present when the user may kick and ban people in the room.
@@ -115,11 +120,13 @@ impl RoomRow {
             unread: UnreadBadge::None,
             mentions: 0,
             tag: RoomTag::None,
+            archived: false,
             own_section: None,
             avatar: None,
             call: Arc::from([]),
             call_kind: None,
             missed_call: false,
+            replaced: false,
             order_key: 0,
             moderate: None,
             edit_room: None,
@@ -210,7 +217,7 @@ impl fmt::Display for RoomsFailure {
             Self::OwnUserId => {
                 f.write_str("A direct message needs someone other than you. Enter their user id.")
             }
-            Self::MissingName => f.write_str("Give the room a name."),
+            Self::MissingName => f.write_str("Give it a name."),
             Self::MissingUserId => {
                 f.write_str("Enter the user id of the person to chat with, like @name:example.org.")
             }
@@ -342,6 +349,15 @@ pub trait RoomsApi: Sized {
         user_id: String,
     ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
 
+    /// Open the direct chat with all of `user_ids` together, new or already there, and report it
+    /// through [`RoomsVm::start_dm`]. Ignored while one is running. With only one person it is
+    /// [`Self::start_dm`].
+    fn start_group_dm(
+        &self,
+        session: &Session<SignedIn>,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
+
     /// Join (`accept`) or turn down the invite to `room`, reported through [`RoomsVm::invite`].
     /// Ignored while one is running.
     fn answer_invite(
@@ -399,7 +415,7 @@ mod tests {
                 "nobody is not a Matrix user id",
             ),
             (RoomsFailure::OwnUserId, "someone other than you"),
-            (RoomsFailure::MissingName, "Give the room a name."),
+            (RoomsFailure::MissingName, "Give it a name."),
             (
                 RoomsFailure::MissingUserId,
                 "Enter the user id of the person to chat with, like @name:example.org.",

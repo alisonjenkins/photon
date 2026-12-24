@@ -117,13 +117,13 @@ fn the_open_room_stays_under_unread_once_read_until_another_opens() {
     let (core, session) = started(&client);
     core.filter_rooms(RoomFilter::Unread);
     block_on(core.open_room(&session, RoomId::new(UNREAD))).expect("it opens");
-    block_on(client.mark_read(UNREAD)).expect("it is read");
+    block_on(client.mark_read(UNREAD, false)).expect("it is read");
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);
     assert!(listed(&core).contains(&UNREAD.to_owned()), "it left at once");
 
     block_on(core.open_room(&session, RoomId::new(PLAIN))).expect("it opens");
-    block_on(client.mark_read(CLUB_ROOM)).expect("it is read");
+    block_on(client.mark_read(CLUB_ROOM, false)).expect("it is read");
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);
     assert_eq!(listed(&core), [INVITE]);
@@ -232,6 +232,60 @@ fn a_folded_section_is_stepped_over_until_something_in_it_is_unread() {
 }
 
 #[test]
+fn without_the_rail_the_list_shows_every_chat_until_it_is_back() {
+    let (core, _) = started(&rooms());
+    core.show_rail_entry(RailEntry::Space(RoomId::new(CLUB)));
+    core.hide_rail(true);
+    let nav = core.navigation().snapshot();
+    assert!(nav.rail_hidden && nav.rail.is_empty());
+    assert_eq!(listed(&core), [INVITE, CLUB_ROOM, PLAIN, UNREAD, BOB]);
+
+    core.show_rail_entry(RailEntry::People);
+    core.move_rail(true);
+    assert_eq!(listed(&core).len(), 5, "a hidden rail does not move");
+    core.filter_rooms(RoomFilter::People);
+    assert_eq!(listed(&core), [BOB]);
+    core.filter_rooms(RoomFilter::All);
+    core.sort_rooms(RoomSort::Name);
+    assert_eq!(listed(&core).first().map(String::as_str), Some(INVITE), "not by name");
+    core.sort_rooms(RoomSort::Newest);
+
+    core.hide_rail(false);
+    let nav = core.navigation().snapshot();
+    assert_eq!((nav.rail_hidden, &nav.shown), (false, &RailEntry::Home));
+    assert_eq!(listed(&core), [INVITE, PLAIN, UNREAD]);
+}
+
+#[test]
+fn without_the_rail_the_open_room_stays_under_unread_once_read() {
+    let client = rooms();
+    let (core, session) = started(&client);
+    core.hide_rail(true);
+    core.filter_rooms(RoomFilter::Unread);
+    block_on(core.open_room(&session, RoomId::new(UNREAD))).expect("it opens");
+    block_on(client.mark_read(UNREAD, false)).expect("it is read");
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    assert_eq!(listed(&core), [INVITE, CLUB_ROOM, UNREAD]);
+}
+
+#[test]
+fn the_hidden_rail_and_the_filter_are_both_kept_for_the_next_launch() {
+    let kept: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let launch = || {
+        let storage: Arc<dyn SettingsStorage> = Arc::clone(&kept);
+        let settings = SettingsService::new(storage, Some("/kept".into()), || {});
+        let (core, _) = photon_core::Core::new(photon_core::FakePort::new(fake_client()));
+        core.with_settings(settings)
+    };
+    let core = launch();
+    core.hide_rail(true);
+    core.filter_rooms(RoomFilter::Unread);
+    let nav = launch().navigation().snapshot();
+    assert_eq!((nav.rail_hidden, nav.filter), (true, RoomFilter::Unread));
+}
+
+#[test]
 fn a_space_shows_the_rooms_of_the_spaces_inside_it_under_their_names() {
     const TOP: &str = "!top:example.org";
     const INNER: &str = "!inner:example.org";
@@ -282,4 +336,23 @@ fn favourites_show_in_every_list_when_asked_but_not_through_a_filter() {
     assert_eq!(listed(&core), [CLUB_ROOM], "it is listed twice");
     core.show_rail_entry(RailEntry::People);
     assert_eq!(listed(&core), [BOB]);
+}
+
+#[test]
+fn an_archived_favourite_is_not_added_to_the_other_lists() {
+    let marks = RoomMarks {
+        tag: RoomTag::Favourite,
+        archived: true,
+        ..RoomMarks::default()
+    };
+    let club = RoomKind::Space {
+        children: vec!["!old:example.org".to_owned()],
+    };
+    let client = fake_client()
+        .with_room(room_summary(PLAIN), Vec::new())
+        .with_room(RoomSummary { marks, ..room_summary("!old:example.org") }, Vec::new())
+        .with_room(RoomSummary { kind: club, ..room_summary(CLUB) }, Vec::new());
+    let (core, _session) = started(&client);
+    core.show_favourites_everywhere(true);
+    assert_eq!(listed(&core), [PLAIN]);
 }

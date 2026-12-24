@@ -49,6 +49,7 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         if draft.text.is_empty() {
             self.mentions.forget_picks(id);
         }
+        self.mark_drafted_rooms();
         Ok(draft)
     }
 
@@ -56,16 +57,21 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     fn clear_draft(&self, id: &DraftId) {
         self.drafts.clear(id);
         self.mentions.forget(id);
+        self.mark_drafted_rooms();
     }
 
     #[tracing::instrument(name = "drafts.attach", skip_all, fields(bytes = attachment.bytes.len()))]
     fn attach(&self, id: &DraftId, attachment: DraftAttachment) -> DraftVm {
-        self.drafts.set_attachment(id, Some(attachment))
+        let draft = self.drafts.set_attachment(id, Some(attachment));
+        self.mark_drafted_rooms();
+        draft
     }
 
     #[tracing::instrument(name = "drafts.discard_attachment", skip_all)]
     fn discard_attachment(&self, id: &DraftId) -> DraftVm {
-        self.drafts.set_attachment(id, None)
+        let draft = self.drafts.set_attachment(id, None);
+        self.mark_drafted_rooms();
+        draft
     }
 
     fn mentions(&self) -> &Observable<MentionsVm> {
@@ -82,7 +88,9 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         let text = self.drafts.get(id).text;
         let notify_room =
             mentions::room_of(id).is_some_and(|room| self.rooms.notify_room_in(room.as_str()));
-        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret, notify_room) else {
+        let Caret::ReadMembers(room) = self
+            .mentions
+            .caret(id, text, caret, notify_room, || self.rooms.linkable()) else {
             return None;
         };
         let read = self.port.room_members(room.as_str().to_owned());
@@ -100,7 +108,11 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     #[tracing::instrument(name = "mentions.pick", skip_all)]
     fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
         let (query, candidate) = self.mentions.offered(id, target)?;
-        let typed = format!("@{}", query.text);
+        let sign = match target {
+            MentionTarget::User(_) | MentionTarget::Room => '@',
+            MentionTarget::OtherRoom(_) => '#',
+        };
+        let typed = format!("{sign}{}", query.text);
         if self.drafts.get(id).text.get(query.start..query.end) != Some(typed.as_str()) {
             tracing::warn!("the draft changed under the mention list; pick dropped");
             return None;
@@ -147,16 +159,20 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
 
     fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft> {
         let draft = self.drafts.get(id);
-        let message = drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text))
-            .map(|message| {
-                let mut message = commands::written(message);
-                message.in_reply_to = self.replies.get(id).map(|reply| reply.event);
-                message
-            });
-        let file = draft
+        let mut message =
+            drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text))
+                .map(commands::written);
+        let mut file = draft
             .attachment
             .as_ref()
             .map(|attachment| drafts::outgoing_file(id, attachment));
+        let answered = self.replies.get(id).map(|reply| reply.event);
+        // The text answers the message; a file with no text does so itself.
+        if let Some(message) = &mut message {
+            message.in_reply_to = answered;
+        } else if let Some(file) = &mut file {
+            file.in_reply_to = answered;
+        }
         (file.is_some() || message.is_some()).then_some(OutgoingDraft { file, message })
     }
 

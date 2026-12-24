@@ -3,16 +3,20 @@
 
 pub mod account;
 pub mod appearance;
+pub mod backup;
 pub mod calls;
 pub mod camera;
+pub mod hidden_reactions;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 pub mod privacy;
+pub mod ring_speaker;
 pub mod search;
 pub mod shortcuts;
 pub mod sounds;
 pub mod startup;
+pub mod streamer;
 pub mod telemetry;
 pub mod time;
 pub mod voice;

@@ -13,6 +13,7 @@ use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
+use photon_api::room_menu::Snooze;
 use photon_api::room_notify::NotifyMode;
 use photon_api::rooms::Membership;
 use photon_api::rooms::RoomRow;
@@ -41,10 +42,12 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         self.room_menu.open(RoomMenuVm {
             room: room.clone(),
             tag: row.tag,
+            archived: row.archived,
             own_section: row.own_section.clone(),
             own_sections: own_sections(&rows),
             unread: is_unread(row),
             muted: false,
+            snoozed: self.events.snoozer().room_until(room),
             busy: false,
             failure: None,
         });
@@ -82,6 +85,14 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         )
     }
 
+    fn archive_room(&self, _: &Session<SignedIn>, archived: bool) -> Option<BoxFuture<()>> {
+        self.mark_room(
+            "Archiving the room",
+            |port, room| port.set_room_archived(room, archived),
+            move |marks| marks.archived = archived,
+        )
+    }
+
     fn set_own_section(
         &self,
         _: &Session<SignedIn>,
@@ -111,12 +122,22 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         )
     }
 
+    fn snooze_room(&self, snooze: Option<Snooze>) {
+        let Some((generation, room)) = self.room_menu.begin() else {
+            tracing::debug!("snooze ignored: no menu is open, or it is busy");
+            return;
+        };
+        self.events.snoozer().set_room(&room, snooze);
+        self.room_menu.ended(generation, None);
+    }
+
     fn mark_notified_read(&self, _: &Session<SignedIn>, room: &RoomId) -> Option<BoxFuture<()>> {
         let rows = self.rooms.list().snapshot();
         rows.iter()
             .find(|row| row.id == *room && row.membership == Membership::Joined)?;
         let span = tracing::info_span!("notification.mark_read", %room);
-        let asked = self.port.mark_room_read(room.to_string());
+        let private = !self.read_receipts_shown();
+        let asked = self.port.mark_room_read(room.to_string(), private);
         let rooms = Arc::clone(&self.rooms);
         let room = room.clone();
         Some(Box::pin(
@@ -131,9 +152,10 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
     }
 
     fn mark_room_read(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        let private = !self.read_receipts_shown();
         self.mark_room(
             "Marking the room read",
-            RoomsPort::mark_room_read,
+            |port, room| port.mark_room_read(room, private),
             |marks| marks.unread = false,
         )
     }

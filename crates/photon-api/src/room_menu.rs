@@ -28,12 +28,25 @@ pub enum RoomTag {
 /// keeps it, and a character is at most four.
 pub const OWN_SECTION_MAX_CHARS: usize = 60;
 
+/// How long notifications are held back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Snooze {
+    Hour,
+    EightHours,
+    /// Until 08:00 the next day.
+    Tomorrow,
+}
+
 /// The open room menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Separate facts about one room, any of which can hold with any other.
+#[allow(clippy::struct_excessive_bools)]
 pub struct RoomMenuVm {
     pub room: RoomId,
     /// Where the room is kept now.
     pub tag: RoomTag,
+    /// The room is archived: offer to bring it back.
+    pub archived: bool,
     /// The heading of the user's own that the room is under.
     pub own_section: Option<Arc<str>>,
     /// Every heading of the user's own, by name.
@@ -44,6 +57,9 @@ pub struct RoomMenuVm {
     /// Nothing in the room notifies: offer to unmute it, and otherwise to mute it. `false`
     /// until [`RoomMenuApi::read_room_menu`] has looked.
     pub muted: bool,
+    /// When this device notifies about the room's messages again, such as `14:32`; `None`
+    /// unless it is snoozed.
+    pub snoozed: Option<String>,
     /// The homeserver is being asked.
     pub busy: bool,
     /// Why the last request did not go through.
@@ -69,6 +85,11 @@ pub trait RoomMenuApi: Sized {
     /// Keep the menu's room under `tag`. `None` when no menu is open or a request is running.
     fn tag_room(&self, session: &Session<SignedIn>, tag: RoomTag) -> Option<BoxFuture<()>>;
 
+    /// Archive the menu's room, or bring it back. An archived room is in no list but the
+    /// [`Archived`](crate::navigation::RoomFilter::Archived) one until something new is said
+    /// in it. `None` as for [`Self::tag_room`].
+    fn archive_room(&self, session: &Session<SignedIn>, archived: bool) -> Option<BoxFuture<()>>;
+
     /// Put the menu's room under the heading `section`, a new one or one of
     /// [`RoomMenuVm::own_sections`], or under none. A heading lasts while a room is under it.
     /// `None` as for [`Self::tag_room`], and for a name that is blank or longer than
@@ -82,6 +103,11 @@ pub trait RoomMenuApi: Sized {
     /// Mute the menu's room, or let it notify as the account's default again. `None` as for
     /// [`Self::tag_room`].
     fn mute_room(&self, session: &Session<SignedIn>, muted: bool) -> Option<BoxFuture<()>>;
+
+    /// Hold back this device's notifications about the messages of the menu's room, or for
+    /// `None` no longer, and close the menu. Its calls still ring. Does nothing when no menu is
+    /// open or a request is running.
+    fn snooze_room(&self, snooze: Option<Snooze>);
 
     /// Mark `room` read to its end from a notification about it, with no menu open. One that
     /// fails leaves the room unread in the list. `None` when the user is not in the room.

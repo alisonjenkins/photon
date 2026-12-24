@@ -142,8 +142,14 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
     fn notified_message(&self, room: &RoomId, kind: NotificationKind) -> Option<EventId> {
         let mention = match kind {
             NotificationKind::Mention => true,
+            NotificationKind::Reaction => {
+                return self.reacted.message(room.as_str()).map(EventId::new);
+            }
             NotificationKind::Messages(_) => false,
-            NotificationKind::Call | NotificationKind::Invite => return None,
+            NotificationKind::Call
+            | NotificationKind::Invite
+            | NotificationKind::Online
+            | NotificationKind::Removed => return None,
         };
         self.port
             .notified_message(room.as_str(), mention)

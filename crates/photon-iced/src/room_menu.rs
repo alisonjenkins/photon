@@ -1,5 +1,5 @@
 //! The menu of a room in the list: mark it read or unread, keep it as a favourite or low
-//! priority, mute it, or leave it (parity rows R5 and R7).
+//! priority, mute it, copy a link to it, or leave it (parity rows R5 and R7).
 //!
 //! A right click on the room's row opens it, and so does the Menu key or Shift+F10 while the
 //! row holds the keyboard focus. It floats under the row, so opening it moves nothing. What is
@@ -20,6 +20,7 @@ use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
+use photon_api::room_menu::Snooze;
 
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveMsg;
@@ -29,10 +30,16 @@ use crate::shell::Message;
 /// What the room menu reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomMenuMsg {
+    /// Archive its room, or bring it back.
+    Archive(bool),
     /// Go back from the headings to the rest of the menu.
     Back,
     /// Close the menu.
     Close,
+    /// Copy a link to its room.
+    CopyLink(RoomId),
+    /// Close its room, which is the open one.
+    CloseRoom,
     /// Mark its room read.
     MarkRead,
     /// Mark its room unread.
@@ -45,6 +52,8 @@ pub enum RoomMenuMsg {
     OpenByKey(RoomId),
     /// A request the menu made ended; the core has published how.
     Marked,
+    /// Hold back notifications about its messages for a while, or no longer.
+    Snooze(Option<Snooze>),
     /// The name of a new heading was typed.
     NewSection(String),
     /// Pick a heading of the user's own for its room.
@@ -64,9 +73,21 @@ pub const FAVOURITE: &str = "Add to favourites";
 pub const NOT_FAVOURITE: &str = "Remove from favourites";
 pub const LOW_PRIORITY: &str = "Make low priority";
 pub const NOT_LOW_PRIORITY: &str = "Remove from low priority";
+pub const ARCHIVE: &str = "Archive until a new message";
+pub const UNARCHIVE: &str = "Bring back from the archive";
+pub const SNOOZE_HOUR: &str = "Mute for 1 hour";
+pub const SNOOZE_EIGHT_HOURS: &str = "Mute for 8 hours";
 pub const MUTE: &str = "Mute room";
 pub const UNMUTE: &str = "Unmute room";
+pub const COPY_LINK: &str = "Copy link to room";
+pub const CLOSE_ROOM: &str = "Close room";
 pub const LEAVE: &str = "Leave room";
+
+/// The line that ends a snooze, naming when it ends by itself.
+#[must_use]
+pub fn unsnooze(until: &str) -> String {
+    format!("Unmute (until {until})")
+}
 
 /// The line that opens the headings of the user's own.
 pub const OWN_SECTION: &str = "Put under a heading…";
@@ -92,18 +113,20 @@ pub fn row_id(room: &RoomId) -> String {
     format!("room-row-{room}")
 }
 
-/// `row`, the row of `room`, with the menu under it while `menu` is that room's. The row keeps
+/// `row`, the row of `room`, with the menu under it while `menu` is that room's, and `open` while the room
+/// is the one on screen. The row keeps
 /// its place in the widget tree either way, and with it its focus.
 pub(crate) fn under<'a>(
     row: Element<'a, Message>,
     room: &RoomId,
     menu: Option<&'a OpenMenu>,
+    open: bool,
 ) -> Element<'a, Message> {
     let card = menu
         .filter(|menu| menu.vm.room == *room)
         .map(|menu| {
             let picking = menu.section.as_ref();
-            picking.map_or_else(|| card(&menu.vm), |typed| sections(&menu.vm, typed))
+            picking.map_or_else(|| card(&menu.vm, open), |typed| sections(&menu.vm, typed))
         });
     popover(row, card)
         .position(Position::Bottom)
@@ -112,7 +135,7 @@ pub(crate) fn under<'a>(
         .boxed()
 }
 
-fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
+fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
     let (mark, marked) = if menu.unread {
         (MARK_READ, RoomMenuMsg::MarkRead)
     } else {
@@ -128,14 +151,29 @@ fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
     } else {
         (LOW_PRIORITY, RoomTag::LowPriority)
     };
+    let archive = if menu.archived { UNARCHIVE } else { ARCHIVE };
     let mute = if menu.muted { UNMUTE } else { MUTE };
-    let lines = Column::new()
+    let mut lines = Column::new()
         .spacing(2)
         .push(line(mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed())
         .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
         .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
         .push(line(OWN_SECTION, Message::RoomMenu(RoomMenuMsg::PickSection)).boxed())
+        .push(line(archive, Message::RoomMenu(RoomMenuMsg::Archive(!menu.archived))).boxed());
+    // A room that is muted has nothing to hold back.
+    if !menu.muted {
+        let snooze = |snooze| Message::RoomMenu(RoomMenuMsg::Snooze(snooze));
+        lines = match &menu.snoozed {
+            Some(until) => lines.push(line(unsnooze(until), snooze(None)).boxed()),
+            None => lines
+                .push(line(SNOOZE_HOUR, snooze(Some(Snooze::Hour))).boxed())
+                .push(line(SNOOZE_EIGHT_HOURS, snooze(Some(Snooze::EightHours))).boxed()),
+        };
+    }
+    lines = lines
         .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
+        .push(line(COPY_LINK, Message::RoomMenu(RoomMenuMsg::CopyLink(menu.room.clone()))).boxed())
+        .extend(open.then(|| line(CLOSE_ROOM, Message::RoomMenu(RoomMenuMsg::CloseRoom)).boxed()))
         .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
     raised(lines.boxed(), menu)
 }
@@ -218,7 +256,7 @@ fn raised<'a>(lines: Element<'a, Message>, menu: &RoomMenuVm) -> Element<'a, Mes
 const WIDTH: f32 = 210.0;
 
 fn line<'a>(
-    label: &'static str,
+    label: impl text::IntoFragment<'a>,
     press: Message,
 ) -> crate::focusable_button::FocusableButton<'a, Message> {
     focusable_button(text(label).size(look::size::SMALL), press)
