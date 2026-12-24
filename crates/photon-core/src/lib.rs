@@ -72,6 +72,7 @@ pub mod polls;
 mod presence;
 pub mod present;
 mod private_file;
+mod reacted;
 mod reactors;
 mod readers;
 pub mod profile;
@@ -197,6 +198,7 @@ pub struct Core<P> {
     thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
@@ -346,6 +348,7 @@ impl<P> Core<P> {
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
