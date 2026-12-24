@@ -15,14 +15,15 @@ use std::sync::Arc;
 use photon_codec::h264_codec::H264Decoder;
 use photon_codec::vaapi::Display;
 use photon_codec::vaapi::h264_decode::H264Decoder as CardDecoder;
+use photon_codec::vaapi::status::Status;
 use photon_codec::{OpusDecoder, VideoDecoder, Vp8Decoder};
-use photon_platform::SlotFrame;
 use photon_types::dmabuf::{DmaBufLease, DmaBufPlane, LeaseKey, MAX_PLANES};
-use photon_types::{I420Frame, PlaintextMedia, VideoPicture};
+use photon_types::{I420Frame, PlaintextMedia};
 use rustix::net::{RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
 
 use super::card;
 use super::confine::{ConfineError, confine, drop_inherited};
+use super::lent::is_plain;
 use super::trap;
 use crate::wire::{
     LentPicture, LentPlane, MAX_SAMPLES, MediaKind, REQUEST_BYTES, Refusal, Reply, Request,
@@ -257,14 +258,7 @@ impl Decoder {
             Self::Vp8(decoder) => decoder.decode(packet),
             Self::H264(decoder) => decoder.decode(packet),
             Self::OnCard(decoder) if lend => {
-                return match decoder.decode_packet_for_slot(packet.as_bytes()) {
-                    Ok(Some(SlotFrame::Gpu(lease))) => Ok(Decoded::Lent(lease)),
-                    Ok(Some(SlotFrame::Picture(VideoPicture::I420(picture)))) => {
-                        Ok(Decoded::Picture(picture))
-                    }
-                    Ok(None) => Ok(Decoded::Nothing),
-                    Ok(Some(SlotFrame::Picture(_))) | Err(_) => Err(Refusal::Packet),
-                };
+                return decode_to_lend(decoder, packet).map_err(|_| Refusal::Packet);
             }
             Self::OnCard(decoder) => VideoDecoder::decode(decoder.as_mut(), packet),
         };
@@ -272,6 +266,19 @@ impl Decoder {
         pictures
             .map(|mut pictures| pictures.pop().map_or(Decoded::Nothing, Decoded::Picture))
             .map_err(|_| Refusal::Packet)
+    }
+}
+
+/// Lend the newest picture, or copy it out when Photon would not take it or still has as many
+/// as the decoder can spare.
+fn decode_to_lend(decoder: &mut CardDecoder, packet: &PlaintextMedia) -> Result<Decoded, Status> {
+    let mut pictures = decoder.decode_packet_on_gpu(packet.as_bytes())?;
+    let Some(newest) = pictures.len().checked_sub(1) else {
+        return Ok(Decoded::Nothing);
+    };
+    match pictures.lease(newest) {
+        Ok(lease) if is_plain(lease.layout().modifier) => Ok(Decoded::Lent(lease)),
+        _ => pictures.read_back(newest).map(Decoded::Picture),
     }
 }
 

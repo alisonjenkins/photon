@@ -91,13 +91,35 @@ fn size_of_buffer(fd: &OwnedFd) -> Result<u32, LentError> {
     Ok(u32::try_from(size).unwrap_or(u32::MAX))
 }
 
-/// Rows in order, or one of AMD's tilings without compression. Compressed ones keep data
-/// about the picture in the buffer, which the GPU would follow and nothing here checks.
-const fn is_plain(modifier: u64) -> bool {
+/// Whether the pixels are all there is to a buffer in this order: rows, or one of AMD's
+/// tilings without anything else in the buffer that the GPU would follow and nothing here
+/// checks.
+///
+/// Before GFX12 that rules out compression, whose data is a part of the buffer with an offset
+/// of its own. From GFX12 on (RX 9000) the hardware keeps that data out of reach, a compressed
+/// picture has no such part (`drm/amd/amdgpu/amdgpu_display.c` gives it no extra plane), and the
+/// driver compresses every picture it decodes.
+pub(super) const fn is_plain(modifier: u64) -> bool {
     const LINEAR: u64 = 0;
     const AMD: u64 = 2;
-    const AMD_COMPRESSED: u64 = 1 << 13;
-    modifier == LINEAR || (modifier >> 56 == AMD && modifier & AMD_COMPRESSED == 0)
+    /// Fields of an AMD modifier, from `drm_fourcc.h`.
+    const VERSION: u64 = 0xff;
+    const GFX12: u64 = 5;
+    const TILING: u64 = 0x1f << 8;
+    const COMPRESSED: u64 = 1 << 13;
+    const BLOCK: u64 = 3 << 18;
+
+    if modifier == LINEAR {
+        return true;
+    }
+    if modifier >> 56 != AMD {
+        return false;
+    }
+    if modifier & VERSION == GFX12 {
+        let known = AMD << 56 | VERSION | TILING | COMPRESSED | BLOCK;
+        return modifier & !known == 0;
+    }
+    modifier & VERSION < GFX12 && modifier & COMPRESSED == 0
 }
 
 #[cfg(test)]
@@ -105,12 +127,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_layouts_without_compression_are_taken() {
+    fn only_layouts_that_are_all_pixels_are_taken() {
         assert!(is_plain(0));
         // GFX9 64K_S and GFX12 256K_2D.
         assert!(is_plain(0x0200_0000_0000_0901));
         assert!(is_plain(0x0200_0000_0000_0405));
+        // GFX12 64K_2D, compressed: what an RX 9070 decodes to.
+        assert!(is_plain(0x0200_0000_0008_2305));
+        // Compressed on GFX9, with its data in the buffer.
         assert!(!is_plain(0x0200_0000_0000_2901));
+        // A field GFX12 does not use, and a version not known yet.
+        assert!(!is_plain(0x0200_0000_0008_6305));
+        assert!(!is_plain(0x0200_0000_0000_0306));
         // Another vendor's, and "invalid".
         assert!(!is_plain(0x0100_0000_0000_0001));
         assert!(!is_plain(0x00ff_ffff_ffff_ffff));
