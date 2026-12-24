@@ -89,6 +89,20 @@ async fn a_default_changes_encrypted_and_other_rooms_alike() {
 }
 
 #[tokio::test]
+async fn mentions_of_everyone_can_be_turned_off() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (server, session) = signed_in(&dir.path().join("store")).await;
+    let before = account_notify(&session, None).await;
+    assert_eq!(before.everyone, Some(true));
+
+    take(&server, "PUT", r"override/\.m\.rule\.is_room_mention/enabled", 1).await;
+    change(&session, NotifyChange::Everyone(false)).await;
+    let after = account_notify(&session, None).await;
+    let everyone = Some(false);
+    assert_eq!(after, AccountNotify { everyone, ..before });
+}
+
+#[tokio::test]
 async fn a_keyword_can_be_removed_before_the_next_sync() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (server, session) = signed_in(&dir.path().join("store")).await;
@@ -125,4 +139,24 @@ async fn a_change_on_another_client_ends_the_wait() {
     };
     let (next, ()) = tokio::join!(tokio::time::timeout(Duration::from_secs(10), next), sync);
     assert_eq!(next.expect("the wait ends").keywords, ["photon"]);
+}
+
+#[tokio::test]
+async fn a_person_is_muted_by_one_rule_which_is_turned_off_and_on_again() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (server, session) = signed_in(&dir.path().join("store")).await;
+    assert!(account_notify(&session, None).await.muted.is_empty());
+    take(&server, "PUT", "override/@eve:example.org", 1).await;
+    take(&server, "PUT", "override/@eve:example.org/enabled", 2).await;
+
+    let eve = |muted| NotifyChange::Person {
+        user: "@eve:example.org".to_owned(),
+        muted,
+    };
+    change(&session, eve(true)).await;
+    assert_eq!(account_notify(&session, None).await.muted, ["@eve:example.org"]);
+    change(&session, eve(false)).await;
+    assert!(account_notify(&session, None).await.muted.is_empty());
+    change(&session, eve(true)).await;
+    assert_eq!(account_notify(&session, None).await.muted, ["@eve:example.org"]);
 }

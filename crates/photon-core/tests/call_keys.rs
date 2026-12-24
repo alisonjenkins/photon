@@ -210,6 +210,101 @@ fn a_key_a_peer_sends_reaches_the_media_session() {
     assert_eq!(got.bytes, vec![0x42; 16]);
 }
 
+/// `sender` sends its key `bytes` at `index`.
+fn send_key(harness: &FakeCallHarness, sender: &ParticipantId, index: u8, bytes: u8) {
+    let content = key_content(
+        ROOM,
+        &Recipient::new(&sender.user_id, &sender.device_id),
+        index,
+        &CallKey::from_bytes(vec![bytes; 16]),
+    );
+    assert!(harness.deliver(ReceivedToDevice {
+        event_type: EVENT_TYPE.to_owned(),
+        user_id: sender.user_id.clone(),
+        device_id: sender.device_id.clone(),
+        content,
+    }));
+}
+
+/// The keys of `who` the media session has now, as index and first byte.
+fn keys_of(harness: &FakeCallHarness, who: &ParticipantId) -> Vec<(u8, u8)> {
+    harness
+        .frame_keys()
+        .iter()
+        .filter(|key| key.participant == *who)
+        .map(|key| (key.index, key.bytes[0]))
+        .collect()
+}
+
+#[test]
+fn a_key_waits_until_its_sender_is_in_the_call() {
+    let here = peer("peer", "PEERDEVICE");
+    let late = peer("late", "LATEDEVICE");
+    let harness = FakeCallHarness::new(vec![here.clone()]);
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.sent().is_empty()));
+
+    send_key(&harness, &late, 0, 0x11);
+    send_key(&harness, &late, 1, 0x22);
+    // Later in the same feed, so once it is in, the two before it were dealt with.
+    send_key(&harness, &here, 0, 0x33);
+    assert!(wait_for(|| keys_of(&harness, &here) == [(0, 0x33)]));
+    assert!(keys_of(&harness, &late).is_empty());
+
+    harness.set_participants(vec![here, late.clone()]);
+    assert!(wait_for(
+        || keys_of(&harness, &late) == [(0, 0x11), (1, 0x22)]
+    ));
+}
+
+/// Their membership can lapse and come back without them noticing, and then they do not send
+/// their key again.
+#[test]
+fn the_keys_of_someone_who_left_stop_working_until_they_are_back() {
+    let stays = peer("peer", "PEERDEVICE");
+    let leaves = peer("gone", "GONEDEVICE");
+    let harness = FakeCallHarness::new(vec![stays.clone(), leaves.clone()]);
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| harness.sent().len() == 2));
+    send_key(&harness, &stays, 0, 0x33);
+    send_key(&harness, &leaves, 0, 0x11);
+    assert!(wait_for(|| keys_of(&harness, &leaves) == [(0, 0x11)]));
+
+    harness.set_participants(vec![stays.clone()]);
+    assert!(wait_for(|| keys_of(&harness, &leaves).is_empty()));
+    assert_eq!(keys_of(&harness, &stays), [(0, 0x33)]);
+
+    harness.set_participants(vec![stays, leaves.clone()]);
+    assert!(wait_for(|| keys_of(&harness, &leaves) == [(0, 0x11)]));
+}
+
+#[test]
+fn only_so_many_keys_from_outside_the_call_are_kept() {
+    let here = peer("peer", "PEERDEVICE");
+    let harness = FakeCallHarness::new(vec![here.clone()]);
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.sent().is_empty()));
+
+    let outside: Vec<ParticipantId> = (0..257)
+        .map(|n| peer("outside", &format!("DEVICE{n}")))
+        .collect();
+    for sender in &outside {
+        send_key(&harness, sender, 0, 0x11);
+    }
+    send_key(&harness, &here, 0, 0x33);
+    assert!(wait_for(|| keys_of(&harness, &here) == [(0, 0x33)]));
+
+    let mut everyone = outside.clone();
+    everyone.push(here);
+    harness.set_participants(everyone);
+    assert!(wait_for(|| !keys_of(&harness, &outside[256]).is_empty()));
+    assert!(!keys_of(&harness, &outside[1]).is_empty());
+    assert!(
+        keys_of(&harness, &outside[0]).is_empty(),
+        "the oldest key was kept past the limit"
+    );
+}
+
 #[test]
 fn a_key_claimed_for_another_device_is_refused() {
     let sender = peer("peer", "PEERDEVICE");
