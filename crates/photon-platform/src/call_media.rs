@@ -466,6 +466,16 @@ pub struct UnsupportedMedia {
     pub reason: UnsupportedReason,
 }
 
+/// One participant's track of which nothing is received for a while, because it kept crashing
+/// the decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PausedMedia {
+    pub participant: ParticipantId,
+    pub track: TrackKind,
+    /// Whether it is tried again, by itself or by [`MediaSession::retry_paused`].
+    pub can_retry: bool,
+}
+
 /// Why one encoded frame did not reach the transport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum WriteError {
@@ -655,6 +665,15 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         Vec::new()
     }
 
+    /// The tracks that are paused now, in a set order.
+    fn paused_media(&self) -> Vec<PausedMedia> {
+        Vec::new()
+    }
+
+    /// Receive a paused track again now, rather than when its wait is over. Nothing happens to
+    /// one that is not paused or that cannot be retried.
+    fn retry_paused(&self, _participant: &ParticipantId, _track: TrackKind) {}
+
     /// Where encoded frames of published tracks are written. The same writer is returned for
     /// the life of the session; `None` when the transport takes no frames from this client.
     fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
@@ -776,6 +795,14 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn take_unsupported_media(&self) -> Vec<UnsupportedMedia> {
         (**self).take_unsupported_media()
+    }
+
+    fn paused_media(&self) -> Vec<PausedMedia> {
+        (**self).paused_media()
+    }
+
+    fn retry_paused(&self, participant: &ParticipantId, track: TrackKind) {
+        (**self).retry_paused(participant, track);
     }
 
     fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
