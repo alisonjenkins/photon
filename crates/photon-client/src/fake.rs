@@ -23,12 +23,13 @@ mod search;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
+use photon_api::room_rules::RoomAction;
 use crate::{
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
     PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
-    RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
+    RoomEditPowers, RoomEntry, RoomKind, RoomLevels, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
 };
@@ -39,6 +40,25 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     reads: Some(WhoReads::Members),
     takes_requests: true,
 };
+
+/// What a room nobody changed asks for, of an admin or of an ordinary member.
+fn new_levels(admin: bool) -> RoomLevels {
+    RoomLevels {
+        own: if admin { 100 } else { 0 },
+        everyone: 0,
+        needed: RoomAction::ALL
+            .into_iter()
+            .map(|action| {
+                let level = match action {
+                    RoomAction::SendMessages | RoomAction::JoinCalls | RoomAction::Invite => 0,
+                    RoomAction::ChangeAccess | RoomAction::ChangeRoles => 100,
+                    _ => 50,
+                };
+                (action, level)
+            })
+            .collect(),
+    }
+}
 
 /// The two of `rooms` that the page `since` names, or the first two.
 fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
@@ -247,6 +267,8 @@ struct State {
     topics: HashMap<String, String>,
     /// Who may join and read a room that is not as [`NEW_ROOM`].
     access: HashMap<String, RoomAccess>,
+    /// The power levels of a room that is not as [`new_levels`].
+    levels: HashMap<String, RoomLevels>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     /// How the homeserver has sessions signed out.
@@ -367,6 +389,7 @@ impl FakeClient {
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
                 access: HashMap::new(),
+                levels: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -533,6 +556,11 @@ impl FakeClient {
     /// Let these join and read `room_id`, which starts as [`NEW_ROOM`].
     pub fn set_access(&self, room_id: &str, access: RoomAccess) {
         self.state().access.insert(room_id.to_owned(), access);
+    }
+
+    /// Give `room_id` these power levels.
+    pub fn set_levels(&self, room_id: &str, levels: RoomLevels) {
+        self.state().levels.insert(room_id.to_owned(), levels);
     }
 
     /// Give `user_id` these profile fields.
@@ -805,6 +833,11 @@ impl FakeClient {
             avatar: room.avatar.clone(),
             encrypted: Some(room.encrypted),
             access: state.access.get(room_id).copied().unwrap_or(NEW_ROOM),
+            levels: state
+                .levels
+                .get(room_id)
+                .cloned()
+                .unwrap_or_else(|| new_levels(room.powers.edit_room)),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
             notify: RoomNotify {
@@ -818,6 +851,7 @@ impl FakeClient {
                 picture: room.powers.edit_room,
                 joins: room.powers.edit_room,
                 reads: room.powers.edit_room,
+                rules: room.powers.edit_room,
             },
         })
     }
@@ -1108,6 +1142,7 @@ impl FakeClient {
         Self::signed_in(&state, Operation::EditRoom)?;
         let State {
             access,
+            levels,
             rooms,
             topics,
             ..
@@ -1138,6 +1173,16 @@ impl FakeClient {
             RoomEdit::Reads(who) => {
                 let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
                 access.reads = Some(who);
+            }
+            RoomEdit::Needs(action, level) => {
+                let levels = levels
+                    .entry(room_id.to_owned())
+                    .or_insert_with(|| new_levels(room.powers.edit_room));
+                for needed in &mut levels.needed {
+                    if needed.0 == action {
+                        needed.1 = level;
+                    }
+                }
             }
         }
         Ok(())

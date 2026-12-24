@@ -267,12 +267,12 @@ impl RoomsPort for RealPort {
                 .await
                 .map_err(|error| match error {
                     EditRoomError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
-                    EditRoomError::NotAPicture | EditRoomError::Request(_) => {
-                        ClientPortError::Failed {
-                            operation: "Changing the room",
-                            source: cause(&error),
-                        }
-                    }
+                    EditRoomError::NotAPicture
+                    | EditRoomError::InvalidLevel { .. }
+                    | EditRoomError::Request(_) => ClientPortError::Failed {
+                        operation: "Changing the room",
+                        source: cause(&error),
+                    },
                 })
         })
     }

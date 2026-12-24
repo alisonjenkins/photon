@@ -72,6 +72,12 @@ impl<C: PhotonCore> Shell<C> {
                     self.save_room(vec![edit], |_| RoomInfoMsg::PanelSaved)
                 })
             }
+            RoomInfoMsg::Rules(message) => {
+                let edit = self.gui.room_info.rules_mut().update(message);
+                edit.map_or_else(Task::none, |edit| {
+                    self.save_room(vec![edit], |_| RoomInfoMsg::PanelSaved)
+                })
+            }
             RoomInfoMsg::Invite => {
                 self.core.forget_people();
                 if self.gui.room_info.is_inviting() {

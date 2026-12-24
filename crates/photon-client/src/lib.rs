@@ -56,6 +56,7 @@ mod public_rooms;
 pub mod recovery;
 mod room_access;
 mod room_info;
+mod room_rules;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod room_keys;
 mod room_marks;
@@ -145,6 +146,7 @@ pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
+pub use room_rules::RoomLevels;
 pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, set_room_tag};
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
