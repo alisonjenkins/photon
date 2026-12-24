@@ -11,7 +11,10 @@
 //! The text is the user's message, so nothing here logs it.
 
 use emojis::Emoji;
+use emojis::SkinTone;
 use photon_api::emoji::{EmojiPick, EmojiSuggestion, EmojiSuggestions, SUGGESTED_EMOJI};
+
+use crate::emoji::toned;
 
 /// How many letters after the `:` open the list, so `:)` and `:D` do not.
 const MIN_LETTERS: usize = 2;
@@ -20,9 +23,9 @@ const MIN_LETTERS: usize = 2;
 const MAX_NAME: usize = 64;
 
 /// The emoji offered while `:name` is typed with the caret at byte `caret` of `text`; `None`
-/// when no name is being typed there or nothing matches it.
+/// when no name is being typed there or nothing matches it. Each is in skin tone `tone`.
 #[must_use]
-pub fn suggest(text: &str, caret: usize) -> Option<EmojiSuggestions> {
+pub fn suggest(text: &str, caret: usize, tone: SkinTone) -> Option<EmojiSuggestions> {
     let head = text.get(..caret)?;
     let tail = text.get(caret..)?;
     // Within a word already written, a pick would leave its end behind.
@@ -33,7 +36,7 @@ pub fn suggest(text: &str, caret: usize) -> Option<EmojiSuggestions> {
     if name.chars().count() < MIN_LETTERS {
         return None;
     }
-    let results = matching(&folded(name));
+    let results = matching(&folded(name), tone);
     (!results.is_empty()).then(|| EmojiSuggestions {
         start,
         end: caret,
@@ -43,15 +46,15 @@ pub fn suggest(text: &str, caret: usize) -> Option<EmojiSuggestions> {
 }
 
 /// The emoji to put over `:name:` when the `:` just typed before byte `caret` of `text` closes
-/// a name; `None` when it closes none.
+/// a name, in skin tone `tone`; `None` when it closes none.
 #[must_use]
-pub fn finish(text: &str, caret: usize) -> Option<EmojiPick> {
+pub fn finish(text: &str, caret: usize, tone: SkinTone) -> Option<EmojiPick> {
     let (start, name) = open_name(text.get(..caret)?.strip_suffix(':')?)?;
     let emoji = named(name)?;
     Some(EmojiPick {
         start,
         end: caret,
-        text: emoji.as_str().to_owned(),
+        text: toned(emoji, tone).as_str().to_owned(),
     })
 }
 
@@ -155,7 +158,7 @@ fn match_of(name: &str, typed: &str) -> Option<Match> {
 /// The emoji whose names hold `typed` (folded), best first, at most [`SUGGESTED_EMOJI`], each
 /// under the name that matched best. A shortcode beats a Unicode name that matches as well;
 /// then the shorter name comes first, then Unicode's order.
-fn matching(typed: &str) -> Vec<EmojiSuggestion> {
+fn matching(typed: &str, tone: SkinTone) -> Vec<EmojiSuggestion> {
     if typed.is_empty() {
         return Vec::new();
     }
@@ -179,7 +182,7 @@ fn matching(typed: &str) -> Vec<EmojiSuggestion> {
         .into_iter()
         .take(SUGGESTED_EMOJI)
         .map(|(_, shortcode, emoji)| EmojiSuggestion {
-            glyph: emoji.as_str(),
+            glyph: toned(emoji, tone).as_str(),
             shortcode,
         })
         .collect()
@@ -190,6 +193,14 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+
+    fn finish(text: &str, caret: usize) -> Option<EmojiPick> {
+        super::finish(text, caret, SkinTone::Default)
+    }
+
+    fn suggest(text: &str, caret: usize) -> Option<EmojiSuggestions> {
+        super::suggest(text, caret, SkinTone::Default)
+    }
 
     /// What closing the name at the end of `text` leaves.
     fn finished(text: &str) -> String {
@@ -322,5 +333,15 @@ mod tests {
     fn a_caret_inside_a_written_word_offers_nothing() {
         assert_eq!(suggest(":rocket", 4), None);
         assert_eq!(suggest("é", 1), None);
+    }
+
+    #[test]
+    fn a_name_gives_its_emoji_in_the_tone_chosen() {
+        let closed = super::finish(":wave:", 6, SkinTone::Dark).expect("a name");
+        assert_eq!(closed.text, "👋🏿");
+        let offered = super::suggest(":wave", 5, SkinTone::Dark).expect("a list");
+        assert_eq!(offered.results.first().map(|found| found.glyph), Some("👋🏿"));
+        let rocket = super::finish(":rocket:", 8, SkinTone::Dark).expect("a name");
+        assert_eq!(rocket.text, "🚀");
     }
 }
