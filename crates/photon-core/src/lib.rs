@@ -232,6 +232,7 @@ fn hide_from_streams(
 impl<P> Core<P> {
     /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one line for each part of the core")]
     pub fn new(port: P) -> (Self, Session<SignedOut>) {
         let settings = Arc::new(SettingsService::in_memory(request_ui_wake));
         register_core_pages(&settings);
