@@ -82,6 +82,8 @@ pub enum BarMenu {
     Soundboard,
     /// What recording the call does, and the button that starts it.
     Recording,
+    /// Why this device is silent: it is the user's second one in the call. Opens by itself.
+    SecondDevice,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -373,7 +375,10 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
-    controls = controls.push(deafen(call, keys));
+    controls = controls.push(crate::second_device::over(
+        deafen(call, keys),
+        menu == Some(BarMenu::SecondDevice),
+    ));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -544,8 +549,13 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // They open from their own controls; see `call_reactions`, `soundboard` and `recording`.
-        (_, BarMenu::Reactions | BarMenu::Soundboard | BarMenu::Recording) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions`, `soundboard`, `recording` and
+        // `second_device::over`.
+        (
+            _,
+            BarMenu::Reactions | BarMenu::Soundboard | BarMenu::Recording | BarMenu::SecondDevice,
+        )
+        | (false, _) => None,
     }
 }
 

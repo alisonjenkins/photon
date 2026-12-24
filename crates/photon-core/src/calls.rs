@@ -733,6 +733,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         presence: None,
         missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
+        second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         cameras_held: detail.cameras_held,

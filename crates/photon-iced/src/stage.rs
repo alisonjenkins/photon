@@ -270,6 +270,30 @@ impl Stage {
         shown.or_else(|| slots.first().cloned())
     }
 
+    fn pins(&self) -> impl Iterator<Item = &Slot> {
+        self.pinned.iter().chain(&self.also_large)
+    }
+
+    fn is_pinned(&self, slot: &Slot) -> bool {
+        self.pins().any(|pin| pin == slot)
+    }
+
+    /// The tile card's button that shows `slot` large beside the one picked; `None` while
+    /// nothing else is picked, when a click on the tile does.
+    fn beside_button<'a>(&self, slot: &Slot) -> Option<Element<'a, StageMsg>> {
+        self.pins().find(|pin| *pin != slot)?;
+        let words = if self.is_pinned(slot) {
+            "Not large any more"
+        } else {
+            "Show large as well"
+        };
+        let button = focusable_button(
+            text(words).size(look::size::SMALL),
+            StageMsg::AlsoLarge(slot.clone()),
+        );
+        Some(button.padding([4, 8]).style(look::ghost).boxed())
+    }
+
     /// How a speaking person's tile shows it.
     #[must_use]
     pub const fn look(&self) -> SpeakingLook {
