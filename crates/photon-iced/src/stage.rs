@@ -16,6 +16,10 @@ use photon_api::call_trust::CallTrust;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
 use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
+use photon_api::calls::{ParticipantRow, SpeakingLook};
+use photon_api::connection::ConnectionVm;
+use photon_api::connection::MEASURING;
+use photon_api::connection::picture_line;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -137,6 +141,8 @@ pub struct Stage {
     notices: Arc<[UnsupportedVm]>,
     /// What is known about each other person, for the tiles and cards.
     trust: CallTrustVm,
+    /// How the person whose card is open reaches this device.
+    connection: Option<ConnectionVm>,
 }
 
 impl Stage {
@@ -191,6 +197,25 @@ impl Stage {
             | StageMsg::PutBack(_)
             | StageMsg::Fullscreen(_) => None,
         }
+    }
+
+    /// Whose card is open.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.menu.as_ref()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.connection = connection.cloned();
+    }
+
+    /// How `user` reaches this device, in the card's words.
+    fn connection_lines(&self, user: &UserId) -> Vec<String> {
+        self.connection
+            .as_ref()
+            .filter(|connection| &connection.user == user)
+            .map_or_else(|| vec![MEASURING.to_owned()], ConnectionVm::lines)
     }
 
     /// Lets go of the pin on `slot`, if that is what is pinned.
@@ -688,7 +713,7 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(slot, windows))).boxed(),
+                stack(std::iter::once(face).chain(self.volume_layers(slot, frames, windows))).boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -699,7 +724,12 @@ impl Stage {
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
-    fn volume_layers<'a>(&self, slot: &Slot, windows: &Windows) -> Vec<Element<'a, StageMsg>> {
+    fn volume_layers<'a>(
+        &self,
+        slot: &Slot,
+        frames: &VideoFrames,
+        windows: &Windows,
+    ) -> Vec<Element<'a, StageMsg>> {
         let user = slot.user();
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
@@ -770,6 +800,18 @@ impl Stage {
         if let Some(trust) = self.trust_row(user) {
             card = card.push(trust);
         }
+        let size = match slot {
+            Slot::Video(target) => frames.picture(target),
+            Slot::Person(_) => None,
+        }
+        .map(|picture| picture_line((picture.width, picture.height)));
+        let lines = self.connection_lines(user).into_iter().chain(size).map(|line| {
+            text(line)
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed()
+        });
+        let card = card.extend(lines);
         let card = opaque(
             container(column![card, reactions].spacing(4))
                 .padding([6, 10])

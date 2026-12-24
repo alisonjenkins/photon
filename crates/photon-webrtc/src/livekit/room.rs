@@ -1082,6 +1082,12 @@ impl LiveKitRoom {
         Arc::clone(&self.transport.publisher)
     }
 
+    /// The connection the others' tracks arrive on, for asking how they arrive.
+    #[must_use]
+    pub fn subscriber_connection(&self) -> crate::peer_connection::PeerConnectionHandle {
+        Arc::clone(&self.transport.subscriber)
+    }
+
     /// Where the SFU's keyframe asks (PLI/FIR) for our published video land.
     #[must_use]
     pub fn keyframe_requests(&self) -> Arc<photon_platform::call_media::KeyframeRequests> {

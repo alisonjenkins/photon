@@ -11,6 +11,7 @@ mod calls;
 mod camera_effects;
 mod chat_log;
 mod commands;
+mod connection;
 mod device_check;
 mod drafts;
 mod edit_room;
