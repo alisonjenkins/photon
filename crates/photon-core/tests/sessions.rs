@@ -159,7 +159,7 @@ fn signing_out_asks_first_then_wants_the_password() {
     let client = account();
     let (core, session) = opened(&client);
     assert!(core.end_session(&session, None).is_none(), "nothing asked");
-    core.ask_end_session(&phone());
+    core.ask_end_session(&[phone()]);
     let end = core.end_session(&session, None).expect("it was asked");
     assert_eq!(block_on(end), None);
     let ending = list(&core).ending.expect("it asks again");
@@ -179,14 +179,48 @@ fn signing_out_asks_first_then_wants_the_password() {
 }
 
 #[test]
+fn several_sign_out_together_but_never_this_one() {
+    let client = account();
+    let (core, session) = opened(&client);
+    core.ask_end_session(&[
+        phone(),
+        DeviceId::new("HERE"),
+        DeviceId::new("TABLET"),
+        DeviceId::new("NOBODY"),
+    ]);
+    let asked = list(&core).ending.expect("it asks");
+    assert_eq!(&*asked.devices, [DeviceId::new("TABLET"), phone()]);
+
+    block_on(core.end_session(&session, None).expect("it was asked"));
+    let ending = list(&core).ending.expect("it asks again");
+    assert_eq!(ending.devices, asked.devices, "the password is for others");
+    let end = core.end_session(&session, Some(password(SECRET)));
+    block_on(end.expect("a password"));
+    assert_eq!(names(&core), ["Photon"]);
+}
+
+#[test]
+fn one_signed_out_elsewhere_meanwhile_is_asked_about_no_longer() {
+    let client = account();
+    let (core, session) = opened(&client);
+    core.ask_end_session(&[phone(), DeviceId::new("TABLET")]);
+    let tablet = ["TABLET".to_owned()];
+    let end = client.sign_out_devices(&tablet, Some(SECRET));
+    block_on(end).expect("signed out");
+    block_on(core.open_sessions(&session));
+    let ending = list(&core).ending.expect("it still asks");
+    assert_eq!(&*ending.devices, [phone()]);
+}
+
+#[test]
 fn no_asks_nothing_and_this_session_is_never_asked_about() {
     let (core, _) = opened(&account());
-    core.ask_end_session(&phone());
+    core.ask_end_session(&[phone()]);
     core.keep_other_session();
     assert_eq!(list(&core).ending, None);
-    core.ask_end_session(&DeviceId::new("HERE"));
+    core.ask_end_session(&[DeviceId::new("HERE")]);
     assert_eq!(list(&core).ending, None);
-    core.ask_end_session(&DeviceId::new("NOBODY"));
+    core.ask_end_session(&[DeviceId::new("NOBODY")]);
     assert_eq!(list(&core).ending, None);
 }
 
@@ -194,7 +228,7 @@ fn no_asks_nothing_and_this_session_is_never_asked_about() {
 fn a_server_with_its_own_page_gives_the_page_to_open() {
     let client = account().with_device_sign_out(SignOutBy::Website(PAGE.to_owned()));
     let (core, session) = opened(&client);
-    core.ask_end_session(&phone());
+    core.ask_end_session(&[phone()]);
     let end = core.end_session(&session, None).expect("it was asked");
     assert_eq!(block_on(end).as_deref(), Some(PAGE));
     assert_eq!(list(&core).notice, Some(SessionsNotice::OnWebsite));
@@ -209,7 +243,7 @@ fn a_page_that_is_no_web_address_is_not_opened() {
         SignOutBy::Other,
     ] {
         let (core, session) = opened(&account().with_device_sign_out(by));
-        core.ask_end_session(&phone());
+        core.ask_end_session(&[phone()]);
         let end = core.end_session(&session, None).expect("it was asked");
         assert_eq!(block_on(end), None);
         assert_eq!(list(&core).notice, Some(SessionsNotice::SignOutNotOffered));
@@ -220,7 +254,7 @@ fn a_page_that_is_no_web_address_is_not_opened() {
 fn a_failed_sign_out_can_be_tried_again() {
     let client = account();
     let (core, session) = opened(&client);
-    core.ask_end_session(&phone());
+    core.ask_end_session(&[phone()]);
     client.fail_next(Operation::SignOutDevice, "down");
     block_on(core.end_session(&session, None).expect("it was asked"));
     assert_eq!(list(&core).notice, Some(SessionsNotice::SignOutFailed));
@@ -230,7 +264,7 @@ fn a_failed_sign_out_can_be_tried_again() {
 #[test]
 fn what_a_closed_list_asked_for_does_not_touch_the_next_one() {
     let (core, session) = opened(&account());
-    core.ask_end_session(&phone());
+    core.ask_end_session(&[phone()]);
     let end = core.end_session(&session, None).expect("it was asked");
     core.close_sessions();
     block_on(core.open_sessions(&session));

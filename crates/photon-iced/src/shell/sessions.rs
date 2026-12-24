@@ -19,6 +19,14 @@ impl<C: PhotonCore> Shell<C> {
         let task = match message {
             SessionsMsg::Open => self.read_sessions(),
             SessionsMsg::Changed => Task::none(),
+            SessionsMsg::Choose(device, chosen) => {
+                self.gui.sessions.choose(device, chosen);
+                Task::none()
+            }
+            SessionsMsg::ChooseAll(all) => {
+                self.gui.sessions.choose_all(all);
+                Task::none()
+            }
             SessionsMsg::Close => {
                 self.core.close_sessions();
                 Task::none()
@@ -37,7 +45,7 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             SessionsMsg::Verify(device) => self.verify_session(device),
-            SessionsMsg::AskEnd(device) => self.ask_end_session(&device),
+            SessionsMsg::AskEnd(devices) => self.ask_end_session(&devices),
             SessionsMsg::Password(typed) => {
                 if let Some(typed) = typed.take() {
                     self.gui.sessions.set_password(typed);
@@ -121,12 +129,13 @@ impl<C: PhotonCore> Shell<C> {
         ])
     }
 
-    fn ask_end_session(&self, device: &DeviceId) -> Task<Message> {
-        if self.gui.sessions.row(device).is_some_and(|row| row.current) {
+    fn ask_end_session(&self, devices: &[DeviceId]) -> Task<Message> {
+        let own = |device| self.gui.sessions.row(device).is_some_and(|row| row.current);
+        if devices.iter().all(own) {
             // The sign-out card says what this device loses, and ends a held call first.
             self.core.ask_sign_out();
         } else {
-            self.core.ask_end_session(device);
+            self.core.ask_end_session(devices);
         }
         Task::none()
     }
@@ -139,7 +148,7 @@ impl<C: PhotonCore> Shell<C> {
         self.core
             .end_session(session, password)
             .map_or_else(Task::none, |end| {
-                tracing::info!("signing another session out");
+                tracing::info!("signing other sessions out");
                 Task::perform(end, |page| Message::Sessions(SessionsMsg::Ended(page)))
             })
     }

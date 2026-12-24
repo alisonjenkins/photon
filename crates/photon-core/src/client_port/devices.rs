@@ -29,15 +29,15 @@ pub trait DevicesPort {
         unsupported("Renaming the session")
     }
 
-    /// Sign the session `device_id` out, with the account's password if the homeserver asked
+    /// Sign the sessions `device_ids` out, with the account's password if the homeserver asked
     /// for it before.
-    fn sign_out_device(
+    fn sign_out_devices(
         &self,
-        device_id: String,
+        device_ids: Vec<String>,
         password: Option<Password>,
     ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
-        drop((device_id, password));
-        unsupported("Signing the session out")
+        drop((device_ids, password));
+        unsupported("Signing sessions out")
     }
 
     /// Ask the session `device_id` to verify with this one. The flow shows up through
@@ -68,12 +68,12 @@ impl<T: DevicesPort + ?Sized> DevicesPort for std::sync::Arc<T> {
         (**self).rename_device(device_id, name)
     }
 
-    fn sign_out_device(
+    fn sign_out_devices(
         &self,
-        device_id: String,
+        device_ids: Vec<String>,
         password: Option<Password>,
     ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
-        (**self).sign_out_device(device_id, password)
+        (**self).sign_out_devices(device_ids, password)
     }
 
     fn start_device_verification(

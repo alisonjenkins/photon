@@ -3,6 +3,8 @@
 //! The list is the core's ([`photon_api::sessions::SessionsApi`]). The area keeps that copy,
 //! and what is being typed: a session's new name, or the password a sign-out needs.
 
+use std::collections::BTreeSet;
+
 use iced::Center;
 use iced::Element;
 use iced::Fill;
@@ -25,6 +27,7 @@ use photon_api::sessions::SessionTrust;
 use photon_api::sessions::SessionsVm;
 
 use crate::focusable_button::focusable_button;
+use crate::focusable_controls::focusable_checkbox;
 use crate::look;
 use crate::shell::Handoff;
 use crate::shell::LINK_NOT_OPENED;
@@ -37,7 +40,7 @@ pub const PASSWORD_FIELD: &str = "session-password";
 
 const WIDTH: f32 = 640.0;
 const LIST_HEIGHT: f32 = 420.0;
-const SIGNS_OUT: &str = "It has to sign in again to use this account.";
+const SIGN_IN_AGAIN: &str = "to sign in again to use this account.";
 
 /// What the list of sessions reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,8 +59,12 @@ pub enum SessionsMsg {
     KeepName,
     /// Verify a session.
     Verify(DeviceId),
-    /// Ask whether to sign a session out.
-    AskEnd(DeviceId),
+    /// Choose a session to sign out with others, or no longer.
+    Choose(DeviceId, bool),
+    /// Choose every session but this one, or none.
+    ChooseAll(bool),
+    /// Ask whether to sign sessions out.
+    AskEnd(Vec<DeviceId>),
     /// Text typed into the password.
     Password(Handoff<Password>),
     /// The user said yes.
@@ -75,6 +82,8 @@ pub struct SessionsArea {
     /// The session being renamed, and its new name as typed.
     renaming: Option<(DeviceId, String)>,
     password: Option<Password>,
+    /// The sessions chosen to sign out together.
+    chosen: BTreeSet<DeviceId>,
     /// The web page a sign-out goes on at would not open.
     page_failed: bool,
 }
@@ -90,6 +99,9 @@ impl SessionsArea {
         if self.ending().is_none() {
             self.password = None;
         }
+        // One that was signed out is chosen no longer.
+        let listed: BTreeSet<_> = self.others().map(|row| row.device.clone()).collect();
+        self.chosen.retain(|device| listed.contains(device));
         if self.list.is_none() {
             self.renaming = None;
             self.page_failed = false;
@@ -110,6 +122,32 @@ impl SessionsArea {
             .rows
             .iter()
             .find(|row| row.device == *device)
+    }
+
+    /// The sessions of the list but this one.
+    fn others(&self) -> impl Iterator<Item = &SessionRow> {
+        self.list
+            .iter()
+            .flat_map(|list| list.rows.iter())
+            .filter(|row| !row.current)
+    }
+
+    /// Choose the session on `device` to sign out with others, or no longer.
+    pub fn choose(&mut self, device: DeviceId, chosen: bool) {
+        if chosen {
+            self.chosen.insert(device);
+        } else {
+            self.chosen.remove(&device);
+        }
+    }
+
+    /// Choose every session but this one, or none.
+    pub fn choose_all(&mut self, all: bool) {
+        self.chosen = self
+            .others()
+            .filter(|_| all)
+            .map(|row| row.device.clone())
+            .collect();
     }
 
     /// The sign-out the user is asked about.
@@ -180,6 +218,9 @@ impl SessionsArea {
         if list.reading && list.rows.is_empty() {
             card = card.push(quiet("Reading your sessions…".to_owned()));
         }
+        if self.others().nth(1).is_some() {
+            card = card.push(self.together(list));
+        }
         let mut rows = Column::<Element<'_, Message>>::new().width(Fill);
         for (index, session) in list.rows.iter().enumerate() {
             if index > 0 {
@@ -223,9 +264,10 @@ impl SessionsArea {
         let ending = list
             .ending
             .as_ref()
-            .filter(|ending| ending.device == session.device);
+            .filter(|ending| *ending.devices == [session.device.clone()]);
         if let Some(ending) = ending {
-            return column![words, self.question(session, ending, list.busy)]
+            let question = format!("Sign out {}? It has {SIGN_IN_AGAIN}", session.name);
+            return column![words, self.question(question, ending, list.busy)]
                 .spacing(8)
                 .padding([10, 0])
                 .boxed();
@@ -237,27 +279,75 @@ impl SessionsArea {
             if session.can_verify() {
                 buttons = buttons.push(small_button("Verify", SessionsMsg::Verify(device())));
             }
-            buttons = buttons.push(small_button("Sign out…", SessionsMsg::AskEnd(device())));
+            buttons = buttons.push(small_button("Sign out…", SessionsMsg::AskEnd(vec![device()])));
         }
-        row![words, buttons]
+        let several = self.others().nth(1).is_some();
+        let choice = (several && !session.current).then(|| {
+            let device = session.device.clone();
+            focusable_checkbox("", self.chosen.contains(&device), move |chosen| {
+                send(SessionsMsg::Choose(device.clone(), chosen))
+            })
+        });
+        Row::new()
+            .extend(choice)
+            .push(words.boxed())
+            .push(buttons.boxed())
             .spacing(16)
             .padding([10, 0])
             .align_y(Center)
             .boxed()
     }
 
-    /// Whether to sign `session` out, with the password when the homeserver wants it.
+    /// Choosing several sessions, and signing them out together.
+    fn together<'a>(&'a self, list: &'a SessionsVm) -> Element<'a, Message> {
+        if let Some(ending) = &list.ending
+            && ending.devices.len() > 1
+        {
+            let count = ending.devices.len();
+            let question = format!("Sign out {count} sessions? They have {SIGN_IN_AGAIN}");
+            return self.question(question, ending, list.busy);
+        }
+        let others = self.others().count();
+        let all = self.chosen.len() == others;
+        let mut line = Row::<Element<'_, Message>>::new()
+            .push(focusable_checkbox(
+                "Choose all but this one",
+                all,
+                |all| send(SessionsMsg::ChooseAll(all)),
+            ))
+            .push(Space::new().width(Fill).boxed())
+            .spacing(8)
+            .align_y(Center);
+        if !self.chosen.is_empty() && !list.busy {
+            let ask = SessionsMsg::AskEnd(self.chosen.iter().cloned().collect());
+            let label = format!("Sign out {} chosen…", self.chosen.len());
+            line = line.push(
+                focusable_button(text(label).size(look::size::SMALL), send(ask))
+                    .padding([4, 10])
+                    .style(look::secondary)
+                    .boxed(),
+            );
+        }
+        line.boxed()
+    }
+
+    /// `question`, whether to sign out, with the password when the homeserver wants it.
     fn question<'a>(
         &'a self,
-        session: &SessionRow,
+        question: String,
         ending: &EndSession,
         busy: bool,
     ) -> Element<'a, Message> {
         if busy {
-            return quiet("Signing it out…".to_owned());
+            return quiet("Signing out…".to_owned());
         }
+        let (yes, no) = if ending.devices.len() == 1 {
+            ("Sign it out", "Keep it")
+        } else {
+            ("Sign them out", "Keep them")
+        };
         let mut lines = Column::<Element<'_, Message>>::new().spacing(8).push(
-            text(format!("Sign out {}? {SIGNS_OUT}", session.name))
+            text(question)
                 .size(look::size::BODY)
                 .boxed(),
         );
@@ -283,12 +373,12 @@ impl SessionsArea {
             .push(
                 row![
                     focusable_button(
-                        text("Sign it out").size(look::size::SMALL),
+                        text(yes).size(look::size::SMALL),
                         send(SessionsMsg::End)
                     )
                     .padding([4, 10])
                     .style(look::danger),
-                    small_button("Keep it", SessionsMsg::Keep),
+                    small_button(no, SessionsMsg::Keep),
                 ]
                 .spacing(8)
                 .boxed(),

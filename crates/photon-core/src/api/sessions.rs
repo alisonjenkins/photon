@@ -52,8 +52,8 @@ impl<P: DevicesPort> SessionsApi for Core<P> {
         ))
     }
 
-    fn ask_end_session(&self, device: &DeviceId) {
-        self.sessions.ask_end(device);
+    fn ask_end_session(&self, devices: &[DeviceId]) {
+        self.sessions.ask_end(devices);
     }
 
     fn keep_other_session(&self) {
@@ -65,11 +65,12 @@ impl<P: DevicesPort> SessionsApi for Core<P> {
         _: &Session<SignedIn>,
         password: Option<Password>,
     ) -> Option<BoxFuture<Option<Arc<str>>>> {
-        let (opened, device) = self.sessions.confirm_end(password.is_some())?;
-        let answer = self.port.sign_out_device(device.to_string(), password);
+        let (opened, devices) = self.sessions.confirm_end(password.is_some())?;
+        let ids = devices.iter().map(ToString::to_string).collect();
+        let answer = self.port.sign_out_devices(ids, password);
         let shared = Arc::clone(&self.sessions);
         Some(Box::pin(
-            async move { shared.ended(opened, &device, answer.await) }
+            async move { shared.ended(opened, &devices, answer.await) }
                 .instrument(tracing::info_span!("sessions.end")),
         ))
     }

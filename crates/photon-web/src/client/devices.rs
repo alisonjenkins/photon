@@ -27,13 +27,13 @@ impl DevicesPort for WebClientPort {
         })
     }
 
-    fn sign_out_device(
+    fn sign_out_devices(
         &self,
-        device_id: String,
+        device_ids: Vec<String>,
         password: Option<Password>,
     ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
-        self.forward("Signing the session out", move |port| {
-            port.sign_out_device(device_id, password)
+        self.forward("Signing sessions out", move |port| {
+            port.sign_out_devices(device_ids, password)
         })
     }
 

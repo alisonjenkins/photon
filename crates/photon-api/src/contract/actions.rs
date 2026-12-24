@@ -103,7 +103,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::IgnorePerson => Ok("set_ignored"),
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::RenameSession => Ok("rename_device"),
-        UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::EndSession => Ok("sign_out_devices"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),

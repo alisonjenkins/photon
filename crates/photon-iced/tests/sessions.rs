@@ -18,7 +18,7 @@ use photon_iced::shell::{LINK_NOT_OPENED, Message, Shell};
 use support::{click, client, send, shell_with_port, shows};
 
 const PAGE: &str = "https://account.example.org/?device_id=PHONE";
-const ON_WEBSITE: &str = "Finish signing that session out in your browser, then press Refresh.";
+const ON_WEBSITE: &str = "Finish signing out in your browser, then press Refresh.";
 
 fn device(id: &str, name: &str, trust: DeviceTrust, current: bool) -> AccountDevice {
     AccountDevice {
@@ -47,7 +47,7 @@ fn opened(client: FakeClient) -> (Shell<FakeCore>, FakePort) {
 }
 
 fn ask_about_the_phone(shell: &mut Shell<FakeCore>) {
-    let ask = SessionsMsg::AskEnd(DeviceId::new("PHONE"));
+    let ask = SessionsMsg::AskEnd(vec![DeviceId::new("PHONE")]);
     send(shell, Message::Sessions(ask));
 }
 
@@ -108,6 +108,34 @@ fn signing_out_asks_and_takes_the_password_when_the_server_wants_it() {
 }
 
 #[test]
+fn several_are_chosen_and_signed_out_together() {
+    let two = client().with_devices(vec![
+        device("HERE", "Photon", DeviceTrust::Verified, true),
+        device("PHONE", "Phone", DeviceTrust::Unverified, false),
+        device("TABLET", "Tablet", DeviceTrust::Unverified, false),
+    ]);
+    let (mut shell, _) = opened(two);
+    assert!(!shows(&shell, "Sign out 1 chosen…"));
+    let choose = |device: &str, chosen| {
+        Message::Sessions(SessionsMsg::Choose(DeviceId::new(device), chosen))
+    };
+    send(&mut shell, choose("PHONE", true));
+    assert!(shows(&shell, "Sign out 1 chosen…"));
+    click(&mut shell, "Choose all but this one");
+    send(&mut shell, choose("TABLET", false));
+    send(&mut shell, choose("TABLET", true));
+    click(&mut shell, "Sign out 2 chosen…");
+    click(&mut shell, "Sign them out");
+
+    let typed = photon_api::session::Password::new(support::SECRET.to_owned());
+    let typed = SessionsMsg::Password(photon_iced::shell::Handoff::new(typed));
+    send(&mut shell, Message::Sessions(typed));
+    click(&mut shell, "Sign them out");
+    assert!(!shows(&shell, "Phone") && !shows(&shell, "Tablet"));
+    assert!(!shows(&shell, "Choose all but this one"), "nothing to choose");
+}
+
+#[test]
 fn a_server_with_its_own_page_opens_it_in_the_browser() {
     for works in [true, false] {
         let client = account().with_device_sign_out(SignOutBy::Website(PAGE.to_owned()));
@@ -142,7 +170,7 @@ fn a_server_with_its_own_page_opens_it_in_the_browser() {
 fn this_session_is_signed_out_through_its_own_card() {
     let (mut shell, port) = opened(account());
     drop(port.take_requests());
-    let ask = SessionsMsg::AskEnd(DeviceId::new("HERE"));
+    let ask = SessionsMsg::AskEnd(vec![DeviceId::new("HERE")]);
     send(&mut shell, Message::Sessions(ask));
     assert!(shows(&shell, "Sign out of @alice:example.org?"));
     assert!(port.take_requests().is_empty());

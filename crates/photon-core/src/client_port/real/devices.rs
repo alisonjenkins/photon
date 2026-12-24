@@ -9,7 +9,7 @@ use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
 use photon_client::account_devices;
 use photon_client::rename_device;
-use photon_client::sign_out_device;
+use photon_client::sign_out_devices;
 
 use super::*;
 use crate::client_port::DevicesPort;
@@ -46,22 +46,22 @@ impl DevicesPort for RealPort {
         })
     }
 
-    fn sign_out_device(
+    fn sign_out_devices(
         &self,
-        device_id: String,
+        device_ids: Vec<String>,
         password: Option<Password>,
     ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
-            sign_out_device(
+            sign_out_devices(
                 &signed_in,
-                &device_id,
+                &device_ids,
                 password.as_ref().map(Password::expose),
             )
             .await
             .map_err(|error| ClientPortError::Failed {
-                operation: "Signing the session out",
+                operation: "Signing sessions out",
                 source: cause(&error),
             })
         })

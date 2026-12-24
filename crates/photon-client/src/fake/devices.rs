@@ -59,14 +59,14 @@ impl FakeClient {
         Ok(())
     }
 
-    /// Sign the session `device_id` out, the way [`Self::with_device_sign_out`] says.
+    /// Sign the sessions `device_ids` out, the way [`Self::with_device_sign_out`] says.
     ///
     /// # Errors
     /// The scripted failure, or [`FakeError::SignedOut`].
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn sign_out_device(
+    pub async fn sign_out_devices(
         &self,
-        device_id: &str,
+        device_ids: &[String],
         password: Option<&str>,
     ) -> Result<DeviceSignOut, FakeError> {
         let mut state = self.state();
@@ -83,7 +83,7 @@ impl FakeClient {
         if state.password.as_ref().map(|(_, own)| own.as_str()) != Some(password) {
             return Ok(DeviceSignOut::WrongPassword);
         }
-        state.devices.retain(|device| device.device_id != device_id);
+        state.devices.retain(|device| !device_ids.contains(&device.device_id));
         Ok(DeviceSignOut::Done)
     }
 
