@@ -1,0 +1,57 @@
+name: fuzz
+
+# Fuzzes the parsers that read what strangers send (fuzz/), for ten minutes a target every
+# week, and briefly on pull requests that touch the targets. A crash fails the run, and the
+# input that caused it is in the log.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  pull_request:
+    paths:
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    # GitHub-hosted (free for a public repo), so it never takes a home runner slot.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [hostile_child]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+
+      - name: Fuzz
+        env:
+          # The sanitizer flags are unstable; this lets the project's own compiler take them.
+          RUSTC_BOOTSTRAP: "1"
+          TARGET: ${{ matrix.target }}
+          SECONDS_EACH: ${{ github.event_name == 'pull_request' && '60' || '600' }}
+        # The target is named because the prebuilt cargo-fuzz is a musl program and would build
+        # for musl too, which the sanitizer cannot do.
+        run: |
+          mkdir -p "fuzz/corpus/$TARGET"
+          nix develop --command cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" \
+            "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
+            -max_total_time="$SECONDS_EACH" -max_len=256 -print_final_stats=1
