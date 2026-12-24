@@ -540,7 +540,13 @@ impl IcedFrontend {
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
-            .unwrap_or_else(|| self.timeline.view(&self.pictures, self.say))
+            .unwrap_or_else(|| {
+                let timeline = self.timeline.view(&self.pictures, self.say);
+                match self.timeline.aloud.bar() {
+                    Some(bar) => column![timeline, bar].spacing(6).boxed(),
+                    None => timeline,
+                }
+            })
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
@@ -915,6 +921,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // Read aloud in the message's action menu, and Stop reading under the timeline.
+        UserAction::ReadAloud => control("timeline.read_aloud"),
         // View source in the message's action menu.
         UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.

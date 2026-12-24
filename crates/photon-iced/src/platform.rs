@@ -150,6 +150,7 @@ fn assemble(
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
+    core.use_speech(Arc::new(photon_native::speech::SpeechDispatcher::default()));
     core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();

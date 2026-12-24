@@ -61,6 +61,7 @@ use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::pins::PinsArea;
+use crate::read_aloud::ReadAloudArea;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
@@ -262,6 +263,8 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// What is being read aloud.
+    pub aloud: ReadAloudArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -747,6 +750,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            aloud: &self.aloud,
             say,
             compact: self.compact,
         };
@@ -1455,6 +1459,7 @@ pub fn link_label(href: &str) -> String {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    aloud: &'a ReadAloudArea,
     say: Words,
     compact: bool,
 }
@@ -1937,6 +1942,12 @@ impl<'a> RowLines<'a> {
                     }),
                 ));
             }
+        }
+        // Not while a spoiler is closed, as reading it would give it away.
+        if self.closed_spoiler.is_none()
+            && let Some((label, press)) = self.look.aloud.offer(event)
+        {
+            menu = menu.push(menu_line(label, press));
         }
         let source = Message::Source(SourceMsg::Open(event.clone()));
         menu = menu.push(menu_line(VIEW_SOURCE, source));
@@ -2430,6 +2441,7 @@ pub(crate) mod tests {
                 compact: false,
                 pictures,
                 pins: &area.pins,
+                aloud: &area.aloud,
                 say,
             };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
@@ -2507,7 +2519,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, say, compact: area.compact };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

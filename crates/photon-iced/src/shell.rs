@@ -99,6 +99,7 @@ use crate::pins::PinsMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
+use crate::read_aloud::ReadAloudMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
@@ -156,6 +157,7 @@ mod pins;
 mod polls;
 mod pop_out;
 mod presence;
+mod read_aloud;
 mod receipts;
 mod refresh;
 mod call_reactions;
@@ -309,6 +311,8 @@ pub enum Message {
     ProfileFetched,
     /// Close the window and end the app.
     Quit,
+    /// Something about reading a message aloud.
+    ReadAloud(ReadAloudMsg),
     /// A failed read receipt may be due to go again.
     ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
@@ -742,6 +746,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Profile(message) => self.edit_profile(message),
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
+            Message::ReadAloud(message) => self.read_aloud(&message),
             Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomFilter(message) => self.room_filter(message),

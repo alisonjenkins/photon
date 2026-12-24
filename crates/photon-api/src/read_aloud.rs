@@ -1,0 +1,51 @@
+//! Reading a message aloud with the computer's own voice.
+
+use std::fmt;
+
+use crate::EventId;
+use crate::Observable;
+
+/// Why a message was not read aloud. The `Display` text is what the user reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadAloudFailure {
+    /// The computer has no speech service.
+    NoService,
+    Failed,
+}
+
+impl fmt::Display for ReadAloudFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoService => {
+                "Reading aloud needs Speech Dispatcher, which was not found on this computer."
+            }
+            Self::Failed => "The message could not be read aloud. The log has details.",
+        })
+    }
+}
+
+impl std::error::Error for ReadAloudFailure {}
+
+/// What is being read aloud.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadAloudVm {
+    /// This GUI's platform can read aloud, so it may be offered.
+    pub offered: bool,
+    /// The message being read.
+    pub reading: Option<EventId>,
+    /// Why the last one was not read, until it is put away.
+    pub failure: Option<ReadAloudFailure>,
+}
+
+/// Reading messages aloud, one at a time.
+pub trait ReadAloudApi: Sized {
+    /// What is being read.
+    fn read_aloud(&self) -> &Observable<ReadAloudVm>;
+
+    /// Read `event`, a message on show in the timeline or the open thread, in place of the one
+    /// being read: who wrote it, then what they wrote.
+    fn read_message(&self, event: &EventId);
+
+    /// Stop reading, and put a failure away.
+    fn stop_reading(&self);
+}

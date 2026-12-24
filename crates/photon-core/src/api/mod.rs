@@ -32,6 +32,7 @@ mod people;
 mod pins;
 mod polls;
 mod profiles;
+mod read_aloud;
 mod ringing;
 mod room_info;
 mod room_menu;

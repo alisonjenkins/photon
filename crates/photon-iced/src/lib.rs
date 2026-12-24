@@ -60,6 +60,7 @@ pub mod playing;
 pub mod profile;
 pub mod push_to_talk;
 pub mod rail;
+pub mod read_aloud;
 pub mod ringing;
 pub mod room_filter;
 pub mod room_info;

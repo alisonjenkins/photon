@@ -60,6 +60,7 @@ pub(super) struct Shown {
     people: Seen,
     pins: Seen,
     profile: Seen,
+    read_aloud: Seen,
     ringing: Seen,
     room_info: Seen,
     room_menu: Seen,
@@ -137,6 +138,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_pins();
         self.show_profile();
         self.show_call_reactions();
+        self.show_read_aloud();
         self.show_ringing();
         self.show_room_info();
         self.show_room_menu();
@@ -401,6 +403,14 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_read_aloud(&mut self) {
+        let vm = self.core.read_aloud();
+        if self.shown.read_aloud.moved(vm.version()) {
+            let vm = vm.snapshot();
+            self.gui.timeline_area().aloud.show(vm.as_ref().clone());
         }
     }
 

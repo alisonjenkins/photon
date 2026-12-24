@@ -55,6 +55,7 @@ pub mod polls;
 mod presence;
 pub mod present;
 mod reactors;
+mod read_aloud;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
@@ -179,6 +180,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    read_aloud: Arc<read_aloud::ReadAloudShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
@@ -257,6 +259,7 @@ impl<P> Core<P> {
             )),
             watch: watch_calm::WatchShared::default(),
             sign_out,
+            read_aloud: Arc::new(read_aloud::ReadAloudShared::new()),
             source: Arc::new(source::SourceShared::new()),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
@@ -418,6 +421,11 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Offer to read messages aloud with `speech`.
+    pub fn use_speech(&self, speech: Arc<dyn photon_platform::speech::Speech>) {
+        self.read_aloud.use_speech(speech);
     }
 
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
