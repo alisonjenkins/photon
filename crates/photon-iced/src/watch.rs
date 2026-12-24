@@ -535,12 +535,14 @@ mod tests {
             redact: None,
             acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 

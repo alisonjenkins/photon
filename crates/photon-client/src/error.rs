@@ -375,6 +375,8 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk_ui::timeline::Error,
     },
+    #[error("a poll with {answers} answers for {room_id}: it takes 1 to 20")]
+    PollAnswers { room_id: String, answers: usize },
     #[error("reacting with {key} to {event_id} in {room_id}")]
     React {
         room_id: String,
@@ -410,6 +412,13 @@ pub enum TimelineError {
         room_id: String,
         #[source]
         source: matrix_sdk::send_queue::RoomSendQueueError,
+    },
+    #[error("reporting {event_id} in {room_id}")]
+    Report {
+        room_id: String,
+        event_id: String,
+        #[source]
+        source: matrix_sdk::Error,
     },
     #[error("{event_id} in {room_id} has no source to show")]
     NoSource { room_id: String, event_id: String },

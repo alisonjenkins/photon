@@ -35,6 +35,8 @@ use crate::attach::Pasted;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::handle_of;
+use crate::polls::POLL;
+use crate::polls::PollsMsg;
 use crate::shell::Message;
 use crate::suggestions::suggestion_key;
 
@@ -460,8 +462,14 @@ impl ComposerArea {
         )
         .padding([8, 12])
         .style(look::secondary);
+        let poll = focusable_button(
+            text(POLL).size(look::size::SMALL),
+            Message::Polls(PollsMsg::Open),
+        )
+        .padding([8, 12])
+        .style(look::secondary);
         let mut lines = lines.push(
-            row![editor, attach]
+            row![editor, attach, poll]
                 .spacing(8)
                 .align_y(iced::Center)
                 .boxed(),

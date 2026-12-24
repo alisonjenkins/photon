@@ -117,6 +117,30 @@ pub trait ProfilesPort {
             })
         })
     }
+
+    /// The ids of the people the account ignores, asked of the homeserver. Ports that cannot
+    /// say so.
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who you ignore",
+            })
+        })
+    }
+
+    /// Ignore `user_id`, or stop ignoring them; returns the ids then ignored.
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let _ = (user_id, ignored);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing who you ignore",
+            })
+        })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -177,5 +201,17 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         (**self).find_people(term, limit)
+    }
+
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).ignored_people()
+    }
+
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).set_ignored(user_id, ignored)
     }
 }

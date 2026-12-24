@@ -9,6 +9,8 @@ mod arrive;
 mod history;
 mod view;
 
+use std::borrow::Cow;
+
 use photon_api::strings::MessageId;
 use photon_core::strings;
 
@@ -49,7 +51,7 @@ pub struct TimelineRow {
     pub time: String,
     pub body: String,
     /// "sending" or "not sent" for the user's own messages in flight; `None` otherwise.
-    pub status: Option<&'static str>,
+    pub status: Option<Cow<'static, str>>,
     /// The day this message opens, such as "Tuesday 14 November 2023" in UTC, when it is the
     /// first message after a date divider; `None` otherwise.
     pub day: Option<String>,
@@ -211,9 +213,9 @@ pub fn starts_group(previous: Option<&TimelineRow>, row: &TimelineRow) -> bool {
 /// has neither.
 #[must_use]
 pub fn note(row: &TimelineRow) -> Option<String> {
-    match (row.status, row.edited) {
+    match (&row.status, row.edited) {
         (Some(status), true) => Some(format!("{status} (edited)")),
-        (Some(status), false) => Some(status.to_owned()),
+        (Some(status), false) => Some(status.to_string()),
         (None, true) => Some("(edited)".to_owned()),
         (None, false) => None,
     }
@@ -284,6 +286,9 @@ impl RowParts for Mirror<'_> {
     /// The VR GUI says nothing of it; the desktop client marks the message.
     fn trust(&mut self, _issue: core::TrustIssue) {}
 
+    /// The VR GUI does not show who read a message; the desktop client does.
+    fn readers(&mut self, _readers: &photon_api::readers::ReadersRow) {}
+
     fn quote(&mut self, quote: &str, _quoted: Option<&EventId>) {
         self.row.quote = Some(quote.to_owned());
     }
@@ -345,6 +350,11 @@ impl RowParts for Mirror<'_> {
                 media,
             },
         });
+    }
+
+    /// The VR GUI only names a poll; the desktop client draws it and votes.
+    fn poll(&mut self, _poll: &photon_api::polls::PollRow, body: &str) {
+        body.clone_into(&mut self.row.body);
     }
 
     fn reactions(&mut self, chips: &[core::ReactionChip]) {

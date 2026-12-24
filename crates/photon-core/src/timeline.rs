@@ -20,7 +20,7 @@ use photon_api::jump::Jump;
 use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
-    EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
+    EditFailed, FileToSend, MarkRead, MessageStyle, OutgoingMessage, OutgoingStatus, SendFileFailed,
     ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
 };
 use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
@@ -36,6 +36,7 @@ use crate::client_port::{
     TimelineUpdate, TypingPort, TypingUpdate,
 };
 use crate::present::HiddenNotices;
+use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
 use crate::unread::{self, Anchor};
@@ -700,6 +701,16 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
     }
 }
 
+impl<P> Core<P> {
+    /// Whether other people may see how far this account has read.
+    pub(crate) fn read_receipts_shown(&self) -> bool {
+        self.settings
+            .value::<PrivacyPrefs>()
+            .unwrap_or_default()
+            .read_receipts
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
@@ -754,6 +765,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     end: span.end,
                 })
                 .collect(),
+            style: match message.style {
+                MessageStyle::Action => photon_client::MessageStyle::Action,
+                MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
+                MessageStyle::Plain => photon_client::MessageStyle::Plain,
+            },
         });
         let pending = PendingSend::begin(Arc::clone(&self.timeline));
         Box::pin(
@@ -789,6 +805,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 filename: file.filename,
                 bytes: file.bytes,
                 caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+                in_reply_to: file.in_reply_to.map(|id| id.to_string()),
             },
         );
         Box::pin(
@@ -961,7 +978,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             Receipting::Wait(due) => MarkRead::Wait(due),
             Receipting::Send { showing, latest } => {
                 let shared = Arc::clone(&self.timeline);
-                let sending = self.port.mark_read(showing.room.clone());
+                let sending = self.port.mark_read(showing.room.clone(), !self.read_receipts_shown());
                 MarkRead::Send(Box::pin(
                     async move { shared.receipt_done(&showing, latest, sending.await) }
                         .instrument(tracing::info_span!("timeline.send_receipt")),

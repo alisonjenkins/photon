@@ -6,17 +6,20 @@ pub mod keyboard;
 
 use std::sync::{Arc, OnceLock};
 
+use iced::futures::StreamExt;
+use iced_test::runtime::{Action, Task, task};
+use iced_test::simulator;
+use photon_client::Poll;
+use photon_client::PollAnswer;
+use photon_client::SendState;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
     Sender, TimelineItem, UnreadCounts,
 };
-use iced::futures::StreamExt;
-use iced_test::runtime::{Action, Task, task};
-use iced_test::simulator;
 use photon_core::{CallSpawn, Core, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
-use photon_iced::sign_in::Field;
+use photon_iced::sign_in::{Field, FindServerMsg};
 
 pub const USER: &str = "@alice:example.org";
 pub const SECRET: &str = "correct horse battery staple";
@@ -119,12 +122,16 @@ pub fn send(shell: &mut Shell<FakeCore>, message: Message) {
     run(shell, task);
 }
 
+/// Say which server the account is on, so the form asks for the account.
+pub fn find_server(shell: &mut Shell<FakeCore>) {
+    let server = "example.org".to_owned();
+    let _ = shell.update(Message::SignIn(Field::Homeserver, server));
+    send(shell, Message::FindServer(FindServerMsg::Submit));
+}
+
 pub fn fill(shell: &mut Shell<FakeCore>, password: &str) {
-    for (field, text) in [
-        (Field::Homeserver, "example.org"),
-        (Field::Username, USER),
-        (Field::Password, password),
-    ] {
+    find_server(shell);
+    for (field, text) in [(Field::Username, USER), (Field::Password, password)] {
         let _ = shell.update(Message::SignIn(field, text.to_owned()));
     }
 }
@@ -208,6 +215,7 @@ pub fn room(id: &str, name: &str) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -222,6 +230,34 @@ pub fn room(id: &str, name: &str) -> RoomSummary {
         membership: Membership::Joined,
         kind: RoomKind::Room,
     }
+}
+
+/// A running poll with the event id `$<id>` that the account under test started, with one vote,
+/// someone else's, for its first answer.
+#[must_use]
+pub fn own_poll(id: &str, question: &str, answers: &[&str]) -> TimelineItem {
+    let mut item = message_from_bob(id, "");
+    if let ItemBody::Event(event) = &mut item.body {
+        event.send_state = Some(SendState::Sent);
+        event.content = ItemContent::Poll(Poll {
+            question: question.to_owned(),
+            answers: answers
+                .iter()
+                .enumerate()
+                .map(|(index, answer)| PollAnswer {
+                    id: index.to_string(),
+                    text: (*answer).to_owned(),
+                    votes: u32::from(index == 0),
+                    mine: false,
+                })
+                .collect(),
+            max_choices: 1,
+            disclosed: true,
+            voters: 1,
+            ended: false,
+        });
+    }
+    item
 }
 
 /// A text message from Bob, delivered.
@@ -250,6 +286,7 @@ pub fn message_from_bob(id: &str, body: &str) -> TimelineItem {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }

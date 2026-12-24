@@ -1,0 +1,179 @@
+//! Commands typed in the composer: a message that starts with `/` (spec 021 M15).
+//!
+//! `/me`, `/plain` and `/shrug` change how the message goes, which
+//! [`DraftsApi::outgoing`](crate::drafts::DraftsApi::outgoing) sees to. The rest act on the room,
+//! which the GUI does as [`CommandsApi::read_command`] says, instead of sending.
+
+use crate::RoomId;
+use crate::UserId;
+use crate::ids::DraftId;
+use crate::moderation::ModerationStep;
+
+/// A command Photon knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Ban,
+    Invite,
+    Join,
+    Leave,
+    Me,
+    Plain,
+    Remove,
+    Shrug,
+    Unban,
+}
+
+impl Command {
+    /// Every command, in the order they are offered.
+    pub const ALL: [Self; 9] = [
+        Self::Me,
+        Self::Shrug,
+        Self::Plain,
+        Self::Invite,
+        Self::Join,
+        Self::Leave,
+        Self::Remove,
+        Self::Ban,
+        Self::Unban,
+    ];
+
+    /// What it goes by, without the `/`: its own name first, then what other apps call it.
+    #[must_use]
+    pub const fn names(self) -> &'static [&'static str] {
+        match self {
+            Self::Ban => &["ban"],
+            Self::Invite => &["invite"],
+            Self::Join => &["join"],
+            Self::Leave => &["leave", "part"],
+            Self::Me => &["me"],
+            Self::Plain => &["plain"],
+            Self::Remove => &["remove", "kick"],
+            Self::Shrug => &["shrug"],
+            Self::Unban => &["unban"],
+        }
+    }
+
+    /// How it is written, with what goes after it.
+    #[must_use]
+    pub const fn usage(self) -> &'static str {
+        match self {
+            Self::Ban => "/ban @person",
+            Self::Invite => "/invite @person",
+            Self::Join => "/join #room:server",
+            Self::Leave => "/leave",
+            Self::Me => "/me action",
+            Self::Plain => "/plain message",
+            Self::Remove => "/remove @person",
+            Self::Shrug => "/shrug message",
+            Self::Unban => "/unban @person",
+        }
+    }
+
+    /// What it does.
+    #[must_use]
+    pub const fn about(self) -> &'static str {
+        match self {
+            Self::Ban => "Ban someone from this room",
+            Self::Invite => "Invite someone to this room",
+            Self::Join => "Join a room by its address",
+            Self::Leave => "Leave this room",
+            Self::Me => "Say what you are doing",
+            Self::Plain => "Send without formatting",
+            Self::Remove => "Remove someone from this room",
+            Self::Shrug => "Add \u{af}\\_(\u{30c4})_/\u{af} to your message",
+            Self::Unban => "Lift someone's ban from this room",
+        }
+    }
+
+    /// Whether it only changes how the message goes.
+    #[must_use]
+    pub const fn writes(self) -> bool {
+        matches!(self, Self::Me | Self::Plain | Self::Shrug)
+    }
+}
+
+/// What a command asks of the GUI. Each opens the card its button opens, which asks before
+/// anything that cannot be undone; only an invite goes at once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandAct {
+    Invite(UserId),
+    /// Look up the room at this address.
+    Join(String),
+    Leave(RoomId),
+    /// Ask to do this to someone in the open room.
+    Moderate(ModerationStep, UserId),
+}
+
+/// A draft that is not to be sent as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandRead {
+    Act(CommandAct),
+    /// It does not say who, where or what.
+    Incomplete(Command),
+    /// This account may not do that in this room.
+    NotAllowed(Command),
+    /// It starts as a command does, with this word. The user is asked whether it is a message.
+    Unknown(String),
+}
+
+impl CommandRead {
+    /// Why the draft was neither sent nor done; `None` when it says what to do.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        match self {
+            Self::Act(_) => None,
+            Self::Incomplete(command) => Some(format!("Write it as {}", command.usage())),
+            Self::NotAllowed(command) => Some(format!(
+                "You are not allowed to use /{} in this room.",
+                command.names().first().copied().unwrap_or_default()
+            )),
+            Self::Unknown(word) => Some(format!("{word} is not a command.")),
+        }
+    }
+}
+
+/// The commands to offer for the word being typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandSuggestions {
+    /// A pick goes over the text from its start to this byte.
+    pub end: usize,
+    /// Never empty.
+    pub results: Vec<Command>,
+}
+
+impl CommandSuggestions {
+    /// What to put over the text up to [`Self::end`] for the result at `index`.
+    #[must_use]
+    pub fn pick(&self, index: usize) -> Option<String> {
+        let name = self.results.get(index)?.names().first()?;
+        Some(format!("/{name} "))
+    }
+}
+
+/// Reading commands in drafts.
+pub trait CommandsApi: Sized {
+    /// What Enter does with draft `id` instead of sending it. `None` for a message, and for the
+    /// commands [`DraftsApi::outgoing`](crate::drafts::DraftsApi::outgoing) turns into one.
+    fn read_command(&self, id: &DraftId) -> Option<CommandRead>;
+
+    /// The commands usable in the room of draft `id` that start with the word being typed, with
+    /// the caret at byte `caret`.
+    fn suggest_commands(&self, id: &DraftId, caret: usize) -> Option<CommandSuggestions>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_name_is_one_commands_and_its_usage_starts_with_it() {
+        let mut names = std::collections::HashSet::new();
+        for command in Command::ALL {
+            for name in command.names() {
+                assert!(names.insert(name), "{name} is two commands");
+            }
+            let name = command.names().first().copied().unwrap_or_default();
+            assert!(command.usage().starts_with(&format!("/{name}")));
+        }
+    }
+}

@@ -801,6 +801,7 @@ fn outgoing_message(core: &AppCore, request: &SendMessageRequested) -> Option<Ou
         thread_root: event("thread_root", request.thread_root.as_deref())?,
         in_reply_to: event("in_reply_to", request.in_reply_to.as_deref())?,
         mentions,
+        style: photon_api::timeline::MessageStyle::default(),
     })
 }
 
@@ -886,6 +887,7 @@ fn handle_send_file(
                 bytes: request.bytes,
                 caption: None,
                 thread_root,
+                in_reply_to: None,
             },
         );
         sending.0 = Some(bridge.request(send));

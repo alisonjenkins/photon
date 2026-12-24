@@ -15,6 +15,8 @@ use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
+use crate::readers::ReadersRow;
+use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
@@ -45,6 +47,8 @@ pub trait RowParts {
     /// Why the message may not be from its sender, or was not private; after the header. Not
     /// called when nothing is known to be wrong.
     fn trust(&mut self, issue: TrustIssue);
+    /// Who has read up to this message, drawn beside the header.
+    fn readers(&mut self, readers: &ReadersRow);
     /// The message this one answers, and which it is, to go to on a press.
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>);
     /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
@@ -61,6 +65,8 @@ pub trait RowParts {
     );
     /// The message's picture or file. A sticker comes in place of [`Self::body`].
     fn attachment(&mut self, attachment: &Attachment);
+    /// The poll, called in place of [`Self::body`]. `body` names it on one line.
+    fn poll(&mut self, poll: &PollRow, body: &str);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
     /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
@@ -93,12 +99,14 @@ impl TimelineRow {
             redact,
             acts,
             attachment,
+            poll,
             kind,
             mentions_me,
             mentions,
             links,
             formatted,
             trust,
+            readers,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -111,13 +119,19 @@ impl TimelineRow {
         if let Some(issue) = trust {
             parts.trust(*issue);
         }
+        if let Some(readers) = readers {
+            parts.readers(readers);
+        }
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
         }
-        match (attachment, formatted) {
-            (Some(Attachment::Sticker { .. }), _) => {}
-            (_, Some(formatted)) => parts.formatted(formatted, body, links, *mentions_me),
-            (_, None) => parts.body(body, mentions, links, *mentions_me),
+        match (attachment, poll, formatted) {
+            (Some(Attachment::Sticker { .. }), ..) => {}
+            (_, Some(poll), _) => parts.poll(poll, body),
+            (_, None, Some(formatted)) => {
+                parts.formatted(formatted, body, links, *mentions_me);
+            }
+            (_, None, None) => parts.body(body, mentions, links, *mentions_me),
         }
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
@@ -181,6 +195,8 @@ impl RoomRow {
             call_kind: _,
             missed_call,
             order_key: _,
+            // Lists leave such a room out, so no row is drawn for it.
+            replaced: _,
             moderate,
             edit_room,
         } = self;
@@ -232,6 +248,10 @@ pub struct TileVm {
     pub connection: LinkQuality,
     /// Why the tile cannot show its media, when it cannot.
     pub unsupported: Option<Arc<str>>,
+    /// The person's hand is up: their place in line, from 1.
+    pub hand: Option<usize>,
+    /// The emoji they sent, while it shows.
+    pub reaction: Option<Arc<str>>,
 }
 
 /// Every piece of a [`TileVm`]. No method has a default: a GUI draws each or says why not.
@@ -252,6 +272,10 @@ pub trait TileParts {
     fn avatar_card(&mut self);
     /// The words that say why the media cannot be shown.
     fn unsupported(&mut self, notice: &str);
+    /// Not called unless the person's hand is up; `place` is theirs in line, from 1.
+    fn raised_hand(&mut self, place: usize);
+    /// The emoji the person sent, while it shows.
+    fn reaction(&mut self, emoji: &str);
 }
 
 impl TileVm {
@@ -266,6 +290,8 @@ impl TileVm {
             music,
             connection,
             unsupported,
+            hand,
+            reaction,
         } = self;
         parts.tile(user, *kind);
         parts.name(name);
@@ -286,6 +312,12 @@ impl TileVm {
         }
         if let Some(notice) = unsupported {
             parts.unsupported(notice);
+        }
+        if let Some(place) = hand {
+            parts.raised_hand(*place);
+        }
+        if let Some(emoji) = reaction {
+            parts.reaction(emoji);
         }
     }
 }
@@ -316,6 +348,9 @@ mod tests {
         }
         fn trust(&mut self, issue: TrustIssue) {
             self.0.push(format!("trust {}", issue.label()));
+        }
+        fn readers(&mut self, readers: &ReadersRow) {
+            self.0.push(format!("readers {}", readers.label));
         }
         fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
             self.0.push(format!("quote {quote} {quoted:?}"));
@@ -349,6 +384,9 @@ mod tests {
             self.0
                 .push(format!("formatted {} {body}", formatted.blocks.len()));
         }
+        fn poll(&mut self, poll: &PollRow, body: &str) {
+            self.0.push(format!("poll {body} {} {}", poll.question, poll.standing));
+        }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
                 Attachment::Image { name, .. }
@@ -371,11 +409,12 @@ mod tests {
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
-                "actions event={} edit={} redact={} forward={}",
+                "actions event={} edit={} redact={} forward={} report={}",
                 actions.event_id.is_some(),
                 actions.edit.is_some(),
                 actions.redact.is_some(),
-                actions.acts.forward
+                actions.acts.forward,
+                actions.acts.report
             ));
         }
     }
@@ -400,12 +439,14 @@ mod tests {
             redact: None,
             acts: MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
@@ -423,7 +464,7 @@ mod tests {
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
                 "body hello [] <> false",
-                "actions event=false edit=false redact=false forward=false",
+                "actions event=false edit=false redact=false forward=false report=false",
             ]
         );
     }
@@ -450,13 +491,17 @@ mod tests {
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
-            acts: MessageActs { forward: true },
+            acts: MessageActs {
+                forward: true,
+                report: true,
+            },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
                 caption: None,
                 size: None,
                 key: Arc::from("k"),
             }),
+            poll: None,
             mentions_me: true,
             mentions: Arc::from([MentionSpan {
                 start: 0,
@@ -486,7 +531,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending",
                 "edited",
-                "actions event=true edit=true redact=true forward=true",
+                "actions event=true edit=true redact=true forward=true report=true",
             ]
         );
     }
@@ -619,6 +664,12 @@ mod tests {
         fn unsupported(&mut self, notice: &str) {
             self.0.push(format!("unsupported {notice}"));
         }
+        fn raised_hand(&mut self, place: usize) {
+            self.0.push(format!("raised_hand {place}"));
+        }
+        fn reaction(&mut self, emoji: &str) {
+            self.0.push(format!("reaction {emoji}"));
+        }
     }
 
     fn tile(kind: TileKind) -> TileVm {
@@ -631,6 +682,8 @@ mod tests {
             music: false,
             connection: LinkQuality::Fine,
             unsupported: None,
+            hand: None,
+            reaction: None,
         }
     }
 
@@ -656,6 +709,8 @@ mod tests {
             music: true,
             connection: LinkQuality::Poor,
             unsupported: Some(Arc::from("This video cannot be shown")),
+            hand: Some(2),
+            reaction: Some(Arc::from("\u{1f389}")),
             ..tile(TileKind::Avatar)
         };
         assert_eq!(
@@ -669,6 +724,8 @@ mod tests {
                 "speaking",
                 "avatar_card",
                 "unsupported This video cannot be shown",
+                "raised_hand 2",
+                "reaction \u{1f389}",
             ]
         );
     }

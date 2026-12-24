@@ -15,9 +15,9 @@ fn in_a_call() -> Shell<FakeCore> {
     ));
     support::sign_in(&mut shell);
     click(&mut shell, "General");
-    settle_shows(&mut shell, "Join call");
+    settle_shows(&mut shell, "Video call");
     assert!(!shows(&shell, "Hide chat"), "no call to give the window to");
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     settle_shows(&mut shell, "In the call.");
     shell
 }

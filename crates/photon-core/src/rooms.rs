@@ -13,7 +13,7 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -48,6 +48,8 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// How it orders them.
+    sort: RoomSort,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -118,6 +120,13 @@ impl RoomsShared {
             .any(|summary| summary.room_id == room && matches!(summary.kind, PortKind::Direct))
     }
 
+    /// What `room` is called in the room list, if it is there.
+    pub fn name_of(&self, room: &str) -> Option<Arc<str>> {
+        let rows = self.list.snapshot();
+        let row = rows.iter().find(|row| row.id.as_str() == room);
+        row.map(|row| Arc::clone(&row.name))
+    }
+
     /// The user ids of the people in `room`'s call, as the room list has them.
     pub fn people_in_call(&self, room: &str) -> Vec<String> {
         self.lock()
@@ -156,6 +165,16 @@ impl RoomsShared {
         let mut state = self.lock();
         if state.filter != filter {
             state.filter = filter;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// Order the list by `sort`.
+    pub fn sort(&self, sort: RoomSort) {
+        let mut state = self.lock();
+        if state.sort != sort {
+            state.sort = sort;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -213,6 +232,7 @@ impl RoomsShared {
             rows,
             &mut state.shown,
             state.filter,
+            state.sort,
             kept,
             state.vm.loaded,
         );
@@ -240,6 +260,16 @@ impl RoomsShared {
             .iter()
             .find(|summary| summary.room_id == room)
             .is_some_and(|summary| summary.powers.redact_others)
+    }
+
+    /// Whether the account may remove and ban people in `room`; false when the room is not
+    /// listed.
+    pub fn moderate_in(&self, room: &str) -> bool {
+        self.lock()
+            .rooms
+            .iter()
+            .find(|summary| summary.room_id == room)
+            .is_some_and(|summary| summary.powers.moderate)
     }
 
     /// Whether the account may mention `@room` in `room`; false when the room is not listed.
@@ -281,6 +311,7 @@ impl RoomsShared {
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
             filter: state.filter,
+            sort: state.sort,
             ..State::default()
         };
         self.publish_rooms(&mut state);
@@ -518,9 +549,22 @@ fn rows_of(rooms: &[RoomSummary], missed: &HashSet<String>) -> Vec<RoomRow> {
         .enumerate()
         .map(|(index, summary)| RoomRow {
             missed_call: missed.contains(&summary.room_id),
+            replaced: is_replaced(rooms, summary),
             ..row_of(index, summary)
         })
         .collect()
+}
+
+/// Whether the account is in the room that took the place of `old`. Both rooms must say so, or
+/// anyone who may upgrade one room could hide it behind an unrelated one.
+fn is_replaced(rooms: &[RoomSummary], old: &RoomSummary) -> bool {
+    old.versions.after.as_ref().is_some_and(|after| {
+        rooms.iter().any(|new| {
+            new.room_id == *after
+                && new.membership == PortMembership::Joined
+                && new.versions.before.as_ref() == Some(&old.room_id)
+        })
+    })
 }
 
 /// The row the list shows for `summary` at `index`; public to tests that need a row as the
@@ -559,6 +603,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             CallIntent::Unspecified => None,
         },
         missed_call: false,
+        replaced: false,
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),
         edit_room: summary.powers.edit_room.then(CanEditRoom::granted),

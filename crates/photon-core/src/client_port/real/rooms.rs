@@ -146,6 +146,23 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::event_near(&signed_in, &room_id, unix_ms)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Finding a day",
+                    source: cause(&error),
+                })
+        })
+    }
+
     fn open_room_at(
         &self,
         room_id: String,
@@ -591,11 +608,15 @@ impl RoomsPort for RealPort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
-            photon_client::mark_room_read(&signed_in, &room_id)
+            photon_client::mark_room_read(&signed_in, &room_id, private)
                 .await
                 .map_err(|error| map_mark("Marking the room read", error))
         })

@@ -1,5 +1,6 @@
 //! Timeline, receipts, typing, unread and notifications (steps 7 and 8).
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
@@ -11,6 +12,8 @@ use crate::jump::Jump;
 use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
+use crate::readers::ReadersRow;
+use crate::polls::PollRow;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
@@ -136,6 +139,8 @@ pub struct FileToSend {
     pub caption: Option<String>,
     /// The root of the open thread to send it in, or `None` for the room itself.
     pub thread_root: Option<EventId>,
+    /// The message it answers, if any.
+    pub in_reply_to: Option<EventId>,
 }
 
 // The file's content stays out of logs.
@@ -146,6 +151,7 @@ impl fmt::Debug for FileToSend {
             .field("bytes", &self.bytes.len())
             .field("has_caption", &self.caption.is_some())
             .field("thread_root", &self.thread_root)
+            .field("in_reply_to", &self.in_reply_to)
             .finish()
     }
 }
@@ -305,6 +311,19 @@ pub struct OutgoingMessage {
     pub in_reply_to: Option<EventId>,
     /// The people the body mentions, by where their names sit in it.
     pub mentions: Vec<MentionSpan>,
+    pub style: MessageStyle,
+}
+
+/// How a message's text goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MessageStyle {
+    /// Something the sender does: "* Alice waves".
+    Action,
+    /// With its Markdown as formatting.
+    #[default]
+    Markdown,
+    /// As it is written.
+    Plain,
 }
 
 impl OutgoingMessage {
@@ -357,6 +376,8 @@ impl RowKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendStatus {
     Sending,
+    /// A file on its way to the homeserver, with how much of it has gone in percent.
+    Uploading(u8),
     /// Its send failed; the user can retry or delete it.
     NotSent(Unsent),
 }
@@ -364,10 +385,11 @@ pub enum SendStatus {
 impl SendStatus {
     /// The words under the message.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub fn label(&self) -> Cow<'static, str> {
         match self {
-            Self::Sending => "sending",
-            Self::NotSent(_) => "not sent",
+            Self::Sending => "sending".into(),
+            Self::Uploading(percent) => format!("uploading {percent}%").into(),
+            Self::NotSent(_) => "not sent".into(),
         }
     }
 }
@@ -512,6 +534,9 @@ pub enum Attachment {
         /// What it shows, in words.
         name: Arc<str>,
         key: Arc<str>,
+        /// It may be animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it,
+        /// or says that it is still.
+        moves: bool,
     },
     /// A file to name. Video and audio show as files until they can play.
     File {
@@ -548,6 +573,8 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// Report it to whoever runs the homeserver ([`crate::report`]).
+    pub report: bool,
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -593,6 +620,8 @@ pub struct TimelineRow {
     /// What else the user may do to the message.
     pub acts: MessageActs,
     pub attachment: Option<Attachment>,
+    /// The poll, drawn in place of [`Self::body`], which only names it.
+    pub poll: Option<PollRow>,
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
     pub mentions_me: bool,
@@ -607,6 +636,8 @@ pub struct TimelineRow {
     /// Why the message may not be from `sender`, or was not private. `None` when nothing is
     /// known to be wrong.
     pub trust: Option<TrustIssue>,
+    /// Who has read up to this message and no further.
+    pub readers: Option<ReadersRow>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -837,6 +868,8 @@ pub enum NotificationKind {
     Messages(u64),
     /// Someone started a call in the room.
     Call,
+    /// Someone the user waited for, who is in the room, came online.
+    Online,
 }
 
 #[cfg(test)]
@@ -911,12 +944,14 @@ mod tests {
             redact: None,
             acts: MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
@@ -979,6 +1014,7 @@ mod tests {
     #[test]
     fn a_send_status_says_what_it_is() {
         assert_eq!(SendStatus::Sending.label(), "sending");
+        assert_eq!(SendStatus::Uploading(42).label(), "uploading 42%");
         let unsent = Unsent {
             message: UnsentId::new("t1"),
             reason: NotSentReason::TooLarge,

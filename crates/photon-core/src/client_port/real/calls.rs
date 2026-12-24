@@ -57,4 +57,75 @@ impl CallsPort for RealPort {
                 })
         })
     }
+
+    fn poll_call_reaction(&self) -> Option<photon_client::CallReaction> {
+        self.inner.live().as_mut()?.call_reactions.try_next()
+    }
+
+    fn raised_hands(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::RaisedHand>, ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::raised_hands(&signed_in, &room_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Looking up raised hands",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn raise_hand(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<photon_client::RaisedHand, ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::raise_hand(&signed_in, &room_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Raising a hand",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn lower_hand(
+        &self,
+        room_id: String,
+        hand: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::lower_hand(&signed_in, &room_id, &hand)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Lowering a hand",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn send_call_reaction(
+        &self,
+        room_id: String,
+        emoji: String,
+        name: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::react_in_call(&signed_in, &room_id, &emoji, &name)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Sending a reaction",
+                    source: cause(&error),
+                })
+        })
+    }
 }

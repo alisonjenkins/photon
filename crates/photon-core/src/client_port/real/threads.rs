@@ -21,22 +21,18 @@ impl ThreadsPort for RealPort {
                 thread_root,
                 in_reply_to,
                 mentions,
+                style,
             } = message;
             let sender = live_sender(inner.live().as_ref(), &room_id, thread_root.as_deref())?;
-            match (thread_root, in_reply_to) {
-                (None, Some(event_id)) => sender
-                    .send_reply_mentioning(&body, &mentions, &event_id)
-                    .await
-                    .map_err(|error| map_timeline("Replying to a message", &room_id, &error)),
-                (Some(_), _) => sender
-                    .send_mentioning(&body, &mentions)
-                    .await
-                    .map_err(|error| map_timeline("Replying in the thread", &room_id, &error)),
-                (None, None) => sender
-                    .send_mentioning(&body, &mentions)
-                    .await
-                    .map_err(|error| map_timeline("Sending the message", &room_id, &error)),
-            }
+            let (operation, in_reply_to) = match (thread_root, in_reply_to) {
+                (Some(_), _) => ("Replying in the thread", None),
+                (None, Some(event_id)) => ("Replying to a message", Some(event_id)),
+                (None, None) => ("Sending the message", None),
+            };
+            sender
+                .send_styled(&body, &mentions, style, in_reply_to.as_deref())
+                .await
+                .map_err(|error| map_timeline(operation, &room_id, &error))
         })
     }
 
