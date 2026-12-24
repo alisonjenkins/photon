@@ -47,6 +47,7 @@ mod markdown;
 mod media;
 mod mention_names;
 mod join;
+mod join_requests;
 mod mentions;
 mod moderation;
 mod new_devices;
@@ -64,6 +65,7 @@ mod presence;
 mod profile;
 mod public_rooms;
 pub mod recovery;
+mod removed;
 mod room_access;
 mod room_info;
 #[cfg(not(target_arch = "wasm32"))]
@@ -132,6 +134,7 @@ pub use leave::{LeaveError, leave_room};
 pub use link_preview::{LinkPreviewError, LinkedPage, link_preview};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
+pub use join_requests::JoinRequest;
 pub use join::{
     FoundRoom, JoinError, JoinRequests, RoomEntry, ask_to_join, join_room, look_up_room, take_back_request,
 };
@@ -146,6 +149,8 @@ pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
+pub use removed::Removed;
+pub use removed::RemovedWatch;
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;

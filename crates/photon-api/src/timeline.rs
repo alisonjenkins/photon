@@ -878,6 +878,8 @@ pub enum NotificationKind {
     Call,
     /// Someone the user waited for, who is in the room, came online.
     Online,
+    /// Someone removed the user from the room, or banned them. It can't be opened.
+    Removed,
 }
 
 #[cfg(test)]
