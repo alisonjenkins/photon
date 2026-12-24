@@ -73,6 +73,8 @@ user_actions! {
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Report a message to whoever runs the homeserver.
+    ReportMessage,
     /// Mark every room the list shows read.
     MarkAllRead,
     /// Mark a room in the list read, without opening it.
@@ -218,6 +220,8 @@ user_actions! {
     IgnorePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
+    /// Ask to be told when a person comes online, from their card.
+    TellWhenOnline,
     // Sessions.
     /// List the account's sessions, everywhere it is signed in.
     ManageSessions,
@@ -242,6 +246,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Give the account a new identity, after the card says what is lost.
+    ResetIdentity,
     // App.
     /// Open the settings.
     OpenSettings,
