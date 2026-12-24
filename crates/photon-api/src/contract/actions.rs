@@ -109,6 +109,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
         UserAction::CancelSignIn
+        | UserAction::CloseRoom
         | UserAction::CheckDevices
         | UserAction::OpenSettings
         | UserAction::EditSetting

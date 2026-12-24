@@ -71,6 +71,8 @@ user_actions! {
     ToggleRoomList,
     /// Create a room.
     CreateRoom,
+    /// Close the open room, so nothing new in it is marked read.
+    CloseRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
     /// Mark every room the list shows read.

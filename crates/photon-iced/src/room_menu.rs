@@ -26,6 +26,8 @@ use crate::shell::Message;
 pub enum RoomMenuMsg {
     /// Close the menu.
     Close,
+    /// Close its room, which is the open one.
+    CloseRoom,
     /// Mark its room read.
     MarkRead,
     /// Mark its room unread.
@@ -53,6 +55,7 @@ pub const LOW_PRIORITY: &str = "Make low priority";
 pub const NOT_LOW_PRIORITY: &str = "Remove from low priority";
 pub const MUTE: &str = "Mute room";
 pub const UNMUTE: &str = "Unmute room";
+pub const CLOSE_ROOM: &str = "Close room";
 pub const LEAVE: &str = "Leave room";
 
 /// The name the row of `room` takes the keyboard focus by.
@@ -61,14 +64,16 @@ pub fn row_id(room: &RoomId) -> String {
     format!("room-row-{room}")
 }
 
-/// `row`, the row of `room`, with the menu under it while `menu` is that room's. The row keeps
+/// `row`, the row of `room`, with the menu under it while `menu` is that room's, and `open` while the room
+/// is the one on screen. The row keeps
 /// its place in the widget tree either way, and with it its focus.
 pub(crate) fn under<'a>(
     row: Element<'a, Message>,
     room: &RoomId,
     menu: Option<&RoomMenuVm>,
+    open: bool,
 ) -> Element<'a, Message> {
-    let card = menu.filter(|menu| menu.room == *room).map(card);
+    let card = menu.filter(|menu| menu.room == *room).map(|menu| card(menu, open));
     popover(row, card)
         .position(Position::Bottom)
         .gap(2)
@@ -76,7 +81,7 @@ pub(crate) fn under<'a>(
         .boxed()
 }
 
-fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
+fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
     let (mark, marked) = if menu.unread {
         (MARK_READ, RoomMenuMsg::MarkRead)
     } else {
@@ -99,6 +104,7 @@ fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
         .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
         .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
         .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
+        .extend(open.then(|| line(CLOSE_ROOM, Message::RoomMenu(RoomMenuMsg::CloseRoom)).boxed()))
         .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
     if let Some(failure) = &menu.failure {
         lines = lines.push(

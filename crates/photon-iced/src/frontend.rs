@@ -788,6 +788,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::CreateRoom => control("room_list.new_room"),
+        // A line of the open room's menu in the list.
+        UserAction::CloseRoom => control("room_menu.close_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
         // The last line of the filter's menu.

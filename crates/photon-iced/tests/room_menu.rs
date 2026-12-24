@@ -177,3 +177,25 @@ fn the_menu_key_opens_the_menu_of_the_row_with_the_focus() {
         send(&mut shell, Message::RoomMenu(RoomMenuMsg::Close));
     }
 }
+
+#[test]
+fn the_open_room_closes_from_its_menu_and_opens_again() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    assert!(
+        !shows(&shell, room_menu::CLOSE_ROOM),
+        "Games is not on screen"
+    );
+    send(&mut shell, Message::RoomMenu(RoomMenuMsg::Close));
+
+    click(&mut shell, "Games");
+    assert!(!shows(&shell, "Pick a room."));
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::CLOSE_ROOM);
+    assert!(shows(&shell, "Pick a room."), "the room is still on screen");
+    assert!(!shows(&shell, room_menu::CLOSE_ROOM), "the menu stayed open");
+    assert_eq!(order(&mut shell), ["General", "Games"], "it is still listed");
+
+    click(&mut shell, "Games");
+    assert!(!shows(&shell, "Pick a room."));
+}

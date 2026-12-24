@@ -500,6 +500,18 @@ impl RoomsShared {
         }
     }
 
+    /// No room is open any more: the one that was, if any.
+    pub fn close_open(&self) -> Option<RoomId> {
+        let mut state = self.lock();
+        let room = navigation::open_room(&state.vm.open)?.clone();
+        // A request to open it may still run; its answer is stale now.
+        state.open_seq = state.open_seq.saturating_add(1);
+        state.vm.open = RoomOpenState::Idle;
+        self.vm.publish(state.vm.clone());
+        drop(state);
+        Some(room)
+    }
+
     pub fn forget_dialog_results(&self) {
         self.edit_vm(|vm| {
             vm.create = Activity::default();

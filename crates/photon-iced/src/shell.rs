@@ -130,6 +130,7 @@ mod account_notify;
 mod asked;
 mod attach;
 mod camera_effects;
+mod close_room;
 mod commands;
 mod device_check;
 mod diagnostics;
