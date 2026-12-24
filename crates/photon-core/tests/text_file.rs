@@ -20,12 +20,12 @@ fn card(core: &FakeCore) -> Option<(String, TextFileState)> {
     Some((card.name.to_string(), card.state))
 }
 
-fn holds(name: &str, text: &str) -> Option<(String, TextFileState)> {
+fn holds(name: &str, text: &str) -> (String, TextFileState) {
     let state = TextFileState::Ready {
         text: text.into(),
         more: false,
     };
-    Some((name.to_owned(), state))
+    (name.to_owned(), state)
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn a_late_answer_does_not_open_a_closed_card_or_replace_another() {
     block_on(a);
     assert_eq!(card(&core), Some(("b.txt".to_owned(), TextFileState::Loading)));
     block_on(b);
-    assert_eq!(card(&core), holds("b.txt", "two"));
+    assert_eq!(card(&core), Some(holds("b.txt", "two")));
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn signing_out_closes_the_card() {
     client.set_media(A, b"one".to_vec());
     let (core, session) = signed_in_core(&client);
     block_on(core.open_text_file(&MediaKey::new(A), "a.txt"));
-    assert_eq!(card(&core), holds("a.txt", "one"));
+    assert_eq!(card(&core), Some(holds("a.txt", "one")));
     drop(block_on(core.sign_out(session)));
     assert_eq!(card(&core), None);
 }
