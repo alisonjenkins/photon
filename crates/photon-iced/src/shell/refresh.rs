@@ -43,6 +43,7 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
+    call_trust: Seen,
     camera_effects: Seen,
     connection: Seen,
     device_check: Seen,
@@ -173,6 +174,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_profile();
         self.show_removed();
         self.show_call_reactions();
+        self.show_call_trust();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -194,6 +196,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_timeline();
         self.show_vault();
         self.show_voice();
+        self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
     }
@@ -583,6 +586,13 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_call_trust(&mut self) {
+        let trust = self.core.call_trust();
+        if self.shown.call_trust.moved(trust.version()) {
+            self.gui.call().show_call_trust(&trust.snapshot());
         }
     }
 

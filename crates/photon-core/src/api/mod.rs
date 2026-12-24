@@ -7,6 +7,7 @@
 mod account_notify;
 mod call_log;
 mod call_reactions;
+mod call_trust;
 mod calls;
 mod camera_effects;
 mod chat_log;
@@ -73,5 +74,6 @@ mod status_end;
 mod streamer;
 mod strings;
 mod thread_list;
+mod unreadable;
 mod voice;
 

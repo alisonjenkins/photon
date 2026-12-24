@@ -9,8 +9,8 @@ use photon_client::LinkPreviewError;
 use photon_client::LinkedPage;
 use photon_client::link_preview;
 
+use photon_client::KeyAsked;
 use photon_client::MessageVersion;
-
 use photon_client::MessageSource;
 
 use super::*;
@@ -112,6 +112,20 @@ impl MessagesPort for RealPort {
                 .source(&event_id)
                 .await
                 .map_err(|error| map_timeline("Reading a message's source", &room_id, &error))
+        })
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::ask_for_key(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| map_timeline("Asking for a message's key", &room_id, &error))
         })
     }
 
