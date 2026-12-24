@@ -198,6 +198,12 @@ mkdir -p "$(dirname "$m")/crates/photon-api/src"
 echo 'use photon_core::Core;' >"$(dirname "$m")/crates/photon-api/src/x.rs"
 expect "non-GUI crates are outside the ratchet" pass "$m"
 
+m="$(workspace decoder-reaches-client 'photon-client||' 'photon-decoder|photon-client = { path = "../photon-client" }|')"
+expect "the decoder child may not reach the client" fail "$m" "photon-decoder depends on photon-client"
+
+m="$(workspace decoder-reaches-codec 'photon-codec||' 'photon-decoder|photon-codec = { path = "../photon-codec" }|')"
+expect "the decoder child reaches the codecs" pass "$m"
+
 echo
 if [[ $failures -ne 0 ]]; then
     echo "$failures case(s) failed"

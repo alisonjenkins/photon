@@ -1,0 +1,38 @@
+[package]
+name = "photon-decoder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Decodes other people's audio and video in a confined child process (spec 010)"
+
+# This crate is both sides of the sandbox. It may depend on photon-codec, photon-platform and
+# photon-types only (scripts/check-crate-boundaries.sh): what the child can reach is what an
+# exploited decoder can reach.
+[dependencies]
+photon-codec = { workspace = true }
+photon-platform = { workspace = true }
+photon-types = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+libc = "0.2"
+rustix = { version = "1", features = ["event", "fs", "mm", "net", "process", "stdio", "thread", "pipe"] }
+seccompiler = "0.5.0"
+
+# Children for tests/sandbox.rs. Never shipped: Photon's own executable is the real child.
+[[bin]]
+name = "decoder-probe"
+test = false
+doc = false
+
+[[bench]]
+name = "round_trip"
+harness = false

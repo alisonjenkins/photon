@@ -1,0 +1,387 @@
+//! What the host does with a stream whose packets crash its decoder, on a fake child and a
+//! fake clock (spec 010, "Failure and recovery").
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use photon_decoder::host::{
+    DecoderHost, Output, RETRY_WAITS, SandboxError, TrackDecoder, TrackState, WINDOW,
+};
+use photon_decoder::link::{ChildEnd, DecoderLink, DecoderSandbox, LinkError, SpawnError, Started};
+use photon_decoder::wire::{Layers, MediaKind, Refusal, Reply, Request, TrackCodec};
+
+const KEYFRAME: &[u8] = b"keyframe";
+const DELTA: &[u8] = b"delta";
+const CRASH: &[u8] = b"crash";
+const LIE: &[u8] = b"lie";
+const HANG: &[u8] = b"hang";
+const BROKEN: &[u8] = b"broken";
+
+#[derive(Default)]
+struct Seen {
+    spawned: usize,
+    running: usize,
+    forgotten: Vec<u32>,
+    /// How many of the next spawns fail.
+    refuse_spawns: usize,
+}
+
+/// A sandbox whose children do what the packet says.
+#[derive(Clone, Default)]
+struct FakeSandbox(Arc<Mutex<Seen>>);
+
+impl FakeSandbox {
+    fn seen<T>(&self, read: impl FnOnce(&mut Seen) -> T) -> T {
+        read(&mut self.0.lock().unwrap())
+    }
+}
+
+impl DecoderSandbox for FakeSandbox {
+    fn spawn(&self, _: MediaKind) -> Result<Started, SpawnError> {
+        self.seen(|seen| {
+            if seen.refuse_spawns > 0 {
+                seen.refuse_spawns -= 1;
+                return Err(SpawnError::Start(io::ErrorKind::NotFound.into()));
+            }
+            seen.spawned += 1;
+            seen.running += 1;
+            Ok(())
+        })?;
+        Ok(Started {
+            link: Box::new(FakeLink {
+                sandbox: self.clone(),
+                with_picture: Vec::new(),
+                next: None,
+            }),
+            layers: Layers::SYSCALLS,
+        })
+    }
+}
+
+struct FakeLink {
+    sandbox: FakeSandbox,
+    /// Tracks this child has decoded a keyframe of.
+    with_picture: Vec<u32>,
+    next: Option<Result<Reply, LinkError>>,
+}
+
+impl DecoderLink for FakeLink {
+    fn send(&mut self, request: Request, packet: &[u8]) -> Result<(), LinkError> {
+        let (seq, track) = match request {
+            Request::Decode { seq, track, .. } => (seq, track),
+            Request::Forget { track } => {
+                self.sandbox.seen(|seen| seen.forgotten.push(track));
+                return Ok(());
+            }
+        };
+        if packet == KEYFRAME {
+            self.with_picture.push(track);
+        }
+        self.next = Some(match packet {
+            CRASH => Err(LinkError::Closed),
+            HANG => Err(LinkError::TimedOut),
+            LIE => Ok(Reply::Nothing { seq: seq + 1 }),
+            BROKEN => Ok(Reply::Refused {
+                seq,
+                refusal: Refusal::Packet,
+            }),
+            _ if self.with_picture.contains(&track) => Ok(Reply::Picture {
+                seq,
+                width: 2,
+                height: 2,
+                y_stride: 2,
+                uv_stride: 1,
+            }),
+            _ => Ok(Reply::Nothing { seq }),
+        });
+        Ok(())
+    }
+
+    fn receive(&mut self, _: Duration) -> Result<Reply, LinkError> {
+        self.next.take().expect("something was asked")
+    }
+
+    fn output(&mut self, len: u32) -> Result<Vec<u8>, LinkError> {
+        Ok(vec![0; usize::try_from(len).unwrap()])
+    }
+
+    fn end(&mut self) -> ChildEnd {
+        ChildEnd::Signalled { signal: 11 }
+    }
+}
+
+impl Drop for FakeLink {
+    fn drop(&mut self) {
+        self.sandbox.seen(|seen| seen.running -= 1);
+    }
+}
+
+struct Bench {
+    sandbox: FakeSandbox,
+    now: Arc<Mutex<Instant>>,
+    host: DecoderHost,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let sandbox = FakeSandbox::default();
+        let now = Arc::new(Mutex::new(Instant::now()));
+        let clock = Arc::clone(&now);
+        let host = DecoderHost::with_clock(
+            Arc::new(sandbox.clone()),
+            MediaKind::Video,
+            move || *clock.lock().unwrap(),
+        );
+        Self { sandbox, now, host }
+    }
+
+    fn pass(&self, time: Duration) {
+        *self.now.lock().unwrap() += time;
+    }
+
+    fn track(&self) -> TrackDecoder {
+        self.host.track(TrackCodec::Vp8)
+    }
+
+    /// Crash the track's child, and wait until a new one may start.
+    fn crash(&self, track: &mut TrackDecoder) {
+        let result = track.decode(CRASH);
+        assert!(matches!(result, Err(SandboxError::Crashed(_))), "{result:?}");
+        self.pass(Duration::from_secs(5));
+    }
+
+    fn spawned(&self) -> usize {
+        self.sandbox.seen(|seen| seen.spawned)
+    }
+}
+
+fn shows(track: &mut TrackDecoder, packet: &[u8]) -> bool {
+    matches!(track.decode(packet), Ok(Output::Picture(_)))
+}
+
+#[test]
+fn tracks_share_one_child_until_the_last_is_gone() {
+    let bench = Bench::new();
+    let (mut a, mut b) = (bench.track(), bench.track());
+    assert!(shows(&mut a, KEYFRAME));
+    assert!(shows(&mut b, KEYFRAME));
+    assert_eq!(bench.spawned(), 1);
+
+    drop(a);
+    assert_eq!(bench.sandbox.seen(|seen| seen.forgotten.clone()), [0]);
+    assert!(shows(&mut b, DELTA), "the other is untouched");
+    drop(b);
+    assert_eq!(bench.sandbox.seen(|seen| seen.running), 0);
+}
+
+#[test]
+fn a_warm_child_is_the_one_the_first_packet_uses() {
+    let bench = Bench::new();
+    bench.host.warm_up().unwrap();
+    bench.host.warm_up().unwrap();
+    assert!(shows(&mut bench.track(), KEYFRAME));
+    assert_eq!(bench.spawned(), 1);
+}
+
+#[test]
+fn after_a_crash_everyone_recovers_at_their_next_keyframe() {
+    let bench = Bench::new();
+    let (mut bad, mut good) = (bench.track(), bench.track());
+    assert!(shows(&mut good, KEYFRAME));
+    assert!(matches!(bad.decode(CRASH), Err(SandboxError::Crashed(_))));
+
+    assert!(
+        matches!(good.decode(DELTA), Err(SandboxError::Restarting)),
+        "no child is started within the first wait"
+    );
+    bench.pass(Duration::from_millis(100));
+    assert!(
+        matches!(good.decode(DELTA), Err(SandboxError::AwaitingKeyframe)),
+        "a refusal, so that the call asks the sender for a keyframe"
+    );
+    assert!(shows(&mut good, KEYFRAME));
+    assert!(shows(&mut good, DELTA));
+    assert_eq!(bench.spawned(), 2);
+}
+
+/// The ordinary start of a call: the keyframe is on its way and was asked for elsewhere.
+#[test]
+fn a_new_track_without_a_keyframe_is_not_refused() {
+    let bench = Bench::new();
+    assert!(matches!(bench.track().decode(DELTA), Ok(Output::Nothing)));
+}
+
+#[test]
+fn a_refused_packet_is_not_a_crash() {
+    let bench = Bench::new();
+    let mut track = bench.track();
+    for _ in 0..10 {
+        let result = track.decode(BROKEN);
+        assert!(matches!(result, Err(SandboxError::Refused(Refusal::Packet))));
+    }
+    assert_eq!(track.state(), TrackState::Shared);
+    assert_eq!(bench.spawned(), 1);
+}
+
+#[test]
+fn a_stuck_child_counts_as_crashed() {
+    let bench = Bench::new();
+    let mut track = bench.track();
+    assert!(matches!(track.decode(HANG), Err(SandboxError::Crashed(_))));
+    assert_eq!(bench.sandbox.seen(|seen| seen.running), 0);
+}
+
+#[test]
+fn the_wait_before_a_restart_doubles_up_to_five_seconds() {
+    let bench = Bench::new();
+    // A new track each time, so none is moved to a child of its own.
+    let mut tracks: Vec<_> = (0..8).map(|_| bench.track()).collect();
+    let waits: Vec<u128> = tracks
+        .iter_mut()
+        .map(|track| {
+            assert!(matches!(track.decode(CRASH), Err(SandboxError::Crashed(_))));
+            let mut waited = Duration::ZERO;
+            while matches!(track.decode(DELTA), Err(SandboxError::Restarting)) {
+                bench.pass(Duration::from_millis(100));
+                waited += Duration::from_millis(100);
+            }
+            waited.as_millis()
+        })
+        .collect();
+    assert_eq!(waits, [100, 200, 400, 800, 1600, 3200, 5000, 5000]);
+}
+
+#[test]
+fn the_third_crash_moves_a_track_to_its_own_child() {
+    let bench = Bench::new();
+    let (mut bad, mut good) = (bench.track(), bench.track());
+    bench.crash(&mut bad);
+    bench.crash(&mut bad);
+    assert_eq!(bad.state(), TrackState::Shared);
+    bench.crash(&mut bad);
+    assert_eq!(bad.state(), TrackState::Alone);
+
+    assert!(shows(&mut good, KEYFRAME));
+    let before = bench.spawned();
+    bench.crash(&mut bad);
+    assert!(shows(&mut good, DELTA), "not restarted with it any more");
+    assert_eq!(bench.spawned(), before + 1);
+    assert_eq!(good.state(), TrackState::Shared);
+}
+
+#[test]
+fn crashes_a_minute_apart_do_not_add_up() {
+    let bench = Bench::new();
+    let mut track = bench.track();
+    for _ in 0..6 {
+        bench.crash(&mut track);
+        bench.pass(WINDOW / 2);
+    }
+    assert_eq!(track.state(), TrackState::Shared);
+}
+
+/// Crash a track until it is paused.
+fn paused(bench: &Bench) -> TrackDecoder {
+    let mut track = bench.track();
+    for _ in 0..5 {
+        bench.crash(&mut track);
+    }
+    assert_eq!(track.state(), TrackState::Alone);
+    assert!(matches!(track.decode(CRASH), Err(SandboxError::Crashed(_))));
+    assert!(matches!(track.state(), TrackState::Paused { .. }));
+    track
+}
+
+#[test]
+fn three_crashes_alone_pause_a_track_and_nothing_of_it_is_decoded() {
+    let bench = Bench::new();
+    let mut track = paused(&bench);
+    let before = bench.spawned();
+    bench.pass(RETRY_WAITS[0].saturating_sub(Duration::from_millis(1)));
+    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Paused)));
+    assert_eq!(bench.spawned(), before);
+    bench.pass(Duration::from_millis(1));
+    assert!(shows(&mut track, KEYFRAME), "tried again by itself");
+}
+
+#[test]
+fn a_retry_that_crashes_waits_longer_each_time() {
+    let bench = Bench::new();
+    let mut track = paused(&bench);
+    let last = RETRY_WAITS[3];
+    for wait in RETRY_WAITS.into_iter().chain([last]) {
+        bench.pass(wait.saturating_sub(Duration::from_millis(1)));
+        assert!(matches!(track.decode(CRASH), Err(SandboxError::Paused)));
+        bench.pass(Duration::from_millis(1));
+        assert!(matches!(track.decode(CRASH), Err(SandboxError::Crashed(_))));
+    }
+}
+
+#[test]
+fn a_minute_without_a_crash_ends_the_trial() {
+    let bench = Bench::new();
+    let mut track = paused(&bench);
+    bench.pass(RETRY_WAITS[0]);
+    assert!(shows(&mut track, KEYFRAME));
+    bench.pass(WINDOW);
+    assert!(shows(&mut track, DELTA));
+    bench.crash(&mut track);
+    assert_eq!(track.state(), TrackState::Alone, "one crash is forgiven again");
+}
+
+#[test]
+fn a_lying_child_parts_everyone_who_shared_it() {
+    let bench = Bench::new();
+    let (mut a, mut b) = (bench.track(), bench.track());
+    assert!(shows(&mut a, KEYFRAME));
+    assert!(matches!(b.decode(LIE), Err(SandboxError::Crashed(_))));
+    assert_eq!(
+        (a.state(), b.state()),
+        (TrackState::Alone, TrackState::Alone),
+        "either could have done it"
+    );
+    assert!(shows(&mut a, KEYFRAME));
+}
+
+#[test]
+fn a_track_that_lies_alone_is_never_decoded_again() {
+    let bench = Bench::new();
+    let mut track = bench.track();
+    assert!(matches!(track.decode(LIE), Err(SandboxError::Crashed(_))));
+    assert!(matches!(track.decode(LIE), Err(SandboxError::Crashed(_))));
+    assert_eq!(track.state(), TrackState::Paused { retry_at: None });
+    bench.pass(Duration::from_hours(24));
+    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Paused)));
+}
+
+/// Without a confined child nothing is decoded: there is no other way to decode.
+#[test]
+fn without_a_child_packets_are_refused_and_starting_is_retried() {
+    let bench = Bench::new();
+    bench.sandbox.seen(|seen| seen.refuse_spawns = 2);
+    let mut track = bench.track();
+    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Spawn(_))));
+    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Restarting)));
+    bench.pass(Duration::from_millis(100));
+    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Spawn(_))));
+    bench.pass(Duration::from_millis(200));
+    assert!(shows(&mut track, KEYFRAME));
+    assert_eq!(track.state(), TrackState::Shared, "not the track's fault");
+}
+
+#[test]
+fn a_packet_too_large_for_the_buffer_never_leaves() {
+    let bench = Bench::new();
+    let mut track = bench.track();
+    let room = usize::try_from(MediaKind::Video.packet_room()).unwrap();
+    let result = track.decode(&vec![0; room + 1]);
+    assert!(matches!(result, Err(SandboxError::PacketTooLarge { .. })));
+    assert!(track.decode(&vec![0; room]).is_ok());
+}

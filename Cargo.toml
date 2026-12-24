@@ -24,6 +24,7 @@ members = [
     "crates/photon-iced",
     "crates/photon-voice",
     "crates/photon-camera-effects",
+    "crates/photon-decoder",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
 exclude = ["vendor"]
@@ -33,7 +34,8 @@ exclude = ["vendor"]
 [workspace.lints.rust]
 unused = { level = "deny", priority = -1 }
 # Memory safety: `unsafe` is refused everywhere except the FFI modules that must call C
-# (the VAAPI/libvpx bindings in photon-codec, the DMA-BUF mapping in photon-media and
+# (the VAAPI/libvpx bindings in photon-codec, the DMA-BUF mapping in photon-media, closing
+# inherited descriptors in photon-decoder's child and
 # glibc's malloc controls in photon-native), which opt in with a scoped `#[allow(unsafe_code)]`. A new `unsafe`
 # anywhere else fails the build instead of slipping in unreviewed.
 unsafe_code = "deny"
@@ -83,6 +85,7 @@ photon-observability-test = { path = "crates/photon-observability-test" }
 photon-matrixrtc = { path = "crates/photon-matrixrtc" }
 photon-api = { path = "crates/photon-api" }
 photon-camera-effects = { path = "crates/photon-camera-effects" }
+photon-decoder = { path = "crates/photon-decoder" }
 photon-gpu-import = { path = "crates/photon-gpu-import" }
 photon-core = { path = "crates/photon-core" }
 photon-native = { path = "crates/photon-native" }
