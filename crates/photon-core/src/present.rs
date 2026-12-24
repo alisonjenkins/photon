@@ -387,9 +387,10 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
             height: *height,
             moves: *moves,
         }),
-        ItemContent::Sticker { body, media } => Some(Attachment::Sticker {
+        ItemContent::Sticker { body, media, moves } => Some(Attachment::Sticker {
             name: body.as_str().into(),
             key: media.key().into(),
+            moves: *moves,
         }),
         ItemContent::File {
             name,

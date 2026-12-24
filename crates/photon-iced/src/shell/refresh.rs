@@ -147,6 +147,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_settings();
         self.show_sign_out();
         self.show_source();
+        self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
         self.show_timeline();
@@ -168,6 +169,13 @@ impl<C: PhotonCore> Shell<C> {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
+    }
+
+    /// Leave the user's own details out while streamer mode hides them.
+    fn show_streamer(&mut self) {
+        let hidden = *self.core.details_hidden().snapshot();
+        self.gui.encryption.hidden = hidden;
+        self.gui.profile.hidden = hidden;
     }
 
     fn show_call(&mut self) {

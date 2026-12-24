@@ -120,6 +120,7 @@ use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
+use crate::typed::TypedMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
@@ -171,6 +172,7 @@ mod sign_out;
 mod source;
 mod suggestions;
 mod switcher;
+mod typed;
 mod unsent;
 mod visibility;
 mod voice;
@@ -363,6 +365,8 @@ pub enum Message {
     Switcher(SwitcherMsg),
     /// A key that can be the push-to-talk key went down or up.
     TalkKey(TalkKeyMsg),
+    /// Wait for a person to come online and be told, or stop waiting.
+    TellWhenOnline { user: UserId, on: bool },
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -373,6 +377,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something typed or pasted while no text field had the focus.
+    Typed(TypedMsg),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
     /// Something in the watch party around a watched screen.
@@ -764,9 +770,11 @@ impl<C: PhotonCore> Shell<C> {
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
+            Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Typed(message) => self.typed(message),
             Message::Viewer(message) => self.viewer(message),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
@@ -2021,6 +2029,7 @@ impl<C: PhotonCore> Shell<C> {
             self.calm_subscription(),
             iced::event::listen_with(receipts::window_focus),
             iced::event::listen_with(crate::send_files::dropped),
+            iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.talk_subscription(),
         ])
