@@ -6,7 +6,8 @@
 //! - Each top-level joined space: every room reachable through its children, subspaces
 //!   flattened in. A subspace has no rail entry of its own.
 //!
-//! Spaces never show as rows: they are not chats.
+//! Spaces never show as rows: they are not chats. A room or space that was replaced by one the
+//! account is in shows nowhere.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -23,13 +24,17 @@ use crate::strings;
 
 fn children(room: &RoomRow) -> &[RoomId] {
     match &room.kind {
-        RoomKind::Space { children } => children,
-        RoomKind::Room | RoomKind::Direct => &[],
+        RoomKind::Space { children } if !room.replaced => children,
+        _ => &[],
     }
 }
 
 const fn is_space(room: &RoomRow) -> bool {
     matches!(room.kind, RoomKind::Space { .. })
+}
+
+const fn is_listed_chat(room: &RoomRow) -> bool {
+    !is_space(room) && !room.replaced
 }
 
 /// The rail's entries: People, Home, then the top-level spaces in room-list order. A space
@@ -42,7 +47,11 @@ pub fn rail_entries(rooms: &[RoomRow]) -> Vec<RailEntry> {
         .filter(|room| is_space(room))
         .flat_map(|space| children(space).iter().map(RoomId::as_str))
         .collect();
-    let spaces = || rooms.iter().filter(|room| is_space(room));
+    let spaces = || {
+        rooms
+            .iter()
+            .filter(|room| is_space(room) && !room.replaced)
+    };
     let mut top: Vec<&str> = spaces()
         .map(|space| space.id.as_str())
         .filter(|id| !nested.contains(id))
@@ -84,10 +93,17 @@ fn reachable<'a>(rooms: &'a [RoomRow], space_id: &'a str) -> HashSet<&'a str> {
     seen
 }
 
-/// The rows `entry` shows, in room-list order. Spaces are never rows.
+/// The rows `entry` shows, in room-list order. Spaces and archived rooms are never rows.
 #[must_use]
 pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
-    let chats = rooms.iter().filter(|room| !is_space(room));
+    let mut rows = rooms_of(rooms, entry);
+    rows.retain(|room| !room.archived);
+    rows
+}
+
+/// The rooms under `entry`, archived ones too, in room-list order.
+fn rooms_of<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
+    let chats = rooms.iter().filter(|room| is_listed_chat(room));
     match entry {
         RailEntry::People => chats.filter(|room| room.kind == RoomKind::Direct).collect(),
         RailEntry::Home => {
@@ -124,12 +140,26 @@ pub fn filtered_rooms<'a>(
 ) -> Vec<&'a RoomRow> {
     let mut rows = match (entry, filter) {
         (RailEntry::Home, filter) if filter != RoomFilter::All => {
-            rooms.iter().filter(|room| !is_space(room)).collect()
+            return every_chat(rooms, filter, kept);
         }
-        _ => visible_rooms(rooms, entry),
+        _ => rooms_of(rooms, entry),
     };
     rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
     rows
+}
+
+/// Every chat `filter` lets through, whichever spaces it is in, and the `kept` one.
+#[must_use]
+pub fn every_chat<'a>(
+    rooms: &'a [RoomRow],
+    filter: RoomFilter,
+    kept: Option<&RoomId>,
+) -> Vec<&'a RoomRow> {
+    rooms
+        .iter()
+        .filter(|room| is_listed_chat(room))
+        .filter(|room| kept == Some(&room.id) || lets_through(filter, room))
+        .collect()
 }
 
 /// Add to `listed` the favourites of `rooms` that it leaves out.
@@ -140,7 +170,8 @@ pub fn add_favourites<'a>(listed: &mut Vec<&'a RoomRow>, rooms: &'a [RoomRow]) {
         .filter(|room| {
             room.tag == RoomTag::Favourite
                 && room.membership == Membership::Joined
-                && !is_space(room)
+                && is_listed_chat(room)
+                && !room.archived
                 && !have.contains(&room.id)
         })
         .collect();
@@ -224,6 +255,9 @@ pub fn in_order(rows: &mut [&RoomRow], inside: &Inside<'_>, sort: RoomSort) {
 }
 
 fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
+    if room.archived {
+        return filter == RoomFilter::Archived;
+    }
     let invited = room.membership == Membership::Invited;
     match filter {
         RoomFilter::All => true,
@@ -231,6 +265,7 @@ fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
         RoomFilter::People => room.kind == RoomKind::Direct,
         RoomFilter::Favourites => room.tag == RoomTag::Favourite,
         RoomFilter::Mentions => invited || room.mentions > 0,
+        RoomFilter::Archived => false,
     }
 }
 
@@ -238,6 +273,12 @@ fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
 #[must_use]
 pub fn rail_unread(rooms: &[RoomRow], entry: &RailEntry) -> RailUnread {
     unread_over(visible_rooms(rooms, entry))
+}
+
+/// The unread state over every room, for the tray icon.
+#[must_use]
+pub fn unread_everywhere(rooms: &[RoomRow]) -> RailUnread {
+    unread_over(rooms.iter().filter(|room| !is_space(room)))
 }
 
 /// The unread state over `rooms` together.

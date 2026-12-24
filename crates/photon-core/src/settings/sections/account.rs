@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::encryption::{EncryptionStatus, RecoveryStatus};
 use photon_api::events::Surface;
+use photon_api::server_page::ServerPage;
 use photon_api::session::UserSummary;
 use photon_api::settings::{Page, PageInfo, Row};
+use photon_api::streamer::HIDDEN;
 
 use crate::settings::SettingsService;
 
@@ -24,6 +26,12 @@ pub const PAGE: PageInfo = PageInfo {
 pub const OPEN_RECOVERY: &str = "open-recovery";
 /// The button that opens the list of sessions.
 pub const OPEN_SESSIONS: &str = "open-sessions";
+/// The button that opens the homeserver's page for the password and email.
+pub const OPEN_SERVER_PAGE: &str = "open-server-page";
+/// The button that opens the homeserver's page for closing the account.
+pub const OPEN_CLOSE_ACCOUNT: &str = "open-close-account";
+/// The button that opens the card that signs another device in.
+pub const LINK_DEVICE: &str = "link-device";
 /// The button that opens the sign-out card.
 pub const SIGN_OUT: &str = "sign-out";
 
@@ -33,16 +41,28 @@ pub fn surface_of(action: &str) -> Option<Surface> {
     match action {
         OPEN_RECOVERY => Some(Surface::Recovery),
         OPEN_SESSIONS => Some(Surface::Sessions),
+        LINK_DEVICE => Some(Surface::LinkDevice),
         SIGN_OUT => Some(Surface::SignOut),
         _ => None,
     }
 }
 
-/// The rows for the signed-in `user`, if any, and the last encryption `status` read.
+/// The page of the homeserver a button of this page opens; `None` for any other id.
 #[must_use]
-pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>) -> Vec<Row> {
+pub fn server_page_of(action: &str) -> Option<ServerPage> {
+    match action {
+        OPEN_SERVER_PAGE => Some(ServerPage::Details),
+        OPEN_CLOSE_ACCOUNT => Some(ServerPage::CloseAccount),
+        _ => None,
+    }
+}
+
+/// The rows for the signed-in `user`, if any, and the last encryption `status` read. The
+/// address is left out while `hidden`.
+#[must_use]
+pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidden: bool) -> Vec<Row> {
     let user = user
-        .map(|user| user.user_id.to_string())
+        .map(|user| if hidden { HIDDEN.to_owned() } else { user.user_id.to_string() })
         .unwrap_or_default();
     let recovery = match status.map(|status| status.recovery) {
         Some(RecoveryStatus::Enabled) => "Set up",
@@ -58,9 +78,18 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>) -> Ve
         Row::note("sessions", "Your sessions")
             .hint("Everywhere you are signed in: rename, verify or sign them out.")
             .action(OPEN_SESSIONS, "Manage…"),
+        Row::note("server-page", "Password and email")
+            .hint("Changed on your server's own page, in your browser.")
+            .action(OPEN_SERVER_PAGE, "Open page"),
+        Row::note("link-device", "Link another device")
+            .hint("Sign in on a phone or computer by scanning a QR code with it.")
+            .action(LINK_DEVICE, "Show code…"),
         Row::note("sign-out", "Sign out of this device")
             .hint("Leaves any call first. Ctrl+Alt+Shift+O.")
             .action(SIGN_OUT, "Sign out…"),
+        Row::note("close-account", "Close your account")
+            .hint("For good, on your server's own page, which asks before it does.")
+            .action(OPEN_CLOSE_ACCOUNT, "Open page"),
     ]
 }
 
@@ -69,6 +98,8 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>) -> Ve
 struct Seen {
     user: Option<UserSummary>,
     status: Option<EncryptionStatus>,
+    /// Streamer mode hides who the user is.
+    hidden: bool,
 }
 
 /// Keeps the account page in step with the session and encryption state. The session and
@@ -102,6 +133,11 @@ impl AccountPage {
         self.change(|seen| seen.user = user.cloned());
     }
 
+    /// Streamer mode hides who the user is, or shows it again.
+    pub fn hide(&self, hidden: bool) {
+        self.change(|seen| seen.hidden = hidden);
+    }
+
     /// The encryption status changed.
     pub fn encryption(&self, status: Option<&EncryptionStatus>) {
         self.change(|seen| seen.status = status.cloned());
@@ -114,7 +150,7 @@ impl AccountPage {
         change(&mut seen);
         let page = Page {
             info: PAGE,
-            rows: rows(seen.user.as_ref(), seen.status.as_ref()),
+            rows: rows(seen.user.as_ref(), seen.status.as_ref(), seen.hidden),
         };
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         settings.show(page);

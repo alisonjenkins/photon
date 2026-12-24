@@ -9,6 +9,17 @@ use super::*;
 use photon_core::client_port::SessionPort;
 
 impl SessionPort for WebClientPort {
+    fn find_server(
+        &self,
+        server: String,
+    ) -> BoxFuture<'static, Result<photon_client::FoundServer, ClientPortError>> {
+        self.forward("Finding your server", move |port| port.find_server(server))
+    }
+
+    fn last_homeserver(&self) -> Option<String> {
+        self.last_homeserver.clone()
+    }
+
     fn sign_in_password(
         &self,
         request: PasswordSignIn,

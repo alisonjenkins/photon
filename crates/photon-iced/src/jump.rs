@@ -20,7 +20,6 @@ use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
 use crate::timeline::LineSpot;
-use crate::timeline::scroll_id;
 
 /// The button after the last row of an older part of the room.
 pub const LOAD_NEWER: &str = "Show newer messages";
@@ -146,6 +145,20 @@ impl Landing {
         self.kept = newest;
     }
 
+    /// `event`'s row, in the open thread or else in the room, grew or shrank: read on from its
+    /// first line.
+    pub fn read_from(&mut self, in_thread: bool, event: EventId) {
+        let target = Some(Target {
+            event,
+            place: Place::Top,
+        });
+        if in_thread {
+            self.thread = target;
+        } else {
+            self.room = target;
+        }
+    }
+
     /// The message to scroll to in the open thread, or else in the room.
     #[must_use]
     pub fn target(&self, in_thread: bool) -> Option<&EventId> {
@@ -153,15 +166,16 @@ impl Landing {
         target.as_ref().map(|target| &target.event)
     }
 
-    /// The scroll that is due in the open thread, or else in the room.
+    /// The scroll that is due in the open thread, or else in the room, whose timeline
+    /// `room_scroll` scrolls.
     #[must_use]
-    pub fn due(&self, in_thread: bool) -> Option<Land> {
+    pub fn due(&self, in_thread: bool, room_scroll: Id) -> Option<Land> {
         let target = if in_thread { &self.thread } else { &self.room };
         target.as_ref().map(|target| Land {
             scroll: if in_thread {
                 thread_scroll_id()
             } else {
-                scroll_id()
+                room_scroll
             },
             in_thread,
             place: target.place,
@@ -253,11 +267,11 @@ fn finding_style(_theme: &Theme) -> container::Style {
 /// The tint behind the message last gone to: stronger than a mention's, so it stands out among
 /// them.
 #[must_use]
-pub fn target_style(_theme: &Theme) -> container::Style {
+pub fn target_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(look::ACCENT.scale_alpha(0.24).into()),
+        background: Some(look::accent(theme).scale_alpha(0.24).into()),
         border: iced::Border {
-            color: look::ACCENT,
+            color: look::accent(theme),
             width: 1.0,
             radius: look::radius::ROW.into(),
         },
@@ -374,7 +388,7 @@ mod tests {
 
     fn offset(in_thread: bool, place: Place, from_top: f32) -> f32 {
         let land = Land {
-            scroll: scroll_id(),
+            scroll: thread_scroll_id(),
             in_thread,
             place,
         };

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use photon_api::contract::events::Recorder;
 use photon_api::encryption::EncryptionApi;
 use photon_api::events::{Event, EventSink, EventsApi, Surface};
+use photon_api::server_page::ServerPage;
 use photon_api::settings::{Control, Edit, Row, SettingsApi};
 use photon_core::FakeCore;
 use support::{USER, block_on, fake_client, fake_core, signed_in_core};
@@ -66,12 +67,18 @@ fn the_account_buttons_ask_the_frontend_to_open_its_panels() {
         .expect("the recovery button is the core's");
     core.edit_setting("account", "sign-out", Edit::Action("sign-out"))
         .expect("the sign-out button is the core's");
+    core.edit_setting("account", "server-page", Edit::Action("open-server-page"))
+        .expect("the server's page is the core's");
+    core.edit_setting("account", "close-account", Edit::Action("open-close-account"))
+        .expect("closing the account is the core's");
 
     assert_eq!(
         recorder.events(),
         vec![
             Event::Open(Surface::Recovery),
-            Event::Open(Surface::SignOut)
+            Event::Open(Surface::SignOut),
+            Event::OpenServerPage(ServerPage::Details),
+            Event::OpenServerPage(ServerPage::CloseAccount),
         ]
     );
 }

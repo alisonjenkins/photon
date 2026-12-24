@@ -14,13 +14,15 @@ use crate::media::{Picture, format_size};
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::timeline::{FileToSend, OutgoingMessage};
-use crate::{DraftId, EventId, UserId};
+use crate::{DraftId, EventId, RoomId, UserId};
 
-/// Whom a mention means: one person, or everyone in the room (`@room`).
+/// What a mention means: one person, everyone in the room (`@room`), or another room, which is
+/// linked and notifies nobody.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MentionTarget {
     User(UserId),
     Room,
+    OtherRoom(RoomId),
 }
 
 /// A mention inside a draft: the bytes `start..end` of the text name `target`.
@@ -30,6 +32,16 @@ pub struct MentionSpan {
     pub end: usize,
     pub target: MentionTarget,
 }
+
+/// A paste longer than this, in characters, waits as a text file rather than filling the field.
+pub const LONG_PASTE_CHARS: usize = 8_000;
+
+/// The most text that a message carries, in bytes. A homeserver takes events of 64 KiB, and a
+/// message can hold its text twice, plain and formatted.
+pub const MOST_MESSAGE_BYTES: usize = 24_000;
+
+/// The name of the file that a long paste becomes.
+pub const PASTED_TEXT_NAME: &str = "pasted-text.txt";
 
 /// A picture or file waiting on a draft, to be sent before its text.
 #[derive(Clone, PartialEq, Eq)]
@@ -44,6 +56,24 @@ pub struct DraftAttachment {
 }
 
 impl DraftAttachment {
+    /// `text` as a file, if a paste of it is too long to read well as a message.
+    #[must_use]
+    pub fn of_long_paste(text: &str) -> Option<Self> {
+        text.chars().nth(LONG_PASTE_CHARS).map(|_| Self {
+            filename: PASTED_TEXT_NAME.into(),
+            bytes: text.as_bytes().into(),
+            preview: None,
+        })
+    }
+
+    /// The text of a long paste, if a message can carry it after all.
+    #[must_use]
+    pub fn pasted_text(&self) -> Option<&str> {
+        (*self.filename == *PASTED_TEXT_NAME && self.bytes.len() <= MOST_MESSAGE_BYTES)
+            .then(|| std::str::from_utf8(&self.bytes).ok())
+            .flatten()
+    }
+
     /// The line above the field: its name, its size, and the keys that act on it.
     #[must_use]
     pub fn label(&self) -> String {
@@ -143,18 +173,19 @@ pub const MENTION_ROWS: usize = 8;
 /// The text that mentions everyone in a room.
 pub const ROOM_MENTION: &str = "@room";
 
-/// Someone the mention list offers: whom, the name a pick inserts, and their picture.
+/// Someone, or a room, the mention list offers: whom, the name a pick inserts, and their
+/// picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionCandidate {
     pub target: MentionTarget,
     /// Their display name, or their user id when they have none or share it with another
-    /// member. For the whole room, [`ROOM_MENTION`].
+    /// member. For the whole room, [`ROOM_MENTION`]. For another room, `#` and its name.
     pub name: Arc<str>,
     /// Their picture's `mxc://` URI, if they set one.
     pub avatar: Option<Arc<str>>,
 }
 
-/// The `@` being typed: its byte offset, the caret's, and the text between them.
+/// The `@` or `#` being typed: its byte offset, the caret's, and the text between them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionQuery {
     pub start: usize,
@@ -162,11 +193,12 @@ pub struct MentionQuery {
     pub text: Arc<str>,
 }
 
-/// The mention list: the draft the caret is in, the `@` being typed there, and its matches.
+/// The mention list: the draft the caret is in, the `@` or `#` being typed there, and its matches.
 ///
 /// The members matching it come best first, at most [`MENTION_ROWS`]. Where the user may notify
 /// the whole room, [`ROOM_MENTION`] leads the list once the query starts "room"; a bare `@` never offers
-/// it, so a quick pick cannot notify everyone by accident. No query means no list.
+/// it, so a quick pick cannot notify everyone by accident. A `#` offers the rooms the account is in,
+/// direct chats and spaces left out. No query means no list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionsVm {
     pub draft: Option<DraftId>,
@@ -226,8 +258,8 @@ pub trait DraftsApi: Sized {
     fn mentions(&self) -> &Observable<MentionsVm>;
 
     /// The caret of the field holding draft `id` is at byte `caret` of the draft's text. The
-    /// core works out the `@` being typed there and publishes what matches in
-    /// [`Self::mentions`]. When a list opens, the room's members need reading: the future does
+    /// core works out the `@` or `#` being typed there and publishes what matches in
+    /// [`Self::mentions`]. When a list of people opens, the room's members need reading: the future does
     /// that and updates the list when it ends. A failed read leaves the list empty.
     fn mention_caret(
         &self,
@@ -236,7 +268,7 @@ pub trait DraftsApi: Sized {
         caret: usize,
     ) -> Option<BoxFuture<()>>;
 
-    /// Pick `target` from the open list of draft `id`: the core replaces the `@` being typed
+    /// Pick `target` from the open list of draft `id`: the core replaces the `@` or `#` being typed
     /// with their name and a space, remembers whom the name means, and closes the list. `None`
     /// when the list does not offer `target` or the text changed under it.
     fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick>;
@@ -248,7 +280,8 @@ pub trait DraftsApi: Sized {
     /// What to send from draft `id`, in order. `file` is its attachment, to the draft's
     /// thread if it is a thread's. `message` is its text with the blank space round it
     /// removed, [`Self::outgoing_mentions`] moved to match (those in the blank space dropped),
-    /// the thread root of a thread's draft, and the message it answers ([`Self::reply`]).
+    /// the thread root of a thread's draft, and the message it answers ([`Self::reply`]); with
+    /// no text, the attachment is what answers it.
     /// `None` when there is neither.
     fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft>;
 
@@ -336,5 +369,27 @@ mod tests {
         let logged = format!("{reply:?}");
         assert!(logged.contains("$a"), "{logged}");
         assert!(!logged.contains("secret"), "{logged}");
+    }
+
+    #[test]
+    fn only_a_long_paste_becomes_a_file() {
+        assert_eq!(
+            DraftAttachment::of_long_paste(&"é".repeat(LONG_PASTE_CHARS)),
+            None
+        );
+        let long = "é".repeat(LONG_PASTE_CHARS + 1);
+        let file = DraftAttachment::of_long_paste(&long);
+        assert_eq!(
+            file.as_ref().and_then(DraftAttachment::pasted_text),
+            Some(&*long)
+        );
+        assert_eq!(file.map(|file| file.filename), Some(PASTED_TEXT_NAME.into()));
+    }
+
+    #[test]
+    fn a_paste_no_message_can_carry_stays_a_file() {
+        let file = DraftAttachment::of_long_paste(&"a".repeat(MOST_MESSAGE_BYTES + 1));
+        assert!(file.is_some());
+        assert_eq!(file.as_ref().and_then(DraftAttachment::pasted_text), None);
     }
 }

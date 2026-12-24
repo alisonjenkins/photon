@@ -26,14 +26,21 @@ use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 
+use crate::voice::Overheard;
+
 use super::indicator::ShareIndicator;
+use crate::voice::SilentMic;
 use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
 /// [`CallControls`] applies them with [`CallControls::apply`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallControlRequest {
+    /// Unmuting while deafened ends that too, as nobody talks with people they cannot hear.
     SetMuted(bool),
+    /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
+    /// back as it was.
+    SetDeafened(bool),
     SetCameraOn(bool),
     /// `None` is the system default input.
     ChangeMicrophone(Option<String>),
@@ -51,6 +58,8 @@ pub enum CallControlRequest {
     /// Switch what the live share's audio carries to one of
     /// [`ControlsStatus::screen_audio_choices`].
     SetShareAudio(AudioScope),
+    /// Send nothing new of the live share, or go on. Ignored while nothing is shared.
+    SetSharePaused(bool),
     /// Turn "Follow active tab" on or off: while on, a share of one application stream moves
     /// to whichever stream of that application is playing.
     SetFollowActiveTab(bool),
@@ -84,11 +93,19 @@ pub enum CallControlRequest {
 pub struct ControlsStatus {
     /// Microphone is capturing and published.
     pub microphone_live: bool,
+    /// The user talks although the microphone is muted; see [`CallControls::overhear`].
+    pub talking_muted: bool,
+    /// Nobody is heard, and the microphone is muted with it.
+    pub deafened: bool,
+    /// The live microphone has given only silence since it opened; see [`SilentMic`].
+    pub microphone_silent: bool,
     pub camera_live: bool,
     /// Why the camera last failed to start or change, until it next starts or is turned off.
     pub camera_failure: Option<CameraFailure>,
     /// A screen share is capturing and published.
     pub screen_live: bool,
+    /// The live share is paused: the others keep the last picture and hear nothing of it.
+    pub screen_paused: bool,
     /// What the live share carries, as the user is told; `None` while nothing is shared.
     pub screen_indicator: Option<ShareIndicator>,
     /// Why the last start of a share did not happen, until the next start or stop.
@@ -293,6 +310,28 @@ pub trait MediaTap: photon_platform::MaybeSend + photon_platform::MaybeSync {
     fn share_ended(&self) {}
 }
 
+/// The microphone while it is muted, for [`CallControls::overhear`].
+#[derive(Default)]
+enum Overhearing {
+    #[default]
+    Closed,
+    /// Listening on `device`, until the capture is dropped.
+    Open {
+        device: Option<String>,
+        _capture: CaptureHandle,
+        heard: Overheard,
+        talking: bool,
+    },
+    /// It did not open. Not tried again until the microphone was live.
+    Failed,
+}
+
+impl Overhearing {
+    const fn talking(&self) -> bool {
+        matches!(self, Self::Open { talking: true, .. })
+    }
+}
+
 /// One local source: the device it uses and, while live, its running capture.
 #[derive(Debug, Default)]
 struct Source {
@@ -312,6 +351,10 @@ pub struct CallControls<A, C, X> {
     audio_sink: AudioFrameSink,
     video_sink: VideoFrameSink,
     microphone: Source,
+    overhearing: Overhearing,
+    /// While deafened, whether the microphone was live before.
+    deafened: Option<bool>,
+    silent_mic: SilentMic,
     camera_source: Source,
     camera_failure: Option<CameraFailure>,
     camera_failures: u32,
@@ -319,6 +362,7 @@ pub struct CallControls<A, C, X> {
     microphones: Vec<MediaDevice>,
     cameras: Vec<MediaDevice>,
     share: X,
+    share_paused: bool,
 }
 
 impl<A: AudioDevices, C: CameraBackend, X: Default + ShareState> CallControls<A, C, X> {
@@ -344,19 +388,24 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         video_sink: VideoFrameSink,
         share: X,
     ) -> Self {
+        let silent_mic = SilentMic::default();
         Self {
             audio,
             camera,
-            audio_sink,
+            audio_sink: silent_mic.listening(audio_sink),
             video_sink,
             microphone: Source::default(),
+            overhearing: Overhearing::Closed,
+            silent_mic,
             camera_source: Source::default(),
+            deafened: None,
             camera_failure: None,
             camera_failures: 0,
             media: None,
             microphones: Vec::new(),
             cameras: Vec::new(),
             share,
+            share_paused: false,
         }
     }
 
@@ -413,6 +462,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         let mut status = ControlsStatus {
             microphone_live: self.microphone.live(),
+            talking_muted: self.overhearing.talking(),
+            deafened: self.deafened.is_some(),
+            microphone_silent: self.microphone.live()
+                && self.silent_mic.is_silent(self.microphone.device.as_ref()),
             camera_live: self.camera_source.live(),
             camera_failure: self.camera_failure.clone(),
             microphone_device: self.microphone.device.clone(),
@@ -422,6 +475,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             ..ControlsStatus::default()
         };
         self.share.fill_status(&mut status);
+        status.screen_paused = self.share_paused;
         status
     }
 
@@ -440,7 +494,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         let change = self.share.end_if_not_restored(session).await;
         if change == ShareChange::Ended {
-            self.share_ended();
+            self.share_ended(session);
         }
         change != ShareChange::Unchanged
     }
@@ -459,7 +513,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         let change = self.share.end_if_gone(session).await;
         if change == ShareChange::Ended {
-            self.share_ended();
+            self.share_ended(session);
         }
         change != ShareChange::Unchanged
     }
@@ -489,6 +543,55 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.share.follow_audio(now).await
     }
 
+    /// Listens on the muted microphone while `wanted`, and stops otherwise; run on the call's
+    /// 1 s tick. Returns whether [`ControlsStatus::talking_muted`] changed. Someone deafened
+    /// has turned away from the call, so they are not listened to.
+    pub async fn overhear(&mut self, wanted: bool, others_talking: bool) -> bool {
+        let before = self.overhearing.talking();
+        if !wanted || self.microphone.live() || self.deafened.is_some() {
+            self.overhearing = Overhearing::Closed;
+            return before;
+        }
+        match &mut self.overhearing {
+            Overhearing::Open {
+                device,
+                heard,
+                talking,
+                ..
+            } if *device == self.microphone.device => {
+                *talking = heard.read(others_talking);
+                return *talking != before;
+            }
+            Overhearing::Failed => return false,
+            Overhearing::Open { .. } | Overhearing::Closed => {}
+        }
+        // The old device first, as the new one may be the same hardware under another name.
+        self.overhearing = Overhearing::Closed;
+        let (heard, device) = (Overheard::default(), self.microphone.device.clone());
+        self.overhearing = match self.audio.start_capture(device.clone(), heard.sink()).await {
+            Ok(capture) => Overhearing::Open {
+                device,
+                _capture: capture,
+                heard,
+                talking: false,
+            },
+            Err(error) => {
+                tracing::warn!(error = %error_chain(&error), "cannot listen for talking while muted");
+                Overhearing::Failed
+            }
+        };
+        before
+    }
+
+    /// Looks whether the live microphone gives only silence; run on the call's 1 s tick. With
+    /// something `upstream` that processes it the silence may be a noise gate's, so nothing is
+    /// said then. Returns whether [`ControlsStatus::microphone_silent`] changed.
+    pub fn check_microphone(&mut self, upstream: bool, now: Duration) -> bool {
+        let live = self.microphone.live() && !upstream;
+        let device = live.then(|| self.microphone.device.clone());
+        self.silent_mic.look(device, now)
+    }
+
     /// Ends the share the user started. Nothing to do when none is live.
     pub async fn stop_screen_share<M, G, S>(&mut self, session: &mut CallSession<M, G, S>)
     where
@@ -498,11 +601,19 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         X: ShareControl<M, G, S>,
     {
         self.share.stop(session).await;
-        self.share_ended();
+        self.share_ended(session);
     }
 
-    /// The media pipeline forgets the share's last picture.
-    fn share_ended(&self) {
+    /// The media pipeline forgets the share's last picture, and a pause ends with the share.
+    fn share_ended<M, G, S>(&mut self, session: &CallSession<M, G, S>)
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        // The next share starts running.
+        self.share_paused = false;
+        session.pause_share(false);
         if let Some(tap) = &self.media {
             tap.share_ended();
         }
@@ -623,10 +734,41 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         S: MembershipPort,
     {
         if muted {
-            self.stop_microphone(session).await
-        } else {
-            self.start_microphone(session).await
+            return self.stop_microphone(session).await;
         }
+        if self.deafened.take().is_some() {
+            session.set_deafened(false);
+        }
+        self.start_microphone(session).await
+    }
+
+    /// Deafens: plays nobody and mutes the microphone. Undoing it plays everybody again and
+    /// unmutes only a microphone that was live before.
+    ///
+    /// # Errors
+    /// As [`Self::set_muted`]. What is heard has changed all the same.
+    pub async fn set_deafened<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        deafened: bool,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        if deafened == self.deafened.is_some() {
+            return Ok(());
+        }
+        session.set_deafened(deafened);
+        if deafened {
+            self.deafened = Some(self.microphone.live());
+            return self.stop_microphone(session).await;
+        }
+        if self.deafened.take() == Some(true) {
+            return self.start_microphone(session).await;
+        }
+        Ok(())
     }
 
     /// Turns the camera on or off: starts or stops capture and its track.
@@ -752,10 +894,11 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         X: ShareControl<M, G, S>,
     {
         self.microphone.capture = None;
+        self.overhearing = Overhearing::Closed;
         self.camera_source.capture = None;
         self.camera_failure = None;
         self.share.leave(session).await;
-        self.share_ended();
+        self.share_ended(session);
         session.leave(now).await.map_err(ControlsError::Leave)
     }
 
@@ -777,6 +920,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         match request {
             CallControlRequest::SetMuted(muted) => self.set_muted(session, muted).await,
+            CallControlRequest::SetDeafened(on) => self.set_deafened(session, on).await,
             CallControlRequest::SetCameraOn(on) => self.set_camera_on(session, on).await,
             CallControlRequest::ChangeMicrophone(device) => {
                 self.change_microphone(session, device).await
@@ -807,6 +951,14 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 self.share
                     .set_error(switched.as_ref().err().map(|error| error_chain(error)));
                 switched.map_err(ControlsError::Share)
+            }
+            CallControlRequest::SetSharePaused(paused) => {
+                if self.status().screen_live {
+                    tracing::info!(paused, "screen share");
+                    self.share_paused = paused;
+                    session.pause_share(paused);
+                }
+                Ok(())
             }
             CallControlRequest::SetFollowActiveTab(on) => {
                 self.share.set_follow_active_tab(on);
@@ -850,6 +1002,8 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
+        // First, as some microphones open only once.
+        self.overhearing = Overhearing::Closed;
         if !self.microphone.live() {
             let capture = open_microphone(
                 &self.audio,

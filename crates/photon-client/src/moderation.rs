@@ -167,6 +167,31 @@ pub async fn banned_members(
     Ok(banned.iter().map(RoomMember::from_sdk).collect())
 }
 
+/// The people invited to `room_id` who have not answered yet.
+///
+/// # Errors
+/// [`ModerationError::UnknownRoom`] for a room this account does not know;
+/// [`ModerationError::Request`] when the members cannot be fetched.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.invited", skip_all, fields(session_id = %signed_in.session_id))]
+pub async fn invited_members(
+    signed_in: &SignedIn,
+    room_id: &str,
+) -> Result<Vec<RoomMember>, ModerationError> {
+    let invited = room_of(signed_in, room_id)?
+        .members(RoomMemberships::INVITE)
+        .await
+        .map_err(ModerationError::Request)?;
+    tracing::debug!(count = invited.len(), "invited people read");
+    Ok(invited.iter().map(RoomMember::from_sdk).collect())
+}
+
 /// Do `moderation` to `user_id` in the room `room_id`.
 ///
 /// # Errors

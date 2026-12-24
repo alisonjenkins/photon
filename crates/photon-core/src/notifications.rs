@@ -20,6 +20,10 @@ pub const MENTIONED: &str = "Mentioned you";
 pub const INVITED: &str = "Invited you";
 /// The body when someone starts a call.
 pub const CALLED: &str = "Started a call";
+/// The body when someone the user waited for comes online.
+pub const CAME_ONLINE: &str = "Is online now";
+/// The body when someone reacts with something that is not shown.
+pub const REACTED: &str = "Reacted to your message";
 /// The body for one unread message.
 pub const ONE_MESSAGE: &str = "New message";
 
@@ -122,6 +126,11 @@ fn body_of(kind: NotificationKind) -> String {
         NotificationKind::Messages(count) => unread_line(count),
         // Announced by `crate::ringing`, which knows the caller; the room list never says it.
         NotificationKind::Call => CALLED.to_owned(),
+        // Announced by the wait for them; the room list never says it.
+        NotificationKind::Online => CAME_ONLINE.to_owned(),
+        NotificationKind::Reaction => REACTED.to_owned(),
+        // Told by who removed the user; the room list never says it.
+        NotificationKind::Removed => crate::removed::REMOVED.to_owned(),
     }
 }
 

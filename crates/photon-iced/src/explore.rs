@@ -50,7 +50,9 @@ pub enum ExploreMsg {
     Search,
     /// The next page, or the one that failed again.
     More,
-    /// A page ended; the core has published it.
+    /// Join every room listed.
+    JoinAll,
+    /// A page ended, or joining the rooms did; the core has published it.
     Loaded,
     Close,
 }
@@ -140,7 +142,8 @@ impl ExploreArea {
         let card = column![text(heading).size(20)]
             .extend(list.space.is_none().then(|| self.search_row()))
             .push(scrollable(rooms).height(Fit.max(LIST_HEIGHT)).boxed())
-            .push(focusable_button(text("Close"), send(ExploreMsg::Close)).boxed())
+            .extend(list.join_line().map(|line| text(line).color(look::TEXT_2).boxed()))
+            .push(foot(list))
             .spacing(10);
         Some(
             container(card)
@@ -150,6 +153,21 @@ impl ExploreArea {
                 .boxed(),
         )
     }
+}
+
+/// Close, and joining every room of a space beside it when there is more than one.
+fn foot<'a>(list: &ExploreVm) -> Element<'a, Message> {
+    let close = focusable_button(text("Close"), send(ExploreMsg::Close));
+    let rooms = list.joinable();
+    if rooms < 2 {
+        return close.boxed();
+    }
+    let join = focusable_button(
+        text(format!("Join these {rooms} rooms")),
+        send(ExploreMsg::JoinAll),
+    )
+    .style(look::secondary);
+    row![close, join].spacing(8).boxed()
 }
 
 fn room_row<'a>(room: &'a ListedRoom, pictures: &Pictures) -> Element<'a, Message> {

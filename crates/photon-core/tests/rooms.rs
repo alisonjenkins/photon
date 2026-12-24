@@ -14,10 +14,12 @@ use photon_client::{Membership as PortMembership, RoomKind as PortKind, RoomSumm
 use photon_api::contract::leave::leave_contract;
 use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
 use photon_api::leave::{LeaveApi, LeaveVm};
+use photon_api::navigation::{NavigationApi, RailEntry};
 use photon_api::rooms::{
     CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsApi, RoomsFailure,
     RoomsVm, UnreadBadge,
 };
+use photon_api::spaces::SpacesApi;
 use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn, SignedOut};
 use photon_api::{ListDiff, Observable, ObservableList, RoomId, UserId};
 use photon_core::{Core, FakeCore, FakePort};
@@ -43,6 +45,7 @@ fn summary(id: &str, name: &str, membership: PortMembership) -> RoomSummary {
         kind: PortKind::Room,
         powers: RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
     }
 }
 
@@ -150,6 +153,14 @@ impl RoomsApi for Subject {
         self.0.start_dm(s, user)
     }
 
+    fn start_group_dm(
+        &self,
+        s: &Session<SignedIn>,
+        users: Vec<String>,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        self.0.start_group_dm(s, users)
+    }
+
     fn answer_invite(
         &self,
         s: &Session<SignedIn>,
@@ -174,6 +185,10 @@ impl LeaveApi for Subject {
         s: &Session<SignedIn>,
     ) -> Option<BoxFuture<Result<RoomId, RoomsFailure>>> {
         self.0.confirm_leave(s)
+    }
+
+    fn hand_over(&self, s: &Session<SignedIn>, user: &UserId) -> Option<BoxFuture<()>> {
+        self.0.hand_over(s, user)
     }
 
     fn keep_room(&self) {
@@ -394,6 +409,29 @@ fn dialog_input_reaches_the_port_trimmed() {
     };
     assert_eq!(name(&room).as_deref(), Some("Planning"));
     assert_eq!(name(&dm).as_deref(), Some(FRIEND));
+}
+
+#[test]
+fn a_chat_with_several_people_is_one_room_whatever_their_order() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let start = |users: &[&str]| {
+        let users = users.iter().map(|&user| user.to_owned()).collect();
+        block_on(core.start_group_dm(&session, users))
+    };
+    let (bob, cat) = ("@bob:example.org", "@cat:example.org");
+
+    let both = start(&[bob, " @cat:example.org "]).expect("the chat starts");
+    assert_eq!(start(&[cat, bob, cat]), Ok(both.clone()));
+    let alone = block_on(core.start_dm(&session, bob.to_owned())).expect("the chat starts");
+    assert_ne!(alone, both, "the chat with Bob alone is the one with Cat in it");
+    assert_eq!(start(&[bob, bob]), Ok(alone), "one person is no group");
+
+    assert_eq!(start(&[]), Err(RoomsFailure::MissingUserId));
+    assert_eq!(start(&[bob, "  "]), Err(RoomsFailure::MissingUserId));
+    assert!(start(&[bob, USER]).is_err(), "the user is in the chat already");
+    assert!(!core.rooms().snapshot().start_dm.busy);
 }
 
 #[test]
@@ -796,4 +834,52 @@ fn opening_a_room_watches_who_is_in_its_call_and_an_invite_does_not() {
         *watched.0.lock().unwrap_or_else(PoisonError::into_inner),
         vec![JOINED.to_owned()]
     );
+}
+
+/// What the rail shows once the list caught up.
+fn rail_shown(core: &FakeCore, session: &Session<SignedIn>) -> RailEntry {
+    core.poll_room_list(session);
+    core.navigation().snapshot().shown.clone()
+}
+
+fn space(name: &str) -> NewRoom {
+    NewRoom {
+        name: name.to_owned(),
+        ..NewRoom::default()
+    }
+}
+
+#[test]
+fn the_rail_turns_to_a_new_space_once_the_list_has_it() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    let made = block_on(core.create_space(&session, space("  Work ")));
+    let made = made.expect("the space is created");
+
+    assert_eq!(core.navigation().snapshot().shown, RailEntry::Home);
+    assert_eq!(rail_shown(&core, &session), RailEntry::Space(made));
+    assert_eq!(&*core.navigation().snapshot().title, "Work");
+}
+
+#[test]
+fn the_rail_stays_where_the_user_turned_it_while_a_new_space_arrives() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    block_on(core.create_space(&session, space("Work"))).expect("the space is created");
+    core.show_rail_entry(RailEntry::People);
+
+    assert_eq!(rail_shown(&core, &session), RailEntry::People);
+}
+
+#[test]
+fn a_space_needs_a_name() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    let made = block_on(core.create_space(&session, space(" ")));
+    assert_eq!(made, Err(RoomsFailure::MissingName));
+    assert!(!core.rooms().snapshot().create.busy);
 }

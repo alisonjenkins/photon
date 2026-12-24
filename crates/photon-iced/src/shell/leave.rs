@@ -3,6 +3,7 @@
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::rooms::RoomsFailure;
 
 use super::Held;
@@ -15,13 +16,18 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn leave(&mut self, message: LeaveMsg) -> Task<Message> {
         let task = match message {
             LeaveMsg::Ask(room) => self.ask_leave(room),
-            LeaveMsg::Checked => Task::none(),
+            LeaveMsg::Checked | LeaveMsg::HandedOver => Task::none(),
             LeaveMsg::Confirm => self.confirm_leave(),
+            LeaveMsg::HandOver(user) => self.hand_over(&user),
             LeaveMsg::Keep => {
                 self.core.keep_room();
                 Task::none()
             }
             LeaveMsg::Left(result) => self.room_left(&result),
+            LeaveMsg::PickHeir(user) => {
+                self.gui.leave.pick(user);
+                Task::none()
+            }
         };
         self.refresh();
         task
@@ -39,6 +45,18 @@ impl<C: PhotonCore> Shell<C> {
             .ask_leave(session, room)
             .map_or_else(Task::none, |check| {
                 Task::perform(check, |()| Message::Leave(LeaveMsg::Checked))
+            })
+    }
+
+    fn hand_over(&self, user: &UserId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("hand over ignored: nobody is signed in");
+            return Task::none();
+        };
+        self.core
+            .hand_over(session, user)
+            .map_or_else(Task::none, |asked| {
+                Task::perform(asked, |()| Message::Leave(LeaveMsg::HandedOver))
             })
     }
 
