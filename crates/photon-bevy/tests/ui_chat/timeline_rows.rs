@@ -150,7 +150,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
         bodies,
         [
             "This message can't be read yet: its key has not reached you.",
-            "Message deleted.",
+            "A message from alice was deleted",
             "alice shared their live location",
             "* alice waves"
         ]

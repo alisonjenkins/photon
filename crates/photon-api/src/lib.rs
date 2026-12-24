@@ -75,6 +75,7 @@ pub mod sync;
 pub mod timeline;
 pub mod unreadable;
 pub mod vault;
+pub mod verification_ended;
 pub mod voice;
 pub mod watch_calm;
 
