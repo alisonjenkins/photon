@@ -35,6 +35,7 @@ mod forward;
 mod ignore;
 mod join;
 mod keep_awake;
+mod kept_drafts;
 mod identity_reset;
 pub mod keymap;
 mod keys;
@@ -188,9 +189,9 @@ pub struct Core<P> {
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
-    drafts: DraftStore,
+    drafts: Arc<DraftStore>,
     emoji: emoji::EmojiShared,
-    replies: replies::ReplyStore,
+    replies: Arc<replies::ReplyStore>,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
@@ -218,6 +219,7 @@ pub struct Core<P> {
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
     join: Arc<join::JoinShared>,
+    kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
@@ -327,9 +329,9 @@ impl<P> Core<P> {
             )),
             rooms,
             sync: Arc::new(sync::SyncShared::new()),
-            drafts: DraftStore::default(),
+            drafts: Arc::default(),
             emoji: emoji::EmojiShared::default(),
-            replies: replies::ReplyStore::default(),
+            replies: Arc::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
@@ -354,6 +356,7 @@ impl<P> Core<P> {
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             join: Arc::new(join::JoinShared::new()),
+            kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),

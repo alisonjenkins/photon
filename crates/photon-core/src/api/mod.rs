@@ -27,6 +27,7 @@ mod find_server;
 mod join;
 mod join_requests;
 mod jump;
+mod kept_drafts;
 mod jump_date;
 mod keymap;
 mod keys;

@@ -35,6 +35,7 @@ pub mod invite;
 pub mod join;
 pub mod join_requests;
 pub mod jump;
+pub mod kept_drafts;
 pub mod jump_date;
 pub mod keymap;
 pub mod keymap_search;

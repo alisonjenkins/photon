@@ -164,6 +164,7 @@ use idle::IdleNews;
 mod ignore;
 mod join;
 mod jump;
+mod kept_drafts;
 mod jump_date;
 mod keys;
 mod leave;
@@ -213,6 +214,7 @@ mod zoom;
 pub use fullscreen::input_event;
 pub use fullscreen::window_key;
 pub use jump::MESSAGE_NOT_FOUND;
+pub use kept_drafts::KeptDraftsMsg;
 pub use links::LINK_NOT_OPENED;
 pub use links::LINK_REFUSED;
 pub use links::PERMALINK_FAILED;
@@ -315,6 +317,8 @@ pub enum Message {
     Jump(JumpMsg),
     /// Something about going to a day in the open room.
     JumpDate(JumpDateMsg),
+    /// The drafts of the last launch came back, or those of this one are to be kept.
+    KeptDrafts(KeptDraftsMsg),
     /// Changing the recovery key or exporting the room keys.
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
@@ -551,6 +555,8 @@ pub struct Shell<C> {
     focused: bool,
     /// When a failed read receipt may go again, on [`now`]'s clock; `None` while none waits.
     receipt_due: Option<Millis>,
+    /// A draft changed since the drafts were last kept.
+    drafts_changed: bool,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// The message of a clicked notice, to go to once its room is open.
@@ -687,6 +693,7 @@ impl<C: PhotonCore> Shell<C> {
             events,
             focused: true,
             receipt_due: None,
+            drafts_changed: false,
             alerts: Alerts::default(),
             going_to: None,
             desktop_idle: None,
@@ -804,6 +811,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
             Message::JumpDate(message) => self.jump_date(message),
+            Message::KeptDrafts(message) => self.kept_drafts(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::LinkWarning(message) => self.link_warning(message),
@@ -825,7 +833,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
             Message::ProfileFetched => self.profile_changed(false),
-            Message::Quit => quit(),
+            Message::Quit => self.quit(),
             Message::ReceiptDue => self.mark_read(),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
@@ -1325,7 +1333,7 @@ impl<C: PhotonCore> Shell<C> {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
                 Event::ShowWindow => tasks.push(self.bring_back()),
-                Event::Quit => tasks.push(quit()),
+                Event::Quit => tasks.push(self.quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::NewSession(words) => self.alerts.notify_new_session(words),
                 Event::Notify(notice) => self.alerts.notify(&notice),
@@ -1426,6 +1434,7 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("cancelling the reply");
                     self.core.cancel_reply(&draft);
                     self.gui.composer_area().show_reply(None);
+                    self.drafts_changed = true;
                 }
                 Task::none()
             }
@@ -1664,6 +1673,7 @@ impl<C: PhotonCore> Shell<C> {
         if !matches!(self.session, Held::SignedIn(_)) {
             return Task::none();
         }
+        self.drafts_changed = true;
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
@@ -1688,6 +1698,7 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("replying to a message");
                 let reply = self.core.reply_to(&draft, &event);
                 self.gui.composer_area().show_reply(reply);
+                self.drafts_changed = true;
                 return iced::widget::operation::focus(composer::FIELD_ID);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
@@ -1824,6 +1835,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         if let Some(pick) = self.core.pick_mention(&draft, &target) {
             tracing::info!("mention picked");
+            self.drafts_changed = true;
             self.gui.mentions_area().picked(pick);
             if let Some(pick) = self.gui.mentions_area().take_pick() {
                 self.gui.composer_area().apply_pick(&pick);
@@ -1845,6 +1857,7 @@ impl<C: PhotonCore> Shell<C> {
             Task::perform(start, Message::RoomListStarted),
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
+            self.read_kept_drafts(),
             self.read_ignored(),
             self.wait_status_end(),
         ])
@@ -2178,6 +2191,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::event::listen_with(crate::send_files::dropped),
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
+            self.drafts_due(),
             self.talk_subscription(),
         ])
     }
@@ -2246,12 +2260,6 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.composer_area().show_reply(reply);
         }
     }
-}
-
-/// Close the window and end the app.
-fn quit() -> Task<Message> {
-    tracing::info!("closing the window");
-    iced::exit()
 }
 
 /// A monotonic clock for the core, in milliseconds since the first look.

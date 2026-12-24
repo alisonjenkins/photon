@@ -48,6 +48,7 @@ mod media;
 mod mention_names;
 mod join;
 mod join_requests;
+mod kept_drafts;
 mod mentions;
 mod moderation;
 mod new_devices;
@@ -136,6 +137,7 @@ pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
+pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
 pub use join_requests::JoinRequest;
 pub use join::{
     FoundRoom, JoinError, JoinRequests, RoomEntry, ask_to_join, join_room, look_up_room, take_back_request,

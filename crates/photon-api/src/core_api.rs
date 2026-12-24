@@ -28,6 +28,7 @@ use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
+use crate::kept_drafts::KeptDraftsApi;
 use crate::jump_date::JumpDateApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
@@ -130,6 +131,7 @@ pub trait PhotonCore:
     + VaultApi
     + VoiceApi
     + JumpApi
+    + KeptDraftsApi
     + JumpDateApi
     + LeaveApi
     + ReportApi
@@ -197,6 +199,7 @@ impl<T> PhotonCore for T where
         + VaultApi
     + VoiceApi
         + JumpApi
+        + KeptDraftsApi
         + JumpDateApi
         + LeaveApi
         + ReportApi
