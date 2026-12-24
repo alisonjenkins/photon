@@ -3,6 +3,7 @@
 
 mod support;
 
+use photon_iced::emoji_picker::react_with;
 use photon_iced::emoji_picker::{EmojiPickerMsg, PICKER_TITLE};
 use photon_iced::shell::{Message, Shell};
 use photon_iced::timeline::{ACTIONS_LABEL, MORE_REACTIONS};
@@ -60,4 +61,24 @@ fn escape_closes_the_picker_without_reacting() {
     );
 
     assert!(!shows(&shell, PICKER_TITLE), "the picker stayed open");
+}
+
+#[test]
+fn a_search_reacts_as_the_text_it_is() {
+    let mut shell = opened_on_bobs_message();
+    open_picker(&mut shell);
+    let query = |text: &str| Message::EmojiPicker(EmojiPickerMsg::Query(text.to_owned()));
+    send(&mut shell, query(" sounds  good "));
+    // Enter reacts with an emoji only.
+    send(&mut shell, Message::EmojiPicker(EmojiPickerMsg::Submit));
+    assert!(shows(&shell, PICKER_TITLE), "a search with no match reacted");
+    click(&mut shell, &react_with("sounds good"));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "sounds good 1"), "the text is not a reaction");
+
+    open_picker(&mut shell);
+    assert!(!shows(&shell, "Recently used"), "a text is among the emoji");
+    let long = "long ".repeat(9);
+    send(&mut shell, query(&long));
+    assert!(!shows(&shell, &react_with(long.trim())), "a long text is offered");
 }

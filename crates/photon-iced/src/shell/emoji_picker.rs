@@ -1,7 +1,5 @@
 //! The emoji picker card: open it for a message, list what a search finds, react with a pick.
 
-use std::sync::Arc;
-
 use iced::Task;
 use photon_api::EventId;
 use photon_api::PhotonCore;
@@ -32,10 +30,10 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Some(PickerRequest::React { event, glyph }) => {
-                self.core.emoji_used(glyph);
+                self.core.emoji_used(&glyph);
                 self.timeline_message(TimelineMsg::React {
                     event,
-                    key: Arc::from(glyph),
+                    key: glyph,
                 })
             }
         }

@@ -4,12 +4,15 @@
 //! kept between launches in a file the wiring names ([`crate::Core::with_recent_emoji_file`]).
 
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use emojis::{Emoji, Group};
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
 
 use crate::recent_emoji;
+
+/// The longest text a reaction may be, in characters: a chip under a message holds it.
+pub const TEXT_REACTION_CHARS: usize = 40;
 
 /// How many recent emoji the picker keeps: two rows of ten.
 pub const KEPT: usize = 20;
@@ -100,7 +103,17 @@ pub fn browse(recent: &[&'static Emoji]) -> EmojiVm {
     EmojiVm {
         results: results.into(),
         runs: runs.into(),
+        text: None,
     }
+}
+
+/// The reaction that `query` itself makes: its words with one space between them. `None` when
+/// it has none or too many letters.
+fn text_reaction(query: &str) -> Option<Arc<str>> {
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let text = words.join(" ");
+    let fits = !text.is_empty() && text.chars().count() <= TEXT_REACTION_CHARS;
+    fits.then(|| text.into())
 }
 
 /// What the picker lists for `query`, with `recent` first when the query is blank.
@@ -118,6 +131,7 @@ pub fn listed(query: &str, recent: &[&'static Emoji]) -> EmojiVm {
     EmojiVm {
         results: results.into(),
         runs: runs.into(),
+        text: text_reaction(query),
     }
 }
 

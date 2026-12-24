@@ -109,6 +109,9 @@ pub struct EmojiRun {
 pub struct EmojiVm {
     pub results: Arc<[EmojiCell]>,
     pub runs: Arc<[EmojiRun]>,
+    /// What was searched for, to react with as it is; `None` when nothing was, and when it is
+    /// too long for a reaction.
+    pub text: Option<Arc<str>>,
 }
 
 /// The most emoji a typed `:name` offers at once.

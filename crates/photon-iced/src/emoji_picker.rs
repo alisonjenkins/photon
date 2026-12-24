@@ -5,11 +5,14 @@
 //! category at a time, picked with the tabs along the top; typing shows what the core's search
 //! matches instead, best first. Enter in the search field reacts with the first emoji shown, a
 //! press on an emoji reacts with it, and both close the card; Escape, Close or a click outside
-//! close it without reacting. Every tab and emoji is a focusable button, so Tab reaches them.
+//! close it without reacting. A search can be reacted with as it is, a text in place of an
+//! emoji; that takes its own button, so a misspelt name and Enter send nothing. Every tab and emoji is a focusable button, so Tab reaches them.
 //!
 //! What the grid lists comes from the core ([`EmojiApi`](photon_api::emoji::EmojiApi)); this
 //! area only lays it out. Showing one category at a time keeps the card to a few hundred
 //! buttons at most, where Bevy instead draws only the rows in view.
+
+use std::sync::Arc;
 
 use iced::Widget as _;
 use iced::alignment::Horizontal::Center;
@@ -49,6 +52,8 @@ pub enum EmojiPickerMsg {
     Tab(EmojiSection),
     /// React with this emoji.
     Pick(&'static str),
+    /// React with the text searched for.
+    PickText(Arc<str>),
     /// Close the card without reacting.
     Close,
 }
@@ -59,7 +64,7 @@ pub enum PickerRequest {
     /// Ask the core what `query` finds and [`show`](EmojiPickerArea::show) it.
     Search(String),
     /// React to `event` with `glyph`, which was picked; the card has closed.
-    React { event: EventId, glyph: &'static str },
+    React { event: EventId, glyph: Arc<str> },
 }
 
 /// The open card: the message it reacts to, what is typed, the tab, and what the core listed.
@@ -123,9 +128,10 @@ impl EmojiPickerArea {
             }
             EmojiPickerMsg::Submit => {
                 let glyph = shown(open).into_iter().flat_map(|(_, cells)| cells).next()?.glyph;
-                self.pick(glyph)
+                self.pick(glyph.into())
             }
-            EmojiPickerMsg::Pick(glyph) => self.pick(glyph),
+            EmojiPickerMsg::Pick(glyph) => self.pick(glyph.into()),
+            EmojiPickerMsg::PickText(text) => self.pick(text),
             EmojiPickerMsg::Close => {
                 self.open = None;
                 None
@@ -133,7 +139,7 @@ impl EmojiPickerArea {
         }
     }
 
-    fn pick(&mut self, glyph: &'static str) -> Option<PickerRequest> {
+    fn pick(&mut self, glyph: Arc<str>) -> Option<PickerRequest> {
         let open = self.open.take()?;
         Some(PickerRequest::React {
             event: open.event,
@@ -173,6 +179,14 @@ impl EmojiPickerArea {
                 grid = grid.push(emoji_row(chunk).boxed());
             }
         }
+        if let Some(words) = &open.vm.text {
+            let react = Message::EmojiPicker(EmojiPickerMsg::PickText(Arc::clone(words)));
+            card = card.push(
+                focusable_button(text(react_with(words)), react)
+                    .style(crate::look::secondary)
+                    .boxed(),
+            );
+        }
         card = card
             .push(scrollable(grid).height(280).boxed())
             .push(
@@ -187,6 +201,12 @@ impl EmojiPickerArea {
                 .boxed(),
         )
     }
+}
+
+/// The button that reacts with the text searched for, such as "React with “lgtm”".
+#[must_use]
+pub fn react_with(words: &str) -> String {
+    format!("React with “{words}”")
 }
 
 /// The tab a card opens on: the recent emoji when there are any, otherwise the first category.
@@ -278,8 +298,6 @@ fn centred(glyph: Text<'_>) -> Text<'_> {
 mod tests {
     #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 
-    use std::sync::Arc;
-
     use iced_test::simulator;
 
     use super::*;
@@ -306,6 +324,7 @@ mod tests {
             cell("🇬🇧", EmojiSection::Flags),
         ]);
         EmojiVm {
+            text: None,
             results: results.into(),
             runs: Arc::from([
                 EmojiRun {
@@ -329,6 +348,7 @@ mod tests {
 
     fn matched(glyphs: &[&'static str]) -> EmojiVm {
         EmojiVm {
+            text: None,
             results: glyphs
                 .iter()
                 .map(|glyph| cell(glyph, EmojiSection::Objects))
@@ -453,7 +473,7 @@ mod tests {
             area.update(pick),
             Some(PickerRequest::React {
                 event: EventId::new("$e1"),
-                glyph: "😂"
+                glyph: "😂".into()
             })
         );
         assert!(!area.is_open());
@@ -468,7 +488,7 @@ mod tests {
             area.update(EmojiPickerMsg::Submit),
             Some(PickerRequest::React {
                 event: EventId::new("$e1"),
-                glyph: "💡"
+                glyph: "💡".into()
             })
         );
         assert!(!area.is_open());
@@ -532,6 +552,7 @@ mod tests {
         area.open(
             EventId::new("$e1"),
             EmojiVm {
+                text: None,
                 results: glyphs
                     .iter()
                     .map(|glyph| cell(glyph, EmojiSection::Smileys))
