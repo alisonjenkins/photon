@@ -401,6 +401,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RenameSession
             | UserAction::LinkDevice
             | UserAction::EndSession
+            | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey

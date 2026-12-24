@@ -930,6 +930,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Show code… beside Link another device on the settings' account page.
         UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
+        // Beside Password and email, and Close your account, on the same page.
+        UserAction::OpenServerPage => control("settings.server_page"),
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),

@@ -41,6 +41,7 @@ mod room_info;
 mod room_menu;
 mod room_notify;
 mod search;
+mod server_page;
 mod session;
 mod sessions;
 mod settings;

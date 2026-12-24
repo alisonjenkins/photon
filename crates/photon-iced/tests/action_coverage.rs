@@ -282,6 +282,7 @@ impl GuiHarness for Iced {
             | UserAction::FindPeople
             | UserAction::LinkDevice
             | UserAction::ManageSessions
+            | UserAction::OpenServerPage
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom
             | UserAction::SearchMessages
@@ -578,6 +579,15 @@ impl GuiHarness for Iced {
                 support::click(shell, "Sign out…");
                 support::click(shell, "Sign it out");
             }
+            UserAction::OpenServerPage => {
+                let press = photon_iced::settings::SettingsMsg::Edit {
+                    page: "account",
+                    row: "server-page",
+                    edit: photon_api::settings::Edit::Action("open-server-page"),
+                };
+                self.send(Message::Settings(press))?;
+                self.send(Message::CoreChanged)?;
+            }
             UserAction::VerifySession => support::click(self.shell()?, "Verify"),
             UserAction::ChangeRecoveryKey => {
                 let shell = self.shell()?;
@@ -721,6 +731,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "RenameSession",
         "LinkDevice",
         "EndSession",
+        "OpenServerPage",
         "VerifySession",
         "AcceptIdentity",
         "ChangeRecoveryKey",

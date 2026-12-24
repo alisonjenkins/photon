@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
+use crate::room_access::RoomAccess;
 use crate::room_notify::RoomNotify;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
@@ -28,6 +29,8 @@ pub struct RoomInfoVm {
     pub avatar: Option<Arc<str>>,
     /// Whether messages are end-to-end encrypted; `None` while that is not known.
     pub encrypted: Option<bool>,
+    /// Who may join and read; `None` until the room is read.
+    pub access: Option<RoomAccess>,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
     /// A direct chat with one person.
@@ -108,6 +111,7 @@ mod tests {
             topic: None,
             avatar: None,
             encrypted: None,
+            access: None,
             people: None,
             direct: false,
             loading: true,
