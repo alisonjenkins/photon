@@ -5,6 +5,7 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
@@ -27,6 +28,7 @@ use photon_client::Poll;
 use photon_client::PollAnswer;
 use photon_api::UserId;
 use photon_client::Reactor;
+use photon_client::Reader;
 use photon_client::fake::FakeClient;
 use photon_client::{
     AccountDevice, Decryption, DeviceTrust, EventItem, EventRef, ItemBody, ItemContent, Membership,
@@ -35,6 +37,7 @@ use photon_client::{
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
@@ -177,6 +180,7 @@ fn message(index: u64, from: &str, body: &str) -> TimelineItem {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }
@@ -220,6 +224,14 @@ fn reactions() -> Vec<Reaction> {
             .collect(),
     })
     .collect()
+}
+
+fn reader(name: &str) -> Reader {
+    Reader {
+        user_id: format!("@{}:example.org", name.to_lowercase()),
+        display_name: Some(name.to_owned()),
+        avatar: None,
+    }
 }
 
 fn quote_of(index: u64) -> ReplyQuote {
@@ -290,6 +302,9 @@ fn conversation() -> Vec<TimelineItem> {
                 event.reactions = reactions();
             }
             event.edited = index == EDITED;
+            if index == REPLY {
+                event.readers = ["Ada", "Linus"].map(reader).to_vec();
+            }
         }
         item
     });
@@ -678,6 +693,11 @@ fn main() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_RESET").map_or_else(Task::none, |_| {
+                    Task::done(Message::IdentityReset(IdentityResetMsg::Ask))
                 }),
             );
             (shell, Task::batch([open, sign_in]))
