@@ -17,7 +17,6 @@ use photon_api::call_trust::CallTrust;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
 use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
-use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::connection::ConnectionVm;
 use photon_api::connection::MEASURING;
 use photon_api::connection::picture_line;
@@ -362,6 +361,8 @@ impl Stage {
                 .then(|| tile_notice(&self.notices, user, TileKind::Screen))
                 .flatten()
         })
+    }
+
     /// What is known about each other person in the call.
     pub fn show_trust(&mut self, trust: &CallTrustVm) {
         self.trust.clone_from(trust);

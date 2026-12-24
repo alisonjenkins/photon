@@ -78,6 +78,11 @@ impl CallsPort for RealPort {
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Checking who is in the call",
+                    source: cause(&error),
+                })
+        })
+    }
+
     fn tell_call(
         &self,
         room_id: String,

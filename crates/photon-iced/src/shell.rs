@@ -1112,6 +1112,7 @@ impl<C: PhotonCore> Shell<C> {
                     return Task::none();
                 };
                 self.core.play_to_call(call, sound);
+            }
             CallBarMsg::Record(on) => return self.record_call(on),
             CallBarMsg::ForgetRecording => {
                 self.core.forget_recording();

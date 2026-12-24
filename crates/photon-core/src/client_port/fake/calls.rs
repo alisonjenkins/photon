@@ -236,6 +236,8 @@ impl FakePort {
     #[must_use]
     pub fn call_trust_looks(&self) -> usize {
         lock(&self.calls).trust_looks
+    }
+
     /// The room and the words of each message about a call, oldest first.
     #[must_use]
     pub fn told_of_calls(&self) -> Vec<(String, String)> {
@@ -349,6 +351,8 @@ impl CallsPort for FakePort {
             })
             .collect();
         Box::pin(std::future::ready(Ok(answers)))
+    }
+
     fn tell_call(
         &self,
         room_id: String,
