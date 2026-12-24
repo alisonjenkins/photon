@@ -35,6 +35,8 @@ const PARSES: &str = "turns text into an id or a decision; asks for nothing";
 
 /// Every method, by trait. Sorted, so lanes adding calls do not collide.
 const METHODS: &[(&str, &str, By)] = &[
+    ("AccountNotifyApi", "mute_person", User(&[MutePerson])),
+    ("AccountNotifyApi", "muted_people", Gui(SHOWN)),
     ("AccountNotifyApi", "poll_account_notify", Gui(LOOP)),
     ("CallApi", "call", Gui(SHOWN)),
     ("CallApi", "choose_device", User(&[PickDevice])),
@@ -55,6 +57,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CallReactionsApi", "react_in_call", User(&[ReactInCall])),
     ("CameraEffectsApi", "camera_effects", Gui(SHOWN)),
     ("CameraEffectsApi", "edit_camera_effect", User(&[EditSetting])),
+    ("ChatLogApi", "chat_log", User(&[CopyMessages])),
     ("CommandsApi", "read_command", User(&[Send])),
     ("CommandsApi", "suggest_commands", User(&[PickCommand])),
     ("DeviceCheckApi", "choose_checked_device", User(&[CheckDevices])),
@@ -117,11 +120,13 @@ const METHODS: &[(&str, &str, By)] = &[
     ("IgnoreApi", "read_ignored", Gui(LOOP)),
     ("IgnoreApi", "set_ignored", User(&[IgnorePerson])),
     ("InviteApi", "invite", User(&[InvitePerson])),
+    ("JoinApi", "ask_to_join", User(&[AskToJoin])),
     ("JoinApi", "close_join", Gui(CLOSES)),
     ("JoinApi", "confirm_join", User(&[JoinRoom])),
     ("JoinApi", "joining", Gui(SHOWN)),
     ("JoinApi", "look_up_room", User(&[JoinRoom, OpenLink])),
     ("JoinApi", "open_join", User(&[JoinRoom])),
+    ("JoinApi", "take_back_request", User(&[AskToJoin])),
     ("JumpApi", "load_newer", User(&[LoadNewer])),
     ("JumpApi", "notified_message", User(&[ShowMessage])),
     ("JumpApi", "show_latest", User(&[ShowLatest])),
@@ -236,6 +241,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SearchApi", "search", Gui(SHOWN)),
     ("SearchApi", "search_in", User(&[SearchMessages])),
     ("SearchApi", "type_search", User(&[SearchMessages])),
+    ("ServerPageApi", "server_page", User(&[OpenServerPage])),
     ("SessionApi", "ask_sign_out", User(&[SignOut])),
     ("SessionApi", "cancel_sign_in", User(&[CancelSignIn])),
     ("SessionApi", "confirm_sign_out", User(&[SignOut])),
