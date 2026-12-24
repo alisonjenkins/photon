@@ -71,8 +71,17 @@ impl Run {
         drop(self.core.poll_ringing(&self.session));
     }
 
+    fn hear(&self, alert: CallAlert) {
+        self.port.deliver_call_alert(alert);
+        drop(self.core.poll_ringing(&self.session));
+    }
+
     fn bob_calls(&self) {
-        let call = CallNotification {
+        self.hear(CallAlert::Started(Self::from_bob()));
+    }
+
+    fn from_bob() -> CallNotification {
+        CallNotification {
             room_id: ROOM.to_owned(),
             room_name: "Bob".to_owned(),
             notification_id: "$call".to_owned(),
@@ -82,9 +91,7 @@ impl Run {
             by_name: false,
             intent: CallIntent::Audio,
             rings_for: Duration::from_secs(10),
-        };
-        self.port.deliver_call_alert(CallAlert::Started(call));
-        drop(self.core.poll_ringing(&self.session));
+        }
     }
 
     fn join(&self) -> Call<Joined> {
@@ -190,4 +197,48 @@ fn clearing_the_list_keeps_the_call_that_goes_on() {
     let _idle = block_on(run.core.leave(call));
     run.core.clear_past_calls(&run.session);
     assert!(run.lines().is_empty());
+}
+
+#[test]
+fn a_call_that_rang_while_photon_was_closed_is_listed_once() {
+    const UNHEARD: &str = "Voice call while Photon was closed or offline";
+    let dir = folder();
+    drop(Run::start(dir.path()));
+
+    let run = Run::start(dir.path());
+    let at = |sent_ms| CallAlert::Past {
+        call: Run::from_bob(),
+        sent_ms,
+    };
+    let now = photon_core::runtime::unix_now_ms();
+    run.hear(at(now - 3_600_000));
+    assert!(run.lines().is_empty(), "this device was not signed in then");
+    let later = now + 3_600_000;
+    run.hear(at(later));
+    run.hear(at(later));
+    assert_eq!(run.lines(), [UNHEARD]);
+    let decline = CallAlert::Declined {
+        room_id: ROOM.to_owned(),
+        notification_id: "$call".to_owned(),
+        user_id: USER.to_owned(),
+    };
+    run.hear(decline);
+    assert_eq!(run.lines(), ["Declined voice call"]);
+}
+
+#[test]
+fn a_call_heard_again_after_a_restart_is_left_as_it_was() {
+    let dir = folder();
+    let run = Run::start(dir.path());
+    let sent_ms = photon_core::runtime::unix_now_ms();
+    run.bob_calls();
+    let call = run.join();
+    let _idle = block_on(run.core.leave(call));
+    drop(run);
+    let run = Run::start(dir.path());
+    run.hear(CallAlert::Past {
+        call: Run::from_bob(),
+        sent_ms,
+    });
+    assert_eq!(run.lines(), ["Video call, less than a minute"]);
 }

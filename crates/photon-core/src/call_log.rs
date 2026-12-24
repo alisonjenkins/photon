@@ -1,7 +1,8 @@
 //! The calls of the past, served through `CallLogApi` (spec 021 C1).
 //!
-//! The list is kept on this device and says what this device saw: a call that rang while
-//! Photon was closed is not in it. It holds which room a call was in, when, and how it ended;
+//! The list is kept on this device and says what this device saw. Of a call that rang while
+//! Photon was closed or offline it says only that, since another device may have taken it. It
+//! holds which room a call was in, when, and how it ended;
 //! names are looked up as it is read, so none is written down.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,6 +22,10 @@ use crate::settings::sections::time::TimePrefs;
 const MOST: usize = 100;
 const MINUTE_MS: u64 = 60_000;
 const DAY_MS: u64 = 24 * 60 * MINUTE_MS;
+/// How long after a call began to ring this device may have listed it: no call rings longer.
+const RINGS_MS: u64 = 2 * MINUTE_MS;
+/// How far this device's clock may be behind the homeserver's.
+const CLOCKS_MS: u64 = MINUTE_MS;
 
 /// How a call ended for this account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +34,8 @@ pub enum CallEnd {
     /// It rang here and nobody took it.
     Missed,
     Declined,
+    /// It rang while Photon was closed or offline.
+    Unheard,
     /// This account took it on another device.
     Elsewhere,
     /// This device was in it.
@@ -57,6 +64,8 @@ struct KeptPastCall {
 #[serde(default)]
 pub struct KeptPastCalls {
     user: String,
+    /// When the list was begun or last cleared; what rang before is not listed.
+    since_ms: u64,
     calls: Vec<KeptPastCall>,
 }
 
@@ -106,22 +115,33 @@ impl CallLog {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The calls of the account that `state` is for.
-    fn calls(&self, state: &State) -> Vec<KeptPastCall> {
+    /// The list of the account that `state` is for.
+    fn kept(&self, state: &State) -> KeptPastCalls {
         let kept = self.page.kept_in().value::<KeptPastCalls>().unwrap_or_default();
         if kept.user == state.user {
-            kept.calls
+            kept
         } else {
-            Vec::new()
+            KeptPastCalls {
+                user: state.user.clone(),
+                since_ms: (state.now_ms)(),
+                calls: Vec::new(),
+            }
         }
     }
 
+    fn calls(&self, state: &State) -> Vec<KeptPastCall> {
+        self.kept(state).calls
+    }
+
     fn keep(&self, state: &State, calls: Vec<KeptPastCall>) {
-        let kept = KeptPastCalls {
-            user: state.user.clone(),
+        self.save(&KeptPastCalls {
             calls,
-        };
-        if let Err(error) = self.page.kept_in().set(&kept) {
+            ..self.kept(state)
+        });
+    }
+
+    fn save(&self, kept: &KeptPastCalls) {
+        if let Err(error) = self.page.kept_in().set(kept) {
             tracing::warn!(%error, "the list of past calls is not kept for the next start");
         }
     }
@@ -147,6 +167,8 @@ impl CallLog {
         if state.user != me.as_str() {
             state.user = me.to_string();
             state.in_call = false;
+            // What rang before this account signed in here is not this device's to tell.
+            self.save(&self.kept(&state));
         }
         drop(state);
     }
@@ -154,6 +176,49 @@ impl CallLog {
     /// A call that rang in `room` stopped, and this device was not in it.
     pub fn rang(&self, room: &RoomId, kind: CallKind, end: CallEnd) {
         self.add(&self.state(), room, kind, end);
+    }
+
+    /// A call rang in `room` at `sent_ms` and this device did not hear it.
+    ///
+    /// After a restart the homeserver can tell of a call again, so one that is listed from
+    /// when it rang is left as it is.
+    pub fn rang_unheard(&self, room: &RoomId, kind: CallKind, sent_ms: u64) {
+        let state = self.state();
+        let mut kept = self.kept(&state);
+        let listed = |call: &KeptPastCall| {
+            call.room == room.as_str()
+                && call.at_ms >= sent_ms.saturating_sub(CLOCKS_MS)
+                && call.at_ms <= sent_ms.saturating_add(RINGS_MS).saturating_add(CLOCKS_MS)
+        };
+        if sent_ms < kept.since_ms || kept.calls.iter().any(listed) {
+            return;
+        }
+        let at = kept.calls.partition_point(|call| call.at_ms > sent_ms);
+        kept.calls.insert(
+            at,
+            KeptPastCall {
+                room: room.to_string(),
+                video: matches!(kind, CallKind::Video),
+                at_ms: sent_ms,
+                end: CallEnd::Unheard,
+            },
+        );
+        kept.calls.truncate(MOST);
+        self.save(&kept);
+        drop(state);
+    }
+
+    /// This account declined the last call in `room` on another device.
+    pub fn declined_elsewhere(&self, room: &str) {
+        let state = self.state();
+        let mut kept = self.kept(&state);
+        if let Some(call) = kept.calls.iter_mut().find(|call| call.room == room)
+            && call.end == CallEnd::Unheard
+        {
+            call.end = CallEnd::Declined;
+            self.save(&kept);
+        }
+        drop(state);
     }
 
     /// This device joined `room`'s call, which `mine` says this account started.
@@ -213,12 +278,17 @@ impl CallLog {
     /// Forget every call, except the one this device is in.
     pub fn clear(&self) {
         let state = self.state();
-        let mut calls = self.calls(&state);
-        let going_on = calls
+        let mut kept = self.kept(&state);
+        let going_on = kept
+            .calls
             .iter()
             .position(|call| state.in_call && matches!(call.end, CallEnd::Joined { .. }));
-        let left = going_on.map(|at| calls.swap_remove(at)).into_iter().collect();
-        self.keep(&state, left);
+        kept.calls = going_on
+            .map(|at| kept.calls.swap_remove(at))
+            .into_iter()
+            .collect();
+        kept.since_ms = (state.now_ms)();
+        self.save(&kept);
         drop(state);
     }
 
@@ -227,7 +297,7 @@ impl CallLog {
         let mut state = self.state();
         state.in_call = false;
         state.user.clear();
-        self.keep(&state, Vec::new());
+        self.save(&KeptPastCalls::default());
         drop(state);
     }
 
@@ -281,6 +351,7 @@ fn words(video: bool, end: CallEnd, going_on: bool) -> String {
         _ if going_on => format!("{start}, going on now"),
         CallEnd::Missed => format!("Missed {call}"),
         CallEnd::Declined => format!("Declined {call}"),
+        CallEnd::Unheard => format!("{start} while Photon was closed or offline"),
         CallEnd::Elsewhere => format!("{start}, taken on another device"),
         CallEnd::Joined {
             lasted_ms: None, ..

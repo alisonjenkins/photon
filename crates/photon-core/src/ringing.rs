@@ -50,6 +50,18 @@ struct State {
     running: bool,
 }
 
+/// Whether `call` rings here, and is not only told of.
+const fn rings(call: &CallNotification) -> bool {
+    call.ring && (call.direct || call.by_name)
+}
+
+const fn kind_of(intent: CallIntent) -> CallKind {
+    match intent {
+        CallIntent::Audio => CallKind::Voice,
+        CallIntent::Video | CallIntent::Unspecified => CallKind::Video,
+    }
+}
+
 /// The calls that ring, and the clock that ends them.
 pub struct RingingShared {
     vm: Observable<RingingVm>,
@@ -207,11 +219,12 @@ impl RingingShared {
     ) {
         match alert {
             CallAlert::Declined {
+                room_id,
                 notification_id,
                 user_id,
-                ..
             } => {
                 if user_id == me.as_str() {
+                    self.log.declined_elsewhere(&room_id);
                     self.settle("declined on another device", CallEnd::Declined, |call| {
                         call.notification_id == notification_id
                     });
@@ -221,16 +234,19 @@ impl RingingShared {
                 tracing::debug!(room = %call.room_id, "already in the call; not ringing");
             }
             CallAlert::Started(call) => self.started(call, attention),
+            CallAlert::Past { call, sent_ms } => {
+                if rings(&call) {
+                    let room = RoomId::new(call.room_id.as_str());
+                    self.log.rang_unheard(&room, kind_of(call.intent), sent_ms);
+                }
+            }
         }
     }
 
     fn started(&self, call: CallNotification, attention: Attention<'_>) {
-        let rings = call.ring && (call.direct || call.by_name);
+        let rings = rings(&call);
         let caller = person_of(&call.caller);
-        let kind = match call.intent {
-            CallIntent::Audio => CallKind::Voice,
-            CallIntent::Video | CallIntent::Unspecified => CallKind::Video,
-        };
+        let kind = kind_of(call.intent);
         // A ringing call has its card in the window; a quiet one has only this, unless the
         // room, which shows the call, is on screen.
         let told = if rings {

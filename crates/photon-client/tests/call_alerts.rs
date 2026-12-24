@@ -78,6 +78,30 @@ async fn a_ring_from_someone_else_is_an_alert_under_either_name() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ring_that_comes_too_late_is_a_call_of_the_past() {
+    let hour_ago = now_ms() - 3_600_000;
+    let late = |kind: &str| {
+        let mut content = ring();
+        content["sender_ts"] = json!(hour_ago);
+        content["notification_type"] = json!(kind);
+        let event = json!({
+            "type": "org.matrix.msc4075.rtc.notification",
+            "sender": "@ana:example.org",
+            "event_id": "$late",
+            "origin_server_ts": hour_ago,
+            "content": content,
+        });
+        Raw::from_json(serde_json::value::to_raw_value(&event).unwrap())
+    };
+    let alerts = alerts_of(vec![late("ring")]).await;
+    let [CallAlert::Past { call, sent_ms }] = alerts.as_slice() else {
+        panic!("{alerts:?}");
+    };
+    assert_eq!((call.room_id.as_str(), *sent_ms), (ROOM, hour_ago));
+    assert!(alerts_of(vec![late("notification")]).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_decline_names_the_notification_and_who_declined() {
     let decline = json!({"m.relates_to": {"rel_type": "m.reference", "event_id": "$ring"}});
     let alerts = alerts_of(vec![
