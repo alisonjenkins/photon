@@ -404,7 +404,7 @@ fn a_change_of_power_does_not_serve_the_row_built_before_it() {
 }
 
 #[test]
-fn a_deleted_message_says_so_and_is_a_message_row() {
+fn a_deleted_message_is_one_line_that_says_whose_it_was() {
     let gone = event(
         "g",
         "bob",
@@ -413,8 +413,8 @@ fn a_deleted_message_says_so_and_is_a_message_row() {
         },
     );
     let rows = rows(&[item("g", gone)]);
-    assert_eq!(&*rows[0].body, "Message deleted.");
-    assert_eq!(rows[0].kind, RowKind::Message);
+    assert_eq!(&*rows[0].body, "A message from bob was deleted");
+    assert_eq!(rows[0].kind, RowKind::Deleted);
 }
 
 #[test]

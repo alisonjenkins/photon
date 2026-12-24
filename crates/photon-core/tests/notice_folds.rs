@@ -1,4 +1,4 @@
-//! Runs of room notices folded under one summary line: the core finds the runs and words
+//! Runs of room notices, and of deleted messages, folded under one summary line: the core finds the runs and words
 //! them, and a GUI only keeps which ones the person opened. Pure functions, no port and no GUI.
 #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 
@@ -288,4 +288,65 @@ fn a_room_that_replaced_another_starts_with_a_link_to_the_older_messages() {
         matches!(to, Some(photon_core::links::LinkTarget::Room { room, .. }) if room == old),
         "the link goes elsewhere"
     );
+}
+
+fn deleted(id: &str, from: &str) -> TimelineItem {
+    event(
+        id,
+        from,
+        ItemContent::Unsupported {
+            event_type: "redacted".to_owned(),
+        },
+    )
+}
+
+#[test]
+fn a_run_of_deleted_messages_folds_and_says_whose_they_were() {
+    let theirs = rows(&[
+        text("m0", "Alison", "hello"),
+        deleted("d0", "spam"),
+        deleted("d1", "spam"),
+        deleted("d2", "spam"),
+        text("m1", "Alison", "bye"),
+    ]);
+    assert_eq!(
+        closed(&theirs),
+        ["m0", "fold(3 messages from spam were deleted, open=false)", "m1"]
+    );
+    let mixed = rows(&[
+        deleted("d0", "spam"),
+        deleted("d1", "Lace"),
+        deleted("d2", "spam"),
+    ]);
+    assert_eq!(closed(&mixed), ["fold(3 messages were deleted, open=false)"]);
+}
+
+#[test]
+fn deleted_messages_and_room_notices_fold_apart() {
+    let mut items: Vec<_> = (0..3).map(|at| deleted(&format!("d{at}"), "spam")).collect();
+    items.extend((0..3).map(|at| {
+        member(&format!("s{at}"), "Lace", "Lace", MemberChange::Joined)
+    }));
+    assert_eq!(
+        closed(&rows(&items)),
+        [
+            "fold(3 messages from spam were deleted, open=false)",
+            "fold(Lace joined (3 times), open=false)"
+        ]
+    );
+}
+
+#[test]
+fn a_deleted_message_with_a_thread_stays_in_sight() {
+    let mut root = deleted("d1", "spam");
+    if let ItemBody::Event(event) = &mut root.body {
+        event.thread_replies = 2;
+    }
+    let shown = rows(&[
+        deleted("d0", "spam"),
+        root,
+        deleted("d2", "spam"),
+        deleted("d3", "spam"),
+    ]);
+    assert_eq!(closed(&shown), ["d0", "d1", "d2", "d3"]);
 }

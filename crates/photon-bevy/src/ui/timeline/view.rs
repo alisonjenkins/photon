@@ -1911,7 +1911,10 @@ fn rebuild_rows(
                         RowKind::Message => {
                             spawn_message(rows, row, starts_group(previous, row), !view.in_thread)
                         }
-                        RowKind::State | RowKind::Created | RowKind::Call => spawn_notice(
+                        RowKind::State
+                        | RowKind::Created
+                        | RowKind::Call
+                        | RowKind::Deleted => spawn_notice(
                             rows,
                             row,
                             newest_call == Some(row.id.as_str()) && !view.in_thread,

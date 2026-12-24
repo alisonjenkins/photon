@@ -396,7 +396,7 @@ pub fn deleting_asks_first_and_enter_deletes_the_message() {
     assert!(run_until(&mut app, |w| w.resource::<TimelineView>().rows
         [0]
     .body
-        == "Message deleted."));
+        == "A message from alice was deleted"));
     assert_eq!(pending_delete(&app), None);
     assert!(!app.world().resource::<OpenPanels>().delete_confirm);
     assert_eq!(stop(&app), FocusStop::Timeline);

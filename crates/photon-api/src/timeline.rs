@@ -357,6 +357,8 @@ pub enum RowKind {
     /// The room was created: a [`RowKind::State`] line that a run of setup changes after it is
     /// summed up by.
     Created,
+    /// A message that was deleted: one muted line, folded with others like it.
+    Deleted,
 }
 
 impl RowKind {
@@ -707,8 +709,8 @@ impl TimelineVm {
     }
 }
 
-/// A run of room notices, all on one day, that a GUI shows as one summary line, such as
-/// "Lace joined, rodji left and 3 more", until the person opens it.
+/// A run of room notices, or of deleted messages, all on one day, that a GUI shows as one
+/// summary line, such as "Lace joined, rodji left and 3 more", until the person opens it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct NoticeFold {
     /// The id of the run's first row, which also names the fold.
@@ -962,6 +964,7 @@ mod tests {
         assert!(RowKind::Created.is_state());
         assert!(!RowKind::Message.is_state());
         assert!(!RowKind::Call.is_state());
+        assert!(!RowKind::Deleted.is_state());
     }
 
     #[test]
