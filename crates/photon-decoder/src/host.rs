@@ -166,7 +166,12 @@ impl Slot {
             match sandbox.spawn(kind) {
                 Ok(Started { link, layers }) => {
                     self.generation = self.generation.saturating_add(1);
-                    tracing::info!(?kind, ?layers, failures = self.failures, "decoder child ready");
+                    tracing::info!(
+                        ?kind,
+                        ?layers,
+                        failures = self.failures,
+                        "decoder child ready"
+                    );
                     self.link = Some(link);
                 }
                 Err(error) => {
@@ -187,6 +192,8 @@ impl Slot {
 
 struct Track {
     codec: TrackCodec,
+    /// Whose it is, for what is remembered after it is gone: [`Host::past`].
+    stream: Option<String>,
     state: TrackState,
     /// The track's own child, once it has one.
     own: Slot,
@@ -206,6 +213,7 @@ impl Track {
     fn new(codec: TrackCodec) -> Self {
         Self {
             codec,
+            stream: None,
             state: TrackState::Shared,
             own: Slot::default(),
             decoder_in: None,
@@ -214,6 +222,29 @@ impl Track {
             pauses: 0,
             on_trial: None,
         }
+    }
+
+    /// Hand what is held against this track to the next one of the same stream. The decoder
+    /// and the child stay here.
+    fn hand_over(&mut self) -> Self {
+        Self {
+            stream: self.stream.take(),
+            state: self.state,
+            own: Slot {
+                failures: self.own.failures,
+                failed_at: self.own.failed_at,
+                ..Slot::default()
+            },
+            crashes: std::mem::take(&mut self.crashes),
+            pauses: self.pauses,
+            on_trial: self.on_trial,
+            ..Self::new(self.codec)
+        }
+    }
+
+    /// Whether anything is held against it.
+    fn has_crashed(&self) -> bool {
+        self.state != TrackState::Shared || !self.crashes.is_empty()
     }
 
     fn move_alone(&mut self) {
@@ -301,9 +332,43 @@ struct Host {
     shared: Slot,
     tracks: HashMap<u32, Track>,
     next_track: u32,
+    /// Tracks that are gone and had crashed, by stream: publishing again does not start over.
+    past: HashMap<String, Track>,
 }
 
 impl Host {
+    fn add(&mut self, codec: TrackCodec, stream: Option<&str>) -> u32 {
+        // The last track of the stream may not have been dropped yet.
+        let last = stream.and_then(|stream| {
+            self.past.remove(stream).or_else(|| {
+                self.tracks
+                    .values_mut()
+                    .find(|track| track.stream.as_deref() == Some(stream))
+                    .map(Track::hand_over)
+            })
+        });
+        let mut track = last.unwrap_or_else(|| Track::new(codec));
+        track.codec = codec;
+        track.stream = stream.map(str::to_owned);
+        let id = self.next_track;
+        self.next_track = id.wrapping_add(1);
+        self.tracks.insert(id, track);
+        id
+    }
+
+    fn retry(&mut self, stream: &str) {
+        let now = (self.clock)();
+        let live = self
+            .tracks
+            .values_mut()
+            .filter(|track| track.stream.as_deref() == Some(stream));
+        for track in live.chain(self.past.get_mut(stream)) {
+            if let TrackState::Paused { retry_at: Some(at) } = &mut track.state {
+                *at = now;
+            }
+        }
+    }
+
     fn decode(&mut self, id: u32, packet: &[u8]) -> Result<Output, SandboxError> {
         let now = (self.clock)();
         let Some(mut track) = self.tracks.remove(&id) else {
@@ -362,7 +427,10 @@ impl Host {
                 Ok(output)
             }
             Err(failure) => {
-                let end = slot.link.take().map_or(ChildEnd::Unknown, |mut link| link.end());
+                let end = slot
+                    .link
+                    .take()
+                    .map_or(ChildEnd::Unknown, |mut link| link.end());
                 slot.note_failure((self.clock)());
                 Err(self.crashed(id, track, failure, end).into())
             }
@@ -407,17 +475,22 @@ impl Host {
     }
 
     fn forget(&mut self, id: u32) {
-        let Some(track) = self.tracks.remove(&id) else {
+        let Some(mut track) = self.tracks.remove(&id) else {
             return;
         };
-        let lives_in_shared = track.state == TrackState::Shared
-            && track.decoder_in == Some(self.shared.generation);
+        let lives_in_shared =
+            track.state == TrackState::Shared && track.decoder_in == Some(self.shared.generation);
         if lives_in_shared && let Some(link) = self.shared.link.as_mut() {
             // A child that has died is noticed at the next packet. Its decoder is gone either
             // way.
             if let Err(error) = link.send(Request::Forget { track: id }, &[]) {
                 tracing::debug!(%error, track = id, "a decoder child was not told to forget a track");
             }
+        }
+        if track.has_crashed()
+            && let Some(stream) = track.stream.clone()
+        {
+            self.past.insert(stream, track.hand_over());
         }
         if self.tracks.is_empty() {
             // Nobody to decode for: give the memory back.
@@ -538,6 +611,7 @@ impl DecoderHost {
             shared: Slot::default(),
             tracks: HashMap::new(),
             next_track: 0,
+            past: HashMap::new(),
         })))
     }
 
@@ -550,15 +624,23 @@ impl DecoderHost {
     /// `codec` must be of this host's kind; packets of any other are refused by the child.
     #[must_use]
     pub fn track(&self, codec: TrackCodec) -> TrackDecoder {
-        let mut host = self.lock();
-        let id = host.next_track;
-        host.next_track = id.wrapping_add(1);
-        host.tracks.insert(id, Track::new(codec));
-        drop(host);
+        self.track_of(codec, None)
+    }
+
+    /// As [`Self::track`], for the next track of `stream`: it goes on from where the last one
+    /// was on the way down.
+    #[must_use]
+    pub fn track_of(&self, codec: TrackCodec, stream: Option<&str>) -> TrackDecoder {
         TrackDecoder {
+            id: self.lock().add(codec, stream),
             host: self.clone(),
-            id,
         }
+    }
+
+    /// Let `stream` try again at its next packet if it is paused. One that sent what only a
+    /// taken-over decoder would is not.
+    pub fn retry(&self, stream: &str) {
+        self.lock().retry(stream);
     }
 }
 
