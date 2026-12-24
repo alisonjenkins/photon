@@ -103,7 +103,7 @@ pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
-pub use find_server::{FindServerError, FoundServer, find_server};
+pub use find_server::{FindServerError, FoundServer, find_server, find_server_through};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,
@@ -290,16 +290,7 @@ pub(crate) async fn build_client_with_passphrase(
     proxy: &ProxyChoice,
 ) -> Result<Client, ClientError> {
     // Before the store is opened, so that a proxy nobody can use leaves no files behind.
-    #[cfg(not(target_arch = "wasm32"))]
-    let http = proxy::http_client(proxy).map_err(|source| ClientError::HttpClient {
-        proxy: proxy.to_string(),
-        source,
-    })?;
-    #[cfg(target_arch = "wasm32")]
-    if *proxy != ProxyChoice::System {
-        return Err(ClientError::ProxyInBrowser);
-    }
-    let builder = Client::builder()
+    let builder = proxy::client_builder(proxy)?
         .homeserver_url(homeserver_url)
         // Access tokens from an OIDC homeserver expire within minutes; without this the
         // stored refresh token is never used and a restored session ends in `M_UNKNOWN_TOKEN`.
@@ -318,11 +309,6 @@ pub(crate) async fn build_client_with_passphrase(
         .search_index_store(search::index_store(store, passphrase))
         // What `index_history` reads older messages with; nothing is read without it.
         .with_enable_automatic_back_pagination(true);
-    #[cfg(not(target_arch = "wasm32"))]
-    let builder = match http {
-        Some(http) => builder.http_client(http),
-        None => builder,
-    };
     #[cfg(target_arch = "wasm32")]
     let builder = builder.indexeddb_store(store, passphrase);
     builder.build().await.map_err(|source| ClientError::Build {

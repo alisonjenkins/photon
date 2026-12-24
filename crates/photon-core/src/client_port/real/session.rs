@@ -5,7 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use photon_client::{FindServerError, FoundServer};
+use photon_client::{FindServerError, FoundServer, find_server_through};
 
 use super::*;
 use crate::client_port::SessionPort;
@@ -15,15 +15,18 @@ impl SessionPort for RealPort {
         &self,
         server: String,
     ) -> BoxFuture<'static, Result<FoundServer, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            photon_client::find_server(&server)
+            let proxy = inner.proxy().await?;
+            find_server_through(&proxy, &server)
                 .await
                 .map_err(|error| match error {
                     FindServerError::NotSecure { .. } => ClientPortError::HomeserverNotSecure,
-                    FindServerError::NotFound { .. } => ClientPortError::Failed {
-                        operation: "Finding your server",
-                        source: cause(&error),
-                    },
+                    FindServerError::NotFound { .. } | FindServerError::Connection(_) => {
+                        let source = cause(&error);
+                        let homeserver = server;
+                        through(&proxy, ClientPortError::Homeserver { homeserver, source })
+                    }
                 })
         })
     }

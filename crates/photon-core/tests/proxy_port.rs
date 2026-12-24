@@ -141,9 +141,15 @@ async fn an_unusable_choice_sends_nothing() {
     let sso = port
         .sign_in_sso(SsoSignIn {
             homeserver: server.uri(),
+            create_account: false,
         })
         .await;
     assert!(matches!(sso, Err(ClientPortError::Proxy { .. })), "{sso:?}");
+    let found = port.find_server(server.uri()).await;
+    assert!(
+        matches!(found, Err(ClientPortError::Proxy { .. })),
+        "{found:?}"
+    );
     assert_eq!(heard(&server).await, 0);
 }
 
@@ -164,9 +170,15 @@ async fn a_dead_proxy_is_named_and_the_homeserver_hears_nothing() {
     let sso = port
         .sign_in_sso(SsoSignIn {
             homeserver: server.uri(),
+            create_account: false,
         })
         .await
         .expect_err("nothing answers at the proxy");
     assert!(sso.to_string().contains(&address), "{sso}");
+    let found = port
+        .find_server(server.uri())
+        .await
+        .expect_err("nothing answers at the proxy");
+    assert!(found.to_string().contains(&address), "{found}");
     assert_eq!(heard(&server).await, 0);
 }

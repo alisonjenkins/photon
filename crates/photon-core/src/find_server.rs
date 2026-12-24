@@ -107,6 +107,19 @@ fn shown(wanted: &Wanted, answer: Result<Answered, ClientPortError>) -> FindServ
             sso: found.sso,
             sign_up: found.sign_up,
         }),
+        Err(ClientPortError::Proxy { reason, .. }) => {
+            tracing::warn!(%reason, "homeserver not looked for: the proxy cannot be used");
+            FindServerVm::Failed(FindServerFailure::Proxy {
+                reason: reason.into(),
+            })
+        }
+        Err(ClientPortError::HomeserverThroughProxy { proxy, source, .. }) => {
+            tracing::warn!(%proxy, %source, "homeserver not found through the proxy");
+            FindServerVm::Failed(FindServerFailure::NotFoundThroughProxy {
+                server: name,
+                proxy: proxy.into(),
+            })
+        }
         Err(ClientPortError::HomeserverNotSecure) => {
             FindServerVm::Failed(FindServerFailure::NotSecure { server: name })
         }
@@ -189,6 +202,41 @@ mod tests {
         assert_eq!(
             refused,
             FindServerVm::Failed(FindServerFailure::NotSecure { server })
+        );
+    }
+
+    #[test]
+    fn a_proxy_in_the_way_is_named() {
+        let Some(wanted) = Wanted::read("example.org") else {
+            panic!("a server");
+        };
+        let failure = shown(
+            &wanted,
+            Err(ClientPortError::HomeserverThroughProxy {
+                homeserver: "example.org".to_owned(),
+                proxy: "the proxy socks5h://127.0.0.1:9050".to_owned(),
+                source: "refused".into(),
+            }),
+        );
+        assert_eq!(
+            failure,
+            FindServerVm::Failed(FindServerFailure::NotFoundThroughProxy {
+                server: Arc::from("example.org"),
+                proxy: Arc::from("the proxy socks5h://127.0.0.1:9050"),
+            })
+        );
+        let unusable = shown(
+            &wanted,
+            Err(ClientPortError::Proxy {
+                reason: "no proxy address is entered".to_owned(),
+                source: "none".into(),
+            }),
+        );
+        assert_eq!(
+            unusable,
+            FindServerVm::Failed(FindServerFailure::Proxy {
+                reason: Arc::from("no proxy address is entered"),
+            })
         );
     }
 

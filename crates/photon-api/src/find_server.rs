@@ -31,6 +31,15 @@ pub enum FindServerFailure {
     NotFound {
         server: Arc<str>,
     },
+    NotFoundThroughProxy {
+        server: Arc<str>,
+        /// The proxy as shown, without its password.
+        proxy: Arc<str>,
+    },
+    /// The proxy chosen on the network settings page cannot be used, so nothing was asked.
+    Proxy {
+        reason: Arc<str>,
+    },
     /// It would be sent the password in the clear.
     NotSecure {
         server: Arc<str>,
@@ -53,6 +62,14 @@ impl fmt::Display for FindServerFailure {
                     "No Matrix server answers at {server}. Check the name and your connection."
                 )
             }
+            Self::NotFoundThroughProxy { server, proxy } => write!(
+                f,
+                "No Matrix server answers at {server} through {proxy}. Check the name, and that the proxy is running."
+            ),
+            Self::Proxy { reason } => write!(
+                f,
+                "Photon did not connect, because {reason}. Check Settings, then Network."
+            ),
             Self::NotSecure { server } => {
                 write!(
                     f,

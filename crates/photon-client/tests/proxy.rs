@@ -21,6 +21,7 @@ use photon_client::PasswordCredentials;
 use photon_client::ProxyAddress;
 use photon_client::ProxyChoice;
 use photon_client::SignedIn;
+use photon_client::find_server_through;
 use photon_client::sign_in_with_oauth_through;
 use photon_client::sign_in_with_password_through;
 use photon_observability_test::LogCapture;
@@ -115,6 +116,20 @@ async fn sign_in_and_restore_go_through_an_http_proxy() {
 }
 
 #[tokio::test]
+async fn the_homeserver_is_looked_for_through_the_proxy() {
+    let proxy = homeserver::password_homeserver("token", "DEVICE").await;
+    let found = find_server_through(&through(&proxy.uri()), ELSEWHERE)
+        .await
+        .expect("found through the proxy");
+    assert_eq!(found.homeserver.trim_end_matches('/'), ELSEWHERE);
+    let requests = proxy.server().received_requests().await.expect("requests");
+    assert!(!requests.is_empty());
+    for request in requests {
+        assert_eq!(request.url.host_str(), Some("something.invalid"));
+    }
+}
+
+#[tokio::test]
 async fn single_sign_on_goes_through_the_proxy() {
     let proxy = MatrixMockServer::new().await;
     proxy.mock_versions().ok().mount().await;
@@ -130,6 +145,7 @@ async fn single_sign_on_goes_through_the_proxy() {
             client_name: "Photon",
             client_uri: "https://photon.example",
             timeout: Duration::from_millis(10),
+            create_account: false,
         },
         |_| Ok(()),
         &FakeSecretStore::default(),

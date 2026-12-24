@@ -164,6 +164,40 @@ fn is_plain_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
+/// Start building a client whose every request goes through `choice`. Build no other: one that
+/// went around the proxy would show the network what the user hides.
+///
+/// # Errors
+/// [`ClientError`](crate::ClientError) when the proxy cannot be used.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn client_builder(
+    choice: &ProxyChoice,
+) -> Result<matrix_sdk::ClientBuilder, crate::ClientError> {
+    let builder = matrix_sdk::Client::builder();
+    let http = http_client(choice).map_err(|source| crate::ClientError::HttpClient {
+        proxy: choice.to_string(),
+        source,
+    })?;
+    Ok(match http {
+        Some(http) => builder.http_client(http),
+        None => builder,
+    })
+}
+
+/// Start building a client. A page in a browser cannot choose a proxy of its own.
+///
+/// # Errors
+/// [`ClientError`](crate::ClientError) when one was chosen.
+#[cfg(target_arch = "wasm32")]
+pub fn client_builder(
+    choice: &ProxyChoice,
+) -> Result<matrix_sdk::ClientBuilder, crate::ClientError> {
+    match choice {
+        ProxyChoice::System => Ok(matrix_sdk::Client::builder()),
+        ProxyChoice::Direct | ProxyChoice::Through(_) => Err(crate::ClientError::ProxyInBrowser),
+    }
+}
+
 /// The HTTP client for `choice`, or `None` to let the SDK build its own, which follows the system.
 ///
 /// # Errors

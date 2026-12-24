@@ -1,8 +1,10 @@
 //! Finding an account's homeserver from its server's name, and how one signs in there.
 
-use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::Prompt;
 use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
+
+use crate::proxy::client_builder;
+use crate::{ClientError, ProxyChoice};
 
 /// A homeserver that answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,13 +28,32 @@ pub enum FindServerError {
         #[source]
         source: Box<matrix_sdk::ClientBuildError>,
     },
+    /// The proxy cannot be used, so nothing was asked.
+    #[error("setting up the connection")]
+    Connection(#[source] Box<ClientError>),
     /// The server's name was looked up securely, and it named an address that is not.
     #[error("{server} names a homeserver without encryption")]
     NotSecure { server: String },
 }
 
+/// [`find_server_through`] the system's own proxy settings.
+///
+/// # Errors
+/// [`FindServerError`], as there.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn find_server(server: &str) -> Result<FoundServer, FindServerError> {
+    find_server_through(&ProxyChoice::System, server).await
+}
+
 /// Find the homeserver of `server`, a server name such as `example.org` or an address such as
 /// `https://matrix.example.org`, and ask it how one signs in. Nothing is kept on this device.
+/// Every request goes through `proxy`.
 ///
 /// A way to sign in that the homeserver does not answer about counts as not offered.
 ///
@@ -47,8 +68,12 @@ pub enum FindServerError {
     )
 )]
 #[tracing::instrument(name = "find_server", skip_all)]
-pub async fn find_server(server: &str) -> Result<FoundServer, FindServerError> {
-    let client = Client::builder()
+pub async fn find_server_through(
+    proxy: &ProxyChoice,
+    server: &str,
+) -> Result<FoundServer, FindServerError> {
+    let client = client_builder(proxy)
+        .map_err(|error| FindServerError::Connection(Box::new(error)))?
         .server_name_or_homeserver_url(server)
         .build()
         .await
