@@ -9,6 +9,9 @@ use std::time::Duration;
 
 use photon_observability_test::LogCapture;
 use photon_platform::AudioScope;
+use photon_platform::DecodedMedia;
+use photon_platform::DecoderLayers;
+use photon_platform::DecoderStats;
 use photon_platform::call_media::{
     AudioTrackSource, CallState, CallStats, InboundTrackStats, OutboundAudioStats,
     OutboundVideoStats, ParticipantId, TransportStats, VideoTrackSource,
@@ -91,6 +94,7 @@ fn golden_stats() -> TransportStats {
             capture_overruns: 0,
         }],
         inbound: vec![inbound("@alice:example.org", "DEVICE_A", Some(3))],
+        decoders: Vec::new(),
     }
 }
 
@@ -316,5 +320,40 @@ fn finish_emits_the_closing_line_once_and_stops_later_ticks() {
     assert_eq!(
         event.field("line"),
         Some(format_line(&stats, true).as_str())
+    );
+}
+
+#[test]
+fn the_confined_decoders_have_a_section_each() {
+    let stats = TransportStats {
+        decoders: vec![
+            DecoderStats::default(),
+            DecoderStats {
+                media: DecodedMedia::Video,
+                layers: Some(DecoderLayers {
+                    syscalls: true,
+                    limits: true,
+                    files: true,
+                    network: false,
+                }),
+                children: 2,
+                crashes: 1,
+                packets: 300,
+                dropped: 4,
+                round_trip_us: Some(1500),
+            },
+        ],
+        ..TransportStats::default()
+    };
+    let line = format_line(&stats, false);
+    let sections: Vec<&str> = line.split(" | ").skip(1).collect();
+    assert_eq!(
+        sections,
+        [
+            "decoder media=audio layers=na children=0 crashes=0 packets=0 packets_dropped=0 \
+             round_trip_us=na",
+            "decoder media=video layers=syscalls+limits+files children=2 crashes=1 packets=300 \
+             packets_dropped=4 round_trip_us=1500",
+        ]
     );
 }

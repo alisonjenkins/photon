@@ -1845,6 +1845,7 @@ impl platform::MediaSession for LiveKitMediaSession {
                 ..platform::CallStats::default()
             },
             inbound,
+            decoders: self.decoders.stats(),
             ..platform::TransportStats::default()
         }
     }

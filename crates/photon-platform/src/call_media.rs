@@ -9,6 +9,7 @@ pub use photon_types::LinkQuality;
 use photon_types::{PlaintextMedia, VideoPicture};
 
 use crate::codec::{CodecImpl, VideoCodec};
+use crate::decoder_stats::DecoderStats;
 use crate::share_audio::AudioScope;
 use crate::{BoxError, BoxFuture, MaybeSend, MaybeSync};
 
@@ -264,6 +265,8 @@ pub struct TransportStats {
     pub outbound_audio: Vec<OutboundAudioStats>,
     pub inbound: Vec<InboundTrackStats>,
     pub call: CallStats,
+    /// The confined decoders, one entry for each kind of media; empty where there are none.
+    pub decoders: Vec<DecoderStats>,
 }
 
 /// A decoded frame waiting in a [`FrameSlot`].

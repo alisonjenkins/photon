@@ -81,6 +81,7 @@ fn stats() -> TransportStats {
             reconnects: 1,
             cameras_paused: 2,
         },
+        decoders: Vec::new(),
     }
 }
 
