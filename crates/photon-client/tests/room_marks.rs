@@ -13,7 +13,7 @@ use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
     PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, SignedIn, mark_room_read,
-    mark_room_unread, set_room_tag, sign_in_with_password,
+    mark_room_unread, set_own_section, set_room_tag, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::json;
@@ -242,4 +242,24 @@ async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
         }
     }
     assert!(alice.asked().await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_moves_from_one_heading_to_another() {
+    let f = EventFactory::new();
+    let names = ["u.Work", "u.com.alisonjenkins.photon.other", "u."].map(TagName::from);
+    let alice = alice(|room| room.add_account_data(f.tag(tags(&names)))).await;
+    assert_eq!(alice.marks().await.own_section.as_deref(), Some("Work"));
+
+    set_own_section(&alice.session, ROOM, Some("Work"))
+        .await
+        .expect("already there");
+    assert!(alice.asked().await.is_empty(), "it asked for nothing new");
+    set_own_section(&alice.session, ROOM, Some("Home"))
+        .await
+        .expect("moved");
+    assert_eq!(
+        steps(&alice.asked().await),
+        [("PUT", "u.Home"), ("DELETE", "u.Work")]
+    );
 }

@@ -3,16 +3,19 @@
 use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::RoomsPort;
+use crate::rail::heading_order;
 use crate::room_label::is_unread;
 use crate::rooms::failure_of;
 use crate::rooms::port_tag;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
 use photon_api::room_notify::NotifyMode;
 use photon_api::rooms::Membership;
+use photon_api::rooms::RoomRow;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -38,6 +41,8 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         self.room_menu.open(RoomMenuVm {
             room: room.clone(),
             tag: row.tag,
+            own_section: row.own_section.clone(),
+            own_sections: own_sections(&rows),
             unread: is_unread(row),
             muted: false,
             busy: false,
@@ -74,6 +79,25 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Moving the room in the list",
             |port, room| port.set_room_tag(room, tag),
             move |marks| marks.tag = tag,
+        )
+    }
+
+    fn set_own_section(
+        &self,
+        _: &Session<SignedIn>,
+        section: Option<&str>,
+    ) -> Option<BoxFuture<()>> {
+        let section = match section.map(str::trim) {
+            Some(name) if name.is_empty() || name.chars().count() > OWN_SECTION_MAX_CHARS => {
+                return None;
+            }
+            name => name.map(ToOwned::to_owned),
+        };
+        let shown = section.clone();
+        self.mark_room(
+            "Moving the room in the list",
+            |port, room| port.set_own_section(room, section),
+            move |marks| marks.own_section = shown,
         )
     }
 
@@ -121,6 +145,17 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             |marks| marks.unread = true,
         )
     }
+}
+
+/// The user's own headings over `rows`, each once, by name.
+fn own_sections(rows: &[RoomRow]) -> Arc<[Arc<str>]> {
+    let mut names: Vec<Arc<str>> = rows
+        .iter()
+        .filter_map(|row| row.own_section.clone())
+        .collect();
+    names.sort_by_cached_key(heading_order);
+    names.dedup();
+    names.into()
 }
 
 impl<P: RoomsPort> Core<P> {

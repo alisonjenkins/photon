@@ -407,6 +407,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// Put `room_id` under the user's own heading `section`, or under none.
+    fn set_own_section(
+        &self,
+        room_id: String,
+        section: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, section));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Moving a room in the list",
+            })
+        })
+    }
+
     /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         drop(room_id);
@@ -541,6 +555,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         tag: RoomTag,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).set_room_tag(room_id, tag)
+    }
+
+    fn set_own_section(
+        &self,
+        room_id: String,
+        section: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_own_section(room_id, section)
     }
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

@@ -638,6 +638,20 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn set_own_section(
+        &self,
+        room_id: String,
+        section: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_own_section(&signed_in, &room_id, section.as_deref())
+                .await
+                .map_err(|error| map_mark("Moving the room in the list", error))
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {

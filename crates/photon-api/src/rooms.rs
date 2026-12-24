@@ -81,6 +81,8 @@ pub struct RoomRow {
     pub mentions: u32,
     /// Where the user keeps the room in the list. The list is already in that order.
     pub tag: RoomTag,
+    /// The heading of the user's own that they put the room under.
+    pub own_section: Option<Arc<str>>,
     /// The room's picture's `mxc://` URI, if it has one.
     pub avatar: Option<Arc<str>>,
     /// The people in the room's call, each once, this account included. Empty when no call is
@@ -113,6 +115,7 @@ impl RoomRow {
             unread: UnreadBadge::None,
             mentions: 0,
             tag: RoomTag::None,
+            own_section: None,
             avatar: None,
             call: Arc::from([]),
             call_kind: None,

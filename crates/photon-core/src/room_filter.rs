@@ -37,6 +37,8 @@ enum SavedSort {
 enum SavedSection {
     Invites,
     Favourites,
+    /// The rooms under this heading of the user's own.
+    Own(String),
     Rooms,
     /// The rooms of the space with this id.
     Space(String),
@@ -74,6 +76,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
     let section = |saved| match saved {
         SavedSection::Invites => RoomSection::Invites,
         SavedSection::Favourites => RoomSection::Favourites,
+        SavedSection::Own(name) => RoomSection::Own(name.into()),
         SavedSection::Rooms => RoomSection::Rooms,
         SavedSection::Space(id) => RoomSection::Space(RoomId::new(id)),
         SavedSection::LowPriority => RoomSection::LowPriority,
@@ -118,6 +121,7 @@ impl<P> Core<P> {
         let section = |section: &RoomSection| match section {
             RoomSection::Invites => SavedSection::Invites,
             RoomSection::Favourites => SavedSection::Favourites,
+            RoomSection::Own(name) => SavedSection::Own(name.to_string()),
             RoomSection::Rooms => SavedSection::Rooms,
             RoomSection::Space(id) => SavedSection::Space(id.to_string()),
             RoomSection::LowPriority => SavedSection::LowPriority,

@@ -1604,6 +1604,19 @@ impl FakeClient {
         self.mark(Operation::TagRoom, room_id, |marks| marks.tag = tag)
     }
 
+    /// Put `room_id` under the heading `section`, or under none.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_own_section(
+        &self,
+        room_id: &str,
+        section: Option<String>,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
+    }
+
     fn mark(
         &self,
         operation: Operation,

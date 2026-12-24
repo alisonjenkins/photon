@@ -5,6 +5,8 @@
 //! is open for. A request that goes through closes the menu, and one that fails says so on it.
 //! [`RoomMenuApi::mark_notified_read`] is apart: a notification has no menu.
 
+use std::sync::Arc;
+
 use crate::RoomId;
 use crate::observable::Observable;
 use crate::rooms::RoomsFailure;
@@ -22,12 +24,20 @@ pub enum RoomTag {
     LowPriority,
 }
 
+/// The most characters in a heading of the user's own. Matrix takes 255 bytes for the tag that
+/// keeps it, and a character is at most four.
+pub const OWN_SECTION_MAX_CHARS: usize = 60;
+
 /// The open room menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomMenuVm {
     pub room: RoomId,
     /// Where the room is kept now.
     pub tag: RoomTag,
+    /// The heading of the user's own that the room is under.
+    pub own_section: Option<Arc<str>>,
+    /// Every heading of the user's own, by name.
+    pub own_sections: Arc<[Arc<str>]>,
     /// Something in the room is unread, or the user marked it so: offer to mark it read, and
     /// otherwise unread.
     pub unread: bool,
@@ -58,6 +68,16 @@ pub trait RoomMenuApi: Sized {
 
     /// Keep the menu's room under `tag`. `None` when no menu is open or a request is running.
     fn tag_room(&self, session: &Session<SignedIn>, tag: RoomTag) -> Option<BoxFuture<()>>;
+
+    /// Put the menu's room under the heading `section`, a new one or one of
+    /// [`RoomMenuVm::own_sections`], or under none. A heading lasts while a room is under it.
+    /// `None` as for [`Self::tag_room`], and for a name that is blank or longer than
+    /// [`OWN_SECTION_MAX_CHARS`].
+    fn set_own_section(
+        &self,
+        session: &Session<SignedIn>,
+        section: Option<&str>,
+    ) -> Option<BoxFuture<()>>;
 
     /// Mute the menu's room, or let it notify as the account's default again. `None` as for
     /// [`Self::tag_room`].

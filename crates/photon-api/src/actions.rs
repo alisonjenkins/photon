@@ -85,6 +85,8 @@ user_actions! {
     MarkRoomUnread,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
+    /// Put a room under a heading of the user's own in the list, or under none.
+    SetOwnSection,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.

@@ -17,6 +17,7 @@ fn title(rows: &[RoomRow], section: &RoomSection) -> Arc<str> {
     match section {
         RoomSection::Invites => "Invites".into(),
         RoomSection::Favourites => "Favourites".into(),
+        RoomSection::Own(name) => Arc::clone(name),
         RoomSection::Rooms => "Rooms".into(),
         RoomSection::Space(space) => rows
             .iter()

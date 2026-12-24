@@ -269,6 +269,7 @@ impl GuiHarness for Iced {
             | UserAction::ManageSessions
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom
+            | UserAction::SetOwnSection
             | UserAction::SearchMessages
             | UserAction::ShowMentions => {
                 self.signed_in_shell()?;
@@ -464,6 +465,13 @@ impl GuiHarness for Iced {
             UserAction::MarkRoomUnread => {
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
             }
+            UserAction::SetOwnSection => {
+                self.pick_in_room_menu(photon_iced::room_menu::OWN_SECTION)?;
+                let shell = self.shell()?;
+                let typed = RoomMenuMsg::NewSection("Work".to_owned());
+                support::send(shell, Message::RoomMenu(typed));
+                support::click(shell, photon_iced::room_menu::ADD_SECTION);
+            }
             UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
@@ -644,6 +652,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "MarkRoomRead",
         "MarkRoomUnread",
         "TagRoom",
+        "SetOwnSection",
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",

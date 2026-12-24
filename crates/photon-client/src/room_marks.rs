@@ -4,10 +4,18 @@
 
 use matrix_sdk::Room;
 use matrix_sdk::ruma::RoomId;
+use matrix_sdk::ruma::events::tag::TagInfo;
+use matrix_sdk::ruma::events::tag::TagName;
 use matrix_sdk_ui::timeline::RoomExt as _;
 
 use crate::SignedIn;
 use crate::timeline::read_to_end;
+
+/// How a tag the user named starts, as Matrix has it.
+const OWN: &str = "u.";
+
+/// How the tags start that Photon keeps for itself, which name no heading.
+const RESERVED: &str = "u.com.alisonjenkins.photon.";
 
 /// Where the account keeps a room in its list: at most one of the two tags is set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -21,17 +29,19 @@ pub enum RoomTag {
 }
 
 /// What the account has set about a room for itself.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RoomMarks {
     pub tag: RoomTag,
     /// Marked unread by hand (`m.marked_unread`), whatever has been read in it.
     pub unread: bool,
+    /// The heading of the user's own that the room is under: its tag `u.<heading>`.
+    pub own_section: Option<String>,
 }
 
 impl RoomMarks {
     /// `room`'s marks, from the SDK's store. Another client may have set both tags; the
     /// favourite one wins.
-    pub(crate) fn of(room: &Room) -> Self {
+    pub(crate) async fn of(room: &Room) -> Self {
         Self {
             tag: if room.is_favourite() {
                 RoomTag::Favourite
@@ -41,8 +51,25 @@ impl RoomMarks {
                 RoomTag::None
             },
             unread: room.is_marked_unread(),
+            own_section: own_section(room).await,
         }
     }
+}
+
+/// The heading `room` is under: the first by name, should another client have set more tags. A
+/// store failure gives none and a warning.
+async fn own_section(room: &Room) -> Option<String> {
+    let tags = room.tags().await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "cannot read a room's tags");
+        None
+    })?;
+    tags.keys()
+        .map(AsRef::<str>::as_ref)
+        .filter(|tag| !tag.starts_with(RESERVED))
+        .filter_map(|tag| tag.strip_prefix(OWN))
+        .filter(|name| !name.trim().is_empty())
+        .min()
+        .map(ToOwned::to_owned)
 }
 
 /// Why a room was not marked.
@@ -160,5 +187,44 @@ pub async fn mark_room_unread(signed_in: &SignedIn, room_id: &str) -> Result<(),
         .await
         .map_err(RoomMarkError::Request)?;
     tracing::info!("room marked unread");
+    Ok(())
+}
+
+/// Put the room `room_id` under the user's own heading `section`, in place of the one it is
+/// under, or under none.
+///
+/// # Errors
+/// [`RoomMarkError::UnknownRoom`] before anything is sent; [`RoomMarkError::Request`] when the
+/// homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.own_section", skip_all, fields(room_id, session_id = %signed_in.session_id))]
+pub async fn set_own_section(
+    signed_in: &SignedIn,
+    room_id: &str,
+    section: Option<&str>,
+) -> Result<(), RoomMarkError> {
+    let room = room_of(signed_in, room_id)?;
+    let before = own_section(&room).await;
+    if before.as_deref() == section {
+        return Ok(());
+    }
+    let tag = |name: &str| TagName::from(format!("{OWN}{name}"));
+    if let Some(section) = section {
+        room.set_tag(tag(section), TagInfo::new())
+            .await
+            .map_err(RoomMarkError::Request)?;
+    }
+    if let Some(before) = before {
+        room.remove_tag(tag(&before))
+            .await
+            .map_err(RoomMarkError::Request)?;
+    }
+    tracing::info!("room moved under another heading");
     Ok(())
 }

@@ -270,6 +270,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn set_own_section(
+        &self,
+        room_id: String,
+        section: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the room in the list", move |port| {
+            port.set_own_section(room_id, section)
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }

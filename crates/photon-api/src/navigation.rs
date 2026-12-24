@@ -76,6 +76,8 @@ pub enum RoomSection {
     /// The rooms the user is asked into.
     Invites,
     Favourites,
+    /// The rooms the user put under this heading of their own.
+    Own(Arc<str>),
     /// The rooms in none of the others.
     Rooms,
     /// In a space's list, the rooms of this space inside it.

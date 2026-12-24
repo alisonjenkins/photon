@@ -3,6 +3,7 @@
 use iced::Task;
 use iced::widget::operation::focus;
 use photon_api::PhotonCore;
+use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -17,6 +18,10 @@ impl<C: PhotonCore> Shell<C> {
     /// Open or close the menu, or do what one of its lines asks.
     pub(super) fn room_menu(&mut self, message: RoomMenuMsg) -> Task<Message> {
         let task = match message {
+            RoomMenuMsg::Back => {
+                self.gui.room_list.pick_section(None);
+                focus(room_menu::FIRST_LINE)
+            }
             RoomMenuMsg::Close => {
                 self.core.close_room_menu();
                 Task::none()
@@ -38,6 +43,18 @@ impl<C: PhotonCore> Shell<C> {
                     focus(room_menu::FIRST_LINE),
                 ])
             }
+            RoomMenuMsg::NewSection(name) => {
+                let name = name.chars().take(OWN_SECTION_MAX_CHARS).collect();
+                self.gui.room_list.pick_section(Some(name));
+                Task::none()
+            }
+            RoomMenuMsg::PickSection => {
+                self.gui.room_list.pick_section(Some(String::new()));
+                focus(room_menu::SECTION_FIELD)
+            }
+            RoomMenuMsg::Section(section) => self.ask_room_menu(|core, session| {
+                core.set_own_section(session, section.as_deref())
+            }),
             RoomMenuMsg::Tag(tag) => {
                 self.ask_room_menu(|core, session| core.tag_room(session, tag))
             }

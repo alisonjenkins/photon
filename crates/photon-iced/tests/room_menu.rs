@@ -177,3 +177,21 @@ fn the_menu_key_opens_the_menu_of_the_row_with_the_focus() {
         send(&mut shell, Message::RoomMenu(RoomMenuMsg::Close));
     }
 }
+
+#[test]
+fn a_room_goes_under_a_new_heading_and_out_of_it() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::OWN_SECTION);
+    assert!(!shows(&shell, room_menu::FAVOURITE), "both pages show");
+    let typed = RoomMenuMsg::NewSection("Play".to_owned());
+    send(&mut shell, Message::RoomMenu(typed));
+    click(&mut shell, room_menu::ADD_SECTION);
+    assert!(shows(&shell, "Play"), "no heading");
+    assert!(!shows(&shell, room_menu::ADD_SECTION), "the menu stayed open");
+
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::OWN_SECTION);
+    click(&mut shell, room_menu::NO_SECTION);
+    assert!(!shows(&shell, "Play"));
+}

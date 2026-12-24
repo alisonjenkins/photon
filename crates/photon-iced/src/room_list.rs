@@ -41,6 +41,7 @@ use crate::near_rows::key;
 use crate::room_filter;
 use crate::room_filter::FilterMsg;
 use crate::room_menu;
+use crate::room_menu::OpenMenu;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::MENTIONS;
 use crate::search::SearchMsg;
@@ -68,7 +69,7 @@ pub struct RoomListArea {
     versions: Vec<u64>,
     counter: Versions,
     /// The menu open on one of the rows.
-    menu: Option<RoomMenuVm>,
+    menu: Option<OpenMenu>,
     /// The menu of the filter is open.
     picking_filter: bool,
     /// How marking every listed room read goes.
@@ -134,13 +135,27 @@ impl RoomListArea {
 
     /// Take the core's room menu: `None` while it is closed.
     pub fn show_menu(&mut self, menu: Option<RoomMenuVm>) {
-        self.menu = menu;
+        let before = self.menu.take();
+        self.menu = menu.map(|vm| OpenMenu {
+            section: before
+                .filter(|before| before.vm.room == vm.room)
+                .and_then(|before| before.section),
+            vm,
+        });
     }
 
     /// The menu open on one of the rows.
     #[must_use]
-    pub const fn menu(&self) -> Option<&RoomMenuVm> {
-        self.menu.as_ref()
+    pub fn menu(&self) -> Option<&RoomMenuVm> {
+        self.menu.as_ref().map(|menu| &menu.vm)
+    }
+
+    /// Show the headings of the user's own in the open menu, with `typed` as the name of a new
+    /// one; or the rest of the menu.
+    pub fn pick_section(&mut self, typed: Option<String>) {
+        if let Some(menu) = &mut self.menu {
+            menu.section = typed;
+        }
     }
 
     /// Keep the core's rail, which picks the rows to show. Shared, not copied.
@@ -368,7 +383,7 @@ impl RowPieces {
     /// The row: the room's disc, its name (bold while anything is new), a live dot while a
     /// call is going, a word when one was missed, and the unread pill (lit when the user is mentioned); then who is in
     /// the call, one line each, so the user sees who they would join.
-    fn view<'a>(self, pictures: &Pictures, menu: Option<&RoomMenuVm>) -> Element<'a, Message> {
+    fn view<'a>(self, pictures: &Pictures, menu: Option<&'a OpenMenu>) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
             return Space::new().boxed();
         };

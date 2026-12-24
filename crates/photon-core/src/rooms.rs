@@ -628,6 +628,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             PortTag::Favourite => RoomTag::Favourite,
             PortTag::LowPriority => RoomTag::LowPriority,
         },
+        own_section: summary.marks.own_section.as_deref().map(Arc::from),
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {

@@ -370,6 +370,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom
+            | UserAction::SetOwnSection
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll

@@ -182,6 +182,8 @@ impl RoomRow {
             unread,
             mentions,
             tag,
+            // The heading over the row says it.
+            own_section: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
