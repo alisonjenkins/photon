@@ -32,6 +32,7 @@ use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
 use crate::kept_drafts::KeptDraftsApi;
 use crate::jump_date::JumpDateApi;
+use crate::key_check::KeyCheckApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
@@ -115,6 +116,7 @@ pub trait PhotonCore:
     + ForwardApi
     + JoinApi
     + JoinRequestsApi
+    + KeyCheckApi
     + KeymapApi
     + KeysApi
     + MediaApi
@@ -190,6 +192,7 @@ impl<T> PhotonCore for T where
         + ForwardApi
         + JoinApi
         + JoinRequestsApi
+        + KeyCheckApi
         + KeymapApi
         + KeysApi
         + MediaApi

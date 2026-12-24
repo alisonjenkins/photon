@@ -262,7 +262,7 @@ impl RoomSummary {
             call_intent: call_intent(&room.active_room_call_consensus_intent()),
             powers: room_powers(room).await,
             public: room.is_public().unwrap_or_default(),
-            marks: RoomMarks::of(room),
+            marks: RoomMarks::of(room).await,
             versions: RoomVersions::of(room),
             ..summary
         }
