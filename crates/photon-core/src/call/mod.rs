@@ -26,5 +26,6 @@ pub mod state;
 pub mod status;
 pub mod tiles;
 pub mod unsupported;
+pub mod video_quality;
 mod waiting;
 pub mod weak_links;

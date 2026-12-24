@@ -80,6 +80,7 @@ use photon_types::scaled_dimensions;
 use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
+use super::video_quality::{SendLimits, VideoQuality, VideoQualityControl};
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
 
@@ -123,9 +124,9 @@ struct VideoProfile {
     /// Names the track in logs.
     label: &'static str,
     track: TrackKind,
-    /// Larger pictures are scaled down to fit.
-    max_size: (u32, u32),
-    bitrate_kbps: u32,
+    /// Pictures larger than its size are scaled down to fit. What the user picked, once the
+    /// worker has looked: see [`VideoStage::use_limits`].
+    limits: SendLimits,
     max_framerate: u32,
     /// Encode the last picture again, at a low rate, while the source delivers nothing: see
     /// [`STILL_AFTER`] and [`STILL_EVERY`].
@@ -172,21 +173,15 @@ impl VideoProfile {
 const CAMERA_VIDEO: VideoProfile = VideoProfile {
     label: "camera",
     track: TrackKind::Camera,
-    max_size: (1280, 720),
-    bitrate_kbps: 1_500,
+    limits: VideoQuality::Standard.camera(),
     max_framerate: 30,
     repeat_when_still: false,
 };
 
-/// The largest size a shared screen is sent at. The capture is told this too, so a monitor
-/// far larger is shrunk as it is read rather than converted whole and scaled here.
-pub const SCREEN_MAX_SIZE: (u32, u32) = (1920, 1080);
-
 const SCREEN_VIDEO: VideoProfile = VideoProfile {
     label: "screen",
     track: TrackKind::Screen,
-    max_size: SCREEN_MAX_SIZE,
-    bitrate_kbps: 2_500,
+    limits: VideoQuality::Standard.screen(),
     // The capture's own rate. Every picture it delivers is encoded; only a full queue drops.
     max_framerate: 30,
     // A screencast sends a frame only when something on screen changes, so a still window
@@ -462,6 +457,8 @@ struct Shared {
     voice: Arc<VoiceControl>,
     /// The backdrop the camera follows.
     camera_effects: Arc<CameraEffectControl>,
+    /// The size and bitrate the camera and a shared screen follow.
+    quality: Arc<VideoQualityControl>,
     writer: Mutex<Option<Arc<dyn MediaWriter>>>,
     audio: TrackCounters,
     video: TrackCounters,
@@ -711,6 +708,16 @@ impl VideoStage {
         }
     }
 
+    /// Send within `limits` from the next picture on. A change drops the encoder, as a change
+    /// of codec does.
+    fn use_limits(&mut self, limits: SendLimits) {
+        if self.profile.limits != limits {
+            tracing::info!(track = self.profile.label, ?limits, "video quality changed");
+            self.profile.limits = limits;
+            self.encoder = None;
+        }
+    }
+
     fn encoder_kind(&self) -> Option<CodecImpl> {
         self.encoder
             .as_ref()
@@ -811,7 +818,7 @@ impl VideoStage {
             release(frame);
             return out;
         }
-        let size = fit(self.profile.max_size, captured.0, captured.1);
+        let size = fit(self.profile.limits.max_size, captured.0, captured.1);
         self.picture = None;
         if self
             .effect
@@ -992,7 +999,7 @@ impl VideoStage {
             codec: self.codec,
             width: size.0,
             height: size.1,
-            bitrate_kbps: self.profile.bitrate_kbps,
+            bitrate_kbps: self.profile.limits.bitrate_kbps,
             max_framerate: self.profile.max_framerate,
         };
         match self.encoders.video_encoder(config) {
@@ -1030,7 +1037,9 @@ impl VideoStage {
             packets: Vec::new(),
             failed: 0,
         };
-        if self.picture.is_none() {
+        // A new codec or quality dropped the encoder. The picture kept is of the old size, and
+        // goes out at it until the source gives another.
+        if self.picture.is_none() || !self.ensure_encoder(self.size) {
             return out;
         }
         self.encode_last(now, out)
@@ -1196,6 +1205,7 @@ fn run_video(
             continue;
         };
         stage.use_codec(encodable(writer.video_codec(stage.profile.track)));
+        stage.use_limits(shared.quality.limits(stage.profile.track));
         let asked = writer.take_keyframe_request(stage.profile.track);
         // While the user pauses the share only the picture sent last is sent again; the newest
         // one waits here for the end of the pause.
@@ -1243,6 +1253,17 @@ fn run_video(
             shared.write(counters, stage.profile.track, packet);
         }
     }
+}
+
+/// The user's choices a call follows while it runs. The core shares each between every call.
+#[derive(Debug, Default)]
+pub struct CallChoices {
+    /// What the microphone follows; see [`crate::CallShared::voice`].
+    pub voice: Arc<VoiceControl>,
+    /// The backdrop the camera follows; see [`crate::CallShared::camera_effects`].
+    pub camera_effects: Arc<CameraEffectControl>,
+    /// How the camera and a shared screen are sent; see [`crate::CallShared::video_quality`].
+    pub quality: Arc<VideoQualityControl>,
 }
 
 /// One call's encode-and-send pipeline. Give its sinks to the capture controls and its [`MediaTap`]
@@ -1306,10 +1327,30 @@ impl MediaPipeline {
         voice: Arc<VoiceControl>,
         camera_effects: Arc<CameraEffectControl>,
     ) -> std::io::Result<Self> {
-        let shared = Arc::new(Shared {
-            encoders,
+        let choices = CallChoices {
             voice,
             camera_effects,
+            quality: Arc::default(),
+        };
+        Self::start_following(encoders, camera, screen, choices)
+    }
+
+    /// [`Self::start_with_previews`], with the call following every one of the user's
+    /// `choices`.
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub fn start_following(
+        encoders: Arc<dyn CallEncoders>,
+        camera: Option<FrameSlot>,
+        screen: Option<FrameSlot>,
+        choices: CallChoices,
+    ) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared {
+            encoders,
+            voice: choices.voice,
+            camera_effects: choices.camera_effects,
+            quality: choices.quality,
             writer: Mutex::new(None),
             audio: TrackCounters::default(),
             video: TrackCounters::default(),
@@ -1481,7 +1522,7 @@ impl Drop for MediaPipeline {
 
 fn video_stats(
     source: VideoTrackSource,
-    profile: VideoProfile,
+    limits: SendLimits,
     counters: &TrackCounters,
     queue: &DropOldest<VideoPicture>,
 ) -> Option<OutboundVideoStats> {
@@ -1498,7 +1539,7 @@ fn video_stats(
         keyframes_encoded: counters.keyframes.load(Ordering::Relaxed),
         keyframe_requests_received: counters.keyframe_asks.load(Ordering::Relaxed),
         keyframe_requests_answered: counters.keyframe_answers.load(Ordering::Relaxed),
-        bitrate_target_kbps: profile.bitrate_kbps,
+        bitrate_target_kbps: limits.bitrate_kbps,
         bitrate_actual_kbps: counters.kbps(),
         encrypt_failures: 0,
         write_failures: counters.write_failures.load(Ordering::Relaxed),
@@ -1554,13 +1595,13 @@ impl MediaTap for MediaPipeline {
         let shared = &self.shared;
         stats.outbound_video.extend(video_stats(
             VideoTrackSource::Camera,
-            CAMERA_VIDEO,
+            shared.quality.limits(TrackKind::Camera),
             &shared.video,
             &self.video,
         ));
         stats.outbound_video.extend(video_stats(
             VideoTrackSource::Screen,
-            SCREEN_VIDEO,
+            shared.quality.limits(TrackKind::Screen),
             &shared.screen,
             &self.screen,
         ));
@@ -1650,7 +1691,7 @@ mod tests {
 
     #[test]
     fn a_picture_that_fits_is_left_alone_and_a_big_one_is_shrunk_evenly() {
-        let max = CAMERA_VIDEO.max_size;
+        let max = CAMERA_VIDEO.limits.max_size;
         assert_eq!(fit(max, 320, 240), (320, 240));
         assert_eq!(fit(max, 1280, 720), (1280, 720));
         let (w, h) = fit(max, 1920, 1080);
@@ -1663,17 +1704,17 @@ mod tests {
     #[test]
     fn the_sent_size_is_even_and_keeps_the_aspect_ratio() {
         assert_eq!(
-            fit(CAMERA_VIDEO.max_size, 641, 361),
+            fit(CAMERA_VIDEO.limits.max_size, 641, 361),
             (640, 360),
             "odd, within the cap"
         );
-        assert_eq!(fit(SCREEN_VIDEO.max_size, 1, 1), (2, 2));
+        assert_eq!(fit(SCREEN_VIDEO.limits.max_size, 1, 1), (2, 2));
         for (cap, width, height) in [
-            (SCREEN_VIDEO.max_size, 2560, 1440),
-            (SCREEN_VIDEO.max_size, 3440, 1440),
-            (SCREEN_VIDEO.max_size, 1440, 3440),
-            (SCREEN_VIDEO.max_size, 5120, 2880),
-            (CAMERA_VIDEO.max_size, 2000, 1500),
+            (SCREEN_VIDEO.limits.max_size, 2560, 1440),
+            (SCREEN_VIDEO.limits.max_size, 3440, 1440),
+            (SCREEN_VIDEO.limits.max_size, 1440, 3440),
+            (SCREEN_VIDEO.limits.max_size, 5120, 2880),
+            (CAMERA_VIDEO.limits.max_size, 2000, 1500),
         ] {
             let (w, h) = fit(cap, width, height);
             assert!(
@@ -1692,7 +1733,7 @@ mod tests {
 
     #[test]
     fn a_shared_screen_keeps_1080p_and_shrinks_only_beyond_it() {
-        let max = SCREEN_VIDEO.max_size;
+        let max = SCREEN_VIDEO.limits.max_size;
         assert_eq!(fit(max, 1920, 1080), (1920, 1080));
         assert_eq!(fit(max, 1366, 768), (1366, 768));
         assert_eq!(fit(max, 3840, 2160), (1920, 1080));
@@ -2175,6 +2216,52 @@ mod tests {
             matches!(shown, Some(VideoPicture::I420(ref f)) if (f.width(), f.height()) == (1280, 720)),
             "{shown:?}"
         );
+    }
+
+    #[test]
+    fn a_running_camera_follows_the_quality_picked() {
+        let _gate = bind_gate();
+        let quality = Arc::new(VideoQualityControl::default());
+        let choices = CallChoices {
+            quality: Arc::clone(&quality),
+            ..CallChoices::default()
+        };
+        let pipeline = MediaPipeline::start_following(fake(), None, None, choices).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        pipeline.video_sink()(jpeg(1280, 720).into());
+        assert!(wait_for_packets(&recorder, 1), "no first packet");
+        quality.set(VideoQuality::SaveData, VideoQuality::Standard);
+        pipeline.video_sink()(jpeg(1280, 720).into());
+        assert!(wait_for_packets(&recorder, 2), "no second packet");
+        let sizes: Vec<_> = lock(&recorder.announced)
+            .iter()
+            .map(|(_, size)| *size)
+            .collect();
+        assert_eq!(
+            (sizes.first(), sizes.last()),
+            (Some(&(1280, 720)), Some(&(640, 360)))
+        );
+        let mut stats = TransportStats::default();
+        pipeline.add_stats(&mut stats);
+        assert_eq!(
+            stats.outbound_video.first().map(|v| v.bitrate_target_kbps),
+            Some(500)
+        );
+    }
+
+    /// A still screen gives no new picture, and must not go dark when the quality changes.
+    #[test]
+    fn a_still_screen_goes_on_being_sent_after_the_quality_changes() {
+        let mut stage = VideoStage::new(SCREEN_VIDEO, fake());
+        let now = Instant::now();
+        let first = stage.push(jpeg(1920, 1080).into(), now, false, None);
+        assert_eq!(first.packets.len(), 1);
+        stage.use_limits(VideoQuality::SaveData.screen());
+        let again = stage.repeat(now, false);
+        assert_eq!((again.packets.len(), again.failed), (1, 0));
+        assert!(stage.has_picture());
     }
 
     /// Paints the whole luma plane one value: a stand-in for a background effect.
