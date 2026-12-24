@@ -12,6 +12,7 @@ use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
 use crate::close_room::CloseRoomApi;
 use crate::commands::CommandsApi;
+use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -155,6 +156,7 @@ pub trait PhotonCore:
     + CloseRoomApi
     + ThreadListApi
     + CommandsApi
+    + ConnectionApi
     + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
@@ -231,6 +233,7 @@ impl<T> PhotonCore for T where
         + CloseRoomApi
         + ThreadListApi
         + CommandsApi
+        + ConnectionApi
         + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi
