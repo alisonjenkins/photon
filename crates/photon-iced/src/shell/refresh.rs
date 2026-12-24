@@ -57,6 +57,7 @@ pub(super) struct Shown {
     members: Seen,
     mentions: Seen,
     moderation: Seen,
+    muted: Seen,
     my_presence: Seen,
     nav: Seen,
     people: Seen,
@@ -128,6 +129,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_forward();
         self.show_identity_reset();
         self.show_ignored();
+        self.show_muted();
         self.show_join();
         self.show_keymap();
         self.show_keys();
@@ -175,6 +177,7 @@ impl<C: PhotonCore> Shell<C> {
             .timeline_area()
             .hidden_pictures
             .set_all(appearance.hide_pictures);
+        self.gui.composer_area().enter_sends(appearance.enter_sends);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
@@ -331,6 +334,16 @@ impl<C: PhotonCore> Shell<C> {
             let area = &mut self.gui.profile_area_mut().ignore;
             area.show(&ignored.snapshot());
             tracing::debug!(version, "showed who is ignored");
+        }
+    }
+
+    fn show_muted(&mut self) {
+        let muted = self.core.muted_people();
+        let version = muted.version();
+        if self.shown.muted.moved(version) {
+            let area = &mut self.gui.profile_area_mut().muted;
+            area.show(&muted.snapshot());
+            tracing::debug!(version, "showed who is muted");
         }
     }
 
