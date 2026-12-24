@@ -13,7 +13,7 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use photon_client::{
     CallAlert, CallAlerts, CallIntent, DeclineCallError, PasswordCredentials, SignedIn, announce_call,
-    decline_call, sign_in_with_password,
+    decline_call, ring_person, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::{Value, json};
@@ -195,4 +195,40 @@ async fn a_call_i_start_is_announced_as_a_reference_to_my_membership() {
     announce_call(&session, ROOM, CallIntent::Video)
         .await
         .expect("announced");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ringing_someone_into_a_call_names_them_and_not_the_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = homeserver::password_homeserver("syt_ring", "RINGDEV").await;
+    let session = alice(&server, &dir.path().join("store")).await;
+    server
+        .sync_joined_room(&session.client, room_id!("!call:example.org"))
+        .await;
+    let membership = Mock::given(method("GET")).and(path_regex(
+        r"/rooms/.*/state/org\.matrix\.msc3401\.call\.member/.*RINGDEV_m\.call",
+    ));
+    let event = json!({"type": "org.matrix.msc3401.call.member", "event_id": "$member"});
+    expect_once(&server, membership, event).await;
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&sent);
+    let notification = Mock::given(method("PUT"))
+        .and(path_regex(
+            r"/rooms/.*/send/org\.matrix\.msc4075\.rtc\.notification/",
+        ))
+        .and(move |request: &wiremock::Request| {
+            let body: serde_json::Value = request.body_json().unwrap();
+            kept.lock().unwrap().push(body);
+            true
+        });
+    expect_once(&server, notification, json!({"event_id": "$ring"})).await;
+    ring_person(&session, ROOM, "@bob:example.org", CallIntent::Audio)
+        .await
+        .expect("rung");
+    let body = sent.lock().unwrap().pop().expect("a notification");
+    let only_bob = json!({"user_ids": ["@bob:example.org"]});
+    assert_eq!(body.get("m.mentions"), Some(&only_bob));
+    assert_eq!(body.get("notification_type"), Some(&json!("ring")));
+    let wrong = ring_person(&session, ROOM, "bob", CallIntent::Audio).await;
+    assert!(wrong.is_err());
 }

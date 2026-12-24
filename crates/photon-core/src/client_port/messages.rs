@@ -6,6 +6,7 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::MessageVersion;
 use photon_client::NewPoll;
 use photon_client::MessageSource;
 use photon_platform::BoxFuture;
@@ -39,6 +40,20 @@ pub trait MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Replying to a message",
+            })
+        })
+    }
+
+    /// Read every version of the message `event_id` of the open room `room_id`, newest first.
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading a message's edits",
             })
         })
     }
@@ -214,14 +229,16 @@ pub trait MessagesPort {
         })
     }
 
-    /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
+    /// Delete the message `event_id` in the open room `room_id`, for `reason` if there is one,
+    /// which the room can read. The deleted placeholder
     /// arrives through [`Self::poll_timeline`].
     fn delete_message(
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let _ = (room_id, event_id);
+        let _ = (room_id, event_id, reason);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Deleting a message",
@@ -279,6 +296,14 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         body: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).send_reply(room_id, in_reply_to, body)
+    }
+
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        (**self).message_edits(room_id, event_id)
     }
 
     fn message_source(
@@ -379,8 +404,9 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).delete_message(room_id, event_id)
+        (**self).delete_message(room_id, event_id, reason)
     }
 
     fn fetch_media(
