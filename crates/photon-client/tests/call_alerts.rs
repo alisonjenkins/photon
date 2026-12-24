@@ -38,10 +38,14 @@ fn event(event_type: &str, sender: &str, content: &Value) -> Raw<AnySyncTimeline
 }
 
 fn ring() -> Value {
+    call_sent(now_ms(), "ring")
+}
+
+fn call_sent(at: u64, kind: &str) -> Value {
     json!({
-        "sender_ts": now_ms(),
+        "sender_ts": at,
         "lifetime": 30_000,
-        "notification_type": "ring",
+        "notification_type": kind,
         "m.call.intent": "video",
         "m.mentions": {"room": true, "user_ids": []},
         "m.relates_to": {"rel_type": "m.reference", "event_id": "$member"},
@@ -81,15 +85,12 @@ async fn a_ring_from_someone_else_is_an_alert_under_either_name() {
 async fn a_ring_that_comes_too_late_is_a_call_of_the_past() {
     let hour_ago = now_ms() - 3_600_000;
     let late = |kind: &str| {
-        let mut content = ring();
-        content["sender_ts"] = json!(hour_ago);
-        content["notification_type"] = json!(kind);
         let event = json!({
             "type": "org.matrix.msc4075.rtc.notification",
             "sender": "@ana:example.org",
             "event_id": "$late",
             "origin_server_ts": hour_ago,
-            "content": content,
+            "content": call_sent(hour_ago, kind),
         });
         Raw::from_json(serde_json::value::to_raw_value(&event).unwrap())
     };

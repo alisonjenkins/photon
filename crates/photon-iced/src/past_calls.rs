@@ -27,7 +27,7 @@ pub const CALLS: &str = "Calls";
 /// The button that empties the list.
 pub const CLEAR: &str = "Clear list";
 /// What the card says without a call to list.
-pub const NONE: &str = "Calls you make, take or miss while Photon runs are listed here.";
+pub const NONE: &str = "Calls you make, take or miss are listed here.";
 
 const LIST_HEIGHT: f32 = 420.0;
 
