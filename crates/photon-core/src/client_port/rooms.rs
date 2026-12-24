@@ -388,9 +388,13 @@ pub trait RoomsPort {
     }
 
     /// Mark `room_id` read to its end, whether or not it is open. Its counts and mark clear
-    /// through [`Self::poll_room_list`].
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop(room_id);
+    /// through [`Self::poll_room_list`]. A `private` receipt tells nobody else in the room.
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, private);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Marking a room read",
@@ -542,8 +546,12 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).decline_invite(room_id)
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).mark_room_read(room_id)
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_read(room_id, private)
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
