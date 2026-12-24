@@ -67,11 +67,15 @@ fn signing_out_forgets_who_was_ignored() {
 }
 
 #[test]
-fn the_privacy_page_shows_once_a_gui_asks_who_is_ignored() {
+fn the_row_of_ignored_people_shows_once_a_gui_asks_for_them() {
     let (core, session) = signed_in_core(&fake_client());
     let shown = || {
         let settings = core.settings().snapshot();
-        settings.pages.iter().any(|page| page.info.id == "privacy")
+        settings
+            .pages
+            .iter()
+            .filter(|page| page.info.id == "privacy")
+            .any(|page| page.rows.iter().any(|row| row.id == "ignored"))
     };
     assert!(!shown());
     block_on(core.read_ignored(&session));

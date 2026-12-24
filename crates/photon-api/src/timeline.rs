@@ -11,6 +11,7 @@ use crate::jump::Jump;
 use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
+use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -526,6 +527,9 @@ pub enum Attachment {
         /// What it shows, in words.
         name: Arc<str>,
         key: Arc<str>,
+        /// It may be animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it,
+        /// or says that it is still.
+        moves: bool,
     },
     /// A file to name. Video and audio show as files until they can play.
     File {
@@ -562,6 +566,8 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// Report it to whoever runs the homeserver ([`crate::report`]).
+    pub report: bool,
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -623,6 +629,8 @@ pub struct TimelineRow {
     /// Why the message may not be from `sender`, or was not private. `None` when nothing is
     /// known to be wrong.
     pub trust: Option<TrustIssue>,
+    /// Who has read up to this message and no further.
+    pub readers: Option<ReadersRow>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -853,6 +861,8 @@ pub enum NotificationKind {
     Messages(u64),
     /// Someone started a call in the room.
     Call,
+    /// Someone the user waited for, who is in the room, came online.
+    Online,
 }
 
 #[cfg(test)]
@@ -934,6 +944,7 @@ mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 

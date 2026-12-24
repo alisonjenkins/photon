@@ -14,6 +14,7 @@ use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, DeviceKind, S
 use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::awake::StayAwake;
+use photon_platform::loudness::EvenLoudness;
 use serde::{Deserialize, Serialize};
 
 use crate::call::remote::FULL_VOLUME_PERCENT;
@@ -37,6 +38,7 @@ pub const DEVICES: &str = "devices";
 pub const SPEAKER: &str = "speaker";
 /// The row that turns the check of the devices before a call on and off.
 pub const DEVICE_CHECK: &str = "device_check";
+const EVEN_LOUDNESS: &str = "even-loudness";
 const KEEP_AWAKE: &str = "keep-awake";
 /// The row for whether calls start with the microphone on.
 pub const MICROPHONE_ON: &str = "microphone_on";
@@ -204,6 +206,25 @@ impl Setting for KeptAwake {
     const KEY: &'static str = "keep_awake";
 }
 
+/// The switch for bringing everyone to one loudness.
+fn even_loudness_row(on: bool) -> Row {
+    Row::toggle(EVEN_LOUDNESS, "Even out how loud people are", on).hint(
+        "Turns quiet voices up and loud ones down, bit by bit. The volume you set for someone \
+         counts on top of it, and shared screens are left alone.",
+    )
+}
+
+/// Whether everyone in a call is brought to one loudness.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptLoudness {
+    even: bool,
+}
+
+impl Setting for KeptLoudness {
+    const KEY: &'static str = "call_loudness";
+}
+
 /// The switch for keeping the screen on.
 fn keep_awake_row(on: bool) -> Row {
     Row::toggle(KEEP_AWAKE, "Keep the screen on in a call", on)
@@ -349,6 +370,8 @@ pub struct CallsPage {
     offers_check: AtomicBool,
     /// Keeps the screen on through a call.
     awake: KeepAwake,
+    /// The switch the call audio follows. Set once by the frontend, or there is none.
+    even_loudness: Mutex<Option<EvenLoudness>>,
     /// What every call's camera and share follow.
     quality: Arc<VideoQualityControl>,
 }
@@ -365,6 +388,7 @@ impl CallsPage {
             speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
             awake: KeepAwake::default(),
+            even_loudness: Mutex::default(),
             quality: Arc::default(),
         };
         page.show(false);
@@ -528,6 +552,17 @@ impl CallsPage {
         kept.map(|_| ())
     }
 
+    /// Turn `audio` as the page says, and show the switch for it.
+    pub(crate) fn use_even_loudness(&self, audio: EvenLoudness) {
+        *self.even_loudness.lock().unwrap_or_else(PoisonError::into_inner) = Some(audio);
+        self.show_again();
+    }
+
+    fn call_loudness(&self) -> Option<EvenLoudness> {
+        let audio = self.even_loudness.lock().unwrap_or_else(PoisonError::into_inner);
+        audio.clone()
+    }
+
     /// Keep the screen on through calls with `desktop`, and show the switch for it.
     pub(crate) fn use_stay_awake(&self, desktop: Arc<dyn StayAwake>) {
         self.awake.use_desktop(desktop);
@@ -593,6 +628,9 @@ impl CallsPage {
                     before_joining: *on,
                 })
             }
+            (EVEN_LOUDNESS, Edit::Toggle(on)) if self.call_loudness().is_some() => {
+                settings.set(&KeptLoudness { even: *on })
+            }
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
@@ -639,6 +677,11 @@ impl CallsPage {
         if self.awake.is_offered() {
             rows.push(keep_awake_row(awake));
         }
+        if let Some(audio) = self.call_loudness() {
+            let even = settings.value::<KeptLoudness>().unwrap_or_default().even;
+            audio.set(even);
+            rows.push(even_loudness_row(even));
+        }
         settings.show(Page { info: PAGE, rows });
         if *self.prefs.snapshot() != prefs {
             self.prefs.publish(prefs);
@@ -652,6 +695,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
+    settings.keep::<KeptLoudness>();
     settings.keep::<KeptOn>();
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptSpeaker>();
