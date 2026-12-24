@@ -75,6 +75,7 @@ pub mod replies;
 mod report;
 mod room_filter;
 mod room_info;
+mod room_rules;
 pub mod room_label;
 mod room_menu;
 pub mod room_panel;
