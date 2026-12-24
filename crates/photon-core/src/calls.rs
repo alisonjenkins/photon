@@ -193,6 +193,11 @@ impl CallShared {
         &self.recording
     }
 
+    /// Whether the user asked to be told when they talk while muted.
+    pub(crate) fn overhears_muted(&self) -> bool {
+        self.page.as_ref().is_some_and(|page| page.overhears_muted())
+    }
+
     /// The backdrop each call's camera follows: the media pipeline is started with it, and
     /// the Camera page sets it.
     #[must_use]
@@ -669,6 +674,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         mute: MuteVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
+            talking_muted: detail.controls.talking_muted,
             deafened: detail.controls.deafened,
         },
         microphone_silent: detail.controls.microphone_silent,
@@ -1014,6 +1020,7 @@ mod tests {
             MuteVm {
                 microphone_muted: false,
                 camera_on: true,
+                talking_muted: false,
                 deafened: false
             }
         );
@@ -1023,6 +1030,7 @@ mod tests {
             MuteVm {
                 microphone_muted: true,
                 camera_on: false,
+                talking_muted: false,
                 deafened: false
             }
         );

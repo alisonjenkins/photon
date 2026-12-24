@@ -11,6 +11,7 @@ mod camera_effects;
 mod chat_log;
 mod close_room;
 mod commands;
+mod delete_several;
 mod device_check;
 mod drafts;
 mod edit_room;
