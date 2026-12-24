@@ -100,6 +100,8 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::own_picture::OwnPictureMsg;
+use crate::picture_menu::PictureCopies;
+use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
@@ -121,6 +123,7 @@ use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_in::FindServerMsg;
 use crate::sign_out::SignOutMsg;
+use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
@@ -142,6 +145,7 @@ mod camera_effects;
 mod commands;
 mod device_check;
 mod diagnostics;
+mod edits;
 mod emoji_picker;
 mod emoji_suggestions;
 mod explore;
@@ -162,6 +166,7 @@ mod members;
 mod moderation;
 mod own_picture;
 mod people;
+mod picture_menu;
 mod pictures;
 mod pins;
 mod polls;
@@ -256,6 +261,8 @@ pub enum Message {
     DismissCutOffCall,
     /// A task ended with nothing to report.
     Done,
+    /// Something about how a message was edited.
+    Edits(EditsMsg),
     /// Something on the emoji picker card.
     EmojiPicker(EmojiPickerMsg),
     /// Something on the list a typed `:name` opens.
@@ -320,6 +327,8 @@ pub enum Message {
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
+    /// Something on the menu of a picture, or a picture on its way to the clipboard.
+    PictureMenu(PictureMenuMsg),
     /// Something about pinned messages.
     Pins(PinsMsg),
     /// Something about polls.
@@ -541,6 +550,8 @@ pub struct Shell<C> {
     outside: asked::Outside,
     /// Where pasted pictures and chosen files come from.
     attachments: Attachments,
+    /// Puts pictures on the clipboard.
+    picture_copies: PictureCopies,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -664,6 +675,7 @@ impl<C: PhotonCore> Shell<C> {
             open_link: Arc::new(photon_native::links::open_external),
             outside: asked::Outside::default(),
             attachments: Attachments::default(),
+            picture_copies: PictureCopies::default(),
         };
         shell.offer_quick_reactions();
         shell.refresh();
@@ -748,12 +760,13 @@ impl<C: PhotonCore> Shell<C> {
             Message::DialogDone(result) => self.dialog_done(result),
             Message::DismissCutOffCall => self.dismiss_cut_off_call(),
             Message::Done => Task::none(),
+            Message::Edits(message) => self.edits(message),
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::EmojiSuggestion(message) => self.emoji_suggestion(message),
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
             Message::Explore(message) => self.explore(message),
-            Message::Files(message) => self.files(message),
+            Message::Files(message) => self.save_from_menu(message),
             Message::FindServer(message) => self.find_server(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
@@ -780,6 +793,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
+            Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
@@ -1001,6 +1015,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(reactions);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
+        tasks.push(self.go_on_copying());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_call_end());
@@ -1084,6 +1099,7 @@ impl<C: PhotonCore> Shell<C> {
                 return self.set_push_to_talk(on);
             }
             CallBarMsg::ToggleMicrophone
+            | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
@@ -1106,6 +1122,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.core
                     .set_microphone_muted(call, !vm.mute.microphone_muted);
             }
+            CallBarMsg::ToggleDeafen => self.core.set_deafened(call, !vm.mute.deafened),
             CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
             CallBarMsg::ToggleShare => {
                 if vm.local_share.is_some() {
@@ -1274,6 +1291,8 @@ impl<C: PhotonCore> Shell<C> {
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
+                Event::ShowWindow => tasks.push(self.bring_back()),
+                Event::Quit => tasks.push(quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::Notify(notice) => self.alerts.notify(&notice),
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
@@ -1307,6 +1326,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.polls.close();
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
+        } else if self.gui.edits.is_open() {
+            return self.edits(EditsMsg::Close);
         } else if self.gui.source.is_open() {
             return self.source(SourceMsg::Close);
         } else if self.gui.join.is_open() {
@@ -1343,6 +1364,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.dismiss_room_filter();
         } else if self.gui.room_list.menu().is_some() {
             return self.dismiss_room_menu();
+        } else if self.gui.timeline_area().picture_menu.is_some() {
+            self.gui.timeline_area().picture_menu = None;
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
@@ -1668,7 +1691,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::PlaceLine) => return self.place_line(),
-            Some(TimelineRequest::JumpToLine) => return receipts::jump_to_line(),
+            Some(TimelineRequest::JumpToLine) => {
+                return receipts::jump_to_line(self.gui.timeline_area().scroll_id());
+            }
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
@@ -2109,7 +2134,9 @@ impl<C: PhotonCore> Shell<C> {
             } else {
                 Subscription::none()
             },
-            iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
+            window::resize_events()
+                .with(self.gui.call.windows().main())
+                .filter_map(panels::resized),
             drag,
             zoom,
             watch,
