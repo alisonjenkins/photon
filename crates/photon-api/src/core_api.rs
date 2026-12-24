@@ -51,6 +51,7 @@ use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
+use crate::ring_ask::RingAskApi;
 use crate::ring_in::RingInApi;
 use crate::ringing::RingingApi;
 use crate::room_files::RoomFilesApi;
@@ -163,6 +164,7 @@ pub trait PhotonCore:
     + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
+    + RingAskApi
     + RingInApi
     + RingingApi
     + AccountNotifyApi
@@ -242,6 +244,7 @@ impl<T> PhotonCore for T where
         + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi
+        + RingAskApi
         + RingInApi
         + RingingApi
         + AccountNotifyApi

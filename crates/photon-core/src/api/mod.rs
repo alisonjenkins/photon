@@ -49,6 +49,7 @@ mod polls;
 mod profiles;
 mod removed;
 mod report;
+mod ring_ask;
 mod ring_in;
 mod ringing;
 mod room_files;

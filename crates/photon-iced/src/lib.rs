@@ -79,6 +79,7 @@ pub mod rail;
 pub mod removed;
 pub mod report;
 pub mod right_click;
+pub mod ring_ask;
 pub mod ringing;
 pub mod room_files;
 pub mod room_filter;

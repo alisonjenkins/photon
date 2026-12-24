@@ -113,8 +113,8 @@ impl<P: CallsPort> CallApi for Core<P> {
                 .announce_call(room.as_str().to_owned(), intent)
         });
         // Only a chat between two people rings.
-        let rung = (starts && self.rooms.is_direct(room.as_str()))
-            .then(|| self.rooms.name_of(room.as_str()))
+        let rung = starts
+            .then(|| self.rooms.rung_by_call(room.as_str(), me.as_str()))
             .flatten();
         let (outgoing, clock) = (Arc::clone(&self.outgoing), self.ringing.clock());
         Box::pin(
