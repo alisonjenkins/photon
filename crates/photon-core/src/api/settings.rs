@@ -2,6 +2,7 @@
 
 use crate::Core;
 use crate::app_lock::LockAfter;
+use crate::background::BackgroundShared;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
@@ -20,11 +21,13 @@ use photon_api::Observable;
 use photon_api::calls::CallPrefs;
 use photon_api::events::Event;
 use photon_api::settings::Appearance;
+use photon_api::settings::Background;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
 use photon_api::sounds::SoundId;
+use std::sync::Arc;
 
 use crate::snooze::Snoozer;
 use crate::sounds::own::OwnSounds;
@@ -70,6 +73,10 @@ impl<P> SettingsApi for Core<P> {
         self.startup.show(&self.settings);
         // A snooze may have ended since.
         self.events.snoozer().show();
+    }
+
+    fn background(&self) -> &Observable<Option<Arc<Background>>> {
+        self.background.shown()
     }
 
     fn stays_when_closed(&self) -> bool {
@@ -119,6 +126,9 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == privacy_page::PAGE.id && self.edit_privacy(row, &edit) {
             return Ok(());
+        }
+        if page == appearance_page::PAGE.id && BackgroundShared::has(row) {
+            return self.background.edit(&edit);
         }
         if page == appearance_page::PAGE.id {
             let edited = self.settings.edit(page, row, &edit);
