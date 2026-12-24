@@ -139,6 +139,9 @@ pub enum VerificationUpdate {
 pub enum ClientPortError {
     #[error("The username or password is wrong.")]
     BadCredentials,
+    /// The homeserver found would be sent the password in the clear.
+    #[error("the homeserver does not encrypt its connections")]
+    HomeserverNotSecure,
     #[error("Could not reach a Matrix server at {homeserver}. Check the address.")]
     Homeserver {
         homeserver: String,
@@ -230,6 +233,8 @@ pub struct OutgoingFile {
     pub bytes: Vec<u8>,
     /// What is written with it.
     pub caption: Option<String>,
+    /// The message it answers. One sent to a thread answers none.
+    pub in_reply_to: Option<String>,
 }
 
 // The file and its caption stay out of logs.
