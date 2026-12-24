@@ -45,6 +45,9 @@ impl MediaApi for Fake {
     fn picture(&self, key: &MediaKey, size: PictureSize) -> photon_api::media::PictureRequest {
         self.core.picture(key, size)
     }
+    fn downloads(&self) -> Arc<photon_api::Observable<Vec<photon_api::media::Download>>> {
+        self.core.downloads()
+    }
     fn saving_line(&self, requested: &str) -> String {
         self.core.saving_line(requested)
     }
@@ -57,6 +60,10 @@ impl MediaApi for Fake {
     }
     fn open_saved(&self, file: &SavedFile) -> Result<(), MediaFailed> {
         self.core.open_saved(file)
+    }
+
+    fn show_saved(&self, file: &SavedFile) -> Result<(), MediaFailed> {
+        self.core.show_saved(file)
     }
 }
 
@@ -129,6 +136,7 @@ fn a_pictures_media_is_found_in_the_open_room() {
             media: Media::plain_with_thumbnail("mxc://example.org/full", "mxc://example.org/thumb"),
             width: None,
             height: None,
+            moves: false,
         };
     }
     let room = "!pics:example.org";

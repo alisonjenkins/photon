@@ -9,6 +9,7 @@ use iced::Center;
 use iced::Element;
 use iced::Fill;
 use iced::Widget as _;
+use iced::widget::Row;
 use iced::widget::column;
 use iced::widget::container;
 use iced::widget::progress_bar;
@@ -19,11 +20,15 @@ use iced::widget::text;
 use photon_api::RoomId;
 use photon_api::calls::CallVm;
 use photon_api::calls::DeviceKind;
+use photon_api::camera_effects::CameraEffectVm;
 use photon_api::device_check::CheckedDevice;
 use photon_api::device_check::DeviceCheckVm;
 use photon_api::device_check::preview;
 use photon_api::frontend::DeviceCheckView;
+use photon_api::ringing::CallKind;
 
+use crate::call_bar::CallBarMsg;
+use crate::call_bar::background_buttons;
 use crate::device_picker::section;
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
@@ -44,9 +49,9 @@ pub enum DeviceCheckMsg {
     /// Use the device with this id, or the system default for `None`.
     Choose(DeviceKind, Option<Arc<str>>),
     /// Join the call of this room with what is picked.
-    Join(RoomId),
+    Join(RoomId, CallKind),
     /// Join it, and the calls after it, without a check.
-    JoinAndSkip(RoomId),
+    JoinAndSkip(RoomId, CallKind),
     /// Turn the microphone or the camera on or off.
     Turn(DeviceKind, bool),
 }
@@ -74,12 +79,13 @@ impl DeviceCheckArea {
     }
 
     /// The card, or nothing while there is no check. `call` has the speakers, `frames` the
-    /// camera's picture and `say` the core's text.
+    /// camera's picture, `effects` what can go behind the person, and `say` the core's text.
     #[must_use]
     pub fn card<'a>(
         &'a self,
         call: &'a CallVm,
         frames: &'a VideoFrames,
+        effects: Option<&CameraEffectVm>,
         say: Words,
     ) -> Option<Element<'a, Message>> {
         let check = self.shown.as_ref()?;
@@ -120,13 +126,37 @@ impl DeviceCheckArea {
             microphone_line(check, say),
             // Before the devices: a column gives each item what those above it left, and a
             // long list leaves nothing.
-            answers(&check.room),
-            scrollable(devices).height(iced::Shrink),
+            answers(&check.room, check.kind),
         ]
+        // A background shows only in a picture.
+        .extend(
+            effects
+                .filter(|_| check.camera_state.wanted())
+                .map(backgrounds),
+        )
+        .push(scrollable(devices).height(iced::Shrink).boxed())
         .spacing(12)
         .width(CARD_WIDTH);
         Some(card.boxed())
     }
+}
+
+/// What to put behind the person. The picture above shows it as the call would, so it can be
+/// looked at before anyone else sees it.
+fn backgrounds<'a>(effects: &CameraEffectVm) -> Element<'a, Message> {
+    let picks = background_buttons(effects).into_iter().map(|(label, pick)| {
+        focusable_button(
+            text(label),
+            Message::CallBar(CallBarMsg::Background(pick)),
+        )
+        .boxed()
+    });
+    column![
+        text("Background").size(look::size::BODY),
+        Row::with_children(picks).spacing(4).wrap().vertical_spacing(4),
+    ]
+    .spacing(4)
+    .boxed()
 }
 
 /// The camera's picture, or why there is none.
@@ -205,19 +235,19 @@ fn microphone_line<'a>(check: &DeviceCheckVm, say: Words) -> Element<'a, Message
     }
 }
 
-fn answers<'a>(room: &RoomId) -> Element<'a, Message> {
+fn answers<'a>(room: &RoomId, kind: CallKind) -> Element<'a, Message> {
     let wide = |label, message| {
         focusable_button(text(label).width(Fill).align_x(Center), send(message)).width(Fill)
     };
     column![
         row![
-            wide("Join now", DeviceCheckMsg::Join(room.clone())).style(look::primary),
+            wide("Join now", DeviceCheckMsg::Join(room.clone(), kind)).style(look::primary),
             wide("Cancel", DeviceCheckMsg::Cancel),
         ]
         .spacing(8),
         wide(
             "Join, and skip this check from now on",
-            DeviceCheckMsg::JoinAndSkip(room.clone())
+            DeviceCheckMsg::JoinAndSkip(room.clone(), kind)
         )
         .style(look::ghost),
     ]

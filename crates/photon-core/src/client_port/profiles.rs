@@ -63,6 +63,20 @@ pub trait ProfilesPort {
         })
     }
 
+    /// Make the file `picture`, already known to be one, the signed-in user's own picture, or
+    /// take their picture away for `None`. Ports that cannot say so.
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = picture;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing your picture",
+            })
+        })
+    }
+
     /// `user_id`'s presence, asked of their server once. Ports that cannot read presence say so.
     fn fetch_presence(
         &self,
@@ -103,6 +117,30 @@ pub trait ProfilesPort {
             })
         })
     }
+
+    /// The ids of the people the account ignores, asked of the homeserver. Ports that cannot
+    /// say so.
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who you ignore",
+            })
+        })
+    }
+
+    /// Ignore `user_id`, or stop ignoring them; returns the ids then ignored.
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let _ = (user_id, ignored);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing who you ignore",
+            })
+        })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -136,6 +174,13 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         (**self).save_profile_field(key, value)
     }
 
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_own_picture(picture)
+    }
+
     fn set_presence(
         &self,
         presence: photon_client::OwnPresence,
@@ -156,5 +201,17 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         (**self).find_people(term, limit)
+    }
+
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).ignored_people()
+    }
+
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).set_ignored(user_id, ignored)
     }
 }

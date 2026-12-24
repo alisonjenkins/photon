@@ -4,6 +4,7 @@
 use photon_api::settings::{Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::quiet_hours::QuietHours;
 use crate::settings::{Applied, Setting, SettingsPage};
 
 /// The page's place in the list.
@@ -61,6 +62,8 @@ pub enum OwnCall {
 pub struct NotificationPrefs {
     /// Show a desktop notification for new messages in rooms the user is not reading.
     pub desktop: bool,
+    /// The time of day when they are held back, with the sounds that ask for attention.
+    pub quiet_hours: QuietHours,
     /// When a call holds them back.
     pub silence: Silence,
 }
@@ -69,6 +72,7 @@ impl Default for NotificationPrefs {
     fn default() -> Self {
         Self {
             desktop: true,
+            quiet_hours: QuietHours::default(),
             silence: Silence::default(),
         }
     }
@@ -93,7 +97,7 @@ impl SettingsPage for NotificationPrefs {
                 .map_or(Applied::NotMine, |(silence, _)| {
                     Applied::of(&mut self.silence, *silence)
                 }),
-            _ => Applied::NotMine,
+            _ => self.quiet_hours.apply(row, edit),
         }
     }
 }
@@ -101,7 +105,7 @@ impl SettingsPage for NotificationPrefs {
 /// The rows for `prefs`.
 #[must_use]
 pub fn rows(prefs: NotificationPrefs) -> Vec<Row> {
-    vec![
+    let mut rows = vec![
         Row::toggle("desktop", "Desktop notifications", prefs.desktop).hint(
             "New messages, mentions and invites in rooms you are not reading. Your homeserver's \
              push rules decide which messages count.",
@@ -116,7 +120,9 @@ pub fn rows(prefs: NotificationPrefs) -> Vec<Row> {
                 .unwrap_or_default(),
         )
         .hint("They still count as unread in the room list. Sounds follow their own settings."),
-    ]
+    ];
+    rows.extend(prefs.quiet_hours.rows());
+    rows
 }
 
 #[cfg(test)]

@@ -51,7 +51,7 @@ pub fn rows_read_sender_time_and_body_and_skip_markers() {
     );
     assert_eq!(rows[0].status, None);
     assert_eq!(rows[1].sender, "@bob:example.org");
-    assert_eq!(rows[1].status, Some("sending"));
+    assert_eq!(rows[1].status.as_deref(), Some("sending"));
 }
 
 #[test]
@@ -121,7 +121,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
         (
             &mut sticker,
             ItemContent::Unsupported {
-                event_type: "m.sticker".to_owned(),
+                event_type: "m.beacon_info".to_owned(),
             },
             None,
         ),
@@ -151,7 +151,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
         [
             "Unable to decrypt this message.",
             "Message deleted.",
-            "alice sent a sticker",
+            "alice shared their live location",
             "* alice waves"
         ]
     );

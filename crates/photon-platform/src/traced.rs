@@ -334,6 +334,10 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         traced_call(&span, || self.inner.set_frame_key(participant, index, key))
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         op_span!(self, "media_session.stats").in_scope(|| self.inner.stats())
     }
@@ -352,6 +356,15 @@ impl<B: MediaSession> MediaSession for Traced<B> {
 
     fn active_speakers(&self) -> Vec<crate::call_media::ParticipantId> {
         self.inner.active_speakers()
+    }
+
+    fn weak_links(
+        &self,
+    ) -> Vec<(
+        crate::call_media::ParticipantId,
+        crate::call_media::LinkQuality,
+    )> {
+        self.inner.weak_links()
     }
 
     fn screen_sharers(&self) -> Vec<crate::call_media::ParticipantId> {
@@ -583,6 +596,8 @@ mod media_session_tests {
         ) -> Result<(), SessionError> {
             Ok(())
         }
+
+        fn forget_frame_keys(&self, _participant: &ParticipantId) {}
 
         fn stats(&self) -> TransportStats {
             TransportStats::default()

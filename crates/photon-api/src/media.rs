@@ -7,6 +7,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::observable::Observable;
 use crate::session::BoxFuture;
@@ -52,6 +53,9 @@ pub enum PictureSize {
     Thumbnail,
     /// The whole uploaded picture, as large as a viewer can use.
     Full,
+    /// Every frame of a picture that moves, to play. One that does not move comes as
+    /// [`PictureState::Ready`].
+    Moving,
 }
 
 /// A decoded picture: RGBA, 8 bits a channel, rows top to bottom with no padding.
@@ -73,12 +77,40 @@ impl fmt::Debug for Picture {
     }
 }
 
+/// One frame of a [`MovingPicture`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct MovingFrame {
+    /// The whole picture as it looks in this frame, laid out as [`Picture::rgba`].
+    pub rgba: Arc<[u8]>,
+    /// How long it is shown.
+    pub shown: Duration,
+}
+
+// The pixels stay out of logs.
+impl fmt::Debug for MovingFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MovingFrame")
+            .field("shown", &self.shown)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A decoded picture that moves. It has two frames or more, and starts over after the last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovingPicture {
+    pub width: u32,
+    pub height: u32,
+    pub frames: Arc<[MovingFrame]>,
+}
+
 /// Where one picture is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureState {
     /// Being fetched or decoded.
     Loading,
     Ready(Picture),
+    /// Every frame, for [`PictureSize::Moving`].
+    Moving(MovingPicture),
     /// Could not be fetched or decoded. It stays so while the GUI holds the request, so a
     /// failed picture is not asked for again.
     Failed(MediaFailed),
@@ -145,6 +177,31 @@ impl SavedFile {
     }
 }
 
+/// A file on its way to the Downloads folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    /// The name it will be saved under, unless that is taken.
+    pub name: Arc<str>,
+    /// How much of it is here, from 0 to 100. `None` until the homeserver has said how large
+    /// it is.
+    pub percent: Option<u8>,
+    /// The size of the whole file in bytes, once the homeserver has said.
+    pub size: Option<u64>,
+}
+
+impl Download {
+    /// "Saving notes.pdf… 42% of 2.4 MB", or without the numbers while they are not known.
+    #[must_use]
+    pub fn line(&self) -> String {
+        match (self.percent, self.size) {
+            (Some(percent), Some(size)) => {
+                format!("Saving {}… {percent}% of {}", self.name, format_size(size))
+            }
+            _ => format!("Saving {}…", self.name),
+        }
+    }
+}
+
 /// Why a picture or a file did not arrive, or was not opened. `Display` is the line to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaFailed {
@@ -164,6 +221,8 @@ pub enum MediaFailed {
     WontOpen { saved: Arc<str> },
     /// Saved, and the desktop could not open it.
     NotOpened { saved: Arc<str>, cause: Arc<str> },
+    /// Saved, and the desktop could not show its folder.
+    NotShown { saved: Arc<str>, cause: Arc<str> },
 }
 
 impl MediaFailed {
@@ -196,6 +255,10 @@ impl fmt::Display for MediaFailed {
                     "Saved {saved} to Downloads, but couldn't open it: {cause}"
                 )
             }
+            Self::NotShown { saved, cause } => write!(
+                f,
+                "{saved} is in Downloads, but the folder couldn't be opened: {cause}"
+            ),
         }
     }
 }
@@ -235,6 +298,10 @@ pub trait MediaApi: Sized {
     /// one fetch, one decode.
     fn picture(&self, key: &MediaKey, size: PictureSize) -> PictureRequest;
 
+    /// The files [`Self::save_file`] is fetching now, the one asked for first at the top. A
+    /// file leaves the list when it is saved, fails or is given up.
+    fn downloads(&self) -> Arc<Observable<Vec<Download>>>;
+
     /// "Saving notes.pdf…": the line to show while `save_file` runs, naming the file as it
     /// will be saved.
     fn saving_line(&self, requested: &str) -> String;
@@ -257,11 +324,31 @@ pub trait MediaApi: Sized {
     /// # Errors
     /// [`MediaFailed::WontOpen`] or [`MediaFailed::NotOpened`].
     fn open_saved(&self, file: &SavedFile) -> Result<(), MediaFailed>;
+
+    /// Show a saved file in its folder, in the desktop's file manager. Any kind can be shown:
+    /// showing a file does not run it.
+    ///
+    /// # Errors
+    /// [`MediaFailed::NotShown`].
+    fn show_saved(&self, file: &SavedFile) -> Result<(), MediaFailed>;
 }
 
 #[cfg(test)]
 mod tests {
-    use super::format_size;
+    use super::{Download, format_size};
+
+    #[test]
+    fn a_download_says_how_far_it_is_once_the_size_is_known() {
+        let mut download = Download {
+            name: "notes.pdf".into(),
+            percent: None,
+            size: None,
+        };
+        assert_eq!(download.line(), "Saving notes.pdf…");
+        download.percent = Some(42);
+        download.size = Some(2_400_000);
+        assert_eq!(download.line(), "Saving notes.pdf… 42% of 2.4 MB");
+    }
 
     #[test]
     fn a_file_size_reads_in_decimal_units_with_two_or_three_figures() {

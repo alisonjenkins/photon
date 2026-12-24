@@ -1,5 +1,5 @@
 //! The menu of a room in the list: mark it read or unread, keep it as a favourite or low
-//! priority, or leave it (parity row R5).
+//! priority, mute it, or leave it (parity rows R5 and R7).
 //!
 //! A right click on the room's row opens it, and so does the Menu key or Shift+F10 while the
 //! row holds the keyboard focus. It floats under the row, so opening it moves nothing. What is
@@ -15,6 +15,7 @@ use iced::widget::text;
 use photon_api::RoomId;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
+use photon_api::room_menu::Snooze;
 
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveMsg;
@@ -30,12 +31,16 @@ pub enum RoomMenuMsg {
     MarkRead,
     /// Mark its room unread.
     MarkUnread,
+    /// Mute its room, or let it notify again.
+    Mute(bool),
     /// Open the menu of a room, with the pointer.
     Open(RoomId),
     /// Open the menu of a room with the keyboard, which moves into it.
     OpenByKey(RoomId),
     /// A request the menu made ended; the core has published how.
     Marked,
+    /// Hold back notifications about its messages for a while, or no longer.
+    Snooze(Option<Snooze>),
     /// Keep its room under a tag.
     Tag(RoomTag),
 }
@@ -49,7 +54,17 @@ pub const FAVOURITE: &str = "Add to favourites";
 pub const NOT_FAVOURITE: &str = "Remove from favourites";
 pub const LOW_PRIORITY: &str = "Make low priority";
 pub const NOT_LOW_PRIORITY: &str = "Remove from low priority";
+pub const SNOOZE_HOUR: &str = "Mute for 1 hour";
+pub const SNOOZE_EIGHT_HOURS: &str = "Mute for 8 hours";
+pub const MUTE: &str = "Mute room";
+pub const UNMUTE: &str = "Unmute room";
 pub const LEAVE: &str = "Leave room";
+
+/// The line that ends a snooze, naming when it ends by itself.
+#[must_use]
+pub fn unsnooze(until: &str) -> String {
+    format!("Unmute (until {until})")
+}
 
 /// The name the row of `room` takes the keyboard focus by.
 #[must_use]
@@ -88,11 +103,24 @@ fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
     } else {
         (LOW_PRIORITY, RoomTag::LowPriority)
     };
+    let mute = if menu.muted { UNMUTE } else { MUTE };
     let mut lines = Column::new()
         .spacing(2)
         .push(line(mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed())
         .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
-        .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
+        .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed());
+    // A room that is muted has nothing to hold back.
+    if !menu.muted {
+        let snooze = |snooze| Message::RoomMenu(RoomMenuMsg::Snooze(snooze));
+        lines = match &menu.snoozed {
+            Some(until) => lines.push(line(unsnooze(until), snooze(None)).boxed()),
+            None => lines
+                .push(line(SNOOZE_HOUR, snooze(Some(Snooze::Hour))).boxed())
+                .push(line(SNOOZE_EIGHT_HOURS, snooze(Some(Snooze::EightHours))).boxed()),
+        };
+    }
+    lines = lines
+        .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
         .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
     if let Some(failure) = &menu.failure {
         lines = lines.push(
@@ -116,7 +144,7 @@ fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
 const WIDTH: f32 = 210.0;
 
 fn line<'a>(
-    label: &'static str,
+    label: impl text::IntoFragment<'a>,
     press: Message,
 ) -> crate::focusable_button::FocusableButton<'a, Message> {
     focusable_button(text(label).size(look::size::SMALL), press)

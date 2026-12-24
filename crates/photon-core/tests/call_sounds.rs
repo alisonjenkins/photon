@@ -14,6 +14,7 @@ use photon_api::settings::{Edit, SettingsApi};
 use photon_api::sounds::SoundId;
 use photon_core::FakeCore;
 use photon_core::call::members::CallMembers;
+use photon_core::call::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
 use photon_core::call::status::CallDetail;
 use photon_core::settings::sections::sounds::{PAGE, TEST_ACTION, TEST_ROW, TEST_SOUND};
 use support::{StillClock, fake_client, unthrottled_core};
@@ -176,4 +177,92 @@ fn the_play_button_only_answers_its_own_page_row_and_action() {
         sounds(&recorder).is_empty(),
         "another row's action plays nothing"
     );
+}
+
+/// [`held`] with nobody else, with the call in `state`.
+fn alone(state: CallState) -> CallDetail {
+    let mut detail = held(&[]);
+    detail.call.state = state;
+    detail.controls.microphone_live = true;
+    detail
+}
+
+const RECONNECTING: CallState = CallState::Reconnecting {
+    attempt: 1,
+    phase: ReconnectPhase::InFlight,
+};
+
+/// The sounds of the call going through `details`, after the one of joining.
+fn sounds_through(details: Vec<CallDetail>) -> Vec<SoundId> {
+    let (core, recorder) = core_with_recorder();
+    for detail in details {
+        core.calls().publish_detail(detail);
+    }
+    let sounds = sounds(&recorder);
+    assert_eq!(sounds.first(), Some(&SoundId::CallJoin));
+    sounds.into_iter().skip(1).collect()
+}
+
+#[test]
+fn muting_and_unmuting_in_a_call_each_push_their_sound() {
+    let mut muted = alone(CallState::Connected);
+    muted.controls.microphone_live = false;
+    let live = alone(CallState::Connected);
+    assert_eq!(
+        sounds_through(vec![live.clone(), muted.clone(), muted, live]),
+        [SoundId::Mute, SoundId::Unmute]
+    );
+}
+
+#[test]
+fn muting_twice_at_once_pushes_both_so_the_last_sound_is_the_true_one() {
+    let (core, recorder) = attached(fake_core_at_one_instant());
+    for live in [true, false, true, false] {
+        let mut detail = alone(CallState::Connected);
+        detail.controls.microphone_live = live;
+        core.calls().publish_detail(detail);
+    }
+    assert_eq!(sounds(&recorder).last(), Some(&SoundId::Mute));
+    assert_eq!(sounds(&recorder).len(), 4);
+}
+
+#[test]
+fn the_microphone_starting_with_the_call_or_going_with_it_is_no_sound() {
+    let mut joining = alone(CallState::Joining(JoiningProgress::default()));
+    joining.controls.microphone_live = false;
+    let sounds = sounds_through(vec![
+        joining,
+        alone(CallState::Connected),
+        CallDetail::default(),
+    ]);
+    assert_eq!(sounds, [SoundId::CallLeave]);
+}
+
+#[test]
+fn a_lost_connection_pushes_its_sound_once_and_again_when_it_is_given_up() {
+    let up = alone(CallState::Connected);
+    let again = alone(RECONNECTING);
+    assert_eq!(
+        sounds_through(vec![up.clone(), again.clone(), again.clone(), up.clone()]),
+        [SoundId::CallDropped]
+    );
+    let failed = alone(CallState::Failed(CallError::ReconnectGaveUp { attempts: 5 }));
+    assert_eq!(
+        sounds_through(vec![up, again, failed]),
+        [SoundId::CallDropped, SoundId::CallDropped]
+    );
+}
+
+#[test]
+fn a_share_that_ends_pushes_its_sound_and_one_that_starts_does_not() {
+    let up = alone(CallState::Connected);
+    let mut own = up.clone();
+    own.controls.screen_live = true;
+    let mut theirs = up.clone();
+    theirs.remote.sharing = vec!["@amy:example.org".to_owned()];
+    assert_eq!(
+        sounds_through(vec![up.clone(), own, up.clone()]),
+        [SoundId::ShareEnded]
+    );
+    assert_eq!(sounds_through(vec![up.clone(), theirs, up]), [SoundId::ShareEnded]);
 }

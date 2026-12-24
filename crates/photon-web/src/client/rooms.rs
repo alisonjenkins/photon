@@ -10,6 +10,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::RoomDetails;
@@ -110,6 +111,27 @@ impl RoomsPort for WebClientPort {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
     }
 
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        self.forward("Reading the pinned messages", move |port| {
+            port.pins(room_id, known)
+        })
+    }
+
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Pinning a message", move |port| {
+            port.set_pinned(room_id, event_id, pinned)
+        })
+    }
+
     fn room_details(
         &self,
         room_id: String,
@@ -130,6 +152,16 @@ impl RoomsPort for WebClientPort {
     fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
         self.forward("Loading older messages", move |port| {
             port.paginate_back(room_id)
+        })
+    }
+
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Finding a day", move |port| {
+            port.event_near(room_id, unix_ms)
         })
     }
 
@@ -218,8 +250,14 @@ impl RoomsPort for WebClientPort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        self.forward("Marking the room read", move |port| port.mark_room_read(room_id))
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room read", move |port| {
+            port.mark_room_read(room_id, private)
+        })
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -273,6 +311,15 @@ impl ProfilesPort for WebClientPort {
         })
     }
 
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing your picture", move |port| {
+            port.set_own_picture(picture)
+        })
+    }
+
     fn set_presence(
         &self,
         presence: photon_client::OwnPresence,
@@ -297,5 +344,19 @@ impl ProfilesPort for WebClientPort {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         self.forward("Finding people", move |port| port.find_people(term, limit))
+    }
+
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Reading who you ignore", move |port| port.ignored_people())
+    }
+
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Changing who you ignore", move |port| {
+            port.set_ignored(user_id, ignored)
+        })
     }
 }

@@ -19,6 +19,7 @@ use photon_api::RoomId;
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::media::{Pictures, Shown, Wanted};
+use crate::playing::playing;
 use crate::shell::Message;
 
 /// How far in the viewer zooms, as a multiple of the picture fitted to the card.
@@ -72,6 +73,18 @@ pub enum ViewerRequest {
 struct Picture {
     key: MediaKey,
     name: Arc<str>,
+    moves: bool,
+}
+
+impl Picture {
+    /// What the viewer shows of it: every frame when it moves.
+    const fn size(&self) -> PictureSize {
+        if self.moves {
+            PictureSize::Moving
+        } else {
+            PictureSize::Full
+        }
+    }
 }
 
 /// The viewer: open on one picture, or closed.
@@ -114,9 +127,12 @@ impl ViewerArea {
             .rows
             .iter()
             .filter_map(|row| match &row.attachment {
-                Some(Attachment::Image { name, key, .. }) => Some(Picture {
+                Some(Attachment::Image {
+                    name, key, moves, ..
+                }) => Some(Picture {
                     key: MediaKey::new(Arc::clone(key)),
                     name: Arc::clone(name),
+                    moves: *moves,
                 }),
                 _ => None,
             })
@@ -135,16 +151,18 @@ impl ViewerArea {
     pub fn wanted(&self) -> Option<Wanted> {
         self.viewed
             .as_ref()
-            .map(|viewed| (viewed.key.clone(), PictureSize::Full))
+            .map(|viewed| (viewed.key.clone(), viewed.size()))
     }
 
     pub fn update(&mut self, message: ViewerMsg) -> Option<ViewerRequest> {
         match message {
             ViewerMsg::Open { key, name } => {
-                self.viewed = Some(Picture {
-                    key: MediaKey::new(key),
-                    name,
-                });
+                let key = MediaKey::new(key);
+                let moves = self
+                    .pictures
+                    .iter()
+                    .any(|picture| picture.key == key && picture.moves);
+                self.viewed = Some(Picture { key, name, moves });
                 self.scale = 1.0;
             }
             ViewerMsg::Close => self.viewed = None,
@@ -216,12 +234,36 @@ impl ViewerArea {
             .push(control(FIT, ViewerMsg::Fit))
             .push(control((self.say)(MessageId::SaveFile), ViewerMsg::Save))
             .push(control(CLOSE, ViewerMsg::Close));
-        let full = pictures.get(&viewed.key, PictureSize::Full);
+        let full = pictures.get(&viewed.key, viewed.size());
         let thumbnail = pictures.get(&viewed.key, PictureSize::Thumbnail);
         let body = match (full, thumbnail) {
+            (
+                Some(Shown::Moving {
+                    frames,
+                    width,
+                    height,
+                }),
+                still,
+            ) => {
+                // The frames are kept small: the still picture says how large it is.
+                let natural = match still {
+                    Some(Shown::Ready { width, height, .. }) => (*width, *height),
+                    _ => (*width, *height),
+                };
+                let frames = frames.clone();
+                zoomed(natural, self.scale, move |size| {
+                    playing(frames.clone(), size).boxed()
+                })
+            }
             (Some(Shown::Ready { handle, width, height }), _)
             | (_, Some(Shown::Ready { handle, width, height })) => {
-                zoomed(handle, (*width, *height), self.scale)
+                let handle = handle.clone();
+                zoomed((*width, *height), self.scale, move |size| {
+                    image(handle.clone())
+                        .width(size.width)
+                        .height(size.height)
+                        .boxed()
+                })
             }
             (Some(Shown::Failed(_)), _) => text((self.say)(MessageId::ImageUnavailable)).boxed(),
             _ => text(LOADING).boxed(),
@@ -292,19 +334,15 @@ pub fn zoomed_size(natural: (u32, u32), area: Size, scale: f32) -> Size {
     Size::new(fitted.width * scale, fitted.height * scale)
 }
 
-/// The picture at `scale` times its fitted size, in a pane that scrolls both ways once it is
+/// The picture `draw` makes at `scale` times its fitted size, in a pane that scrolls both ways once it is
 /// larger than the card.
 fn zoomed<'a>(
-    handle: &image::Handle,
     natural: (u32, u32),
     scale: f32,
+    draw: impl Fn(Size) -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
-    let handle = handle.clone();
     responsive(move |area| {
-        let drawn = zoomed_size(natural, area, scale);
-        let picture = image(handle.clone())
-            .width(drawn.width)
-            .height(drawn.height);
+        let picture = draw(zoomed_size(natural, area, scale));
         scrollable(container(picture).center_x(Fill))
             .direction(scrollable::Direction::Both {
                 vertical: scrollable::Scrollbar::default(),

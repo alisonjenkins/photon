@@ -14,6 +14,7 @@ use photon_api::device_check::{CheckedDevice, DeviceCheckApi as _, DeviceCheckVm
 use photon_api::frames::{
     CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal,
 };
+use photon_api::ringing::CallKind;
 use photon_api::session::{Session, SessionApi as _, SignedIn};
 use photon_api::settings::{Control, Edit, SettingsApi as _};
 use photon_api::strings::MessageId;
@@ -162,7 +163,7 @@ impl World {
     /// Open the check and let it open the devices.
     fn checking() -> Self {
         let world = Self::new();
-        assert!(world.core.open_device_check(&RoomId::new(ROOM)));
+        assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
         settle();
         world
     }
@@ -175,7 +176,7 @@ impl World {
     fn join(&self) {
         let joined =
             self.core
-                .join(&self.session, self.core.idle_call(), RoomId::new(ROOM));
+                .join(&self.session, self.core.idle_call(), RoomId::new(ROOM), CallKind::Video);
         assert!(block_on(joined).is_ok());
     }
 
@@ -219,7 +220,7 @@ impl FrameSink for Screen {
 #[test]
 fn a_platform_without_devices_to_check_joins_at_once() {
     let (core, _port, _session) = signed_in_call_core();
-    assert!(!core.open_device_check(&RoomId::new(ROOM)));
+    assert!(!core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
     assert!(core.device_check().snapshot().is_none());
 }
 
@@ -276,7 +277,7 @@ fn the_camera_is_seen_and_its_picture_goes_with_it() {
 fn a_device_that_does_not_open_says_why_and_leaves_the_other_running() {
     let world = World::new();
     world.devices.camera.start.set(CameraError::PermissionDenied);
-    assert!(world.core.open_device_check(&RoomId::new(ROOM)));
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
     settle();
     let check = world.check();
     assert_eq!(
@@ -325,7 +326,7 @@ fn closing_the_check_lets_go_of_both_devices() {
     assert!(world.core.device_check().snapshot().is_none());
     assert_eq!(world.devices.open_now(), (0, 0));
 
-    assert!(world.core.open_device_check(&RoomId::new(ROOM)));
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
     settle();
     assert_eq!(world.devices.open_now(), (1, 1), "it opens again");
 }
@@ -364,17 +365,74 @@ fn the_call_starts_with_what_was_picked_after_the_check_let_go() {
 }
 
 #[test]
-fn a_mute_in_the_check_of_one_room_is_not_carried_to_another() {
+fn a_mute_in_the_check_holds_for_the_next_calls_too() {
     let world = World::checking();
     world.core.turn_checked_device(DeviceKind::Microphone, false);
     let joined = world.core.join(
         &world.session,
         world.core.idle_call(),
-        RoomId::new("!other:example.org"),
+        RoomId::new("!other:example.org"), CallKind::Video
     );
     assert!(block_on(joined).is_ok());
-    assert!(world.core.calls().call_start().microphone_on);
+    let start = world.core.calls().call_start();
+    assert!(!start.microphone_on && start.camera_on);
     assert_eq!(world.devices.open_now(), (0, 0));
+}
+
+#[test]
+fn the_next_check_opens_only_what_was_left_on() {
+    let world = World::checking();
+    world.core.turn_checked_device(DeviceKind::Microphone, false);
+    world.core.turn_checked_device(DeviceKind::Camera, false);
+    world.core.close_device_check();
+    settle();
+    world.devices.opened();
+
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
+    settle();
+    let check = world.check();
+    assert_eq!(check.microphone_state, CheckedDevice::Off);
+    assert_eq!(check.camera_state, CheckedDevice::Off);
+    assert!(world.devices.opened().is_empty());
+
+    world.core.turn_checked_device(DeviceKind::Microphone, true);
+    settle();
+    assert_eq!(world.devices.opened(), ["mic default"]);
+}
+
+#[test]
+fn a_camera_turned_on_in_a_voice_call_is_for_that_call_alone() {
+    let world = World::checking();
+    world.core.turn_checked_device(DeviceKind::Camera, false);
+    world.core.close_device_check();
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Voice));
+    world.core.turn_checked_device(DeviceKind::Camera, true);
+    world.core.close_device_check();
+    settle();
+
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
+    assert_eq!(world.check().camera_state, CheckedDevice::Off);
+}
+
+#[test]
+fn the_settings_say_what_calls_start_with() {
+    let (core, _port, session) = signed_in_call_core();
+    let turn_off = |row: &str| {
+        core.edit_setting("calls", row, Edit::Toggle(false))
+            .expect("the calls page has the row");
+    };
+    turn_off("microphone_on");
+    turn_off("camera_on");
+    let joined = core.join(
+        &session,
+        core.idle_call(),
+        RoomId::new(ROOM),
+        CallKind::Video,
+    );
+    assert!(block_on(joined).is_ok());
+    let start = core.calls().call_start();
+    assert!(!start.microphone_on && !start.camera_on);
+    assert_eq!(start.kind, CallKind::Video);
 }
 
 #[test]
@@ -390,7 +448,7 @@ fn a_picked_device_holds_for_the_next_check_unless_it_is_away() {
     settle();
     world.devices.opened();
 
-    assert!(world.core.open_device_check(&RoomId::new(ROOM)));
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
     settle();
     assert_eq!(world.devices.opened(), ["mic fake-mic", "camera default"]);
     let check = world.check();
@@ -404,20 +462,51 @@ fn a_skipped_check_stays_away_until_the_settings_bring_it_back() {
     assert_eq!(world.switch(), Some(true));
     world.core.skip_device_check(true);
     assert_eq!(world.switch(), Some(false));
-    assert!(!world.core.open_device_check(&RoomId::new(ROOM)));
+    assert!(!world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
     assert!(world.core.device_check().snapshot().is_none());
 
     world
         .core
         .edit_setting("calls", "device_check", Edit::Toggle(true))
         .expect("the switch is offered");
-    assert!(world.core.open_device_check(&RoomId::new(ROOM)));
+    assert!(world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
 }
 
 #[test]
 fn no_check_opens_while_a_call_runs() {
     let world = World::new();
     world.join();
-    assert!(!world.core.open_device_check(&RoomId::new(ROOM)));
+    assert!(!world.core.open_device_check(&RoomId::new(ROOM), CallKind::Video));
     assert_eq!(world.port.call_commands().len(), 1);
+}
+
+#[test]
+fn a_voice_call_leaves_the_camera_closed_until_it_is_turned_on() {
+    let world = World::new();
+    assert!(
+        world
+            .core
+            .open_device_check(&RoomId::new(ROOM), CallKind::Voice)
+    );
+    settle();
+    assert_eq!(world.devices.opened(), ["mic default"]);
+    let check = world.check();
+    assert_eq!(check.kind, CallKind::Voice);
+    assert_eq!(check.camera_state, CheckedDevice::Off);
+    assert!(!check.cameras.is_empty(), "a camera can still be picked");
+
+    // Turning it on makes it a video call, for the others too.
+    world.core.turn_checked_device(DeviceKind::Camera, true);
+    settle();
+    assert_eq!(world.devices.opened(), ["camera default"]);
+    let joined = world.core.join(
+        &world.session,
+        world.core.idle_call(),
+        RoomId::new(ROOM),
+        CallKind::Voice,
+    );
+    assert!(block_on(joined).is_ok());
+    let start = world.core.calls().call_start();
+    assert_eq!((start.kind, start.camera_on), (CallKind::Video, true));
+    assert_eq!(start.intent(), "video");
 }

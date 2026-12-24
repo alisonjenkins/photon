@@ -48,12 +48,15 @@ fn message(at: usize) -> TimelineRow {
         edited: false,
         edit: None,
         redact: None,
+        acts: photon_api::timeline::MessageActs::default(),
         attachment: None,
+        poll: None,
         kind: RowKind::Message,
         mentions_me: false,
         mentions: Arc::from([]),
         formatted: None,
         trust: None,
+        readers: None,
         links: Arc::from([]),
     }
 }

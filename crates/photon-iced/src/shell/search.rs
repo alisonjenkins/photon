@@ -24,11 +24,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
+            SearchMsg::Mentions => self.open_mentions(),
             SearchMsg::More => self.run_search(C::more_results),
             SearchMsg::Open => {
-                // One page shows at a time.
-                self.core.close_members();
-                self.core.close_room_info();
+                self.close_other_pages();
                 Task::batch([
                     self.follow_search(),
                     iced::widget::operation::focus(FIELD_ID),
@@ -51,6 +50,23 @@ impl<C: PhotonCore> Shell<C> {
             }
             SearchMsg::Typed(text) => self.search_typed(&text),
         }
+    }
+
+    /// One page of the side panel shows at a time.
+    fn close_other_pages(&self) {
+        self.core.close_members();
+        self.core.close_room_info();
+    }
+
+    /// List the user's mentions on the search page, with the text that asks for them in its
+    /// field, to go on from.
+    fn open_mentions(&mut self) -> Task<Message> {
+        self.close_other_pages();
+        let searching = self.run_search(|core, session| Some(core.open_mentions(session)));
+        if let Some(search) = self.core.search().snapshot().as_ref() {
+            self.gui.search.edit(search.text.to_string());
+        }
+        searching
     }
 
     /// Open the search on the open room, or move it there.

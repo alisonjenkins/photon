@@ -56,7 +56,7 @@ pub fn launch(mut plan: Plan, executor: &Executor) -> Result<(), LaunchError> {
     let wired = wire(Options {
         secret_passphrase: secret_passphrase(),
         // Nothing here shows a window to open a room in.
-        on_notification_click: std::sync::Arc::new(|_| {}),
+        on_notification_click: std::sync::Arc::new(|_, _| {}),
     })?;
     let (core, signed_out) = Core::new(wired.port);
     core.calls().wire(

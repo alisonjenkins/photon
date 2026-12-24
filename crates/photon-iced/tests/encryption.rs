@@ -14,6 +14,7 @@ use photon_api::settings::Edit;
 use photon_api::strings::StringsApi;
 use photon_core::FakeCore;
 use photon_iced::encryption::{EncryptionArea, EncryptionMsg};
+use photon_iced::keys::KeysArea;
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
@@ -169,6 +170,7 @@ fn incoming(state: VerificationState) -> EncryptionVm {
             ..VerificationVm::default()
         },
         recovery: RecoveryVm::default(),
+        ..EncryptionVm::default()
     }
 }
 
@@ -176,9 +178,9 @@ fn incoming(state: VerificationState) -> EncryptionVm {
 fn after_tabs(area: &EncryptionArea, count: usize, key: Key) -> Vec<Message> {
     let mut keys = Keyboard::new();
     for _ in 0..count {
-        let _ = keys.press(area.view(), Key::Tab);
+        let _ = keys.press(area.view(&KeysArea::default()), Key::Tab);
     }
-    keys.press(area.view(), key)
+    keys.press(area.view(&KeysArea::default()), key)
 }
 
 #[test]

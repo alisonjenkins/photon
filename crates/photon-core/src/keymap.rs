@@ -219,7 +219,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::JoinOrLeaveCall => "Join, return to, or leave the call",
         Action::DevicePicker => "Choose microphone and camera",
         Action::ToggleRoomList => "Show or hide the room list",
-        Action::ToggleWatchChat => "Show or fold the chat while watching",
+        Action::ToggleWatchChat => "Show or fold the chat in a call",
         Action::VerifyDevice => "Verify this device",
         Action::Recovery => "Recovery key",
         Action::SignOut => "Sign out",
@@ -259,8 +259,13 @@ pub const fn group(action: Action) -> ActionGroup {
 }
 
 /// Keys that only act in one place, listed on the help card beside the chords.
-pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 11] = [
-    (ActionGroup::Messages, "Enter", "Send"),
+pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 12] = [
+    (
+        ActionGroup::Messages,
+        "Enter",
+        "Send, or a new line if you chose that in Settings",
+    ),
+    (ActionGroup::Messages, "Ctrl+Enter", "Send"),
     (ActionGroup::Messages, "Shift+Enter", "New line"),
     (
         ActionGroup::Messages,

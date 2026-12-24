@@ -6,6 +6,8 @@
 //! as a draft's attachment: the file to upload and a small preview the GUI turns into its
 //! own texture.
 
+use std::path::PathBuf;
+
 use photon_api::drafts::DraftAttachment;
 use photon_api::media::Picture;
 use photon_core::client_port::ClientPortError;
@@ -121,6 +123,34 @@ fn read_system_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPo
     let height = u32::try_from(image.height).map_err(failed)?;
     tracing::debug!(width, height, "picture on the clipboard");
     from_rgba(width, height, image.bytes.into_owned(), limit).map(Some)
+}
+
+/// The files a file manager copied to the clipboard; none when it holds anything else.
+///
+/// # Errors
+/// [`ClientPortError`] when the clipboard cannot be read.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn read_clipboard_files() -> Result<Vec<PathBuf>, ClientPortError> {
+    tokio::task::spawn_blocking(|| {
+        let mut clipboard = arboard::Clipboard::new().map_err(failed)?;
+        match clipboard.get().file_list() {
+            Ok(files) => Ok(files),
+            Err(arboard::Error::ContentNotAvailable) => Ok(Vec::new()),
+            Err(error) => Err(failed(error)),
+        }
+    })
+    .await
+    .map_err(failed)?
+}
+
+/// A page is not told where copied files are.
+///
+/// # Errors
+/// None; the same shape as on a desktop.
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
+pub async fn read_clipboard_files() -> Result<Vec<PathBuf>, ClientPortError> {
+    Ok(Vec::new())
 }
 
 /// The page's clipboard picture, through the async Clipboard API. The browser may ask the

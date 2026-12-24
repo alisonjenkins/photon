@@ -56,17 +56,15 @@ use futures_channel::mpsc::UnboundedReceiver;
 
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::keys::KeyExchange;
-use photon_core::call::media_pipeline::MediaPipeline;
+use photon_core::call::media_pipeline::{CallChoices, MediaPipeline};
 use photon_core::call::multi_sfu::{HttpRemoteSfus, MultiSfu};
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::delayed_leave::HeldLeave;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use photon_core::call::state::{CallError, ReconnectPolicy};
-use photon_core::camera_effect::CameraEffectControl;
 use photon_core::client_port::ClientPort;
 use photon_core::device_check::CallStart;
-use photon_core::voice::VoiceControl;
 use photon_core::CallShared;
 
 use crate::devices::{CallAudio, CallCamera, synthetic_requested};
@@ -77,18 +75,17 @@ use crate::stream_share::{SpawnPump, StreamShares};
 use crate::voice::NativeVoiceBackends;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
+use photon_platform::loudness::EvenLoudness;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
-
-/// The `m.call.intent` we announce. Decided overnight, review: always video, as in the capture.
-const INTENT: &str = "video";
 
 /// Runs each call over the signed-in client of `port`.
 #[derive(Clone)]
 pub struct RealCallBuilder {
     port: Arc<dyn ClientPort + Send + Sync>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
+    even_loudness: EvenLoudness,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -103,6 +100,7 @@ impl RealCallBuilder {
         Self {
             port,
             streams: None,
+            even_loudness: EvenLoudness::default(),
         }
     }
 
@@ -110,6 +108,13 @@ impl RealCallBuilder {
     #[must_use]
     pub fn with_stream_provider(mut self, provider: Arc<dyn EncodedShareProvider>) -> Self {
         self.streams = Some(provider);
+        self
+    }
+
+    /// Bring everyone in a call to one loudness while `switch` is on.
+    #[must_use]
+    pub fn with_even_loudness(mut self, switch: EvenLoudness) -> Self {
+        self.even_loudness = switch;
         self
     }
 }
@@ -121,10 +126,9 @@ impl CallBuilder for RealCallBuilder {
         requests: UnboundedReceiver<CallControlRequest>,
         status: Arc<CallShared>,
     ) -> BoxFuture<'static, ()> {
-        let port = Arc::clone(&self.port);
-        let streams = self.streams.clone();
+        let builder = self.clone();
         Box::pin(async move {
-            let account = match port.call_account() {
+            let account = match builder.port.call_account() {
                 Ok(account) => account,
                 Err(error) => {
                     let reason = error.to_string();
@@ -172,9 +176,12 @@ impl CallBuilder for RealCallBuilder {
                 account,
                 &room_id,
                 &service_url.livekit_service_url,
-                streams,
-                voice,
-                Arc::clone(status.camera_effects()),
+                builder,
+                CallChoices {
+                    voice,
+                    camera_effects: Arc::clone(status.camera_effects()),
+                    quality: status.video_quality(),
+                },
                 start,
             );
             let Some(parts) = parts else {
@@ -229,9 +236,8 @@ fn assemble(
     account: CallAccount,
     room_id: &str,
     livekit_service_url: &str,
-    streams: Option<Arc<dyn EncodedShareProvider>>,
-    voice: Arc<VoiceControl>,
-    camera_effects: Arc<CameraEffectControl>,
+    builder: RealCallBuilder,
+    choices: CallChoices,
     start: CallStart,
 ) -> Option<Parts> {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
@@ -284,8 +290,9 @@ fn assemble(
         // Only a test stack on this machine has a plain-text service of its own.
         livekit_service_url.starts_with("http://"),
     );
+    let media = LiveKitCallMedia::default().with_even_loudness(builder.even_loudness);
     let media = MultiSfu::new(
-        Arc::new(Traced::new(LiveKitCallMedia::default(), id.clone())),
+        Arc::new(Traced::new(media, id.clone())),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
         livekit_service_url,
         server_name_of(&user_id),
@@ -298,11 +305,11 @@ fn assemble(
         device_id: device_id.clone(),
         livekit_service_url: livekit_service_url.to_owned(),
         livekit_alias: room_id.to_owned(),
-        intent: INTENT.to_owned(),
+        intent: start.intent().to_owned(),
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
         held: HeldLeave::default(),
-        voice: Arc::clone(&voice),
+        voice: Arc::clone(&choices.voice),
     };
     let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {
@@ -322,12 +329,11 @@ fn assemble(
     // once converted rather than copying it on the way in.
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
-    let pipeline = match MediaPipeline::start_with_effects(
+    let pipeline = match MediaPipeline::start_following(
         Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
         Some(screen_preview.clone()),
-        voice,
-        camera_effects,
+        choices,
     ) {
         Ok(pipeline) => Arc::new(pipeline),
         Err(error) => {
@@ -350,7 +356,7 @@ fn assemble(
     .with_screen_sinks(screen_sink, screen_audio_sink)
     .with_screen_backends(screen_backends)
     .with_media_tap(pipeline);
-    if let Some(provider) = streams {
+    if let Some(provider) = builder.streams {
         let spawn: SpawnPump = Arc::new(|pump| {
             tokio::spawn(pump);
         });
@@ -378,7 +384,8 @@ fn assemble(
             },
         )
         .with_local_preview(TrackKind::Camera, camera_preview)
-        .with_local_preview(TrackKind::Screen, screen_preview),
+        .with_local_preview(TrackKind::Screen, screen_preview)
+        .with_volumes(start.volumes),
         controls,
         participants,
         keys,

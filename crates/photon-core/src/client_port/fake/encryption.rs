@@ -5,8 +5,10 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use std::path::PathBuf;
+
 use super::*;
-use crate::client_port::EncryptionPort;
+use crate::client_port::{EncryptionPort, IdentitiesUpdate};
 
 impl EncryptionPort for FakePort {
     fn poll_encryption_status(&self) -> Option<EncryptionStatus> {
@@ -35,6 +37,52 @@ impl EncryptionPort for FakePort {
                 other_user_id: String::new(),
                 we_started: true,
                 is_self: true,
+            });
+            port.push_verification(VerificationUpdate::State(state));
+            Ok(())
+        })
+    }
+
+    fn poll_changed_identities(&self) -> Option<IdentitiesUpdate> {
+        let room_id = self
+            .timeline
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .room_id
+            .clone()?;
+        let people = self.client.take_changed_identities(&room_id)?;
+        Some(IdentitiesUpdate { room_id, people })
+    }
+
+    fn accept_identity(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("accept_identity");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .accept_identity(&user_id)
+                .await
+                .map_err(|error| map_error("Accepting the new identity", error))
+        })
+    }
+
+    fn start_person_verification(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let port = self.clone();
+        Box::pin(async move {
+            let state = port
+                .client
+                .start_verification()
+                .await
+                .map_err(|error| map_error("Starting verification", error))?;
+            port.push_verification(VerificationUpdate::Began {
+                other_user_id: user_id,
+                we_started: true,
+                is_self: false,
             });
             port.push_verification(VerificationUpdate::State(state));
             Ok(())
@@ -129,6 +177,36 @@ impl EncryptionPort for FakePort {
                 .recover(key.expose())
                 .await
                 .map_err(|error| map_error("Restoring from the recovery key", error))
+        })
+    }
+
+    fn change_recovery_key(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        self.log_request("change_recovery_key");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .change_recovery_key(passphrase.as_ref().map(RecoveryKey::expose))
+                .await
+                .map(RecoveryKey::new)
+                .map_err(|error| map_error("Changing the recovery key", error))
+        })
+    }
+
+    fn export_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("export_room_keys");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .export_room_keys(&path, passphrase.expose())
+                .await
+                .map_err(|error| map_error("Exporting the room keys", error))
         })
     }
 }

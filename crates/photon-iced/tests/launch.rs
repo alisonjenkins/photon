@@ -14,7 +14,8 @@ fn a_bare_launch_opens_the_real_account() {
         parse(&[]),
         Ok(Launch {
             backend: Backend::Real,
-            exit_after: None
+            exit_after: None,
+            link: None,
         })
     );
 }
@@ -25,7 +26,8 @@ fn exit_after_alone_keeps_the_real_account() {
         parse(&["--exit-after", "2"]),
         Ok(Launch {
             backend: Backend::Real,
-            exit_after: Some(Duration::from_secs(2))
+            exit_after: Some(Duration::from_secs(2)),
+            link: None,
         })
     );
 }
@@ -36,7 +38,8 @@ fn a_test_account_restores_its_saved_session() {
         parse(&["--test-account", "--exit-after", "5"]),
         Ok(Launch {
             backend: Backend::TestAccount,
-            exit_after: Some(Duration::from_secs(5))
+            exit_after: Some(Duration::from_secs(5)),
+            link: None,
         })
     );
 }
@@ -60,7 +63,8 @@ fn the_in_memory_back_end_opens_until_closed() {
         parse(&["--fake"]),
         Ok(Launch {
             backend: Backend::InMemory,
-            exit_after: None
+            exit_after: None,
+            link: None,
         })
     );
 }
@@ -71,7 +75,8 @@ fn exit_after_closes_the_window_after_that_many_seconds() {
         parse(&["--fake", "--exit-after", "3"]),
         Ok(Launch {
             backend: Backend::InMemory,
-            exit_after: Some(Duration::from_secs(3))
+            exit_after: Some(Duration::from_secs(3)),
+            link: None,
         })
     );
 }
@@ -98,4 +103,19 @@ fn an_unknown_argument_is_named() {
             .is_err_and(|e| e.to_string().contains("--bogus")),
         "{result:?}"
     );
+}
+
+#[test]
+fn a_matrix_link_is_kept_for_the_shell_and_another_is_not_taken() {
+    for link in [
+        "matrix:r/photon:example.org",
+        "MATRIX:roomid/abc:example.org/e/event",
+        "https://matrix.to/#/#photon:example.org",
+    ] {
+        let launch = parse(&[link]).map(|launch| (launch.backend, launch.link));
+        assert_eq!(launch, Ok((Backend::Real, Some(link.to_owned()))));
+    }
+    for other in ["https://example.org", "matrix", "file:///etc/passwd"] {
+        assert_eq!(parse(&[other]), Err(LaunchError::Unknown(other.to_owned())));
+    }
 }

@@ -12,6 +12,7 @@ use photon_api::calls::{
 };
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
+use photon_api::ringing::CallKind;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::share::{RemoteShareVm, ShareApi};
 use photon_api::{Observable, RoomId, UserId, Volume};
@@ -47,8 +48,9 @@ impl CallApi for Fake {
         session: &Session<SignedIn>,
         call: Call<Idle>,
         room: RoomId,
+        kind: CallKind,
     ) -> BoxFuture<Result<Call<Joined>, JoinFailed>> {
-        self.core.join(session, call, room)
+        self.core.join(session, call, room, kind)
     }
 
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>> {
@@ -183,7 +185,7 @@ fn the_port_hears_each_share_command_in_order() {
     let (core, port, session) = signed_in_call_core();
     let room = RoomId::new("!room:example.org");
     let joined =
-        block_on(core.join(&session, core.idle_call(), room)).expect("the fake call joins");
+        block_on(core.join(&session, core.idle_call(), room, CallKind::Video)).expect("the fake call joins");
     core.start_screen_share(&joined);
     settle();
     core.next_share_audio(&joined);
@@ -222,7 +224,7 @@ fn the_port_hears_each_command_in_order() {
     let (core, port, session) = signed_in_call_core();
     let room = RoomId::new("!room:example.org");
     let joined =
-        block_on(core.join(&session, core.idle_call(), room)).expect("the fake call joins");
+        block_on(core.join(&session, core.idle_call(), room, CallKind::Video)).expect("the fake call joins");
     core.set_microphone_muted(&joined, true);
     core.set_camera_on(&joined, true);
     core.set_participant_volume(&joined, &UserId::new("@bob:example.org"), Volume::new(250));
@@ -247,9 +249,9 @@ fn the_port_hears_each_command_in_order() {
 #[test]
 fn a_busy_join_never_reaches_the_port() {
     let (core, port, session) = signed_in_call_core();
-    let _joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!a:example.org")))
+    let _joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!a:example.org"), CallKind::Video))
         .expect("the fake call joins");
-    let busy = block_on(core.join(&session, core.idle_call(), RoomId::new("!b:example.org")))
+    let busy = block_on(core.join(&session, core.idle_call(), RoomId::new("!b:example.org"), CallKind::Video))
         .expect_err("a second call is refused");
     assert_eq!(busy.failure, CallFailure::Busy);
     assert_eq!(port.call_commands().len(), 1, "{:?}", port.call_commands());
@@ -258,7 +260,7 @@ fn a_busy_join_never_reaches_the_port() {
 #[test]
 fn the_view_model_follows_the_call_task_through_a_reconnect() {
     let (core, port, session) = signed_in_call_core();
-    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org"), CallKind::Video))
         .expect("the fake call joins");
     assert_eq!(core.call().snapshot().status, CallStatus::Connected);
 
@@ -282,7 +284,7 @@ fn a_core_with_no_call_task_wired_refuses_to_join() {
     let port = FakePort::new(support::fake_client());
     let (core, entry) = photon_core::Core::new(port);
     let session = support::signed_in(&core, entry, support::USER, support::SECRET);
-    let failed = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+    let failed = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org"), CallKind::Video))
         .expect_err("nothing can run the call");
     assert_eq!(failed.failure, CallFailure::Unavailable);
     assert_eq!(core.call().snapshot().status, CallStatus::Idle);
@@ -291,7 +293,7 @@ fn a_core_with_no_call_task_wired_refuses_to_join() {
 #[test]
 fn another_persons_share_is_offered_and_watched_only_when_chosen() {
     let (core, port, session) = signed_in_call_core();
-    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org"), CallKind::Video))
         .expect("the fake call joins");
     assert!(core.call().snapshot().remote_shares.is_empty());
 
@@ -332,7 +334,7 @@ fn another_persons_share_is_offered_and_watched_only_when_chosen() {
 fn listing_devices_publishes_them_without_choosing_one() {
     let [headset, _] = &*FAKE_MICROPHONES;
     let (core, port, session) = signed_in_call_core();
-    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!d:example.org")))
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!d:example.org"), CallKind::Video))
         .expect("the fake call joins");
     assert!(core.call().snapshot().devices.microphones.is_empty());
 
@@ -371,7 +373,7 @@ fn choosing_a_device_shows_in_the_view_model_and_reaches_the_port() {
     let [_, desk_mic] = &*FAKE_MICROPHONES;
     let [_, capture_card] = &*FAKE_CAMERAS;
     let (core, port, session) = signed_in_call_core();
-    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!d:example.org")))
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!d:example.org"), CallKind::Video))
         .expect("the fake call joins");
     let mic: Arc<str> = desk_mic.id.as_str().into();
     let cam: Arc<str> = capture_card.id.as_str().into();

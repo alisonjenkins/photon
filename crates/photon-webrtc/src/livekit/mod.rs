@@ -25,7 +25,7 @@ pub mod transport;
 pub mod video_router;
 mod write_wake;
 
-pub use room::{LiveKitRoom, RoomEvent, SpeakerChange};
+pub use room::{LinkRating, LiveKitRoom, RoomEvent, SpeakerChange};
 pub use signaling::{SignalClient, SignalError};
 pub use transport::Transport;
 pub use video_router::{InboundTrack, RemoteVideoRouter};

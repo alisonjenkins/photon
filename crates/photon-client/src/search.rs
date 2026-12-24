@@ -13,6 +13,8 @@ use crate::Sender;
 #[cfg(not(target_arch = "wasm32"))]
 mod index;
 #[cfg(not(target_arch = "wasm32"))]
+mod reactions;
+#[cfg(not(target_arch = "wasm32"))]
 mod words;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -32,6 +34,9 @@ pub struct SearchQuery {
     pub senders: Vec<String>,
     /// Mentions any of these user ids; empty for no such filter.
     pub mentions: Vec<String>,
+    /// Look for reactions to messages these user ids sent, instead of for messages; empty for no
+    /// such search. The senders and times are then those of the reactions.
+    pub reacted_to: Vec<String>,
     /// Holds every one of these.
     pub has: Vec<Holds>,
     /// Only replies in threads.
@@ -76,6 +81,8 @@ pub struct SearchHit {
     pub sent_ms: u64,
     /// What it says now, with its edits: the text, the caption or the file's name.
     pub text: String,
+    /// The hit is this reaction to the message, by `sender` at `sent_ms`.
+    pub reaction: Option<String>,
 }
 
 impl std::fmt::Debug for SearchHit {
@@ -110,5 +117,22 @@ impl std::fmt::Debug for SearchWords {
             .field("text", &"[redacted]")
             .field("unfinished", &self.unfinished)
             .finish()
+    }
+}
+
+impl SearchWords {
+    /// Whether `text` says these words, in any case.
+    #[must_use]
+    pub fn are_in(&self, text: &str) -> bool {
+        let text = text.to_lowercase();
+        let wanted = self.text.to_lowercase();
+        text.match_indices(&wanted).any(|(at, _)| {
+            let edge = |letter: Option<char>| letter.is_none_or(|letter| !letter.is_alphanumeric());
+            let before = text.get(..at).and_then(|text| text.chars().next_back());
+            let after = text
+                .get(at.saturating_add(wanted.len())..)
+                .and_then(|text| text.chars().next());
+            edge(before) && (self.unfinished || edge(after))
+        })
     }
 }

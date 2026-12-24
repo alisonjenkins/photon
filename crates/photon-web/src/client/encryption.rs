@@ -28,6 +28,28 @@ impl EncryptionPort for WebClientPort {
         })
     }
 
+    fn start_person_verification(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Starting verification", move |port| {
+            port.start_person_verification(user_id)
+        })
+    }
+
+    fn poll_changed_identities(&self) -> Option<IdentitiesUpdate> {
+        self.next(|inbox| &inbox.identities)
+    }
+
+    fn accept_identity(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Accepting the new identity", move |port| {
+            port.accept_identity(user_id)
+        })
+    }
+
     fn verification_command(
         &self,
         command: VerificationCommand,
@@ -54,6 +76,15 @@ impl EncryptionPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Restoring from the recovery key", move |port| {
             port.restore_recovery(key)
+        })
+    }
+
+    fn change_recovery_key(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        self.forward("Changing the recovery key", move |port| {
+            port.change_recovery_key(passphrase)
         })
     }
 }

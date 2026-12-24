@@ -8,6 +8,7 @@ use std::time::Duration;
 use photon_core::call::multi_sfu::{MultiSfu, RemoteSfus};
 use photon_matrixrtc::sfu_grant::SfuGrantError;
 use photon_platform::BoxFuture;
+use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CallState, CallStats, CameraView, ConnectError, FrameKey,
     FrameSlot, InboundTrackStats, MediaSession, MediaWriter, MissingSfu, MissingSfuReason,
@@ -216,6 +217,10 @@ impl MediaSession for Session {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.at(|sfu| sfu.keys.retain(|(of, _, _)| of != participant));
+    }
+
     fn stats(&self) -> TransportStats {
         self.at(|sfu| TransportStats {
             call: CallStats {
@@ -249,6 +254,13 @@ impl MediaSession for Session {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         self.at(|sfu| sfu.active.clone())
+    }
+
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        self.at(|sfu| {
+            let poor = |who: &ParticipantId| (who.clone(), LinkQuality::Poor);
+            sfu.active.iter().map(poor).collect()
+        })
     }
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {
@@ -592,6 +604,16 @@ async fn each_server_gets_the_keys_and_names_of_its_own_people_only() {
         vec![(carol(), 0, vec![3; 16]), (carol(), 1, vec![4; 16])]
     );
     assert!(world.at(FAR, |sfu| sfu.keys.is_empty()));
+
+    // Out of the call: no server keeps their keys, nor is given them when it comes back.
+    call.forget_frame_keys(&carol());
+    world.at(AWAY, |sfu| {
+        assert!(sfu.keys.is_empty());
+        sfu.epoch += 1;
+    });
+    pass(Duration::from_secs(4)).await;
+    assert!(world.at(AWAY, |sfu| sfu.keys.is_empty()));
+    assert!(world.at(HOME, |sfu| sfu.keys.iter().all(|(of, _, _)| *of == bob())));
 }
 
 #[tokio::test(start_paused = true)]
@@ -674,6 +696,8 @@ async fn a_server_is_believed_about_its_own_people_only() {
     let believed = vec![bob(), who("@me:home.test"), carol()];
     assert_eq!(call.active_speakers(), believed);
     assert_eq!(call.screen_sharers(), believed);
+    let weak: Vec<ParticipantId> = call.weak_links().into_iter().map(|(who, _)| who).collect();
+    assert_eq!(weak, believed);
     assert_eq!(call.camera_senders(), Some(believed.clone()));
     assert_eq!(call.microphone_senders(), Some(believed));
     assert_eq!(

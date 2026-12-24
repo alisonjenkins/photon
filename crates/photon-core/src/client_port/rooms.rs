@@ -11,6 +11,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::RoomDetails;
@@ -58,6 +59,20 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Going to a message",
+            })
+        })
+    }
+
+    /// The id of the first event of `room_id` at `unix_ms` or after it, or else the last before it.
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let _ = (room_id, unix_ms);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Finding a day",
             })
         })
     }
@@ -243,6 +258,13 @@ pub trait RoomsPort {
         })
     }
 
+    /// The newest message the room `room_id` notified about since the session went live, or its
+    /// newest mention when `mention` is set. `None` where the port does not keep them.
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        let _ = (room_id, mention);
+        None
+    }
+
     /// Make the room `room_id` notify as `choice`, or as the account's default for `None`.
     fn set_room_notify(
         &self,
@@ -253,6 +275,36 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing the room's notifications",
+            })
+        })
+    }
+
+    /// The messages pinned in the room `room_id`. With `known`, wait until it is no longer
+    /// those.
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        drop((room_id, known));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the pinned messages",
+            })
+        })
+    }
+
+    /// Pin the message `event_id` of the room `room_id`, or unpin it.
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id, pinned);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Pinning a message",
             })
         })
     }
@@ -321,9 +373,13 @@ pub trait RoomsPort {
     }
 
     /// Mark `room_id` read to its end, whether or not it is open. Its counts and mark clear
-    /// through [`Self::poll_room_list`].
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop(room_id);
+    /// through [`Self::poll_room_list`]. A `private` receipt tells nobody else in the room.
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, private);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Marking a room read",
@@ -404,6 +460,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).open_room_at(room_id, event_id)
     }
 
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).event_near(room_id, unix_ms)
+    }
+
     fn paginate_forward(
         &self,
         room_id: String,
@@ -467,8 +531,12 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).decline_invite(room_id)
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).mark_room_read(room_id)
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_read(room_id, private)
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -487,12 +555,33 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).leave_room(room_id)
     }
 
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        (**self).pins(room_id, known)
+    }
+
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_pinned(room_id, event_id, pinned)
+    }
+
     fn room_details(
         &self,
         room_id: String,
         known: Option<RoomDetails>,
     ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
         (**self).room_details(room_id, known)
+    }
+
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        (**self).notified_message(room_id, mention)
     }
 
     fn set_room_notify(

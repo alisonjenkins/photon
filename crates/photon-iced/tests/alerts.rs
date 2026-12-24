@@ -14,11 +14,13 @@ use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_core::sounds::synth;
 use photon_core::{Core, FakeCore, FakePort};
-use photon_iced::alerts::{Alerts, Notice, Notifier, OnClick, SoundPlayer};
+use photon_iced::alerts::{Alerts, Clicked, Notice, Notifier, OnClick, Pressed, SoundPlayer};
+use photon_iced::jump::SHOW_LATEST;
 use photon_iced::shell::{Message, Shell};
 use support::{client, message_from_bob, room, send, shows};
 
 const GENERAL: &str = "!general:example.org";
+const RANDOM: &str = "!random:example.org";
 
 /// Stands in for the desktop: remembers the notices it was asked to show and the clips it
 /// was asked to play, and clicks with the handler the wiring gave it.
@@ -66,6 +68,10 @@ impl Desktop {
 
     /// Click the first notice shown, as the desktop would: its room id to the handler.
     fn click_first(&self) {
+        self.press_first(Pressed::Open);
+    }
+
+    fn press_first(&self, pressed: Pressed) {
         let room = self
             .notices()
             .first()
@@ -77,7 +83,7 @@ impl Desktop {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .expect("the wiring gave the notifier a click handler");
-        on_click(room);
+        on_click(room, pressed);
     }
 }
 
@@ -98,7 +104,7 @@ fn mention_clip() -> usize {
     synth::clip(SoundId::Mention).samples.len()
 }
 
-fn mentioned(highlights: u64) -> RoomSummary {
+fn mentioned_in_general(highlights: u64) -> RoomSummary {
     RoomSummary {
         unread: UnreadCounts {
             messages: highlights,
@@ -121,7 +127,7 @@ fn signed_in(alerts: Alerts) -> (Shell<FakeCore>, FakePort) {
     let mut shell = Shell::new(Arc::new(core), signed_out).with_alerts(alerts);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
-    port.report_rooms(vec![mentioned(0)]);
+    port.report_rooms(vec![mentioned_in_general(0)]);
     send(&mut shell, Message::CoreChanged);
     (shell, port)
 }
@@ -131,7 +137,7 @@ fn a_mention_in_a_room_not_being_read_notifies_and_plays_its_sound() {
     let desktop = Arc::new(Desktop::default());
     let (mut shell, port) = signed_in(alerts(&desktop));
 
-    port.report_rooms(vec![mentioned(1)]);
+    port.report_rooms(vec![mentioned_in_general(1)]);
     send(&mut shell, Message::CoreChanged);
 
     let notices = desktop.notices();
@@ -149,7 +155,7 @@ fn a_mention_in_a_room_not_being_read_notifies_and_plays_its_sound() {
 fn clicking_a_notice_opens_its_room() {
     let desktop = Arc::new(Desktop::default());
     let (mut shell, port) = signed_in(alerts(&desktop));
-    port.report_rooms(vec![mentioned(1)]);
+    port.report_rooms(vec![mentioned_in_general(1)]);
     send(&mut shell, Message::CoreChanged);
     assert!(
         !shows(&shell, "are you there, Alice?"),
@@ -166,6 +172,72 @@ fn clicking_a_notice_opens_its_room() {
     );
 }
 
+/// A signed-in shell over General, whose newest message mentions nobody, and Random, with
+/// `mentioned` as the message of General the user was told about. Random is open.
+fn told_about(mentioned: &str) -> (Shell<FakeCore>, FakePort, Arc<Desktop>) {
+    let desktop = Arc::new(Desktop::default());
+    let old = |at: usize| message_from_bob(&format!("m{at}"), &format!("old {at}"));
+    let client = client()
+        .with_room(
+            room(GENERAL, "General"),
+            vec![message_from_bob("newest", "the newest")],
+        )
+        .with_history(GENERAL, (0..60).map(old).collect())
+        .with_room(room(RANDOM, "Random"), vec![message_from_bob("r1", "in random")]);
+    client.set_notified(GENERAL, true, mentioned);
+    let port = FakePort::new(client);
+    let (core, signed_out) = Core::new(port.clone());
+    let mut shell = Shell::new(Arc::new(core), signed_out).with_alerts(alerts(&desktop));
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    port.report_rooms(vec![mentioned_in_general(0), room(RANDOM, "Random")]);
+    send(&mut shell, Message::CoreChanged);
+    support::click(&mut shell, "Random");
+    send(&mut shell, Message::CoreChanged);
+    port.report_rooms(vec![mentioned_in_general(1), room(RANDOM, "Random")]);
+    send(&mut shell, Message::CoreChanged);
+    (shell, port, desktop)
+}
+
+fn click_notice(shell: &mut Shell<FakeCore>, desktop: &Desktop) {
+    desktop.click_first();
+    send(shell, Message::CoreChanged);
+    send(shell, Message::CoreChanged);
+}
+
+#[test]
+fn clicking_a_notice_goes_to_the_old_message_it_was_about() {
+    let (mut shell, _port, desktop) = told_about("$m4");
+    assert!(shows(&shell, "in random"));
+
+    click_notice(&mut shell, &desktop);
+
+    assert!(shows(&shell, "old 4"), "the message is not on screen");
+    assert!(shows(&shell, SHOW_LATEST), "no way to the newest messages");
+}
+
+#[test]
+fn a_message_among_the_newest_leaves_the_room_live() {
+    let (mut shell, _port, desktop) = told_about("$newest");
+
+    click_notice(&mut shell, &desktop);
+
+    assert!(shows(&shell, "the newest"));
+    assert!(!shows(&shell, SHOW_LATEST), "the room is not live");
+}
+
+#[test]
+fn a_room_picked_after_the_click_stays_open() {
+    let (mut shell, _port, desktop) = told_about("$m4");
+    click_notice(&mut shell, &desktop);
+
+    support::click(&mut shell, "Random");
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(shows(&shell, "in random"), "the clicked message came back");
+    assert!(!shows(&shell, "old 4"));
+}
+
 #[test]
 fn a_click_is_acted_on_once() {
     let desktop = Arc::new(Desktop::default());
@@ -178,16 +250,21 @@ fn a_click_is_acted_on_once() {
     };
     alerts.notify(&notice);
     desktop.click_first();
-    assert_eq!(alerts.take_clicked(), vec![RoomId::new(GENERAL)]);
-    assert_eq!(alerts.take_clicked(), Vec::<RoomId>::new());
+    let clicked = Clicked {
+        pressed: Pressed::Open,
+        room: RoomId::new(GENERAL),
+        kind: NotificationKind::Mention,
+    };
+    assert_eq!(alerts.take_clicked(), vec![clicked]);
+    assert_eq!(alerts.take_clicked(), Vec::<Clicked>::new());
 }
 
 #[test]
 fn a_click_for_a_room_never_notified_opens_nothing() {
     let desktop = Arc::new(Desktop::default());
     let alerts = alerts(&desktop);
-    (alerts.on_click())("!elsewhere:example.org".to_owned());
-    assert_eq!(alerts.take_clicked(), Vec::<RoomId>::new());
+    (alerts.on_click())("!elsewhere:example.org".to_owned(), Pressed::Open);
+    assert_eq!(alerts.take_clicked(), Vec::<Clicked>::new());
 }
 
 #[test]
@@ -216,14 +293,52 @@ fn a_notice_carries_its_room_title_and_body() {
             room_id: GENERAL.to_owned(),
             title: "General".to_owned(),
             body: "Bob mentioned you".to_owned(),
+            can_mark_read: true,
         }]
     );
 }
 
 #[test]
+fn only_a_notice_about_messages_can_be_marked_read() {
+    let desktop = Arc::new(Desktop::default());
+    let alerts = alerts(&desktop);
+    for kind in [
+        NotificationKind::Mention,
+        NotificationKind::Messages(2),
+        NotificationKind::Invite,
+        NotificationKind::Call,
+    ] {
+        alerts.notify(&NotificationVm {
+            room: RoomId::new(GENERAL),
+            title: "General".to_owned(),
+            body: String::new(),
+            kind,
+        });
+    }
+    let offered: Vec<bool> = desktop
+        .notices()
+        .iter()
+        .map(|notice| notice.can_mark_read)
+        .collect();
+    assert_eq!(offered, [true, true, false, false]);
+}
+
+#[test]
+fn marking_a_notice_read_leaves_the_open_room_open() {
+    let (mut shell, port, desktop) = told_about("$m4");
+    assert_eq!(port.client().receipts_sent(GENERAL), 0);
+
+    desktop.press_first(Pressed::MarkRead);
+    send(&mut shell, Message::CoreChanged);
+
+    assert_eq!(port.client().receipts_sent(GENERAL), 1);
+    assert!(shows(&shell, "in random"), "the window moved");
+}
+
+#[test]
 fn without_a_platform_notices_and_sounds_are_dropped_quietly() {
     let (mut shell, port) = signed_in(Alerts::default());
-    port.report_rooms(vec![mentioned(1)]);
+    port.report_rooms(vec![mentioned_in_general(1)]);
     send(&mut shell, Message::CoreChanged);
     assert!(shows(&shell, "General"), "the shell stopped drawing");
 }

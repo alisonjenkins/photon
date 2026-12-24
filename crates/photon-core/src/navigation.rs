@@ -10,21 +10,29 @@ use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::navigation::{
-    NavVm, NavigationApi, RailEntry, RailItem, RoomStep, SwitcherRow, SwitcherVm,
+    NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomSort, RoomStep, SwitcherRow, SwitcherVm,
 };
 use photon_api::people::{FoundPerson, PeopleVm};
 use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::Core;
-use crate::rail::{rail_entries, rail_moved, rail_title, rail_unread, visible_rooms};
+use crate::rail::{filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread};
+use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
 use crate::room_switcher::switcher_label;
 
 /// The rail and the slice of `rows` it shows under `shown`. A `shown` no longer on the rail
-/// falls back to Home first.
-pub fn nav_of(rows: &[RoomRow], shown: &mut RailEntry, loaded: bool) -> NavVm {
+/// falls back to Home first. `kept`, the open room, stays listed though `filter` leaves it out.
+pub fn nav_of(
+    rows: &[RoomRow],
+    shown: &mut RailEntry,
+    filter: RoomFilter,
+    sort: RoomSort,
+    kept: Option<&RoomId>,
+    loaded: bool,
+) -> NavVm {
     let entries = rail_entries(rows);
     if !entries.contains(shown) {
         *shown = RailEntry::Home;
@@ -38,16 +46,19 @@ pub fn nav_of(rows: &[RoomRow], shown: &mut RailEntry, loaded: bool) -> NavVm {
             entry,
         })
         .collect();
-    let visible: Arc<[RoomId]> = visible_rooms(rows, shown)
-        .into_iter()
-        .map(|row| row.id.clone())
-        .collect();
+    let mut listed = filtered_rooms(rows, shown, filter, kept);
+    in_order(&mut listed, sort);
+    let unread = listed.iter().any(|row| can_be_marked(row));
+    let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {
         title: rail_title(rows, shown).into(),
-        empty: empty_text(rows, shown, loaded, visible.is_empty()),
+        empty: empty_text(rows, shown, filter, loaded, visible.is_empty()),
         shown: shown.clone(),
+        filter,
+        sort,
         rail,
         visible,
+        unread,
     }
 }
 
@@ -62,6 +73,7 @@ fn space_avatar(rows: &[RoomRow], entry: &RailEntry) -> Option<Arc<str>> {
 const fn empty_text(
     rows: &[RoomRow],
     shown: &RailEntry,
+    filter: RoomFilter,
     loaded: bool,
     nothing_shown: bool,
 ) -> Option<MessageId> {
@@ -70,6 +82,9 @@ const fn empty_text(
     }
     if !nothing_shown {
         return None;
+    }
+    if !matches!(filter, RoomFilter::All) {
+        return Some(MessageId::NoRoomsInFilter);
     }
     Some(match shown {
         RailEntry::People => MessageId::NoDirectMessages,
@@ -100,14 +115,17 @@ pub const fn open_room(open: &RoomOpenState) -> Option<&RoomId> {
     }
 }
 
-/// The room `step` leads to from `open`, among the rooms `shown` holds.
+/// The room `step` leads to from `open`, among the `listed` ones.
 pub fn stepped(
     rows: &[RoomRow],
-    shown: &RailEntry,
+    listed: &[RoomId],
     open: Option<&RoomId>,
     step: RoomStep,
 ) -> Option<RoomId> {
-    let visible = visible_rooms(rows, shown);
+    let visible: Vec<&RoomRow> = listed
+        .iter()
+        .filter_map(|id| rows.iter().find(|row| row.id == *id))
+        .collect();
     step_room(&visible, open.map(RoomId::as_str), step).map(|row| row.id.clone())
 }
 
@@ -168,15 +186,17 @@ pub fn switcher_of(
     .cloned();
     let people = people_found(&found, query, search);
     let same_text = *search.query == *query.trim();
+    let address = crate::join::parse(query).is_some();
     SwitcherVm {
         first_person: search
             .only_match()
             .filter(|user| found.is_empty() && people.iter().any(|person| &person.user == *user))
             .cloned(),
-        note: search
-            .status()
-            .filter(|_| same_text && (found.is_empty() || search.searching || search.failed)),
+        note: search.status().filter(|_| {
+            !address && same_text && (found.is_empty() || search.searching || search.failed)
+        }),
         people,
+        address,
         rows: found
             .into_iter()
             .map(|FoundRoom { row, space }| SwitcherRow {
@@ -197,6 +217,18 @@ impl<P> NavigationApi for Core<P> {
 
     fn show_rail_entry(&self, entry: RailEntry) {
         self.rooms.show_rail_entry(entry);
+    }
+
+    fn filter_rooms(&self, filter: RoomFilter) {
+        tracing::debug!(?filter, "room filter");
+        self.rooms.filter(filter);
+        self.keep_filter(filter);
+    }
+
+    fn sort_rooms(&self, sort: RoomSort) {
+        tracing::debug!(?sort, "room list order");
+        self.rooms.sort(sort);
+        self.keep_sort(sort);
     }
 
     fn move_rail(&self, down: bool) {
@@ -257,7 +289,7 @@ mod tests {
     #[test]
     fn a_shown_space_that_left_the_rail_falls_back_to_home() {
         let mut shown = RailEntry::Space(RoomId::new("!gone"));
-        let nav = nav_of(&rows(), &mut shown, true);
+        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(shown, RailEntry::Home);
         assert_eq!(nav.shown, RailEntry::Home);
         assert_eq!(&*nav.visible, [RoomId::new("!lone")]);
@@ -266,7 +298,7 @@ mod tests {
     #[test]
     fn a_shown_space_still_on_the_rail_stays() {
         let mut shown = work();
-        let nav = nav_of(&rows(), &mut shown, true);
+        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(nav.shown, work());
         assert_eq!(&*nav.visible, [RoomId::new("!team")]);
         assert_eq!(&*nav.title, "work");
@@ -277,7 +309,7 @@ mod tests {
     fn a_space_icon_carries_the_spaces_picture() {
         let mut rows = rows();
         rows[1].avatar = Some("mxc://example.org/work".into());
-        let nav = nav_of(&rows, &mut RailEntry::Home, true);
+        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true);
         let avatars: Vec<Option<&str>> =
             nav.rail.iter().map(|item| item.avatar.as_deref()).collect();
         assert_eq!(avatars, [None, None, Some("mxc://example.org/work")]);
@@ -287,7 +319,7 @@ mod tests {
     fn a_badge_follows_the_rows() {
         let mut rows = rows();
         rows[0].unread = UnreadBadge::Count(3);
-        let nav = nav_of(&rows, &mut RailEntry::Home, true);
+        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(nav.rail[1].unread.count, 3);
         assert!(nav.rail[1].unread.unread);
     }
@@ -295,29 +327,29 @@ mod tests {
     #[test]
     fn the_empty_text_waits_for_the_list() {
         assert_eq!(
-            nav_of(&[], &mut RailEntry::Home, false).empty,
+            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, false).empty,
             Some(MessageId::LoadingRooms)
         );
         assert_eq!(
-            nav_of(&rows(), &mut RailEntry::Home, false).empty,
+            nav_of(&rows(), &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, false).empty,
             Some(MessageId::LoadingRooms)
         );
         assert_eq!(
-            nav_of(&[], &mut RailEntry::Home, true).empty,
+            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true).empty,
             Some(MessageId::NoRooms)
         );
     }
 
     #[test]
-    fn a_step_from_the_open_room_stays_in_the_shown_entry() {
+    fn a_step_from_the_open_room_stays_among_the_listed() {
         let rows = rows();
         let lone = RoomId::new("!lone");
         assert_eq!(
-            stepped(&rows, &work(), Some(&lone), RoomStep::Next),
+            stepped(&rows, &[RoomId::new("!team")], Some(&lone), RoomStep::Next),
             Some(RoomId::new("!team"))
         );
         assert_eq!(
-            stepped(&rows, &RailEntry::Home, Some(&lone), RoomStep::Next),
+            stepped(&rows, std::slice::from_ref(&lone), Some(&lone), RoomStep::Next),
             None
         );
     }
@@ -439,6 +471,23 @@ mod tests {
 
     fn typed(rows: &[RoomRow], query: &str, search: &PeopleVm) -> SwitcherVm {
         switcher_of(rows, query, None, &CallVm::default(), search)
+    }
+
+    #[test]
+    fn a_rooms_address_or_link_is_offered_to_look_up() {
+        let nobody = PeopleVm::default();
+        for text in [
+            "#new:example.org",
+            " https://matrix.to/#/#new:example.org ",
+            "matrix:r/new:example.org",
+        ] {
+            let found = typed(&rows(), text, &search(text.trim(), Vec::new()));
+            assert!(found.address, "{text}");
+            assert_eq!(found.note, None, "a room is not a person: {text}");
+        }
+        for text in ["", "new", "#new", "@zoe:example.org", "https://example.org"] {
+            assert!(!typed(&rows(), text, &nobody).address, "{text}");
+        }
     }
 
     #[test]

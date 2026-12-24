@@ -563,3 +563,16 @@ fn speakers_pass_through_the_traced_and_boxed_session() {
     traced.inner().set_speakers(Vec::new());
     assert!(session.active_speakers().is_empty());
 }
+
+#[test]
+fn weak_connections_pass_through_the_traced_and_boxed_session() {
+    let fake = FakeCallMedia::default();
+    let weak = vec![(
+        participant(),
+        photon_platform::call_media::LinkQuality::Poor,
+    )];
+    fake.set_weak_links(weak.clone());
+    let traced = Traced::new(fake, CorrelationId::new());
+    let session = block_on(traced.connect(grant())).ok().unwrap();
+    assert_eq!(session.weak_links(), weak);
+}

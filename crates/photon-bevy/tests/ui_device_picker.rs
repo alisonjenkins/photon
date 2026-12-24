@@ -66,11 +66,13 @@ fn in_a_call() -> App {
         RoomSummary {
             powers: photon_client::RoomPowers::default(),
             marks: photon_client::RoomMarks::default(),
+            versions: photon_client::RoomVersions::default(),
             call: Vec::new(),
             avatar: None,
             room_id: CALL_ROOM.to_owned(),
             display_name: "Standup".to_owned(),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts::default(),
             membership: Membership::Joined,
             kind: RoomKind::Room,

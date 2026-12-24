@@ -110,7 +110,8 @@ pub(crate) fn settled(requested: &Requested, images: &mut Assets<Image>) -> Opti
     match &*requested.state.snapshot() {
         PictureState::Loading => None,
         PictureState::Ready(picture) => Some(MediaState::Ready(images.add(texture_of(picture)))),
-        PictureState::Failed(_) => Some(MediaState::Failed),
+        // Only asked for by a GUI that plays pictures.
+        PictureState::Moving(_) | PictureState::Failed(_) => Some(MediaState::Failed),
     }
 }
 

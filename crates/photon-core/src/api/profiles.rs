@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::ProfilesPort;
+use crate::notifications::CAME_ONLINE;
 use crate::presence;
 use crate::profile;
 use crate::runtime;
@@ -18,10 +19,13 @@ use photon_api::profiles::ProfilesApi;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::timeline::NotificationKind;
+use photon_api::timeline::NotificationVm;
+use photon_client::SeenPresence;
 use std::sync::Arc;
 use tracing::Instrument;
 
-impl<P: ProfilesPort> ProfilesApi for Core<P> {
+impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
     fn profile_card(&self) -> &Observable<Option<ProfileCardVm>> {
         self.profiles.vm()
     }
@@ -82,18 +86,22 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         session: &Session<SignedIn>,
         edit: ProfileEdit,
     ) -> BoxFuture<Result<(), ProfileSaveFailure>> {
-        let (key, value) = match profile::field_for(edit) {
-            Ok(field) => field,
+        let save = match profile::save_for(edit) {
+            Ok(save) => save,
             Err(failure) => return Box::pin(async move { Err(failure) }),
         };
         let own = session.user().user_id.clone();
-        let save = self.port.save_profile_field(key, value);
-        // Lazy: it asks the server only if awaited, once the save is through.
-        let reload = self.port.fetch_profile(own.as_str().to_owned());
+        let port = self.port.clone();
         let shared = Arc::clone(&self.profiles);
         Box::pin(
             async move {
-                save.await.map_err(|error| match error {
+                let (saved, sent) = match save {
+                    profile::Save::Field(key, value) => {
+                        (key, port.save_profile_field(key, value))
+                    }
+                    profile::Save::Picture(picture) => ("picture", port.set_own_picture(picture)),
+                };
+                sent.await.map_err(|error| match error {
                     ClientPortError::Unsupported { .. } => ProfileSaveFailure::Unsupported,
                     ClientPortError::NotSignedIn | ClientPortError::SessionEnded => {
                         ProfileSaveFailure::NotSignedIn
@@ -102,9 +110,11 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
                         reason: other.to_string(),
                     },
                 })?;
-                tracing::info!(key, "profile field saved");
+                tracing::info!(saved, "profile saved");
                 if let Some(generation) = shared.own_changed(&own) {
-                    let answer = reload.await;
+                    // Asked only now: some ports start asking at once, and would read what the
+                    // save replaced.
+                    let answer = port.fetch_profile(own.as_str().to_owned()).await;
                     shared.profile_arrived(generation, &own, answer, web_time::Instant::now());
                 }
                 Ok(())
@@ -130,6 +140,52 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
                 }
             }
             .instrument(tracing::info_span!("profile.presence_refresh")),
+        ))
+    }
+
+    #[tracing::instrument(name = "profile.tell_when_online", skip(self, _session, user))]
+    fn tell_when_online(
+        &self,
+        _session: &Session<SignedIn>,
+        user: UserId,
+        on: bool,
+    ) -> Option<BoxFuture<()>> {
+        if !on {
+            self.profiles.stop_waiting(&user);
+            return None;
+        }
+        let wait = self.profiles.wait_online(&user)?;
+        let every = self.profiles.wait_every();
+        let port = self.port.clone();
+        let shared = Arc::clone(&self.profiles);
+        let events = Arc::clone(&self.events);
+        Some(Box::pin(
+            async move {
+                loop {
+                    runtime::sleep(every).await;
+                    if !shared.still_waiting(&user, wait.number) {
+                        return;
+                    }
+                    let asked = port.fetch_presence(user.as_str().to_owned());
+                    match asked.await {
+                        Ok(SeenPresence::Online) => break,
+                        Ok(_) => {}
+                        Err(error) => tracing::debug!(%error, "presence not read; asking later"),
+                    }
+                }
+                // Called off while the server was asked: say nothing.
+                if shared.still_waiting(&user, wait.number) {
+                    shared.stop_waiting(&user);
+                    tracing::info!("someone waited for came online");
+                    events.notify(NotificationVm {
+                        room: wait.room,
+                        title: wait.name,
+                        body: CAME_ONLINE.to_owned(),
+                        kind: NotificationKind::Online,
+                    });
+                }
+            }
+            .instrument(tracing::info_span!("profile.wait_online")),
         ))
     }
 
@@ -180,14 +236,16 @@ impl<P> Core<P> {
     }
 
     /// Read the wall clock from `clock`, in milliseconds since the Unix epoch, for the time
-    /// shown on a profile card.
+    /// shown on a profile card and for the quiet hours.
     pub fn set_wall_clock(&self, clock: fn() -> u64) {
+        self.events.use_wall_clock(clock);
         self.profiles.set_wall_clock(clock);
     }
 
-    /// Signed out: presence back to online and Photon no longer silenced.
+    /// Signed out: presence back to online and Photon no longer silenced, and nobody waited for.
     pub(crate) fn forget_presence(&self) {
         self.presence.reset();
+        self.profiles.stop_all_waits();
         self.events.set_quiet(false);
     }
 }

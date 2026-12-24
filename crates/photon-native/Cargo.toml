@@ -51,6 +51,8 @@ dirs = "7.0.0"
 # Reads a pasted picture: pure Rust, through the Wayland data-control protocol or X11
 # (clipboard.rs). The same arboard Bevy's clipboard already builds.
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+# Reads the user's own notification sounds (own_sounds.rs). Pure Rust.
+symphonia = { version = "0.6", default-features = false, features = ["flac", "id3v2", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 # Opens a link in the system browser or mail app (links.rs), and a saved file in its app
 # (files.rs).
 open = "5.4"
@@ -76,8 +78,9 @@ photon-network = { workspace = true }
 # turns async-io on for the same ashpd, and ashpd refuses both at once.
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
 # Asks the desktop to keep the screen on in a call (awake.rs). The same zbus notify-rust and
-# ashpd already build.
-zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# ashpd already build. zbus 6 has no blocking API: awake.rs drives each call with zbus::block_on
+# on zbus's own runtime (`default-rt`), which is the runtime those crates use too.
+zbus = { version = "6", default-features = false, features = ["default-rt"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }
@@ -99,7 +102,7 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The test's own end of a desktop session (awake.rs).
-zbus = { version = "5", default-features = false, features = ["p2p"] }
+zbus = { version = "6", default-features = false, features = ["default-rt", "p2p", "service"] }
 # The in-memory secret store the OBS tests share (obs/mod.rs).
 photon-platform = { workspace = true, features = ["fake"] }
 tempfile = "3"

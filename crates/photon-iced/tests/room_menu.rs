@@ -71,6 +71,7 @@ fn a_right_click_opens_the_menu_and_a_favourite_moves_to_the_top() {
         room_menu::MARK_UNREAD,
         room_menu::FAVOURITE,
         room_menu::LOW_PRIORITY,
+        room_menu::MUTE,
         room_menu::LEAVE,
     ] {
         assert!(shows(&shell, line), "the menu lacks {line:?}");
@@ -101,6 +102,36 @@ fn a_room_marked_unread_offers_to_be_marked_read() {
     assert_eq!(server.receipts_sent(GAMES), 1);
     right_click(&mut shell, "Games");
     assert!(shows(&shell, room_menu::MARK_UNREAD));
+}
+
+#[test]
+fn a_muted_room_offers_to_be_unmuted() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::MUTE);
+    assert!(!shows(&shell, room_menu::MUTE), "the menu stayed open");
+
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::UNMUTE);
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::MUTE));
+}
+
+#[test]
+fn a_room_muted_for_a_while_offers_to_end_it_early() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::SNOOZE_EIGHT_HOURS));
+    click(&mut shell, room_menu::SNOOZE_HOUR);
+    assert!(!shows(&shell, room_menu::MUTE), "the menu stayed open");
+
+    right_click(&mut shell, "Games");
+    assert!(!shows(&shell, room_menu::SNOOZE_HOUR));
+    let menu = shell.gui().room_list_area().menu().cloned();
+    let until = menu.and_then(|menu| menu.snoozed).expect("it is snoozed");
+    click(&mut shell, &room_menu::unsnooze(&until));
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::SNOOZE_HOUR));
 }
 
 #[test]

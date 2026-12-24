@@ -6,8 +6,11 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::chat_log::ChatLogApi;
+use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
 use crate::edit_room::EditRoomApi;
@@ -15,17 +18,27 @@ use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
+use crate::identity_reset::IdentityResetApi;
+use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
+use crate::forward::ForwardApi;
+use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
+use crate::jump_date::JumpDateApi;
 use crate::keymap::KeymapApi;
+use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
+use crate::report::ReportApi;
 use crate::links::LinksApi;
+use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
+use crate::polls::PollsApi;
+use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
 use crate::room_info::RoomInfoApi;
@@ -33,10 +46,14 @@ use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
 use crate::search::SearchApi;
+use crate::server_page::ServerPageApi;
 use crate::session::SessionApi;
+use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
+use crate::source::SourceApi;
+use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
@@ -64,36 +81,53 @@ pub trait PhotonCore:
     + DraftsApi
     + EditRoomApi
     + EncryptionApi
+    + IdentityResetApi
     + InviteApi
     + CallApi
     + CameraEffectsApi
+    + ChatLogApi
     + ShareApi
     + SettingsApi
     + SoundsApi
+    + SourceApi
+    + StreamerApi
     + StringsApi
+    + ForwardApi
     + JoinApi
     + KeymapApi
+    + KeysApi
     + MediaApi
     + EventsApi
     + PeopleApi
+    + PollsApi
+    + PinsApi
     + ExploreApi
+    + FindServerApi
     + SearchApi
+    + ServerPageApi
+    + SessionsApi
     + ProfilesApi
     + MembersApi
+    + IgnoreApi
     + ModerationApi
     + RoomInfoApi
+    + MarkAllReadApi
     + RoomMenuApi
     + RoomNotifyApi
     + VaultApi
     + VoiceApi
     + JumpApi
+    + JumpDateApi
     + LeaveApi
+    + ReportApi
     + LinksApi
     + EmojiApi
     + SyncApi
+    + CommandsApi
     + DeviceCheckApi
     + RingingApi
     + AccountNotifyApi
+    + CallReactionsApi
 {
 }
 
@@ -106,35 +140,52 @@ impl<T> PhotonCore for T where
         + DraftsApi
         + EditRoomApi
         + EncryptionApi
+        + IdentityResetApi
         + InviteApi
         + CallApi
-    + CameraEffectsApi
+        + CameraEffectsApi
+        + ChatLogApi
         + ShareApi
         + SettingsApi
         + SoundsApi
+        + SourceApi
+        + StreamerApi
         + StringsApi
+        + ForwardApi
         + JoinApi
         + KeymapApi
+        + KeysApi
         + MediaApi
         + EventsApi
         + PeopleApi
+        + PollsApi
+        + PinsApi
         + ExploreApi
+        + FindServerApi
         + SearchApi
+        + ServerPageApi
+        + SessionsApi
         + ProfilesApi
         + MembersApi
+        + IgnoreApi
         + ModerationApi
         + RoomInfoApi
+        + MarkAllReadApi
         + RoomMenuApi
         + RoomNotifyApi
         + VaultApi
     + VoiceApi
         + JumpApi
+        + JumpDateApi
         + LeaveApi
+        + ReportApi
         + LinksApi
         + EmojiApi
         + SyncApi
+        + CommandsApi
         + DeviceCheckApi
         + RingingApi
         + AccountNotifyApi
+        + CallReactionsApi
 {
 }
