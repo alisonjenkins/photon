@@ -165,6 +165,7 @@ async fn follow(
         .send_queue()
         .respawn_tasks_for_rooms_with_unsent_requests()
         .await;
+    wake_rooms_with_followers(&client, &session_id).await;
     loop {
         let event = next_event(&mut errors, &mut updates, &mut sync_status, &mut retry).await;
         let running = *sync_status.borrow() == SyncStatus::Running;
@@ -213,6 +214,26 @@ async fn follow(
             retry = None;
         } else if retry.is_none() {
             retry = Some(Box::pin(matrix_sdk::sleep::sleep(delay.take())));
+        }
+    }
+}
+
+/// Start the queue of each room that holds only a request that waited for another one, which
+/// did finish: the message for a file whose upload was the last thing an earlier run did. The
+/// SDK does not count such a room as having something unsent.
+async fn wake_rooms_with_followers(client: &Client, session_id: &CorrelationId) {
+    for room in client.joined_rooms() {
+        let room_id = room.room_id();
+        match client.state_store().load_dependent_queued_requests(room_id).await {
+            Ok(followers) if followers.is_empty() => {}
+            // Asking for the queue starts it.
+            Ok(followers) => {
+                tracing::info!(%session_id, %room_id, count = followers.len(), "finishing what an earlier run began to send");
+                let _queue = room.send_queue();
+            }
+            Err(error) => {
+                tracing::warn!(%session_id, %room_id, %error, "what waits to be sent was not read");
+            }
         }
     }
 }

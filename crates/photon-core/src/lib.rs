@@ -41,6 +41,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_device;
 mod link_disguise;
 mod low_light;
 pub mod links;
@@ -73,12 +74,14 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+mod qr;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod report;
 mod room_filter;
+mod room_files;
 mod room_info;
 mod room_rules;
 pub mod room_label;
@@ -95,6 +98,7 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod saved;
 mod search;
 mod session;
 mod sessions;
@@ -176,6 +180,7 @@ pub struct Core<P> {
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
+    link_device: Arc<link_device::LinkShared>,
     sessions: Arc<sessions::SessionsShared>,
     new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
@@ -201,9 +206,11 @@ pub struct Core<P> {
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
     pins: Arc<pins::PinsShared>,
+    saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
+    room_files: Arc<room_files::RoomFilesShared>,
     room_info: Arc<room_info::RoomInfoShared>,
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
@@ -312,6 +319,7 @@ impl<P> Core<P> {
                 Arc::clone(&playing),
                 Arc::clone(&sign_out),
             )),
+            link_device: Arc::new(link_device::LinkShared::new()),
             sessions: Arc::new(sessions::SessionsShared::new()),
             new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
@@ -347,8 +355,10 @@ impl<P> Core<P> {
             people: Arc::new(people::PeopleShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
+            saved: Arc::new(saved::SavedShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
+            room_files: Arc::new(room_files::RoomFilesShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),

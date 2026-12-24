@@ -1,6 +1,8 @@
 //! The appearance page: how large text is, how close messages are, whether names are
-//! coloured, what Enter does, and which changes in a room show between messages.
+//! coloured, what Enter does, the skin tone emoji start with, and which changes in a room
+//! show between messages.
 
+use emojis::SkinTone;
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +22,7 @@ const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
 const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
+const SKIN_TONE: &str = "skin-tone";
 const TEXT_SIZE: &str = "text-size";
 const UNKNOWN: &str = "unknown";
 
@@ -31,6 +34,16 @@ const SIZES: [(u16, &str); 6] = [
     (110, "110%"),
     (125, "125%"),
     (150, "150%"),
+];
+
+/// The skin tones offered, with their names.
+const TONES: [(SkinTone, &str); 6] = [
+    (SkinTone::Default, "👋 Yellow"),
+    (SkinTone::Light, "👋🏻 Light"),
+    (SkinTone::MediumLight, "👋🏼 Medium light"),
+    (SkinTone::Medium, "👋🏽 Medium"),
+    (SkinTone::MediumDark, "👋🏾 Medium dark"),
+    (SkinTone::Dark, "👋🏿 Dark"),
 ];
 
 /// What the appearance page keeps.
@@ -53,6 +66,8 @@ pub struct AppearancePrefs {
     pub show_joins: bool,
     /// Show people changing their name or picture.
     pub show_profile_changes: bool,
+    /// The place in [`TONES`] of the skin tone emoji start with.
+    pub skin_tone: usize,
     /// Say where a message is that Photon can't show.
     pub show_unknown: bool,
     /// In percent of the usual.
@@ -68,6 +83,7 @@ impl Default for AppearancePrefs {
             enter_sends: Appearance::default().enter_sends,
             show_joins: true,
             show_profile_changes: true,
+            skin_tone: 0,
             show_unknown: true,
             text_size: Appearance::default().text_size,
         }
@@ -83,6 +99,15 @@ impl AppearancePrefs {
             .min_by_key(|(_, (size, _))| size.abs_diff(self.text_size))
             .map_or(0, |(index, _)| index)
     }
+
+    /// Which of [`TONES`] is used: the first, for a file that names none of them.
+    const fn tone(self) -> usize {
+        if self.skin_tone < TONES.len() {
+            self.skin_tone
+        } else {
+            0
+        }
+    }
 }
 
 /// How `settings` say the window looks.
@@ -96,6 +121,14 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
             name_colours: prefs.name_colours,
             enter_sends: prefs.enter_sends,
         })
+}
+
+/// The skin tone that `settings` give emoji which come in several.
+pub fn skin_tone(settings: &SettingsService) -> SkinTone {
+    let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
+    TONES
+        .get(prefs.tone())
+        .map_or(SkinTone::Default, |(tone, _)| *tone)
 }
 
 /// The changes in a room that `settings` leave out.
@@ -138,6 +171,13 @@ impl SettingsPage for AppearancePrefs {
                 "Show name and picture changes",
                 self.show_profile_changes,
             ),
+            Row::choice(
+                SKIN_TONE,
+                "Emoji skin tone",
+                TONES.map(|(_, label)| label),
+                self.tone(),
+            )
+            .hint("For emoji you pick from the list or type by name."),
             Row::toggle(DELETED, "Show deleted messages", self.show_deleted)
                 .hint("As a line in their place. One with replies in a thread shows either way."),
             Row::toggle(UNKNOWN, "Show what Photon does not know", self.show_unknown)
@@ -157,6 +197,9 @@ impl SettingsPage for AppearancePrefs {
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
+            (SKIN_TONE, Edit::Choose(index)) if *index < TONES.len() => {
+                Applied::of(&mut self.skin_tone, *index)
+            }
             (DELETED, Edit::Toggle(show)) => Applied::of(&mut self.show_deleted, *show),
             (UNKNOWN, Edit::Toggle(show)) => Applied::of(&mut self.show_unknown, *show),
             _ => Applied::NotMine,
@@ -190,12 +233,32 @@ mod tests {
     }
 
     #[test]
+    fn a_tone_kept_that_is_not_offered_is_the_first() {
+        let prefs = AppearancePrefs {
+            skin_tone: TONES.len(),
+            ..AppearancePrefs::default()
+        };
+        assert_eq!(prefs.tone(), 0);
+    }
+
+    #[test]
+    fn each_tone_is_named_beside_an_emoji_that_has_it() {
+        for (tone, label) in TONES {
+            let shown = label.split(' ').next().and_then(emojis::get);
+            assert_eq!(shown.and_then(emojis::Emoji::skin_tone), Some(tone), "{label}");
+        }
+    }
+
+    #[test]
     fn only_a_size_offered_is_taken() {
         let mut prefs = AppearancePrefs::default();
         assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(4)), Applied::Changed);
         assert_eq!(prefs.text_size, 125);
         assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(4)), Applied::Unchanged);
         assert_eq!(prefs.apply(TEXT_SIZE, &Edit::Choose(6)), Applied::NotMine);
+        assert_eq!(prefs.apply(SKIN_TONE, &Edit::Choose(5)), Applied::Changed);
+        assert_eq!(prefs.apply(SKIN_TONE, &Edit::Choose(6)), Applied::NotMine);
+        assert_eq!(prefs.skin_tone, 5);
         assert_eq!(prefs.apply("other", &Edit::Choose(0)), Applied::NotMine);
         assert_eq!(prefs.text_size, 125);
     }

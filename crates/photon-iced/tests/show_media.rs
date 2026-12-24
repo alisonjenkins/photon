@@ -13,6 +13,8 @@ use photon_client::fake::{FakeClient, Operation};
 use photon_client::{ItemBody, ItemContent, Media, ShowMedia, TimelineItem};
 use photon_core::FakeCore;
 use photon_iced::hidden_pictures::HIDE;
+use photon_iced::image_viewer::ViewerMsg;
+use photon_iced::room_files::{FILES, UNCOVER};
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::timeline::TimelineMsg;
@@ -70,6 +72,7 @@ fn opened(client: FakeClient) -> Shell<FakeCore> {
 fn fetched(shell: &mut Shell<FakeCore>) -> bool {
     let cat = MediaKey::new(CAT);
     let sizes = [
+        PictureSize::Avatar,
         PictureSize::Thumbnail,
         PictureSize::Full,
         PictureSize::Moving,
@@ -116,6 +119,25 @@ fn a_covered_picture_is_not_fetched_until_it_is_pressed() {
     click(&mut shell, SHOW_PICTURE);
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, SHOW_PICTURE), "the picture is still covered");
+    assert!(fetched(&mut shell), "the uncovered picture was not fetched");
+}
+
+#[test]
+fn the_files_page_covers_the_same_pictures() {
+    let mut shell = opened(account(ShowMedia::Never, false, BOB));
+    click(&mut shell, FILES);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, UNCOVER), "the listed picture is not covered");
+    let open = ViewerMsg::OpenFile {
+        key: CAT.into(),
+        name: "cat.png".into(),
+    };
+    send(&mut shell, Message::Viewer(open));
+    assert!(!fetched(&mut shell), "a covered picture was fetched");
+
+    click(&mut shell, UNCOVER);
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, UNCOVER), "the picture is still covered");
     assert!(fetched(&mut shell), "the uncovered picture was not fetched");
 }
 

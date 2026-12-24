@@ -52,8 +52,15 @@ impl ShowMediaVm {
     /// `public_room` says whether anyone can join the row's room.
     #[must_use]
     pub fn covers(&self, row: &TimelineRow, public_room: bool) -> bool {
-        let Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = &row.attachment
-        else {
+        row.attachment
+            .as_ref()
+            .is_some_and(|sent| self.covers_sent(sent, &row.sender_id, public_room))
+    }
+
+    /// The same for `sent`, which `sender` sent, wherever it is listed.
+    #[must_use]
+    pub fn covers_sent(&self, sent: &Attachment, sender: &UserId, public_room: bool) -> bool {
+        let (Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = sent else {
             return false;
         };
         let covered = match self.choice {
@@ -61,7 +68,7 @@ impl ShowMediaVm {
             Some(ShowMedia::Private) => public_room,
             Some(ShowMedia::Never) | None => true,
         };
-        covered && self.me.as_ref() != Some(&row.sender_id) && !self.asked.contains(key)
+        covered && self.me.as_ref() != Some(sender) && !self.asked.contains(key)
     }
 }
 

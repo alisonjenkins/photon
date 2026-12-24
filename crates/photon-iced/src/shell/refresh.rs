@@ -49,8 +49,8 @@ pub(super) struct Shown {
     call_prefs: Seen,
     call_reactions: Seen,
     camera_effects: Seen,
-    /// The choice of pictures, the room list and the timeline.
-    covers: Seen<(u64, u64, u64)>,
+    /// The choice of pictures, the room list, the timeline and the files page.
+    covers: Seen<(u64, u64, u64, u64)>,
     device_check: Seen,
     drafted_rooms: Seen,
     edits: Seen,
@@ -66,6 +66,7 @@ pub(super) struct Shown {
     keymap: Seen,
     keys: Seen,
     leave: Seen,
+    link_device: Seen,
     mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
@@ -81,12 +82,14 @@ pub(super) struct Shown {
     removed: Seen,
     report: Seen,
     ringing: Seen,
+    room_files: Seen,
     room_info: Seen,
     room_menu: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
     /// The room list's and the rooms view-model's versions.
     rooms: Seen<(u64, u64)>,
+    saved: Seen,
     search: Seen,
     session: Seen,
     sessions: Seen,
@@ -154,6 +157,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_link_device();
         self.show_report();
         self.show_mark_all_read();
         self.show_members();
@@ -169,9 +173,11 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_reactions();
         self.show_ring_in();
         self.show_ringing();
+        self.show_room_files();
         self.show_room_info();
         self.show_room_menu();
         self.show_rooms();
+        self.show_saved();
         self.show_search();
         self.show_session();
         self.show_sessions();
@@ -423,6 +429,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_link_device(&mut self) {
+        let card = self.core.link_device();
+        let version = card.version();
+        if self.shown.link_device.moved(version) {
+            self.gui.link_device.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the card that links a device");
+        }
+    }
+
     fn show_members(&mut self) {
         let members = self.core.members();
         let version = members.version();
@@ -460,6 +475,13 @@ impl<C: PhotonCore> Shell<C> {
         let end = self.core.status_end();
         if self.shown.status_end.moved(end.version()) {
             self.gui.profile.show_status_end(&end.snapshot());
+        }
+    }
+
+    fn show_saved(&mut self) {
+        let saved = self.core.saved();
+        if self.shown.saved.moved(saved.version()) {
+            self.gui.timeline_area().saved.show(&saved.snapshot());
         }
     }
 
@@ -532,6 +554,16 @@ impl<C: PhotonCore> Shell<C> {
             let call = outgoing.snapshot();
             self.gui.ringing().show_outgoing(call.as_ref().as_ref());
             tracing::debug!(version, "showed the call this user started");
+        }
+    }
+
+    fn show_room_files(&mut self) {
+        let page = self.core.room_files();
+        let version = page.version();
+        if self.shown.room_files.moved(version) {
+            let shown = page.snapshot();
+            self.gui.room_files.show(shown.as_ref().as_ref());
+            tracing::debug!(version, "showed the files page");
         }
     }
 
@@ -631,6 +663,8 @@ impl<C: PhotonCore> Shell<C> {
         let version = settings.version();
         if self.shown.settings.moved(version) {
             self.gui.settings().show_settings(&settings.snapshot());
+            // The skin tone may have changed.
+            self.offer_quick_reactions();
             tracing::debug!(version, "showed settings");
         }
     }
@@ -656,8 +690,13 @@ impl<C: PhotonCore> Shell<C> {
     /// Which pictures of the open room are covered. After the timeline, which names the room.
     fn show_covers(&mut self) {
         let (media, list) = (self.core.show_media(), self.core.room_list());
-        let timeline = self.core.timeline();
-        let versions = (media.version(), list.version(), timeline.version());
+        let (timeline, files) = (self.core.timeline(), self.core.room_files());
+        let versions = (
+            media.version(),
+            list.version(),
+            timeline.version(),
+            files.version(),
+        );
         if !self.shown.covers.moved(versions) {
             return;
         }
@@ -670,8 +709,9 @@ impl<C: PhotonCore> Shell<C> {
             // A room that is not listed may be anyone's.
             public_room: row.is_none_or(|row| row.public),
         };
+        self.gui.room_files.show_covers(covers.clone());
         let area = self.gui.timeline_area();
-        area.show_covers(covers);
+        area.show_covers(covers.clone());
         let covered: HashSet<Arc<str>> = shown
             .rows
             .iter()
@@ -681,6 +721,11 @@ impl<C: PhotonCore> Shell<C> {
         self.gui
             .viewer_area()
             .show_timeline(&shown, |row| covered.contains(&row.id));
+        self.gui
+            .viewer_area()
+            .show_files(files.snapshot().as_ref().as_ref(), |file| {
+                covers.covers_file(file)
+            });
     }
 
     /// A picture was hidden or shown: fetch those that show now, and let go of the others.
