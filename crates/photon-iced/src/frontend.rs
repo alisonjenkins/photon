@@ -406,10 +406,12 @@ impl IcedFrontend {
         {
             return Some(card);
         }
-        if let Some(card) = self
-            .device_check
-            .card(self.call.vm(), self.call.video(), self.say)
-        {
+        if let Some(card) = self.device_check.card(
+            self.call.vm(),
+            self.call.video(),
+            self.camera_effects.shown(),
+            self.say,
+        ) {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
@@ -832,6 +834,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
+        // On the join card, for a room that takes requests.
+        UserAction::AskToJoin => control("join.ask"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),
@@ -906,6 +910,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
         UserAction::RaiseHand => control("call_bar.hand"),
+        UserAction::RingPerson => control("profile.ring_in"),
         UserAction::ReactInCall => control("call_bar.react"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
@@ -942,6 +947,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // On the line at the top of the window that asks about the key.
         UserAction::PutOffKeyCheck => control("key_check.later"),
         UserAction::ExportRoomKeys => control("keys.export"),
+        UserAction::ImportRoomKeys => control("keys.import"),
         UserAction::ResetIdentity => control("identity_reset.confirm"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
