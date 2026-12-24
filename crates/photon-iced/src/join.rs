@@ -21,6 +21,7 @@ use photon_api::RoomId;
 use photon_api::join::Entry;
 use photon_api::join::JoinFailure;
 use photon_api::join::JoinVm;
+use photon_api::join::Requests;
 use photon_api::join::RoomPreview;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
@@ -53,6 +54,14 @@ pub enum JoinMsg {
     LookedUp,
     /// Join the room shown, or open it when the account is in it.
     Confirm,
+    /// Text typed for the people who can let the account in.
+    Reason(String),
+    /// Ask them.
+    Ask,
+    /// Take that request back.
+    TakeBack,
+    /// Either ended; the core has published how.
+    Asked,
     /// The join ended: the room to open, or `None` when the card says why not.
     Joined(Option<RoomId>),
     /// Close the card.
@@ -64,6 +73,8 @@ pub enum JoinMsg {
 pub struct JoinArea {
     card: Option<JoinVm>,
     address: String,
+    /// What the people who can let the account in are told.
+    reason: String,
 }
 
 const fn send(message: JoinMsg) -> Message {
@@ -88,8 +99,19 @@ impl JoinArea {
         &self.address
     }
 
-    /// Replace the address: typed, or a link's.
+    /// What the people who can let the account in are told, as typed.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    pub fn set_reason(&mut self, reason: String) {
+        self.reason = reason;
+    }
+
+    /// Replace the address: typed, or a link's. What was typed for the last room's people goes.
     pub fn set_address(&mut self, address: String) {
+        self.reason.clear();
         self.address = address;
     }
 
@@ -129,6 +151,14 @@ impl JoinArea {
         if let Some(failure) = card.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
+        if card.can_ask() {
+            lines = lines.push(
+                text_input("Why you want to join (optional)", &self.reason)
+                    .on_input(|value| send(JoinMsg::Reason(value)))
+                    .on_submit(send(JoinMsg::Ask))
+                    .boxed(),
+            );
+        }
         let mut buttons = Row::<Element<'_, Message>>::new().spacing(8);
         if card.joining {
             lines = lines.push(text("Joining the room…").boxed());
@@ -136,6 +166,21 @@ impl JoinArea {
             buttons = buttons.push(
                 focusable_button(text(confirm_label(card)), send(JoinMsg::Confirm))
                     .style(look::primary)
+                    .boxed(),
+            );
+        }
+        if card.asking {
+            lines = lines.push(text("Asking…").boxed());
+        } else if card.can_ask() {
+            buttons = buttons.push(
+                focusable_button(text("Ask to join"), send(JoinMsg::Ask))
+                    .style(look::primary)
+                    .boxed(),
+            );
+        } else if card.can_take_back() {
+            buttons = buttons.push(
+                focusable_button(text("Take back the request"), send(JoinMsg::TakeBack))
+                    .style(look::secondary)
                     .boxed(),
             );
         }
@@ -192,10 +237,19 @@ const fn entry_line(room: &RoomPreview) -> Option<&'static str> {
     if room.joined {
         return Some("You are already in it.");
     }
-    match room.entry {
-        Entry::InviteOnly => Some("You need an invite to join it."),
-        Entry::Members => Some("Only members of certain rooms or spaces can join it."),
-        Entry::Open | Entry::Unknown => None,
+    match (room.requests, room.entry) {
+        (Requests::Sent, _) => {
+            Some("You asked to join. If you are let in, an invite shows in your room list.")
+        }
+        (Requests::Open, Entry::Members) => {
+            Some("Members of certain rooms or spaces can join it. Others can ask to.")
+        }
+        (Requests::Open, _) => Some("You can ask to join it. Somebody in it has to let you in."),
+        (Requests::Closed, entry) => match entry {
+            Entry::InviteOnly => Some("You need an invite to join it."),
+            Entry::Members => Some("Only members of certain rooms or spaces can join it."),
+            Entry::Open | Entry::Unknown => None,
+        },
     }
 }
 
@@ -223,6 +277,7 @@ mod tests {
             people: 12,
             space: false,
             entry: Entry::Open,
+            requests: Requests::Closed,
             joined: false,
         }
     }

@@ -150,7 +150,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
         bodies,
         [
             "Unable to decrypt this message.",
-            "Message deleted.",
+            "A message from alice was deleted",
             "alice shared their live location",
             "* alice waves"
         ]

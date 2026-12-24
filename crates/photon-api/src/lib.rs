@@ -52,6 +52,7 @@ pub mod polls;
 pub mod pins;
 pub mod profiles;
 pub mod report;
+pub mod ring_in;
 pub mod ringing;
 pub mod room_access;
 pub mod room_files;
