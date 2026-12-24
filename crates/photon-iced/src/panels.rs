@@ -23,6 +23,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use iced::Size;
+use iced::window::Id;
 use serde::{Deserialize, Serialize};
 
 use crate::shell::Message;
@@ -357,6 +358,13 @@ pub enum PanelMsg {
     RoomPicked,
 }
 
+/// A window's new size, when it is the `main` one: the panels lie in no other, so a screen in
+/// a window of its own is free to be small.
+#[must_use]
+pub fn resized((main, (window, size)): (Option<Id>, (Id, Size))) -> Option<Message> {
+    (main == Some(window)).then_some(Message::Panels(PanelMsg::Resized(size)))
+}
+
 /// While a handle is held: where the pointer is, and when the button goes up.
 #[must_use]
 // Subscription::filter_map hands the event by value.
@@ -542,6 +550,15 @@ mod tests {
             room_open: true,
             in_call,
         }
+    }
+
+    #[test]
+    fn only_the_main_windows_size_moves_the_panels() {
+        let (main, other) = (Id::unique(), Id::unique());
+        let of_main = resized((Some(main), (main, WIDE)));
+        assert!(matches!(of_main, Some(Message::Panels(PanelMsg::Resized(WIDE)))));
+        assert!(resized((Some(main), (other, NARROW))).is_none());
+        assert!(resized((None, (other, NARROW))).is_none());
     }
 
     #[test]
