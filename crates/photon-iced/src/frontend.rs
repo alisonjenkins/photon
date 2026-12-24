@@ -518,17 +518,11 @@ impl IcedFrontend {
         if let Some(card) = self.room_info.card(&self.pictures) {
             return Some(card);
         }
-        if let Some(card) = self.link_device.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.sessions.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.profile.ignore.card() {
-            return Some(card);
-        }
-        self.profile
-            .view(&self.pictures)
+        self.link_device
+            .card()
+            .or_else(|| self.sessions.card())
+            .or_else(|| self.profile.ignore.card())
+            .or_else(|| self.profile.view(&self.pictures))
             // Under the profile, which one of its friends opens.
             .or_else(|| {
                 let chat = &self.room_list.state().start_dm;
