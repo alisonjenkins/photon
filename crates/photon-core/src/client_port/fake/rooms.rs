@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
@@ -449,6 +450,34 @@ impl RoomsPort for FakePort {
                 .public_rooms(&query, since)
                 .await
                 .map_err(|error| map_error("Browsing public rooms", error))
+        })
+    }
+
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .space_children(&space_id)
+                .await
+                .map_err(|error| map_error("Reading the rooms of the space", error))
+        })
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("edit_space_child");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .edit_space_child(&space_id, &edit)
+                .await
+                .map_err(|error| map_error("Changing the rooms of the space", error))
         })
     }
 

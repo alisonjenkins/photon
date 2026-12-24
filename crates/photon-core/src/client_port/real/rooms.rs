@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren, SpaceChildrenError};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
@@ -538,6 +539,33 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::space_children(&signed_in, &space_id)
+                .await
+                .map_err(|error| space_failure(error, "Reading the rooms of the space"))
+        })
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::edit_space_child(&signed_in, &space_id, &edit)
+                .await
+                .map_err(|error| space_failure(error, "Changing the rooms of the space"))
+        })
+    }
+
     fn space_rooms(
         &self,
         space_id: String,
@@ -698,6 +726,18 @@ fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
     match error {
         RoomMarkError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
         RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
+            operation,
+            source: cause(&error),
+        },
+    }
+}
+
+fn space_failure(error: SpaceChildrenError, operation: &'static str) -> ClientPortError {
+    match error {
+        SpaceChildrenError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
+        SpaceChildrenError::NotInSpace { .. }
+        | SpaceChildrenError::InvalidOrder { .. }
+        | SpaceChildrenError::Request(_) => ClientPortError::Failed {
             operation,
             source: cause(&error),
         },

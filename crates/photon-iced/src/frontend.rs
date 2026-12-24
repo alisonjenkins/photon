@@ -70,6 +70,7 @@ use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::ringing::RingingArea;
 use crate::room_info::RoomInfoArea;
+use crate::space_rooms::SpaceRoomsArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
@@ -144,6 +145,7 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    pub(crate) space_rooms: SpaceRoomsArea,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -186,6 +188,7 @@ impl IcedFrontend {
             rail: RailArea::default(),
             ringing: RingingArea::default(),
             room_info: RoomInfoArea::default(),
+            space_rooms: SpaceRoomsArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
             screen_share: ShareArea::default(),
@@ -433,7 +436,7 @@ impl IcedFrontend {
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys));
         }
-        if let Some(card) = self.room_info.card(&self.pictures) {
+        if let Some(card) = self.room_info.card(&self.pictures, &self.space_rooms) {
             return Some(card);
         }
         if let Some(card) = self.sessions.card() {
@@ -481,6 +484,7 @@ impl IcedFrontend {
         wanted.extend(self.explore.wanted_pictures());
         wanted.extend(self.profile.wanted_picture());
         wanted.extend(self.room_info.wanted_pictures());
+        wanted.extend(self.space_rooms.wanted_pictures());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -923,6 +927,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
+        UserAction::ArrangeSpace => control("space_settings.rooms"),
         UserAction::InvitePerson => control("room_info.invite"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),

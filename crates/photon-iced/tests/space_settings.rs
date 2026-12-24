@@ -7,18 +7,24 @@ use photon_api::RoomId;
 use photon_api::leave::LeaveApi;
 use photon_api::navigation::RailEntry;
 use photon_api::room_info::RoomInfoApi;
+use photon_api::space_rooms::{SpaceChange, SpaceRoomsApi};
 use photon_client::RoomKind;
 use photon_client::RoomPowers;
+use photon_client::SpaceChild;
+use photon_client::SpaceChildren;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_list::SPACE_SETTINGS;
 use photon_iced::shell::{Message, Shell};
+use photon_iced::space_rooms::SpaceRoomsMsg;
 use support::{click, client, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
 const WORK: &str = "!work:example.org";
+const GARDEN: &str = "!garden:example.org";
+const ELSEWHERE: &str = "!elsewhere:example.org";
 const BOB: &str = "@bob:example.org";
 
 /// The room list shows the rooms of Work, which this account runs.
@@ -33,7 +39,22 @@ fn in_work() -> (Shell<FakeCore>, FakeClient) {
     };
     let client = client()
         .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room(GARDEN, "Garden"), Vec::new())
         .with_room(work, Vec::new());
+    let child = |id: &str, name: &str| SpaceChild {
+        room_id: id.to_owned(),
+        name: Some(name.to_owned()),
+        avatar: None,
+        order: None,
+        joined: true,
+    };
+    client.set_space_children(
+        WORK,
+        SpaceChildren {
+            children: vec![child(GENERAL, "General"), child(ELSEWHERE, "Elsewhere")],
+            may_change: true,
+        },
+    );
     let server = client.clone();
     let mut shell = shell(client);
     support::sign_in(&mut shell);
@@ -117,4 +138,47 @@ fn opening_a_room_puts_the_settings_away() {
     click(&mut shell, "Room info");
     assert_eq!(panel(&shell), Some(RoomId::new(GENERAL)));
     assert!(shows(&shell, "Leave room"));
+}
+
+fn rooms(shell: &Shell<FakeCore>) -> Vec<String> {
+    let list = shell.core().space_rooms().snapshot();
+    let list = list.as_ref().as_ref();
+    list.into_iter()
+        .flat_map(|list| list.rooms.iter())
+        .map(|room| room.name.to_string())
+        .collect()
+}
+
+#[test]
+fn a_room_is_found_added_moved_and_removed() {
+    let (mut shell, _) = in_work();
+    press_settings(&mut shell);
+    assert_eq!(rooms(&shell), ["General", "Elsewhere"]);
+    assert!(shows(&shell, "Elsewhere"));
+
+    click(&mut shell, "Add a room");
+    assert!(shows(&shell, "Garden"));
+    let query = |words: &str| Message::SpaceRooms(SpaceRoomsMsg::Query(words.to_owned()));
+    send(&mut shell, query("zzz"));
+    assert!(shows(&shell, "No other room you are in matches."));
+    send(&mut shell, query("gar"));
+    click(&mut shell, "Add");
+    assert_eq!(rooms(&shell), ["General", "Elsewhere", "Garden"]);
+    assert!(shows(&shell, "No other room you are in matches."));
+
+    let up = SpaceChange::Up(RoomId::new(GARDEN));
+    send(&mut shell, Message::SpaceRooms(SpaceRoomsMsg::Change(up)));
+    assert_eq!(rooms(&shell), ["General", "Garden", "Elsewhere"]);
+
+    // The first Remove is General's.
+    click(&mut shell, "Remove");
+    assert_eq!(rooms(&shell), ["Garden", "Elsewhere"]);
+}
+
+#[test]
+fn closing_the_settings_closes_the_rooms_too() {
+    let (mut shell, _) = in_work();
+    press_settings(&mut shell);
+    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
+    assert!(shell.core().space_rooms().snapshot().is_none());
 }

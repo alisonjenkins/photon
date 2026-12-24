@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren};
 use super::*;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
@@ -207,6 +208,25 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
         self.forward("Browsing public rooms", move |port| {
             port.public_rooms(query, since)
+        })
+    }
+
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        self.forward("Reading the rooms of the space", move |port| {
+            port.space_children(space_id)
+        })
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing the rooms of the space", move |port| {
+            port.edit_space_child(space_id, edit)
         })
     }
 

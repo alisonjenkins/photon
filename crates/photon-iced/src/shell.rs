@@ -114,6 +114,7 @@ use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
 use crate::source::SourceMsg;
+use crate::space_rooms::SpaceRoomsMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
@@ -170,6 +171,7 @@ mod shortcuts;
 mod side;
 mod sign_out;
 mod source;
+mod space_rooms;
 mod suggestions;
 mod switcher;
 mod typed;
@@ -351,6 +353,8 @@ pub enum Message {
     SignedOut(Handoff<SignedOutAgain>),
     /// Something about a message's source.
     Source(SourceMsg),
+    /// The rooms of the space whose settings are open.
+    SpaceRooms(SpaceRoomsMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Open the room a step away from the open one, among the rooms the rail shows.
@@ -763,6 +767,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Source(message) => self.source(message),
+            Message::SpaceRooms(message) => self.space_rooms(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),

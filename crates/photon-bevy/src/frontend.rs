@@ -391,6 +391,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::SetRoomNotify
+            | UserAction::ArrangeSpace
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson

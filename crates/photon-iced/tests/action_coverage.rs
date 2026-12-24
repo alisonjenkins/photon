@@ -352,6 +352,25 @@ impl GuiHarness for Iced {
                 let name = RoomInfoMsg::Name("Games".to_owned());
                 support::send(shell, Message::RoomInfo(name));
             }
+            UserAction::ArrangeSpace => {
+                let child = photon_client::SpaceChild {
+                    room_id: ROOM.to_owned(),
+                    name: None,
+                    avatar: None,
+                    order: None,
+                    joined: true,
+                };
+                self.port.client().set_space_children(
+                    SPACE,
+                    photon_client::SpaceChildren {
+                        children: vec![child],
+                        may_change: true,
+                    },
+                );
+                self.signed_in_shell()?;
+                let space = RoomInfoMsg::Space(RoomId::new(SPACE));
+                support::send(self.shell()?, Message::RoomInfo(space));
+            }
             UserAction::InvitePerson => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -521,6 +540,7 @@ impl GuiHarness for Iced {
                 self.send(Message::Source(open))?;
             }
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
+            UserAction::ArrangeSpace => support::click(self.shell()?, "Remove"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
                 self.send(Message::RoomInfo(pick))?;
@@ -669,6 +689,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ViewSource",
         "EditRoom",
         "SetRoomNotify",
+        "ArrangeSpace",
         "InvitePerson",
         "ModeratePerson",
         "IgnorePerson",

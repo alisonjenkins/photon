@@ -34,6 +34,7 @@ use crate::people::Sends;
 use crate::room_list::disc;
 use crate::shell::Message;
 use crate::side;
+use crate::space_rooms::SpaceRoomsArea;
 
 /// The name's field, which takes focus when editing starts.
 pub const NAME_FIELD: &str = "room-info-name";
@@ -42,7 +43,7 @@ pub const NAME_FIELD: &str = "room-info-name";
 pub const INVITE_FIELD: &str = "room-info-invite";
 
 /// How big a space's panel is as a card.
-const CARD: iced::Size = iced::Size::new(380.0, 520.0);
+const CARD: iced::Size = iced::Size::new(440.0, 560.0);
 
 /// The room's picture across.
 const PICTURE: f32 = 72.0;
@@ -289,18 +290,28 @@ impl RoomInfoArea {
     /// The open panel beside the chat, or nothing when none is open there.
     #[must_use]
     pub fn view(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
-        (!self.space).then(|| self.page(pictures)).flatten()
+        (!self.space).then(|| self.page(pictures, Vec::new())).flatten()
     }
 
-    /// A space's panel, as a card.
+    /// A space's panel with its `rooms`, as a card.
     #[must_use]
-    pub fn card(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
-        let page = self.space.then(|| self.page(pictures)).flatten()?;
+    pub fn card<'a>(
+        &'a self,
+        pictures: &Pictures,
+        rooms: &'a SpaceRoomsArea,
+    ) -> Option<Element<'a, Message>> {
+        let lines = || self.page(pictures, rooms.lines(pictures));
+        let page = self.space.then(lines).flatten()?;
         let card = container(page).width(CARD.width).height(CARD.height);
         Some(card.boxed())
     }
 
-    fn page(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
+    /// The panel, with `rooms` under the people of a space.
+    fn page<'a>(
+        &'a self,
+        pictures: &Pictures,
+        rooms: Vec<Element<'a, Message>>,
+    ) -> Option<Element<'a, Message>> {
         let panel = self.panel.as_ref()?;
         let picture = self
             .wanted_picture()
@@ -344,6 +355,7 @@ impl RoomInfoArea {
             );
         }
         lines = lines.extend(self.invite_lines(panel, pictures));
+        lines = lines.extend(rooms);
         // Nobody writes in a space, so nothing in it notifies.
         if !self.space {
             lines = lines.extend(notify_lines(panel));
