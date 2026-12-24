@@ -189,6 +189,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     let expected: &[&str] = if cfg!(target_os = "linux") {
         &[
             "account",
+            "privacy",
             "appearance",
             "calls",
             "voice",
@@ -204,6 +205,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     } else {
         &[
             "account",
+            "privacy",
             "appearance",
             "calls",
             "voice",
@@ -283,7 +285,10 @@ fn turning_notifications_off_from_the_screen_takes_effect_at_once() {
     for _ in 0..notifications {
         tap(&mut app, &[KeyCode::ArrowDown]);
     }
-    tap(&mut app, &[KeyCode::Tab]);
+    // Past the three buttons that snooze, to the switch below them.
+    for _ in 0..4 {
+        tap(&mut app, &[KeyCode::Tab]);
+    }
     tap(&mut app, &[KeyCode::Space]);
     app.update();
     let pages = app
