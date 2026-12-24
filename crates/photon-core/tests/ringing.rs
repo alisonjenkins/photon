@@ -176,6 +176,7 @@ fn from_bob() -> CallNotification {
         caller: member(BOB),
         ring: true,
         direct: true,
+        by_name: false,
         intent: CallIntent::Audio,
         rings_for: Duration::from_secs(10),
     }
@@ -246,6 +247,18 @@ fn a_new_call_in_a_ringing_room_replaces_the_old_one() {
         world.port.declined_calls(),
         [(DM.to_owned(), "$again".to_owned())]
     );
+}
+
+#[test]
+fn a_group_call_rings_whoever_is_asked_for_by_name() {
+    let world = World::new();
+    let ringing = world.hear(CallAlert::Started(CallNotification {
+        direct: false,
+        by_name: true,
+        ..from_bob()
+    }));
+    assert!(ringing.is_some());
+    assert_eq!(world.ringing(), [DM]);
 }
 
 #[test]

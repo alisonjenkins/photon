@@ -97,6 +97,8 @@ user_actions! {
     Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
+    /// Ask to be let in to a room that takes requests, or take the request back.
+    AskToJoin,
     /// Start a direct chat.
     StartDm,
     /// Accept an invitation.
@@ -148,6 +150,8 @@ user_actions! {
     ShowSavedFile,
     /// View a picture full size.
     ViewPicture,
+    /// Copy several messages as one text.
+    CopyMessages,
     /// Copy a message's permalink.
     CopyPermalink,
     /// Open a link in a message.
@@ -175,6 +179,8 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Ring one more person into the call.
+    RingPerson,
     /// Raise a hand in the call, or lower it.
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
@@ -224,6 +230,8 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Let nothing someone writes notify, or let it again, from their card.
+    MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     /// Ask to be told when a person comes online, from their card.

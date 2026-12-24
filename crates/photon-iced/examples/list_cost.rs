@@ -40,6 +40,7 @@ fn message(at: usize) -> TimelineRow {
         time: "09:30".into(),
         body: format!("Message {at}: screen sharing with audio worked first time for me.").into(),
         status: None,
+        cancel: None,
         day: None,
         thread: None,
         quote: None,

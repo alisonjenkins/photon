@@ -109,6 +109,7 @@ use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
 use crate::saved_line;
 use crate::search::SearchMsg;
+use crate::selection::SelectionMsg;
 use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
@@ -170,11 +171,13 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_reactions;
+mod ring_in;
 mod ringing;
 mod room_filter;
 mod room_info;
 mod room_menu;
 mod search;
+mod selection;
 mod send_files;
 mod server_page;
 mod sessions;
@@ -303,6 +306,8 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something about the open card's person's place in the room.
     Moderation(ModerationMsg),
+    /// Let nothing someone writes notify, or let it again.
+    MutePerson { user: UserId, muted: bool },
     /// Open the open room's member list.
     OpenMembers,
     /// Open a person's profile card: their name was clicked.
@@ -335,6 +340,8 @@ pub enum Message {
     Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Ring this person into the call.
+    RingPerson(UserId),
     /// Something about which rooms the list shows.
     RoomFilter(FilterMsg),
     /// Something about the open room's panel.
@@ -349,6 +356,8 @@ pub enum Message {
     SaveDiagnostics,
     /// Something in the message search.
     Search(SearchMsg),
+    /// Something about picking several messages.
+    Selection(SelectionMsg),
     /// Something about files to send.
     SendFiles(SendFilesMsg),
     /// The homeserver said where its own account page is, or why it has none.
@@ -361,6 +370,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// Shift went down or up.
+    ShiftHeld(bool),
     /// Something on the shortcuts card.
     Shortcuts(ShortcutsMsg),
     /// Show the rooms of a rail entry.
@@ -762,6 +773,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
             Message::Moderation(message) => self.moderate(message),
+            Message::MutePerson { user, muted } => self.mute_person(user, muted),
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
@@ -778,6 +790,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ReceiptDue => self.mark_read(),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RingPerson(user) => self.ring_person(user),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
@@ -785,12 +798,14 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
+            Message::Selection(message) => self.selection(message),
             Message::SendFiles(message) => self.send_files(message),
             Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
+            Message::ShiftHeld(held) => self.shift_held(held),
             Message::Shortcuts(message) => self.shortcuts(message),
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
             Message::SignIn(field, value) => self.sign_in_typed(field, value),
@@ -1332,6 +1347,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
+        } else if self.gui.timeline_area().selection.is_on() {
+            return self.selection(SelectionMsg::Stop);
         } else {
             return self.close_side();
         }
@@ -1414,8 +1431,15 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::PasteAsText => self.paste_as_text(),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
+    }
+
+    /// Shift went down or up: Delete does not ask while it is held.
+    fn shift_held(&mut self, held: bool) -> Task<Message> {
+        self.gui.timeline_area().shift_held(held);
+        Task::none()
     }
 
     /// Apply an editor action, pass the change to the core's draft, and tell the core where
@@ -1424,6 +1448,9 @@ impl<C: PhotonCore> Shell<C> {
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
+        if self.long_paste(&draft, &action) {
+            return Task::none();
+        }
         let typed_colon = emoji_suggestions::types_colon(&action);
         let edits = self.gui.composer_area().perform(action);
         self.apply_draft_edits(edits);
@@ -1604,18 +1631,17 @@ impl<C: PhotonCore> Shell<C> {
             Some(TimelineRequest::Edit { event, body, cap }) => {
                 return self.start_edit(event, &body, cap);
             }
-            Some(TimelineRequest::Delete { event, cap }) => {
+            Some(TimelineRequest::Delete { event, cap, reason }) => {
                 let Held::SignedIn(session) = &self.session else {
                     tracing::debug!("delete ignored: nobody is signed in");
                     return Task::none();
                 };
                 self.notice = None;
                 tracing::info!("deleting a message");
-                return Task::perform(self.core.redact(session, &event, &cap), |result| {
-                    Message::TimelineActed {
-                        failed: "Deleting the message failed. The log has details.",
-                        result,
-                    }
+                let deleted = self.core.redact(session, &event, &cap, &reason);
+                return Task::perform(deleted, |result| Message::TimelineActed {
+                    failed: "Deleting the message failed. The log has details.",
+                    result,
                 });
             }
             Some(TimelineRequest::OpenThread { root }) => {
@@ -1636,6 +1662,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
+            Some(TimelineRequest::CancelSend { message }) => return self.cancel_send(&message),
             Some(TimelineRequest::DeleteUnsent { message }) => {
                 return self.delete_unsent(&message);
             }
@@ -2075,6 +2102,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
+            iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             crate::sign_out::deadline(self.sign_out.wait),
             if self.gui.switcher.is_open() {
                 iced::event::listen_with(crate::switcher::key)
