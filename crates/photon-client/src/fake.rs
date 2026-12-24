@@ -2188,7 +2188,12 @@ impl FakeClient {
         self.state().read_in_private.contains(room_id)
     }
 
-    /// The bytes of each file and room picture sent, oldest first.
+    /// Keep the bytes of a picture that was sent, for [`Self::uploads`].
+    pub fn note_upload(&self, bytes: Vec<u8>) {
+        self.state().uploads.push(bytes);
+    }
+
+    /// The bytes of each file, room picture and own picture sent, oldest first.
     #[must_use]
     pub fn uploads(&self) -> Vec<Vec<u8>> {
         self.state().uploads.clone()

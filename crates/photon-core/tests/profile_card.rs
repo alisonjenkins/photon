@@ -110,7 +110,7 @@ fn my_new_picture_shows_on_my_open_card_until_i_remove_it() {
     }
     assert_eq!(card(&core).avatar, None);
 
-    let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82".to_vec();
     block_on(core.save_profile(&session, ProfileEdit::Picture(png)))
         .unwrap_or_else(|error| panic!("{error}"));
     assert!(card(&core).avatar.is_some(), "the card has no new picture");
