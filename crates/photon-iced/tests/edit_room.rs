@@ -191,6 +191,7 @@ fn the_members_of_the_rooms_space_are_let_in_with_a_press() {
     assert!(shows(&shell, "People who ask and are let in"), "the list closed");
 }
 
+#[test]
 fn what_a_role_may_do_is_chosen_from_the_panel() {
     let (mut shell, _) = in_general(true, b"");
     assert!(!shows(&shell, "Invite people: Everyone"));

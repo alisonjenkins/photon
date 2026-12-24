@@ -254,6 +254,7 @@ fn the_members_of_a_space_that_holds_the_room_are_let_in_and_kept_out_again() {
     assert_eq!(access.joins, WhoJoins::Chosen(JoinChoice::Invited));
 }
 
+#[test]
 fn an_action_is_given_to_another_role() {
     let (core, session, _, port) = opened(true);
     assert_eq!(
