@@ -465,10 +465,7 @@ impl IcedFrontend {
         if let Some(card) = self.send_files.card() {
             return Some(card);
         }
-        if let Some(card) = self.leave.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.ring_ask.card() {
+        if let Some(card) = self.leave.card().or_else(|| self.ring_ask.card()) {
             return Some(card);
         }
         if let Some(card) = self.link_warning.card() {
