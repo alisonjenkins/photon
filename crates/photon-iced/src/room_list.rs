@@ -238,14 +238,13 @@ impl RoomListArea {
         )
         .width(Fill)
         .padding([6, 8]);
-        let heading = row![heading].extend(self.space().map(space_settings)).push(
-            room_filter::view(
-                self.nav.filter,
+        let heading = row![heading]
+            .extend(self.space().map(space_settings))
+            .push(room_filter::view(
+                &self.nav,
                 self.picking_filter,
-                self.nav.unread,
                 &self.marking,
-            ),
-        )
+            ))
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
         if let Some(failure) = &self.state.list_failure {
