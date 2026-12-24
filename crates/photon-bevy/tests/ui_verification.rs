@@ -235,7 +235,7 @@ fn done_and_cancelled_say_so_and_offer_a_restart() {
         cancelled
             .lines
             .iter()
-            .any(|line| line.contains("nothing was verified"))
+            .any(|line| line.contains("is not verified"))
     );
 }
 
