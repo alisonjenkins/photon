@@ -16,6 +16,7 @@ use photon_api::calls::LinkQuality;
 use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::connection::ConnectionVm;
 use photon_api::connection::MEASURING;
+use photon_api::connection::picture_line;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -590,7 +591,7 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(slot, windows))).boxed(),
+                stack(std::iter::once(face).chain(self.volume_layers(slot, frames, windows))).boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -601,7 +602,12 @@ impl Stage {
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
-    fn volume_layers<'a>(&self, slot: &Slot, windows: &Windows) -> Vec<Element<'a, StageMsg>> {
+    fn volume_layers<'a>(
+        &self,
+        slot: &Slot,
+        frames: &VideoFrames,
+        windows: &Windows,
+    ) -> Vec<Element<'a, StageMsg>> {
         let user = slot.user();
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
@@ -662,7 +668,12 @@ impl Stage {
                 .style(look::ghost);
             card = card.push(window.boxed());
         }
-        let lines = self.connection_lines(user).into_iter().map(|line| {
+        let size = match slot {
+            Slot::Video(target) => frames.picture(target),
+            Slot::Person(_) => None,
+        }
+        .map(|picture| picture_line((picture.width, picture.height)));
+        let lines = self.connection_lines(user).into_iter().chain(size).map(|line| {
             text(line)
                 .size(look::size::SMALL)
                 .color(look::TEXT_2)

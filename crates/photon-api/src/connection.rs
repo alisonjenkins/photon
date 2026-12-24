@@ -76,6 +76,12 @@ impl TrackConnection {
     }
 }
 
+/// The line for a tile whose picture is this large, as it arrives.
+#[must_use]
+pub fn picture_line((width, height): (u32, u32)) -> String {
+    format!("Picture: {width} \u{d7} {height}")
+}
+
 /// How the watched person reaches this device, or how the user reaches the call server.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConnectionVm {
@@ -154,6 +160,11 @@ mod tests {
             camera.line(),
             "Camera: 1400 kb/s, 30 fps, 0.4% lost, 3 ms jitter"
         );
+    }
+
+    #[test]
+    fn a_picture_says_its_size() {
+        assert_eq!(picture_line((1280, 720)), "Picture: 1280 \u{d7} 720");
     }
 
     #[test]

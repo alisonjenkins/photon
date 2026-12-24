@@ -2495,6 +2495,12 @@ fn record_egress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Med
     }
 }
 
+/// The jitter of an inbound track, once a receiver report has measured it. str0m sets it with
+/// the loss, and holds it at a plain zero until then.
+fn measured_jitter(stats: &str0m::stats::MediaIngressStats) -> Option<u32> {
+    stats.loss.map(|_| stats.jitter)
+}
+
 /// Feed what our own receiver reports say about one inbound track into the counters.
 fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::MediaIngressStats) {
     let mid = stats.mid.to_string();
@@ -2502,7 +2508,7 @@ fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Me
         let link = crate::video_pipeline::LinkHealth::from_rtcp(
             stats.loss,
             stats.rtt,
-            Some(stats.jitter),
+            measured_jitter(stats),
             AUDIO_CLOCK_HZ,
         );
         pc.diagnostics.inbound_audio(&mid).set_link(link);
@@ -2510,7 +2516,7 @@ fn record_ingress_link_health(pc: &PeerConnectionInner, stats: &str0m::stats::Me
         let link = crate::video_pipeline::LinkHealth::from_rtcp(
             stats.loss,
             stats.rtt,
-            Some(stats.jitter),
+            measured_jitter(stats),
             VIDEO_CLOCK_HZ,
         );
         pc.diagnostics.inbound(&mid).set_link(link);
@@ -2759,7 +2765,7 @@ pub fn inbound_links(pc: &PeerConnectionInner) -> HashMap<String, TrackLink> {
                 health: crate::video_pipeline::LinkHealth::from_rtcp(
                     stats.loss,
                     stats.rtt.or(connection),
-                    Some(stats.jitter),
+                    measured_jitter(stats),
                     clock,
                 ),
             };
@@ -3300,6 +3306,16 @@ mod tests {
         let link = links.get(&audio_mid.to_string()).expect("the audio track");
         assert_eq!(link.bytes, 2_000);
         assert_eq!(link.health.packet_loss_pct, Some(2.0));
+        assert!(link.health.jitter_ms.is_some());
+        if let Some(stats) = pc.ingress_stats.get_mut(&audio_mid) {
+            stats.loss = None;
+        }
+        let unmeasured = inbound_links(&pc);
+        let link = unmeasured.get(&audio_mid.to_string()).expect("the audio track");
+        assert_eq!(link.health.jitter_ms, None, "no report has measured it yet");
+        if let Some(stats) = pc.ingress_stats.get_mut(&audio_mid) {
+            stats.loss = Some(0.02);
+        }
 
         let snapshot = transport_stats_snapshot(&pc);
 
