@@ -1,4 +1,4 @@
-//! A formatted message as widgets: its paragraphs, headings, lists, quotes and code.
+//! A formatted message as widgets: its paragraphs, headings, lists, quotes, tables and code.
 //!
 //! The core has already turned the sender's HTML into [`FormattedBody`], which only holds what
 //! is safe to draw. Text stays selectable, as in a plain message.
@@ -17,12 +17,14 @@ use iced::widget::row;
 use iced::widget::rule;
 use iced::widget::scrollable;
 use iced::widget::span;
+use iced::widget::table;
 use iced::widget::text;
 use photon_api::formatted::Block;
 use photon_api::formatted::CodeBlock;
 use photon_api::formatted::FormattedBody;
 use photon_api::formatted::RunLink;
 use photon_api::formatted::Spoiler;
+use photon_api::formatted::Table;
 use photon_api::formatted::TextRun;
 use photon_api::style as tokens;
 
@@ -37,6 +39,8 @@ pub const COPY_CODE: &str = "Copy";
 pub const SPOILER: &str = "Spoiler";
 /// The gap between two blocks.
 const GAP: f32 = 6.0;
+/// The widest a table's column is; longer text wraps in it.
+const WIDEST_COLUMN: f32 = 280.0;
 
 /// Which row a message is, and which of its spoilers the person has opened.
 #[derive(Clone, Copy)]
@@ -122,6 +126,7 @@ fn draw<'a>(block: &Block, spoilers: Spoilers<'_>) -> Element<'a, Message> {
         .boxed(),
         Block::List { start, items } => list(*start, items, spoilers),
         Block::Rule => rule::horizontal(1).boxed(),
+        Block::Table(shown) => table_block(shown, spoilers),
     }
 }
 
@@ -156,6 +161,32 @@ fn list<'a>(
     }
     container(lines)
         .padding(iced::Padding::ZERO.left(8))
+        .boxed()
+}
+
+/// Each column as wide as its text needs, up to [`WIDEST_COLUMN`]. A table wider than the message
+/// scrolls sideways.
+fn table_block<'a>(shown: &Table, spoilers: Spoilers<'_>) -> Element<'a, Message> {
+    let cell = |row: usize, column: usize| -> Element<'a, Message> {
+        let runs = shown.rows.get(row).and_then(|row| row.get(column));
+        container(words(
+            runs.map_or(&[][..], |runs| runs),
+            look::size::MESSAGE,
+            false,
+            spoilers,
+        ))
+        .max_width(WIDEST_COLUMN)
+        .boxed()
+    };
+    let columns = shown.rows.first().map_or(0, |row| row.len());
+    let columns = (0..columns).map(|column| table::column(cell(0, column), move |row| cell(row, column)));
+    let drawn = table::table(columns, 1..shown.rows.len())
+        .padding_x(8)
+        .padding_y(4);
+    scrollable(container(drawn).padding(iced::Padding::ZERO.bottom(8)))
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
         .boxed()
 }
 

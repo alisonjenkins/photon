@@ -27,6 +27,7 @@ use photon_api::formatted::CodeBlock;
 use photon_api::formatted::FormattedBody;
 use photon_api::formatted::RunLink;
 use photon_api::formatted::Spoiler;
+use photon_api::formatted::Table;
 use photon_api::formatted::TextRun;
 use photon_api::formatted::TextStyle;
 
@@ -69,7 +70,11 @@ enum Draft {
     Quote(Vec<Self>),
     List(Option<u32>, Vec<Vec<Self>>),
     Rule,
+    Table(Vec<DraftRow>),
 }
+
+/// The cells of a table's row, each a line of text.
+type DraftRow = Vec<Vec<DraftRun>>;
 
 #[derive(Debug, Clone)]
 struct DraftRun {
@@ -108,6 +113,12 @@ enum Effect {
     /// The list's blocks outside its items: always empty in good HTML.
     Item(Vec<Draft>),
     Code(CodeText),
+    /// The table's rows so far, and the blocks before it. What is written between its cells goes
+    /// in front of it, as in a browser.
+    Table(Vec<DraftRow>, Vec<Draft>),
+    /// The look before the cell. It holds a line of text: what would start a block in it starts
+    /// a new line.
+    Cell(Look),
 }
 
 /// The code read so far in a `pre`.
@@ -122,7 +133,12 @@ impl Effect {
     const fn is_container(&self) -> bool {
         matches!(
             self,
-            Self::Quote(_) | Self::List(..) | Self::Item(_) | Self::Code(_)
+            Self::Quote(_)
+                | Self::List(..)
+                | Self::Item(_)
+                | Self::Code(_)
+                | Self::Table(..)
+                | Self::Cell(_)
         )
     }
 }
@@ -173,6 +189,7 @@ impl State {
         }
         match name {
             "br" => return self.break_line(),
+            "hr" if self.in_cell() => return self.break_line(),
             "hr" => {
                 self.close_paragraph();
                 self.flush();
@@ -218,14 +235,20 @@ impl State {
             }
             return Effect::Nothing;
         }
-        match name {
-            "th" => {
-                self.cell();
-                self.inline(|look| look.style.bold = true)
+        if matches!(name, "tr" | "td" | "th") && self.table().is_some() {
+            return self.table_part(name);
+        }
+        if self.in_cell() && is_block(name) {
+            if !self.runs.is_empty() {
+                self.break_line();
             }
-            "td" => {
-                self.cell();
-                Effect::Nothing
+            return Effect::Nothing;
+        }
+        match name {
+            "table" => {
+                self.close_paragraph();
+                self.flush();
+                Effect::Table(Vec::new(), std::mem::take(&mut self.blocks))
             }
             "b" | "strong" => self.inline(|look| look.style.bold = true),
             "i" | "em" => self.inline(|look| look.style.italic = true),
@@ -273,15 +296,59 @@ impl State {
                 Effect::List(start, Vec::new(), std::mem::take(&mut self.blocks))
             }
             "li" => self.item(),
-            "p" | "div" | "pre" | "details" | "summary" | "table" | "caption" | "tr" | "dl"
-            | "dt" | "dd" | "section" | "article" | "header" | "footer" | "figure"
-            | "figcaption" | "address" | "center" => {
+            _ if is_block(name) => {
                 self.close_paragraph();
                 self.flush();
                 Effect::Line
             }
             _ => Effect::Nothing,
         }
+    }
+
+    /// The rows of the table being read, when the innermost block is one, or a cell of one.
+    fn table(&mut self) -> Option<&mut Vec<DraftRow>> {
+        self.open
+            .iter_mut()
+            .rev()
+            .filter(|open| open.effect.is_container())
+            .find(|open| !matches!(open.effect, Effect::Cell(_)))
+            .and_then(|open| match &mut open.effect {
+                Effect::Table(rows, _) => Some(rows),
+                _ => None,
+            })
+    }
+
+    /// The text being read is a table cell's.
+    fn in_cell(&self) -> bool {
+        self.open
+            .iter()
+            .rfind(|open| open.effect.is_container())
+            .is_some_and(|open| matches!(open.effect, Effect::Cell(_)))
+    }
+
+    /// A row or a cell of the table being read. One still open ends where the next starts.
+    fn table_part(&mut self, name: &str) -> Effect {
+        let table = self
+            .open
+            .iter()
+            .rposition(|open| matches!(open.effect, Effect::Table(..)));
+        let cell = self
+            .open
+            .iter()
+            .rposition(|open| matches!(open.effect, Effect::Cell(_)));
+        if let Some(cell) = cell.filter(|cell| table.is_some_and(|table| *cell > table)) {
+            self.close_to(cell);
+        }
+        self.flush();
+        if name == "tr" {
+            if let Some(rows) = self.table() {
+                rows.push(Vec::new());
+            }
+            return Effect::Nothing;
+        }
+        let before = self.look.clone();
+        self.look.style.bold |= name == "th";
+        Effect::Cell(before)
     }
 
     /// The block of code being read, if any.
@@ -362,7 +429,10 @@ impl State {
                 break;
             }
             // Only the end of a container reaches out of another one.
-            let closes_containers = matches!(name, "blockquote" | "ul" | "ol" | "li" | "pre");
+            let closes_containers = matches!(
+                name,
+                "blockquote" | "ul" | "ol" | "li" | "pre" | "table" | "tr" | "td" | "th"
+            );
             if open.effect.is_container() && !closes_containers {
                 break;
             }
@@ -443,6 +513,23 @@ impl State {
                     self.blocks.push(Draft::List(start, items));
                 }
             }
+            Effect::Cell(before) => {
+                self.look = before;
+                let mut cell = std::mem::take(&mut self.runs);
+                trim_end(&mut cell);
+                if let Some(rows) = self.table() {
+                    match rows.last_mut() {
+                        Some(row) => row.push(cell),
+                        None => rows.push(vec![cell]),
+                    }
+                }
+            }
+            Effect::Table(rows, outer) => {
+                self.flush();
+                let stray = std::mem::replace(&mut self.blocks, outer);
+                self.blocks.extend(stray);
+                self.blocks.extend(table_blocks(rows));
+            }
             Effect::Code(CodeText { language, code }) => {
                 let code = code.strip_prefix('\n').unwrap_or(&code);
                 let code = code.strip_suffix('\n').unwrap_or(code);
@@ -468,14 +555,6 @@ impl State {
             .map(|(at, _)| at);
         if let Some(at) = paragraph {
             self.close_to(at);
-        }
-    }
-
-    /// Put a bar between a table row's cells, so its columns do not run together.
-    fn cell(&mut self) {
-        if !self.runs.is_empty() {
-            trim_end(&mut self.runs);
-            self.push(" | ");
         }
     }
 
@@ -552,6 +631,49 @@ impl State {
         self.flush();
         self.blocks
     }
+}
+
+/// Whether the tag `name` starts a block of its own, that is no part of a table.
+fn is_block(name: &str) -> bool {
+    matches!(
+        name,
+        "p" | "div" | "pre" | "details" | "summary" | "table" | "caption" | "tr" | "dl" | "dt"
+            | "dd" | "section" | "article" | "header" | "footer" | "figure" | "figcaption"
+            | "address" | "center" | "blockquote" | "ul" | "ol" | "li" | "h1" | "h2" | "h3"
+            | "h4" | "h5" | "h6"
+    )
+}
+
+/// The table whose rows are `rows`, each made as long as the longest. A table too large to draw
+/// is a paragraph for each row, with bars between its cells; one with no words is nothing.
+fn table_blocks(mut rows: Vec<DraftRow>) -> Vec<Draft> {
+    rows.retain(|row| row.iter().any(|cell| !cell.is_empty()));
+    let columns = rows.iter().map(Vec::len).max().unwrap_or_default();
+    if columns == 0 {
+        return Vec::new();
+    }
+    if columns > Table::MAX_COLUMNS || rows.len().saturating_mul(columns) > Table::MAX_CELLS {
+        return rows.into_iter().map(barred).collect();
+    }
+    for row in &mut rows {
+        row.resize_with(columns, Vec::new);
+    }
+    vec![Draft::Table(rows)]
+}
+
+/// A table's row as one line, so that its columns do not run together.
+fn barred(row: DraftRow) -> Draft {
+    let mut line: Vec<DraftRun> = Vec::new();
+    for cell in row {
+        if !line.is_empty() {
+            line.push(DraftRun {
+                text: " | ".to_owned(),
+                look: Look::default(),
+            });
+        }
+        line.extend(cell);
+    }
+    Draft::Paragraph(line)
 }
 
 /// Drop the white space a line ends with.
@@ -647,6 +769,16 @@ fn finish_blocks(blocks: Vec<Draft>, room: &mut bool) -> Arc<[Block]> {
                     .collect(),
             },
             Draft::Rule => Block::Rule,
+            Draft::Table(rows) => Block::Table(Table {
+                rows: rows
+                    .into_iter()
+                    .map(|row| {
+                        row.into_iter()
+                            .map(|cell| finish_runs(cell, room))
+                            .collect()
+                    })
+                    .collect(),
+            }),
         })
         .collect()
 }
@@ -719,7 +851,7 @@ mod tests {
     use super::*;
 
     /// The tree in short: `p(..)`, `h1(..)`, `quote[..]`, `ul[..]`, `ol3[..]` with items split
-    /// by `;`, `code rust(..)`, `rule`. A run with marks is `{marks:text}`.
+    /// by `;`, `code rust(..)`, `rule`, `table[a | b; c | d]`. A run with marks is `{marks:text}`.
     fn read(html: &str) -> String {
         parse(html, false, "").map_or_else(|| "plain".to_owned(), |body| short(&body.blocks))
     }
@@ -740,6 +872,16 @@ mod tests {
                     format!("{kind}[{}]", items.join("; "))
                 }
                 Block::Rule => "rule".to_owned(),
+                Block::Table(Table { rows }) => {
+                    let rows: Vec<String> = rows
+                        .iter()
+                        .map(|row| {
+                            let cells: Vec<String> = row.iter().map(|cell| line(cell)).collect();
+                            cells.join(" | ")
+                        })
+                        .collect();
+                    format!("table[{}]", rows.join("; "))
+                }
             })
             .collect();
         all.join(" ")
@@ -905,13 +1047,58 @@ mod tests {
             "p(a b :cat: 2^10 {i:c})"
         );
         assert_eq!(
-            read("<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>"),
-            "p({b:a} | {b:b}) p(1 | 2)"
-        );
-        assert_eq!(
             read("<mx-reply><blockquote>old</blockquote></mx-reply><style>p{}</style><b>new</b><!-- c -->"),
             "p({b:new})"
         );
+    }
+
+    #[test]
+    fn a_table_keeps_its_rows_and_columns() {
+        assert_eq!(
+            read(
+                "<table>\n<thead><tr><th>a</th><th>b</th></tr></thead>\n<tbody>\n<tr><td>1</td>\
+                 <td><i>2</i></td></tr>\n<tr><td>3</td></tr></tbody></table>c"
+            ),
+            "table[{b:a} | {b:b}; 1 | {i:2}; 3 | ] p(c)"
+        );
+        // Without the end tags that HTML lets one leave out.
+        assert_eq!(
+            read("<table><tr><td>a<td><b>b<tr><td>c<td>d</table>e"),
+            "table[a | {b:b}; c | d] p(e)"
+        );
+        // Cells with no row around them are a row, and an empty table is nothing.
+        assert_eq!(read("<table><td>a</td><td>b</td></table>"), "table[a | b]");
+        assert_eq!(read("<table><tr><td> </td></tr></table>x"), "plain");
+        assert_eq!(read("<td>a</td><td>b</td> <b>c</b>"), "p(ab {b:c})");
+    }
+
+    #[test]
+    fn a_cell_holds_text_alone_and_what_is_between_cells_goes_first() {
+        assert_eq!(
+            read("<table><caption>Sizes</caption><tr>oops<td><p>a</p><p>b</p></td></tr></table>"),
+            "p(Sizes) p(oops) table[a\nb]"
+        );
+        assert_eq!(
+            read("<table><tr><td><ul><li>a</li><li>b</li></ul></td><td>c</td></tr></table>"),
+            "table[a\nb | c]"
+        );
+        assert_eq!(
+            read("<blockquote><table><tr><td>a</blockquote>b"),
+            "quote[table[a]] p(b)"
+        );
+    }
+
+    #[test]
+    fn a_table_too_large_to_draw_is_a_line_for_each_row() {
+        let wide = format!("<table><tr>{}</tr></table>", "<td>x</td>".repeat(31));
+        assert_eq!(read(&wide), "plain", "words and bars are the plain body's too");
+        let long = format!(
+            "<table>{}</table>",
+            "<tr><td>a</td><td><b>b</b></td></tr>".repeat(501)
+        );
+        assert!(read(&long).starts_with("p(a | {b:b}) p(a | {b:b})"));
+        let fits = format!("<table>{}</table>", "<tr><td>a<td>b</tr>".repeat(500));
+        assert!(read(&fits).starts_with("table["));
     }
 
     #[test]
@@ -948,7 +1135,9 @@ mod tests {
 
     #[test]
     fn nesting_without_end_stops_at_the_limit_and_keeps_the_text() {
-        for tag in ["blockquote", "div", "b", "ul><li", "span data-mx-spoiler"] {
+        for tag in [
+            "blockquote", "div", "b", "ul><li", "span data-mx-spoiler", "table><tr><td", "table",
+        ] {
             let html = format!("{}deep <i>x</i>", format!("<{tag}>").repeat(20_000));
             let body = parse(&html, false, "");
             if let Some(body) = body {
@@ -964,12 +1153,12 @@ mod tests {
     /// keeps the promises the GUI relies on.
     #[test]
     fn random_html_always_gives_a_tree_that_is_safe_to_draw() {
-        const PIECES: [&str; 48] = [
+        const PIECES: [&str; 52] = [
             "<b>", "</b>", "<i>", "</i>", "<p>", "</p>", "<div>", "</div>", "<ul>", "</ul>",
             "<ol start=\"-4\">", "<ol start=99999999999>", "</ol>", "<li>", "</li>",
             "<blockquote>", "</blockquote>", "<pre>", "</pre>", "<code class=\"language-\">",
             "<code>", "</code>", "<h1>", "<h6>", "</h1>", "</h6>", "<hr>", "<br>", "<table>",
-            "<td>", "</td>", "</table>", "<span data-mx-spoiler=x>", "</span>",
+            "<td>", "</td>", "</table>", "<tr>", "</tr>", "<th>", "<caption>", "<span data-mx-spoiler=x>", "</span>",
             "<a href=\"https://a.org/x\">", "<a href=\"javascript:x\">", "</a>", "<mx-reply>",
             "</mx-reply>", "<", ">", "&", "&#x202e;", "\0", " \n\t", "text @room www.b.org ",
             "é🎉", "\"'=/",
