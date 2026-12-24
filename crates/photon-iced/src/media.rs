@@ -32,6 +32,12 @@ pub enum FilesMsg {
         name: Arc<str>,
         open: bool,
     },
+    /// Put away the line that says how a save went.
+    Dismiss,
+    /// Open the file that was just saved.
+    OpenSaved,
+    /// Show the file that was just saved in its folder.
+    ShowSaved,
     /// A save ended.
     Saved {
         result: Result<SavedFile, MediaFailed>,
