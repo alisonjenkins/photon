@@ -26,7 +26,9 @@ pub fn chat_log(rows: &[TimelineRow], picked: &[EventId]) -> String {
             log.push('\n');
             written = Some(day);
         }
-        log.push_str(&format!("[{}] {}: {}\n", row.time, row.sender, said(row)));
+        for part in ["[", &*row.time, "] ", &*row.sender, ": ", &*said(row), "\n"] {
+            log.push_str(part);
+        }
     }
     log
 }
