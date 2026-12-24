@@ -302,6 +302,13 @@ impl MediaSession for RecordingSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+        lock(&self.state)
+            .installed
+            .retain(|installed| installed.participant != *participant);
+    }
+
     fn stats(&self) -> TransportStats {
         let mut stats = self.inner.stats();
         if lock(&self.state).epoch != self.epoch {

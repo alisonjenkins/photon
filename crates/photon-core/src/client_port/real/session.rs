@@ -5,10 +5,29 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::{FindServerError, FoundServer};
+
 use super::*;
 use crate::client_port::SessionPort;
 
 impl SessionPort for RealPort {
+    fn find_server(
+        &self,
+        server: String,
+    ) -> BoxFuture<'static, Result<FoundServer, ClientPortError>> {
+        Box::pin(async move {
+            photon_client::find_server(&server)
+                .await
+                .map_err(|error| match error {
+                    FindServerError::NotSecure { .. } => ClientPortError::HomeserverNotSecure,
+                    FindServerError::NotFound { .. } => ClientPortError::Failed {
+                        operation: "Finding your server",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
     fn sign_in_password(
         &self,
         request: PasswordSignIn,
@@ -46,6 +65,7 @@ impl SessionPort for RealPort {
                 client_name: photon_types::product::DISPLAY_NAME,
                 client_uri: CLIENT_URI,
                 timeout: SSO_TIMEOUT,
+                create_account: request.create_account,
             };
             let signed_in = sign_in_with_oauth(
                 &oauth,
