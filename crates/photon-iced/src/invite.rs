@@ -15,7 +15,7 @@ use crate::shell::Message;
 const NOTICE: &str = "You are invited to join this room.";
 const ACCEPT: &str = "Accept";
 const DECLINE: &str = "Decline";
-const JOINING: &str = "Joining…";
+const JOINING: &str = "Joining… This can take a few minutes when the room is big.";
 const DECLINING: &str = "Declining…";
 
 /// The card for the open room, or `None` when the open room is not an unanswered invite.

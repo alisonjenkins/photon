@@ -6,6 +6,7 @@ use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
 use matrix_sdk::ruma::{OwnedRoomOrAliasId, OwnedServerName, RoomOrAliasId};
 
 use crate::SignedIn;
+use crate::slow_join::wait_for_join;
 
 /// Who may join a room, as its server says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,10 +138,8 @@ pub async fn join_room(
     via: &[String],
 ) -> Result<String, JoinError> {
     let (address, via) = parse(address, via)?;
-    let room = signed_in
-        .client
-        .join_room_by_id_or_alias(&address, &via)
-        .await?;
+    let client = &signed_in.client;
+    let room = wait_for_join(|| client.join_room_by_id_or_alias(&address, &via)).await?;
     tracing::info!("room joined");
     Ok(room.room_id().to_string())
 }

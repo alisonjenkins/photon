@@ -88,7 +88,20 @@ pub struct JoinVm {
     pub failure: Option<JoinFailure>,
 }
 
+/// With this many people in it, a room can take its homeserver minutes to join.
+const BIG_ROOM: u64 = 1_000;
+
 impl JoinVm {
+    /// What the card says while [`Self::joining`].
+    #[must_use]
+    pub const fn joining_line(&self) -> &'static str {
+        match &self.room {
+            Some(room) if room.people < BIG_ROOM => "Joining the room…",
+            Some(_) => "Joining the room… It has many people in it, so this can take a few minutes.",
+            None => "Joining the room… This can take a few minutes when the room is big.",
+        }
+    }
+
     /// Whether [`JoinApi::confirm_join`] would go ahead: an address was looked up, and nothing
     /// says the account may not join there.
     #[must_use]
@@ -157,6 +170,24 @@ mod tests {
         assert!(found(Entry::Unknown, false).can_join());
         assert!(!found(Entry::InviteOnly, false).can_join());
         assert!(found(Entry::InviteOnly, true).can_join());
+    }
+
+    #[test]
+    fn joining_a_big_room_says_that_it_takes_a_while() {
+        let line = |people| {
+            let room = RoomPreview {
+                people,
+                ..room(Entry::Open, false)
+            };
+            JoinVm {
+                room: Some(room),
+                ..JoinVm::default()
+            }
+            .joining_line()
+        };
+        assert!(!line(30).contains("minutes"));
+        assert!(line(20_000).contains("minutes"));
+        assert!(JoinVm::default().joining_line().contains("minutes"));
     }
 
     #[test]

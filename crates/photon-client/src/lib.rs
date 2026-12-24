@@ -64,6 +64,7 @@ mod search;
 mod send_queue;
 mod session;
 mod session_watch;
+mod slow_join;
 mod source;
 mod space_rooms;
 mod timeline;

@@ -131,7 +131,7 @@ impl JoinArea {
         }
         let mut buttons = Row::<Element<'_, Message>>::new().spacing(8);
         if card.joining {
-            lines = lines.push(text("Joining the room…").boxed());
+            lines = lines.push(text(card.joining_line()).boxed());
         } else if card.can_join() {
             buttons = buttons.push(
                 focusable_button(text(confirm_label(card)), send(JoinMsg::Confirm))

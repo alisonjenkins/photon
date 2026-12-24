@@ -4,10 +4,11 @@
 //! membership with the next sync; a declined room drops out of it, since left rooms are not
 //! listed.
 
-use matrix_sdk::Room;
+use matrix_sdk::{Room, RoomState};
 use matrix_sdk::ruma::{IdParseError, RoomId};
 
 use crate::SignedIn;
+use crate::slow_join::wait_for_join;
 
 /// Why an invite was not answered.
 #[derive(Debug, thiserror::Error)]
@@ -55,13 +56,20 @@ fn room(signed_in: &SignedIn, room_id: &str) -> Result<Room, InviteError> {
 )]
 #[tracing::instrument(name = "room.accept_invite", skip(signed_in), fields(session_id = %signed_in.session_id))]
 pub async fn accept_invite(signed_in: &SignedIn, room_id: &str) -> Result<(), InviteError> {
-    room(signed_in, room_id)?
-        .join()
-        .await
-        .map_err(|source| InviteError::Request {
-            room_id: room_id.to_owned(),
-            source,
-        })?;
+    let room = &room(signed_in, room_id)?;
+    let was_joined = room.state() == RoomState::Joined;
+    wait_for_join(|| async move {
+        // Sync may bring the room before the homeserver answers.
+        if !was_joined && room.state() == RoomState::Joined {
+            return Ok(());
+        }
+        room.join().await
+    })
+    .await
+    .map_err(|source| InviteError::Request {
+        room_id: room_id.to_owned(),
+        source,
+    })?;
     tracing::info!("invite accepted");
     Ok(())
 }
