@@ -18,13 +18,17 @@ use photon_api::encryption::{
     RecoveryKey, RecoveryStatus, VerificationCommand, VerificationSession, VerificationState,
     VerifyWith,
 };
+use photon_api::UserId;
+use photon_api::encryption::ChangedIdentities;
 use photon_api::frontend::EncryptionView;
+use photon_api::streamer::HIDDEN;
 use photon_api::strings::MessageId;
 
 /// The core's table of on-screen text: `C::text` of `photon_api::strings::StringsApi`.
 pub type Words = fn(MessageId) -> &'static str;
 
 use crate::focusable_button::focusable_button;
+use crate::keys::KeysArea;
 use crate::shell::{Handoff, Message};
 
 /// What the encryption panel reacts to.
@@ -44,6 +48,10 @@ pub enum EncryptionMsg {
     StartVerification,
     /// Ask the other person in the open direct message to verify.
     VerifyPerson,
+    /// Ask this person, whose identity changed, to verify.
+    VerifyChanged(UserId),
+    /// Accept this person's changed identity without verifying it.
+    AcceptIdentity(UserId),
     /// A step in the running verification.
     Step(VerificationCommand),
     /// A set-up ended, with the only copy of the new key.
@@ -63,6 +71,8 @@ pub enum EncryptionRequest {
     /// Verify the other person in a direct message.
     VerifyUser(DirectPerson),
     Step(VerificationCommand),
+    /// Accept this person's changed identity.
+    AcceptIdentity(UserId),
 }
 
 /// The encryption panel as the iced GUI draws it.
@@ -76,6 +86,8 @@ pub struct EncryptionArea {
     typed: RecoveryKey,
     /// A key a set-up just made, shown until the user says it is written down.
     new_key: Option<RecoveryKey>,
+    /// Streamer mode hides the new key.
+    pub(crate) hidden: bool,
     /// The panel has opened by itself for missing keys since the last sign-in.
     prompted: bool,
     /// The other person in the open direct message, if one is open.
@@ -92,6 +104,7 @@ impl EncryptionArea {
             open: false,
             typed: empty_key(),
             new_key: None,
+            hidden: false,
             prompted: false,
             person: None,
         }
@@ -138,6 +151,12 @@ impl EncryptionArea {
     /// Offer to verify `person`, the other person in the open direct message, or nobody.
     pub fn show_person(&mut self, person: Option<DirectPerson>) {
         self.person = person;
+    }
+
+    /// The people in the open room whose identity changed.
+    #[must_use]
+    pub const fn changed_identities(&self) -> &ChangedIdentities {
+        &self.vm.identities
     }
 
     /// Whether the panel is open.
@@ -195,6 +214,15 @@ impl EncryptionArea {
                 tracing::info!("verifying this session with the account's other sessions");
                 Some(EncryptionRequest::Verify(VerifyWith::OwnSessions))
             }
+            EncryptionMsg::VerifyChanged(user) => {
+                tracing::info!("verifying someone whose identity changed");
+                self.open = true;
+                Some(EncryptionRequest::Verify(VerifyWith::Person(user)))
+            }
+            EncryptionMsg::AcceptIdentity(user) => {
+                tracing::info!("accepting a changed identity");
+                Some(EncryptionRequest::AcceptIdentity(user))
+            }
             EncryptionMsg::Step(command) => {
                 tracing::info!(?command, "verification step");
                 Some(EncryptionRequest::Step(command))
@@ -211,8 +239,8 @@ impl EncryptionArea {
 
     /// The open panel, for the cards layer to show while [`Self::is_open`].
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
-        column![
+    pub fn view<'a>(&'a self, keys: &'a KeysArea) -> Element<'a, Message> {
+        let panel = column![
             focusable_button(
                 text((self.say)(MessageId::Close)),
                 encryption(EncryptionMsg::Toggle)
@@ -221,8 +249,25 @@ impl EncryptionArea {
             self.recovery(),
         ]
         .spacing(12)
-        .width(Fit.max(520))
-        .boxed()
+        .width(Fit.max(520));
+        // While a new key shows, writing it down is the only thing to do.
+        let status = self.vm.status.as_ref().filter(|_| self.new_key.is_none());
+        let panel = match status {
+            Some(status) => panel.push(keys.view(status.recovery == RecoveryStatus::Enabled)),
+            None => panel,
+        };
+        panel.extend(self.reset_opener()).boxed()
+    }
+
+    /// The way out for someone who cannot restore: only then is it any use.
+    fn reset_opener(&self) -> Option<Element<'_, Message>> {
+        let stuck = self
+            .vm
+            .status
+            .as_ref()
+            .is_some_and(|status| status.recovery == RecoveryStatus::Incomplete);
+        (stuck && self.new_key.is_none() && self.vm.recovery.busy.is_none())
+            .then(crate::identity_reset::opener)
     }
 
     fn verification(&self) -> Element<'_, Message> {
@@ -257,7 +302,8 @@ impl EncryptionArea {
             panel = panel.push(text(line).boxed());
         }
         if let Some(key) = &self.new_key {
-            panel = panel.push(text(key.expose()).size(18).boxed());
+            let shown = if self.hidden { HIDDEN } else { key.expose() };
+            panel = panel.push(text(shown).size(18).boxed());
         }
         if let Some(error) = &self.vm.recovery.error {
             panel = panel.push(text(error.to_string()).boxed());

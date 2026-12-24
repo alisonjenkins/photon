@@ -46,6 +46,7 @@ use photon_native::share::control::{AppShare, ScreenBackends, ShareControlsExt};
 use photon_core::call::controls::{CallControlRequest, CallControls};
 use photon_core::call::keys::KeyExchange;
 use photon_core::CallShared;
+use photon_core::device_check::CallStart;
 use photon_core::voice::VoiceControl;
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
@@ -58,9 +59,6 @@ use crate::voice::mic_processing;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
-
-/// The `m.call.intent` we announce. Decided overnight, review: always video, as in the capture.
-const INTENT: &str = "video";
 
 /// What the call job takes when it starts; left behind when the job never ran.
 type Handed = Arc<Mutex<Option<(UnboundedReceiver<CallControlRequest>, Arc<CallShared>)>>>;
@@ -173,6 +171,7 @@ async fn run_on_client(
         &service_url.livekit_service_url,
         &capture,
         Arc::clone(status.voice()),
+        &status.call_start(),
     );
     parts.session = parts.session.with_volumes(status.call_start().volumes);
     capture.prepare().await;
@@ -204,6 +203,7 @@ fn assemble(
     livekit_service_url: &str,
     capture: &CallCapture,
     voice: Arc<VoiceControl>,
+    start: &CallStart,
 ) -> Parts {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
     let members = account.member_watch(room_id);
@@ -252,7 +252,7 @@ fn assemble(
         device_id: device_id.clone(),
         livekit_service_url: livekit_service_url.to_owned(),
         livekit_alias: room_id.to_owned(),
-        intent: INTENT.to_owned(),
+        intent: start.intent().to_owned(),
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
         held: HeldLeave::default(),
@@ -294,7 +294,12 @@ fn assemble(
                     room_id: room_id.to_owned(),
                     device_id,
                 },
-                publish: vec![TrackKind::Camera, TrackKind::Microphone],
+                publish: start
+                    .camera_on
+                    .then_some(TrackKind::Camera)
+                    .into_iter()
+                    .chain(start.microphone_on.then_some(TrackKind::Microphone))
+                    .collect(),
                 reconnect: ReconnectPolicy::default(),
             },
         )

@@ -7,12 +7,13 @@
 mod homeserver;
 
 use matrix_sdk::ruma::events::tag::{TagInfo, TagName, Tags};
-use matrix_sdk::ruma::{event_id, room_id, user_id};
+use matrix_sdk::ruma::{RoomVersionId, event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
-    PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, SignedIn, mark_room_read,
+    PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, RoomVersions, SignedIn,
+    mark_room_read,
     mark_room_unread, set_room_tag, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
@@ -93,12 +94,16 @@ impl Alice {
     }
 
     async fn marks(&self) -> RoomMarks {
+        self.summary().await.marks
+    }
+
+    async fn summary(&self) -> RoomSummary {
         let room = self
             .session
             .client
             .get_room(room_id!("!marks:example.org"))
             .expect("alice is in the room");
-        RoomSummary::from_room(&room).await.marks
+        RoomSummary::from_room(&room).await
     }
 }
 
@@ -260,4 +265,27 @@ async fn a_room_read_in_private_tells_nobody_else() {
         .expect("a receipt went out");
     assert_eq!(markers.2["m.read.private"], "$1", "{asked:?}");
     assert!(markers.2.get("m.read").is_none(), "{asked:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_upgraded_room_names_the_rooms_before_and_after_it() {
+    let f = EventFactory::new().sender(user_id!("@bob:example.org"));
+    let plain = alice(|room| room).await;
+    assert_eq!(plain.summary().await.versions, RoomVersions::default());
+
+    let create = f
+        .create(user_id!("@bob:example.org"), RoomVersionId::V11)
+        .predecessor(room_id!("!before:example.org"));
+    let upgraded = alice(|room| {
+        room.add_state_event(create)
+            .add_state_event(f.room_tombstone("Moved", room_id!("!after:example.org")))
+    })
+    .await;
+    assert_eq!(
+        upgraded.summary().await.versions,
+        RoomVersions {
+            before: Some("!before:example.org".to_owned()),
+            after: Some("!after:example.org".to_owned()),
+        }
+    );
 }

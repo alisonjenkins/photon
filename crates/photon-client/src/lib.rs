@@ -13,11 +13,13 @@
 
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
+use matrix_sdk_base::crypto::CollectStrategy;
 
 mod account_notify;
 mod attachment;
 pub mod auth;
 mod call_alerts;
+mod call_reactions;
 mod call_members;
 mod create_room;
 mod devices;
@@ -25,10 +27,14 @@ mod diff;
 mod dm;
 mod edit_room;
 mod error;
+mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
 mod http;
+mod identity_changes;
+pub mod identity_reset;
+mod ignore;
 mod invite_user;
 mod invites;
 mod key_backfill;
@@ -43,12 +49,15 @@ mod moderation;
 mod notified;
 mod people;
 mod permalink;
+mod polls;
 mod pins;
 mod presence;
 mod profile;
 mod public_rooms;
 pub mod recovery;
 mod room_info;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
@@ -56,11 +65,13 @@ mod search;
 mod send_queue;
 mod session;
 mod session_watch;
+mod source;
 mod space_rooms;
 mod timeline;
 mod to_device;
 mod typing;
 mod unsent;
+mod unsigned_devices;
 pub mod verification;
 
 pub use account_notify::{
@@ -70,6 +81,10 @@ pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
     retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
+};
+pub use call_reactions::{
+    CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,
+    react_in_call,
 };
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
@@ -91,14 +106,19 @@ pub use error::{
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
 pub use http::{CallAccount, CallAccountError, ClientHttp};
+pub use identity_changes::{
+    AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
+};
+pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
+pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
-    MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
+    MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
@@ -106,14 +126,19 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use polls::NewPoll;
+pub use polls::Poll;
+pub use polls::PollAnswer;
+pub use polls::map_poll;
+pub use polls::poll_content;
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
     presence_to_send, set_own_presence,
 };
 pub use profile::{
-    MutualRoomsError, ProfileError, RoomNameError, SaveProfileError, fetch_profile, mutual_rooms,
-    room_name_of, save_own_profile_field,
+    MutualRoomsError, OwnPictureError, ProfileError, RoomNameError, SaveProfileError,
+    fetch_profile, mutual_rooms, room_name_of, save_own_profile_field, set_own_picture,
 };
 pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
@@ -124,7 +149,7 @@ pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_roo
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
-    ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
+    RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
 #[cfg(not(target_arch = "wasm32"))]
@@ -134,6 +159,7 @@ pub use search::{
 };
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
+pub use source::MessageSource;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
@@ -149,6 +175,7 @@ pub use timeline::{
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
 pub use unsent::SendFailure;
+pub use unsigned_devices::UnsignedDevices;
 pub use verification::{
     IncomingRequests, StateStream, VerificationHandle, VerificationState, direct_target,
 };
@@ -262,6 +289,9 @@ pub(crate) async fn build_client_with_passphrase(
         // stored refresh token is never used and a restored session ends in `M_UNKNOWN_TOKEN`.
         .handle_refresh_tokens()
         .with_encryption_settings(encryption_settings())
+        // A message to someone verified whose identity changed is held back instead of sent.
+        // `UnsignedDevices` undoes the other half of this setting.
+        .with_room_key_recipient_strategy(CollectStrategy::ErrorOnVerifiedUserProblem)
         .with_threading_support(threading_support());
     #[cfg(not(target_arch = "wasm32"))]
     let builder = builder

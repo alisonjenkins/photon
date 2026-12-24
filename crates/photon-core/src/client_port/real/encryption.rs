@@ -5,6 +5,9 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::PathBuf;
+
 use super::*;
 use crate::client_port::EncryptionPort;
 
@@ -34,6 +37,53 @@ impl EncryptionPort for RealPort {
                         source: cause(&error),
                     })?;
             inner.track_verification(handle, String::new(), true);
+            Ok(())
+        })
+    }
+
+    fn poll_changed_identities(&self) -> Option<IdentitiesUpdate> {
+        let mut live = self.inner.live();
+        let open = live.as_mut()?.timeline.as_mut()?;
+        let people = open.identities.try_latest()?;
+        let room_id = open.room_id.clone();
+        drop(live);
+        Some(IdentitiesUpdate { room_id, people })
+    }
+
+    fn accept_identity(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            accept_identity(&signed_in.client, &user_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Accepting the new identity",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn start_person_verification(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            let handle = VerificationHandle::request_user(
+                &signed_in.client,
+                &signed_in.session_id,
+                &user_id,
+            )
+            .await
+            .map_err(|error| ClientPortError::Failed {
+                operation: "Starting verification",
+                source: cause(&error),
+            })?;
+            inner.track_verification(handle, user_id, false);
             Ok(())
         })
     }
@@ -151,7 +201,7 @@ impl EncryptionPort for RealPort {
             .await
             .map_err(|error| match error {
                 RecoverySetupError::BackupExists => ClientPortError::BackupExists,
-                other @ RecoverySetupError::Setup { .. } => ClientPortError::Failed {
+                other => ClientPortError::Failed {
                     operation: "Setting up the key backup",
                     source: cause(&other),
                 },
@@ -176,6 +226,52 @@ impl EncryptionPort for RealPort {
                         source: cause(&other),
                     },
                 })
+        })
+    }
+
+    fn change_recovery_key(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            recovery::reset(
+                &signed_in.client,
+                &signed_in.session_id,
+                passphrase.as_ref(),
+            )
+            .await
+            .map_err(|error| match error {
+                RecoverySetupError::NotEnabled => ClientPortError::NoRecovery,
+                other => ClientPortError::Failed {
+                    operation: "Changing the recovery key",
+                    source: cause(&other),
+                },
+            })
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn export_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::room_keys::export(
+                &signed_in.client,
+                &signed_in.session_id,
+                path,
+                &passphrase,
+            )
+            .await
+            .map_err(|error| ClientPortError::Failed {
+                operation: "Exporting the room keys",
+                source: cause(&error),
+            })
         })
     }
 }

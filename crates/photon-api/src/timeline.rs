@@ -12,6 +12,7 @@ use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::readers::ReadersRow;
+use crate::polls::PollRow;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
@@ -313,6 +314,19 @@ pub struct OutgoingMessage {
     pub in_reply_to: Option<EventId>,
     /// The people the body mentions, by where their names sit in it.
     pub mentions: Vec<MentionSpan>,
+    pub style: MessageStyle,
+}
+
+/// How a message's text goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MessageStyle {
+    /// Something the sender does: "* Alice waves".
+    Action,
+    /// With its Markdown as formatting.
+    #[default]
+    Markdown,
+    /// As it is written.
+    Plain,
 }
 
 impl OutgoingMessage {
@@ -511,6 +525,8 @@ pub enum Attachment {
         key: Arc<str>,
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it.
+        moves: bool,
     },
     /// A sticker: a small picture that is the whole message, so a row with one has no body to
     /// draw.
@@ -518,6 +534,9 @@ pub enum Attachment {
         /// What it shows, in words.
         name: Arc<str>,
         key: Arc<str>,
+        /// It may be animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it,
+        /// or says that it is still.
+        moves: bool,
     },
     /// A file to name. Video and audio show as files until they can play.
     File {
@@ -554,6 +573,8 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// Report it to whoever runs the homeserver ([`crate::report`]).
+    pub report: bool,
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -599,6 +620,8 @@ pub struct TimelineRow {
     /// What else the user may do to the message.
     pub acts: MessageActs,
     pub attachment: Option<Attachment>,
+    /// The poll, drawn in place of [`Self::body`], which only names it.
+    pub poll: Option<PollRow>,
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
     pub mentions_me: bool,
@@ -845,6 +868,8 @@ pub enum NotificationKind {
     Messages(u64),
     /// Someone started a call in the room.
     Call,
+    /// Someone the user waited for, who is in the room, came online.
+    Online,
 }
 
 #[cfg(test)]
@@ -919,6 +944,7 @@ mod tests {
             redact: None,
             acts: MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

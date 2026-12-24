@@ -49,6 +49,7 @@ pub struct BevyFrontend {
     voice: VoicePanel,
     camera_effects: CameraEffectsPanel,
     device_check: Unsupported<VrOnly>,
+    call_reactions: Unsupported<VrOnly>,
     ringing: Unsupported<VrOnly>,
 }
 
@@ -71,6 +72,7 @@ impl BevyFrontend {
             voice: VoicePanel::new(),
             camera_effects: CameraEffectsPanel::new(),
             device_check: Unsupported::new(),
+            call_reactions: Unsupported::new(),
             ringing: Unsupported::new(),
         }
     }
@@ -248,7 +250,7 @@ impl ShownCall<'_, '_> {
 /// Bevy shows a formatted message's plain body, which has no code block or spoiler to act on.
 const FORMATTED_MESSAGE: WayIn = WayIn::declined::<VrOnly>();
 
-/// A `:name` typed in VR stays as typed.
+/// A `/` or `:name` typed in VR stays as typed.
 const SHORTCODES: WayIn = WayIn::declined::<VrOnly>();
 
 impl Frontend for BevyFrontend {
@@ -268,6 +270,7 @@ impl Frontend for BevyFrontend {
     type CameraEffects = CameraEffectsPanel;
     type DeviceCheck = Unsupported<VrOnly>;
     type Ringing = Unsupported<VrOnly>;
+    type CallReactions = Unsupported<VrOnly>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -329,12 +332,17 @@ impl Frontend for BevyFrontend {
         &mut self.device_check
     }
 
+    fn call_reactions(&mut self) -> &mut Self::CallReactions {
+        &mut self.call_reactions
+    }
+
     fn ringing(&mut self) -> &mut Self::Ringing {
         &mut self.ringing
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
     #[deny(clippy::wildcard_enum_match_arm)]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn way_in(action: UserAction) -> WayIn {
         let control = |name| WayIn::Control(ControlId::new(name));
         match action {
@@ -353,13 +361,19 @@ impl Frontend for BevyFrontend {
             UserAction::PickSpace => control("room_list.rail"),
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
-            UserAction::LeaveRoom
+            UserAction::AcceptIdentity
+            | UserAction::LeaveRoom
+            | UserAction::ReportMessage
             | UserAction::FilterRooms
+            | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
+            | UserAction::VotePoll
+            | UserAction::EndPoll
+            | UserAction::CreatePoll
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace
@@ -370,23 +384,31 @@ impl Frontend for BevyFrontend {
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RaiseHand
+            | UserAction::ReactInCall
             | UserAction::PushToTalk
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
+            | UserAction::IgnorePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
-            | UserAction::VerifySession => WayIn::declined::<VrOnly>(),
+            | UserAction::TellWhenOnline
+            | UserAction::VerifySession
+            | UserAction::ChangeRecoveryKey
+            | UserAction::ExportRoomKeys
+            | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
             UserAction::EditDraft => control("composer.field"),
-            // Typing `:name` offers emoji in the flat window only.
-            UserAction::PickEmoji => SHORTCODES,
+            // Typing `/` or `:name` offers commands and emoji in the flat window only.
+            UserAction::PickCommand | UserAction::PickEmoji => SHORTCODES,
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
             UserAction::Reply => control("timeline.reply"),
@@ -402,7 +424,10 @@ impl Frontend for BevyFrontend {
             UserAction::CopyCode | UserAction::RevealSpoiler => FORMATTED_MESSAGE,
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
-            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+            UserAction::ShowMessage
+            | UserAction::LoadNewer
+            | UserAction::ShowLatest
+            | UserAction::JumpToDate => {
                 WayIn::declined::<VrOnly>()
             }
             UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),

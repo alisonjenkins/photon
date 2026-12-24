@@ -11,21 +11,26 @@ use photon_api::timeline::NotificationVm;
 use photon_platform::do_not_disturb::DoNotDisturb;
 
 use crate::request_ui_wake;
-use crate::runtime::{KeyClock, shared_clock};
+use crate::runtime::{KeyClock, shared_clock, unix_now_ms};
 use crate::settings::SettingsService;
 use crate::settings::sections::notifications::{NotificationPrefs, OwnCall};
 use crate::settings::sections::sounds::SoundPrefs;
+use crate::settings::sections::time::TimePrefs;
 use crate::sounds::Gate;
+use crate::streamer::Streamer;
 
 /// The frontend's sink, if one is attached. Shared by every part of the core that pushes.
 pub struct Events {
     sink: Mutex<Option<Arc<dyn EventSink>>>,
     gates: Mutex<Gates>,
+    streamer: Streamer,
 }
 
 /// What decides whether a notice or a sound goes out.
 struct Gates {
     settings: Arc<SettingsService>,
+    /// Milliseconds since the Unix epoch, for the quiet hours.
+    wall_clock: fn() -> u64,
     clock: Arc<dyn KeyClock + Send + Sync>,
     sounds: Gate,
     /// Do Not Disturb: nothing goes out until it is lifted.
@@ -34,6 +39,22 @@ struct Gates {
     call: OwnCall,
     /// The desktop's own Do Not Disturb, where the platform can ask about it.
     desktop: Option<Arc<dyn DoNotDisturb>>,
+}
+
+impl Gates {
+    /// Whether it is a time of day the user wants quiet.
+    fn in_quiet_hours(&self) -> bool {
+        let hours = self
+            .settings
+            .value::<NotificationPrefs>()
+            .unwrap_or_default()
+            .quiet_hours;
+        // The zone is looked up only for someone who has quiet hours.
+        hours.on && {
+            let clock = self.settings.value::<TimePrefs>().unwrap_or_default().clock();
+            hours.hold(clock.minute_of_day((self.wall_clock)()))
+        }
+    }
 }
 
 impl Default for Events {
@@ -55,8 +76,10 @@ impl Events {
     pub fn new(settings: Arc<SettingsService>) -> Self {
         Self {
             sink: Mutex::new(None),
+            streamer: Streamer::new(Arc::clone(&settings)),
             gates: Mutex::new(Gates {
                 settings,
+                wall_clock: unix_now_ms,
                 clock: shared_clock(),
                 sounds: Gate::default(),
                 quiet: false,
@@ -68,12 +91,18 @@ impl Events {
 
     /// Gate by the values in `settings` from now on.
     pub fn use_settings(&self, settings: Arc<SettingsService>) {
-        self.gates().settings = settings;
+        self.gates().settings = Arc::clone(&settings);
+        self.streamer.use_settings(settings);
     }
 
     /// Time the sounds' repeat gap by `clock` from now on.
     pub fn use_clock(&self, clock: Arc<dyn KeyClock + Send + Sync>) {
         self.gates().clock = clock;
+    }
+
+    /// Tell the time of day by `wall_clock`, in milliseconds since the Unix epoch, from now on.
+    pub fn use_wall_clock(&self, wall_clock: fn() -> u64) {
+        self.gates().wall_clock = wall_clock;
     }
 
     /// Hold back every notice and sound while `quiet` (Do Not Disturb). One held back is gone.
@@ -89,13 +118,19 @@ impl Events {
     /// This device's part in a call is `call` from now on.
     pub fn set_call(&self, call: OwnCall) {
         self.gates().call = call;
+        self.streamer.set_call(call);
+    }
+
+    /// What streamer mode does now.
+    pub(crate) const fn streamer(&self) -> &Streamer {
+        &self.streamer
     }
 
     /// Push `notice`, unless the user turned desktop notifications off or has them held back
     /// in a call like the one they are in. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
-        let (wanted, quiet, in_call) = {
+        let (wanted, quiet, in_call, at_rest) = {
             let gates = self.gates();
             let prefs = gates
                 .settings
@@ -105,12 +140,17 @@ impl Events {
                 prefs.desktop,
                 gates.quiet,
                 prefs.silence.holds(gates.call),
+                gates.in_quiet_hours(),
             )
         };
         if quiet {
             tracing::debug!("notice held back; do not disturb");
+        } else if self.streamer.silences() {
+            tracing::debug!("notice held back; streamer mode");
         } else if in_call {
             tracing::debug!("notice held back; the user is in a call");
+        } else if at_rest {
+            tracing::debug!("notice held back; quiet hours");
         } else if wanted {
             self.push(Event::Notify(notice));
         } else {
@@ -122,6 +162,10 @@ impl Events {
     /// within the repeat gap. One that calls for attention, such as a ring, also waits for the
     /// desktop to say that Do Not Disturb is off; its own service holds back only pop-ups.
     pub fn play(&self, sound: SoundId) {
+        if matches!(sound, SoundId::Mention | SoundId::Ring) && self.streamer.silences() {
+            tracing::debug!(?sound, "sound held back; streamer mode");
+            return;
+        }
         let Some(volume) = self.allowed(sound) else {
             return;
         };
@@ -145,7 +189,9 @@ impl Events {
     fn allowed(&self, sound: SoundId) -> Option<u8> {
         let volume = {
             let mut gates = self.gates();
-            if gates.quiet {
+            // The sounds of a call the user is in tell them what happens in it.
+            let calls_out = matches!(sound, SoundId::Mention | SoundId::Ring);
+            if gates.quiet || (calls_out && gates.in_quiet_hours()) {
                 tracing::debug!(?sound, "sound held back; do not disturb");
                 return None;
             }
@@ -236,6 +282,7 @@ const fn kind_of(event: &Event) -> &'static str {
 mod tests {
     use super::*;
     use crate::settings::SettingsPage;
+    use crate::settings::sections::streamer::StreamerPrefs;
     use photon_observability_test::LogCapture;
     use photon_api::RoomId;
     use photon_api::settings::Edit;
@@ -305,6 +352,33 @@ mod tests {
         events.set_quiet(false);
         events.notify(notice());
         assert_eq!(sink.len(), 1);
+    }
+
+    #[test]
+    fn streamer_mode_holds_back_calls_for_attention_while_the_screen_is_shared() {
+        let settings = settings(true);
+        settings.register::<StreamerPrefs>();
+        settings
+            .edit(StreamerPrefs::PAGE.id, "when", &Edit::Choose(1))
+            .expect("the row takes the edit");
+        let events = Events::new(settings);
+        let sink = Arc::new(Recording::default());
+        events.attach(sink.clone());
+        let went_out = |call| {
+            let before = sink.len();
+            events.set_call(call);
+            events.notify(notice());
+            events.play(SoundId::Ring);
+            sink.len().saturating_sub(before)
+        };
+        assert_eq!(went_out(OwnCall::Sharing), 0);
+        assert!(*events.streamer().hidden().snapshot());
+        assert_eq!(went_out(OwnCall::Joined), 2);
+        assert!(!*events.streamer().hidden().snapshot());
+
+        events.set_call(OwnCall::Sharing);
+        events.play(SoundId::CallJoin);
+        assert_eq!(sink.len(), 3, "the call's own sounds still play");
     }
 
     /// A desktop whose Do Not Disturb is on or off, with an entry for each time it was asked.

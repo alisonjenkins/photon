@@ -38,6 +38,16 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<photon_client::MessageSource, ClientPortError>> {
+        self.forward("Reading a message's source", move |port| {
+            port.message_source(room_id, event_id)
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -99,6 +109,17 @@ impl MessagesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Forwarding a message", move |port| {
             port.forward_message(room_id, event_id, to)
+        })
+    }
+
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Reporting a message", move |port| {
+            port.report_message(room_id, event_id, reason)
         })
     }
 

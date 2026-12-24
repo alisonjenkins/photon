@@ -6,6 +6,7 @@ mod support;
 
 use photon_api::Millis;
 use photon_api::RoomId;
+use photon_api::mark_all_read::MarkAllReadApi;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::settings::Edit;
@@ -51,6 +52,37 @@ fn marking_a_room_read_from_the_list_is_private_too() {
         .expect("the page takes it");
     core.open_room_menu(&RoomId::new(ROOM));
     block_on(core.mark_room_read(&session).expect("it asks"));
+    assert_eq!(client.receipts_sent(ROOM), 1);
+    assert!(client.last_receipt_was_private(ROOM));
+}
+
+#[test]
+fn marking_every_listed_room_read_is_private_too() {
+    let mut waiting = room_summary(ROOM);
+    waiting.unread.messages = 1;
+    waiting.unread.notifications = 1;
+    let client = fake_client().with_room(waiting, vec![message_from_other("a", "hi")]);
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    core.edit_setting("privacy", "read_receipts", Edit::Toggle(false))
+        .expect("the page takes it");
+    block_on(core.mark_listed_read(&session).expect("it asks"));
+    assert_eq!(client.receipts_sent(ROOM), 1);
+    assert!(client.last_receipt_was_private(ROOM));
+}
+
+#[test]
+fn marking_a_room_read_from_its_notification_is_private_too() {
+    let client = fake_client().with_room(room_summary(ROOM), vec![message_from_other("a", "hi")]);
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    core.edit_setting("privacy", "read_receipts", Edit::Toggle(false))
+        .expect("the page takes it");
+    block_on(core.mark_notified_read(&session, &RoomId::new(ROOM)).expect("it asks"));
     assert_eq!(client.receipts_sent(ROOM), 1);
     assert!(client.last_receipt_was_private(ROOM));
 }

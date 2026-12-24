@@ -350,6 +350,11 @@ impl RowParts for Mirror<'_> {
         });
     }
 
+    /// The VR GUI only names a poll; the desktop client draws it and votes.
+    fn poll(&mut self, _poll: &photon_api::polls::PollRow, body: &str) {
+        body.clone_into(&mut self.row.body);
+    }
+
     fn reactions(&mut self, chips: &[core::ReactionChip]) {
         self.row.reactions = chips
             .iter()

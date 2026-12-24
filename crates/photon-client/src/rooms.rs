@@ -11,11 +11,11 @@ use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId, UserId};
-use matrix_sdk::{Client, Room, RoomState};
+use matrix_sdk::{CallIntentConsensus, Client, Room, RoomState};
 use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::{mpsc, watch};
 
-use crate::{CorrelationId, ListDiff, ListUpdates, Media, RoomMarks, SyncError};
+use crate::{CallIntent, CorrelationId, ListDiff, ListUpdates, Media, RoomMarks, SyncError};
 
 /// Wakes when the sync status changes; named so callers need no tokio of their own.
 pub type SyncStatusReceiver = watch::Receiver<SyncStatus>;
@@ -141,6 +141,24 @@ pub struct RoomPowers {
     pub notify_room: bool,
 }
 
+/// The rooms before and after this one, when it was upgraded or came from an upgrade.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoomVersions {
+    /// The id of the room this one says it replaced.
+    pub before: Option<String>,
+    /// The id of the room this one says took its place.
+    pub after: Option<String>,
+}
+
+impl RoomVersions {
+    fn of(room: &Room) -> Self {
+        Self {
+            before: room.predecessor_room().map(|old| old.room_id.to_string()),
+            after: room.successor_room().map(|new| new.room_id.to_string()),
+        }
+    }
+}
+
 /// One row of the room list. The key is `room_id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomSummary {
@@ -155,9 +173,12 @@ pub struct RoomSummary {
     /// The people in the room's call, once each however many devices they joined with, this
     /// account included. Empty when no call is going.
     pub call: Vec<CallMember>,
+    /// What the call is for, when the people in it who say so agree.
+    pub call_intent: CallIntent,
     pub powers: RoomPowers,
     /// What the account has set about the room for itself.
     pub marks: RoomMarks,
+    pub versions: RoomVersions,
 }
 
 /// One person in a room's call, as the room's member list knows them.
@@ -188,8 +209,10 @@ impl RoomSummary {
             kind: RoomKind::Room,
             avatar: None,
             call: Vec::new(),
+            call_intent: CallIntent::Unspecified,
             powers: RoomPowers::default(),
             marks: RoomMarks::default(),
+            versions: RoomVersions::default(),
         }
     }
 
@@ -232,8 +255,10 @@ impl RoomSummary {
             kind,
             avatar,
             call: call_members(room).await,
+            call_intent: call_intent(&room.active_room_call_consensus_intent()),
             powers: room_powers(room).await,
             marks: RoomMarks::of(room),
+            versions: RoomVersions::of(room),
             ..summary
         }
     }
@@ -252,6 +277,16 @@ fn powers_from(levels: &RoomPowerLevels, me: &UserId) -> RoomPowers {
             && levels.user_can_send_state(me, StateEventType::RoomTopic),
         redact_others: levels.user_can_redact_event_of_other(me),
         notify_room: levels.user_can_trigger_room_notification(me),
+    }
+}
+
+/// What a call is for, by what the people in it advertise.
+const fn call_intent(consensus: &CallIntentConsensus) -> CallIntent {
+    match consensus {
+        CallIntentConsensus::Full(intent) | CallIntentConsensus::Partial { intent, .. } => {
+            crate::timeline::map_call_intent(Some(intent))
+        }
+        CallIntentConsensus::None => CallIntent::Unspecified,
     }
 }
 
@@ -355,6 +390,7 @@ pub struct SyncHandle {
     _status_task: TaskGuard,
     /// Sends that failed while the homeserver was away go out again once sync is back.
     _send_queue: crate::SendQueueWatch,
+    _unsigned_devices: crate::UnsignedDevices,
 }
 
 impl std::fmt::Debug for SyncHandle {
@@ -393,12 +429,14 @@ impl SyncHandle {
         let (tx, status) = watch::channel(map_sync_state(&subscriber.get()));
         let task = spawn_guarded(forward_sync_state(subscriber, tx));
         let send_queue = crate::SendQueueWatch::start(&client, status.clone(), session_id);
+        let unsigned_devices = crate::UnsignedDevices::allow(&client);
         Ok(Self {
             service,
             status,
             session_id: session_id.clone(),
             _status_task: task,
             _send_queue: send_queue,
+            _unsigned_devices: unsigned_devices,
         })
     }
 

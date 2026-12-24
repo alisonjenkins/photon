@@ -9,7 +9,10 @@
 use std::fmt;
 use std::sync::Arc;
 
+pub use photon_types::LinkQuality;
+
 use crate::frames::{FrameSink, FrameTarget, TileSight};
+use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
@@ -134,6 +137,8 @@ pub struct ParticipantRow {
     pub microphone_muted: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
+    /// How their connection to the call holds up; this user's own on their row.
+    pub connection: LinkQuality,
 }
 
 /// The local controls, as they stand.
@@ -367,12 +372,14 @@ pub trait CallApi: Sized {
     fn idle_call(&self) -> Call<Idle>;
 
     /// Join the call in `room`. The view-model goes `Joining`, then `Connected`, or `Failed`
-    /// with the idle call handed back.
+    /// with the idle call handed back. A voice call starts with the camera off, and one this
+    /// device starts is announced as `kind`.
     fn join(
         &self,
         session: &Session<SignedIn>,
         call: Call<Idle>,
         room: RoomId,
+        kind: CallKind,
     ) -> BoxFuture<Result<Call<Joined>, JoinFailed>>;
 
     /// Leave the call. The membership is removed and the media released before the future

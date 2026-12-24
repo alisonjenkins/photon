@@ -54,11 +54,13 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,
@@ -840,6 +842,8 @@ impl MessagesPort for SilentSignIn {
         self.0.send_text(room_id, body)
     }
 }
+
+impl photon_core::client_port::IdentityResetPort for SilentSignIn {}
 
 impl EncryptionPort for SilentSignIn {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {

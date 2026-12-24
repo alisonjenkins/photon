@@ -5,8 +5,11 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::MessageSource;
+
 use super::*;
 use crate::client_port::MessagesPort;
+use photon_client::NewPoll;
 use crate::client_port::OutgoingFile;
 
 impl MessagesPort for FakePort {
@@ -64,6 +67,21 @@ impl MessagesPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             push_own_echo(&timeline, &room_id, items.last().cloned());
             Ok(())
+        })
+    }
+
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        self.log_request("message_source");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .message_source(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Reading a message's source", error))
         })
     }
 
@@ -194,6 +212,76 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Voting in a poll";
+        self.log_request("vote_poll");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .vote(&room_id, &event_id, &answers)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_changed_event(&timeline, &room_id, items, &event_id);
+            Ok(())
+        })
+    }
+
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Ending a poll";
+        self.log_request("end_poll");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .end_poll(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_changed_event(&timeline, &room_id, items, &event_id);
+            Ok(())
+        })
+    }
+
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Starting a poll";
+        self.log_request("create_poll");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .create_poll(&room_id, &poll)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_own_echo(&timeline, &room_id, items.last().cloned());
+            Ok(())
+        })
+    }
+
     fn forward_message(
         &self,
         room_id: String,
@@ -215,6 +303,22 @@ impl MessagesPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             push_own_echo(&timeline, &to, items.last().cloned());
             Ok(())
+        })
+    }
+
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("report_message");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .report(&room_id, &event_id, reason.as_deref())
+                .await
+                .map_err(|error| map_error("Reporting a message", error))
         })
     }
 

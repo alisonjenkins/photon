@@ -25,11 +25,13 @@ fn every_request_runs_in_its_own_span() {
     let invited = RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: INVITE.to_owned(),
         display_name: "Book club".to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Invited,
         kind: RoomKind::Room,
