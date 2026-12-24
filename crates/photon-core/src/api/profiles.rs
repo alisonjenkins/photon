@@ -197,6 +197,7 @@ impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
     fn set_presence(&self, _session: &Session<SignedIn>, choice: PresenceChoice) -> BoxFuture<()> {
         self.events
             .set_quiet(choice == PresenceChoice::DoNotDisturb);
+        self.playing.invisible(choice == PresenceChoice::Invisible);
         let send = self.presence.choose(choice);
         self.send_presence(send)
             .unwrap_or_else(|| Box::pin(async {}))
@@ -236,9 +237,11 @@ impl<P> Core<P> {
     }
 
     /// Read the wall clock from `clock`, in milliseconds since the Unix epoch, for the time
-    /// shown on a profile card, for the quiet hours and for the end of a status.
+    /// shown on a profile card, for the quiet hours, for the reminder about the recovery key and
+    /// for the end of a status.
     pub fn set_wall_clock(&self, clock: fn() -> u64) {
         self.events.use_wall_clock(clock);
+        self.key_check.use_wall_clock(clock);
         self.profiles.set_wall_clock(clock);
         self.status_end.use_wall_clock(clock);
     }
@@ -249,5 +252,6 @@ impl<P> Core<P> {
         self.profiles.stop_all_waits();
         self.status_end.stop();
         self.events.set_quiet(false);
+        self.playing.invisible(false);
     }
 }
