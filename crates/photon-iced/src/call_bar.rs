@@ -7,6 +7,8 @@ use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
 use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
@@ -300,6 +302,10 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
 /// comes once the core has shown `voice`, the background menu once it has shown `camera`;
 /// `menu` is the one open above the bar, if any.
 #[must_use]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one thing the bar shows"
+)]
 pub fn view<'a>(
     call: &CallVm,
     open: Option<&RoomRow>,
@@ -308,6 +314,7 @@ pub fn view<'a>(
     reactions: &CallReactionsVm,
     recording: &RecordingVm,
     menu: Option<BarMenu>,
+    keys: &KeymapVm,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
     let up = is_up(&call.status);
@@ -326,24 +333,25 @@ pub fn view<'a>(
     let stream = sharing_stream(call);
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
-        mic(call, voice),
+        mic(call, voice, keys),
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
         open_card(BarMenu::Microphone),
     )]
     .spacing(6)
     .align_y(Center);
     controls = controls.push(with_menu(
-        camera_control(call),
+        camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
         open_card(BarMenu::Background),
     ));
     // One share at a time: each share button steps aside while the other is in use.
     if !stream {
-        controls = controls.push(if call.local_share.is_some() {
+        let share = if call.local_share.is_some() {
             control(Icon::MonitorX, "Stop sharing", CallBarMsg::ToggleShare, Style::On)
         } else {
             control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
-        });
+        };
+        controls = controls.push(key_tip(share, keys, Action::ToggleScreenShare));
     }
     if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
         let style = if stream { Style::On } else { Style::Quiet };
@@ -364,13 +372,21 @@ pub fn view<'a>(
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
         .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
-        .push(icon_button(
-            Icon::Sliders,
-            "Devices",
-            Message::DevicePicker(DevicePickerMsg::Open),
-            look::secondary,
+        .push(key_tip(
+            icon_button(
+                Icon::Sliders,
+                "Devices",
+                Message::DevicePicker(DevicePickerMsg::Open),
+                look::secondary,
+            ),
+            keys,
+            Action::DevicePicker,
         ))
-        .push(control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End));
+        .push(key_tip(
+            control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End),
+            keys,
+            Action::JoinOrLeaveCall,
+        ));
     if let Some(failure) = reactions.failure {
         bar = bar.push(
             text(failure.to_string())
@@ -439,11 +455,12 @@ fn quiet<'a>(line: String) -> Element<'a, Message> {
 /// The microphone control, named for the device and its state, so the ▾ beside it reads as
 /// the microphone's settings: struck through and tinted while muted. What a press does is
 /// its tooltip. With push to talk on it says whether the key is held, and names the key.
-fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
+fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleMicrophone;
+    let says = |words| keys.with_keys(words, Action::ToggleMicrophone);
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.microphone_muted {
-        hint(control(Icon::MicOff, "Muted", toggle, Style::Off), "Unmute")
+        tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
     } else if let Some(voice) = talk {
         let words = format!(
             "Hold {} to talk. Press to mute.",
@@ -458,24 +475,32 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
             words,
         )
     } else {
-        hint(control(Icon::Mic, "Mic", toggle, Style::Quiet), "Mute")
+        tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
     }
 }
 
 /// The camera control, named for the device and its state like [`mic`]: struck through
 /// while off.
-fn camera_control<'a>(call: &CallVm) -> Element<'a, Message> {
+fn camera_control<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleCamera;
+    let says = |words| keys.with_keys(words, Action::ToggleCamera);
     if call.mute.camera_on {
-        hint(control(Icon::Video, "Camera", toggle, Style::Quiet), "Turn camera off")
+        tip(control(Icon::Video, "Camera", toggle, Style::Quiet), says("Turn camera off"))
     } else {
-        hint(control(Icon::VideoOff, "Camera off", toggle, Style::Quiet), "Turn camera on")
+        tip(control(Icon::VideoOff, "Camera off", toggle, Style::Quiet), says("Turn camera on"))
     }
 }
 
-/// `control` with `words` in a tooltip above it while the pointer rests on it.
-fn hint<'a>(control: Element<'a, Message>, words: &'a str) -> Element<'a, Message> {
-    tip(control, words)
+/// `control`, whose caption says what it does, with the keys of `action` in a tip over it.
+fn key_tip<'a>(
+    control: Element<'a, Message>,
+    keys: &KeymapVm,
+    action: Action,
+) -> Element<'a, Message> {
+    match keys.label(action) {
+        Some(keys) => tip(control, keys.to_owned()),
+        None => control,
+    }
 }
 
 /// `control` with `words` in a tip over it while the pointer rests on it.

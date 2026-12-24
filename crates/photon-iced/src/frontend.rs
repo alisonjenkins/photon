@@ -80,6 +80,7 @@ use crate::settings::SettingsArea;
 use crate::share::ShareArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
+use crate::shortcuts::with_keys;
 use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
@@ -287,6 +288,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let card = self.top_card();
+        let keys = self.keymap.keymap();
         let placed = self
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
@@ -346,15 +348,20 @@ impl IcedFrontend {
                         self.call.reactions(),
                         self.call.recording(),
                         self.call.bar_menu(),
+                        keys,
                     ),
                 ]
                 .spacing(8);
                 stage.boxed()
             }),
             placed,
-            chat_button: self.watch.chat_button(),
+            chat_button: self
+                .watch
+                .chat_button()
+                .map(|button| with_keys(button, keys, KeyAction::ToggleWatchChat)),
+            keys,
             // The open screen is a card; under any card the opener keeps its place, inert.
-            settings: self.settings.opener(),
+            settings: with_keys(self.settings.opener(), keys, KeyAction::OpenSettings),
         });
         self.ringing.over(cards::layer(base, card), &self.pictures)
     }
