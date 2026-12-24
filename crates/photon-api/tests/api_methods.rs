@@ -245,6 +245,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RoomsApi", "room_list", Gui(SHOWN)),
     ("RoomsApi", "rooms", Gui(SHOWN)),
     ("RoomsApi", "start_dm", User(&[StartDm])),
+    ("RoomsApi", "start_group_dm", User(&[StartDm])),
     ("RoomsApi", "start_room_list", Gui(START)),
     ("SearchApi", "clear_search_index", User(&[EditSetting])),
     ("SearchApi", "close_search", Gui(CLOSES)),
