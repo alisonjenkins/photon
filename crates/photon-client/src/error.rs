@@ -84,6 +84,19 @@ pub enum PasswordSignInError {
         #[source]
         source: matrix_sdk::Error,
     },
+    /// The homeserver has no sign-in with a password.
+    #[error("{homeserver} takes no passwords")]
+    NotOffered {
+        homeserver: String,
+        #[source]
+        source: matrix_sdk::Error,
+    },
+    /// The SDK was still trying, or waiting as long as the homeserver asked it to.
+    #[error("{homeserver} did not finish the sign-in within {after:?}")]
+    Slow {
+        homeserver: String,
+        after: std::time::Duration,
+    },
     #[error("keeping the session of {user_id} in the secret store")]
     Save {
         user_id: String,

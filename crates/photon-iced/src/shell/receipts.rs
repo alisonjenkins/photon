@@ -7,6 +7,7 @@ use std::time::Duration;
 use iced::Event;
 use iced::Subscription;
 use iced::Task;
+use iced::advanced::widget::Id;
 use iced::advanced::widget::operate;
 use iced::advanced::widget::operation::Animation;
 use iced::widget::operation::scrollable;
@@ -20,8 +21,7 @@ use super::Message;
 use super::Shell;
 use super::now;
 use crate::timeline::TimelineMsg;
-use crate::timeline::line_spot;
-use crate::timeline::scroll_id;
+use crate::timeline::marked_spot;
 
 /// How often to look whether a failed receipt is due again, while one waits.
 const RETRY_CHECK: Duration = Duration::from_secs(1);
@@ -43,15 +43,16 @@ pub(super) fn window_focus(
     }
 }
 
-/// Scroll the "New messages" line into view near the top of the timeline: the pill's jump.
-pub(super) fn jump_to_line() -> Task<Message> {
-    operate(line_spot()).then(|spot| {
+/// Scroll the "New messages" line into view near the top of the timeline that `scroll`
+/// scrolls: the pill's jump.
+pub(super) fn jump_to_line(scroll: Id) -> Task<Message> {
+    operate(marked_spot(scroll.clone())).then(move |spot| {
         spot.map_or_else(Task::none, |spot| {
             let offset = AbsoluteOffset {
                 x: None,
                 y: Some(spot.jump),
             };
-            scrollable::scroll_to(scroll_id(), offset, Animation::Auto)
+            scrollable::scroll_to(scroll.clone(), offset, Animation::Auto)
         })
     })
 }
@@ -103,7 +104,7 @@ impl<C: PhotonCore> Shell<C> {
         if !area.has_line() || area.landing().is_some() {
             return Task::none();
         }
-        operate(line_spot()).map(|spot| {
+        operate(marked_spot(area.scroll_id())).map(|spot| {
             let above = spot.is_some_and(|spot| spot.above);
             Message::Timeline(TimelineMsg::LinePlaced(above))
         })

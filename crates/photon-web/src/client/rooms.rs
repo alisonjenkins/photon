@@ -10,6 +10,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
@@ -111,6 +112,16 @@ impl RoomsPort for WebClientPort {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
     }
 
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        self.forward("Reading the chat", move |port| {
+            port.chat_history(room_id, from)
+        })
+    }
+
     fn pins(
         &self,
         room_id: String,
@@ -187,6 +198,15 @@ impl RoomsPort for WebClientPort {
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         self.forward("Starting the direct message", move |port| {
             port.start_dm(user_id)
+        })
+    }
+
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Starting the direct message", move |port| {
+            port.start_group_dm(user_ids)
         })
     }
 
