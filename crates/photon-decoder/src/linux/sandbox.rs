@@ -80,6 +80,10 @@ impl LinuxSandbox {
         if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
             command.env("LD_LIBRARY_PATH", path);
         }
+        if kind == MediaKind::VideoOnCard {
+            // Mesa would keep compiled shaders in the user's cache folder, out of reach.
+            command.env("MESA_SHADER_CACHE_DISABLE", "true");
+        }
         command
     }
 }
@@ -297,7 +301,9 @@ impl DecoderLink for LinuxLink {
         }
         match child.wait() {
             Ok(status) => match (status.signal(), status.code()) {
-                (Some(libc::SIGSYS), _) => ChildEnd::ForbiddenCall,
+                (Some(libc::SIGSYS), _) | (None, Some(super::trap::EXIT_CODE)) => {
+                    ChildEnd::ForbiddenCall
+                }
                 (Some(signal), _) => ChildEnd::Signalled { signal },
                 (None, Some(code)) => ChildEnd::Exited { code },
                 (None, None) => ChildEnd::Unknown,

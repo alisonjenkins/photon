@@ -8,11 +8,11 @@
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    clippy::print_stderr
+    clippy::cast_possible_truncation
 )]
 
 use std::error::Error;
+use std::io::Write as _;
 
 use photon_codec::h264_codec::H264Encoder;
 use photon_codec::vaapi::h264_decode::H264Decoder;
@@ -41,18 +41,23 @@ fn stream(width: u32, height: u32) -> Result<Vec<Vec<u8>>, Box<dyn Error>> {
     Ok(packets)
 }
 
+/// In one write, as the trace is read line by line.
+fn stage(name: &str) -> std::io::Result<()> {
+    std::io::stderr().write_all(format!("@@ {name}\n").as_bytes())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let large = stream(1280, 720)?;
     let small = stream(640, 360)?;
 
-    eprintln!("@@ open");
+    stage("open")?;
     let mut decoder = H264Decoder::new()?;
     for (name, packets) in [("720p", &large), ("360p", &small)] {
-        eprintln!("@@ {name}: first picture, in memory");
+        stage(&format!("{name}: first picture, in memory"))?;
         let mut packets = packets.iter();
         let first = packets.next().ok_or("an empty stream")?;
         let mut shown = decoder.decode_packet(first)?.len();
-        eprintln!("@@ {name}: lent from the card");
+        stage(&format!("{name}: lent from the card"))?;
         let mut lent = 0;
         for packet in packets.by_ref().take(PICTURES / 2) {
             let mut pictures = decoder.decode_packet_on_gpu(packet)?;
@@ -61,14 +66,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 lent += usize::from(pictures.lease(index).is_ok());
             }
         }
-        eprintln!("@@ {name}: read back");
+        stage(&format!("{name}: read back"))?;
         for packet in packets {
             shown += decoder.decode_packet(packet)?.len();
         }
-        eprintln!("@@ {name}: {shown} pictures, {lent} of them lent");
+        stage(&format!("{name}: {shown} pictures, {lent} of them lent"))?;
     }
-    eprintln!("@@ close");
+    stage("close")?;
     drop(decoder);
-    eprintln!("@@ done");
+    stage("done")?;
     Ok(())
 }

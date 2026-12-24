@@ -32,7 +32,7 @@ for line in open(sys.argv[1], errors="replace"):
     if mark:
         stage = mark.group(1)
         continue
-    named = re.match(r'prctl\(\S*PR_SET_NAME\S*(?: \S*)?, "([^"]*)"', rest)
+    named = re.match(r'prctl\([^"]*PR_SET_NAME[^"]*"([^"]*)"', rest)
     if named:
         names[pid] = named.group(1)
     call = re.match(r"(\w+)\((.*)", rest)

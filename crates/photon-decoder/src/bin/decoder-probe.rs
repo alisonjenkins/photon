@@ -152,10 +152,18 @@ mod probe {
     fn hostile(how: &str, kind: MediaKind) -> io::Result<()> {
         let channel = Channel::from_standard_streams()?;
         let layers = Layers::SYSCALLS.with(Layers::LIMITS);
+        if how == "forbidden-ioctl" {
+            channel.report_forbidden_calls()?;
+            confine(kind).map_err(io::Error::other)?;
+        }
         match how {
             "silent-start" => std::thread::sleep(Duration::from_mins(1)),
             "no-greeting" => return channel.reply(Reply::Nothing { seq: 0 }),
-            "unconfined" => return channel.reply(Reply::Ready { layers: Layers::LIMITS }),
+            "unconfined" => {
+                return channel.reply(Reply::Ready {
+                    layers: Layers::LIMITS,
+                });
+            }
             "gone" => return Ok(()),
             _ => channel.reply(Reply::Ready { layers })?,
         }
@@ -172,6 +180,10 @@ mod probe {
             };
             match how {
                 "exit" => return Ok(()),
+                // Any request that is not one to a card.
+                "forbidden-ioctl" => {
+                    rustix::termios::tcgetwinsize(io::stdin())?;
+                }
                 "abort" => std::process::abort(),
                 "stuck" => std::thread::sleep(Duration::from_mins(1)),
                 "short-message" => channel.send(&[5])?,

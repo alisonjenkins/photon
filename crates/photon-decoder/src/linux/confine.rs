@@ -35,7 +35,9 @@ impl ConfineError {
     }
 
     /// For a library whose error is not one of the system's.
-    fn library<E: std::error::Error + Send + Sync + 'static>(step: SetupStep) -> impl Fn(E) -> Self {
+    pub(super) fn library<E: std::error::Error + Send + Sync + 'static>(
+        step: SetupStep,
+    ) -> impl Fn(E) -> Self {
         move |source| Self {
             step,
             source: io::Error::other(source),
@@ -66,9 +68,11 @@ pub fn drop_inherited() -> Result<(), ConfineError> {
 ///
 /// [`ConfineError`] naming the step. Steps already taken are not undone.
 pub fn confine(kind: MediaKind) -> Result<Layers, ConfineError> {
-    // Landlock and seccomp bind the calling thread; another thread would stay free.
+    // Landlock and seccomp bind the calling thread; another thread would stay free. A graphics
+    // driver has threads of its own: they are in the first Landlock domain (see `card`), and
+    // the system call list is put on them too.
     let process = ProcessFacts::read().map_err(ConfineError::at(SetupStep::SingleThread))?;
-    if process.threads != 1 {
+    if process.threads != 1 && kind != MediaKind::VideoOnCard {
         return Err(ConfineError {
             step: SetupStep::SingleThread,
             source: io::Error::other(format!("{} threads are running", process.threads)),
@@ -76,10 +80,11 @@ pub fn confine(kind: MediaKind) -> Result<Layers, ConfineError> {
     }
     let landlock = deny_files_and_network()?;
     limit_resources(kind, &process)?;
-    let filters = [refused_calls(), allowed_calls()];
+    let filters = [refused_calls(), allowed_calls(kind)];
     for filter in filters {
         let filter = filter.map_err(ConfineError::library(SetupStep::Syscalls))?;
-        seccompiler::apply_filter(&filter).map_err(ConfineError::library(SetupStep::Syscalls))?;
+        seccompiler::apply_filter_all_threads(&filter)
+            .map_err(ConfineError::library(SetupStep::Syscalls))?;
     }
     Ok(landlock.with(Layers::LIMITS).with(Layers::SYSCALLS))
 }
@@ -137,6 +142,15 @@ fn deny_files_and_network() -> Result<Layers, ConfineError> {
     Ok(layers)
 }
 
+/// One more than the highest descriptor that may be opened. The card's driver makes new ones
+/// for the pictures it lends and for the card itself.
+const fn descriptors(kind: MediaKind) -> u64 {
+    match kind {
+        MediaKind::Audio | MediaKind::Video => 0,
+        MediaKind::VideoOnCard => 1024,
+    }
+}
+
 fn limit_resources(kind: MediaKind, process: &ProcessFacts) -> Result<(), ConfineError> {
     let limits = [
         // On top of what is mapped now: the executable and its libraries count too.
@@ -144,7 +158,7 @@ fn limit_resources(kind: MediaKind, process: &ProcessFacts) -> Result<(), Confin
             Resource::As,
             process.address_space.saturating_add(kind.memory_budget()),
         ),
-        (Resource::Nofile, 0),
+        (Resource::Nofile, descriptors(kind)),
         (Resource::Nproc, 0),
         (Resource::Core, 0),
     ];
@@ -175,7 +189,7 @@ fn refused_calls() -> Result<BpfProgram, seccompiler::BackendError> {
 }
 
 /// The system calls decoding makes. Any other ends the process.
-fn allowed_calls() -> Result<BpfProgram, seccompiler::BackendError> {
+fn allowed_calls(kind: MediaKind) -> Result<BpfProgram, seccompiler::BackendError> {
     /// Allowed whatever the arguments.
     const PLAIN: [libc::c_long; 25] = [
         // The socket and the shared buffer. `write` is for a panic's message, which goes
@@ -216,12 +230,8 @@ fn allowed_calls() -> Result<BpfProgram, seccompiler::BackendError> {
     // New or changed memory must not be executable. Argument 2 is `prot` in both calls.
     let exec = u64::from(rustix::mm::ProtFlags::EXEC.bits());
     for call in [libc::SYS_mmap, libc::SYS_mprotect] {
-        let not_executable = SeccompCondition::new(
-            2,
-            SeccompCmpArgLen::Dword,
-            SeccompCmpOp::MaskedEq(exec),
-            0,
-        )?;
+        let not_executable =
+            SeccompCondition::new(2, SeccompCmpArgLen::Dword, SeccompCmpOp::MaskedEq(exec), 0)?;
         rules.insert(call, vec![SeccompRule::new(vec![not_executable])?]);
     }
     // `abort` signals its own thread. Nobody else's.
@@ -229,11 +239,75 @@ fn allowed_calls() -> Result<BpfProgram, seccompiler::BackendError> {
     let to_itself = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, own)?;
     rules.insert(libc::SYS_tgkill, vec![SeccompRule::new(vec![to_itself])?]);
 
+    let otherwise = match kind {
+        MediaKind::Audio | MediaKind::Video => SeccompAction::KillProcess,
+        MediaKind::VideoOnCard => {
+            rules.extend(driver_calls()?);
+            // The call is not made either way; this way the child can say which it was.
+            SeccompAction::Trap
+        }
+    };
     SeccompFilter::new(
         rules,
-        SeccompAction::KillProcess,
+        otherwise,
         SeccompAction::Allow,
         TargetArch::try_from(std::env::consts::ARCH)?,
     )?
     .try_into()
+}
+
+/// What a graphics driver needs on top, once it is loaded, as `just vaapi-syscall-trace`
+/// showed for Mesa's radeonsi.
+fn driver_calls() -> Result<BTreeMap<i64, Vec<SeccompRule>>, seccompiler::BackendError> {
+    /// Requests to the card (`d`) and to a buffer it shares (`b`), as `type << 8 | number`.
+    /// The size and direction in the other half vary with the version of the driver, and the
+    /// kernel goes by the number alone.
+    const REQUESTS: [u64; 18] = [
+        0x6400, // VERSION
+        0x6409, // GEM_CLOSE
+        0x640c, // GET_CAP
+        0x642d, // PRIME_HANDLE_TO_FD
+        0x6440, // AMDGPU_GEM_CREATE
+        0x6441, // AMDGPU_GEM_MMAP
+        0x6442, // AMDGPU_CTX
+        0x6443, // AMDGPU_BO_LIST
+        0x6444, // AMDGPU_CS
+        0x6445, // AMDGPU_INFO
+        0x6446, // AMDGPU_GEM_METADATA
+        0x6447, // AMDGPU_GEM_WAIT_IDLE
+        0x6448, // AMDGPU_GEM_VA
+        0x6449, // AMDGPU_WAIT_CS
+        0x64bf, // SYNCOBJ_CREATE
+        0x64c0, // SYNCOBJ_DESTROY
+        0x64c3, // SYNCOBJ_WAIT
+        0x6201, // DMA_BUF_SET_NAME
+    ];
+    /// Whether two descriptors are the same file, since Linux 6.10.
+    const F_DUPFD_QUERY: u64 = 1027;
+
+    let argument = |index: u8, compare: SeccompCmpOp, value: u64| {
+        SeccompCondition::new(index, SeccompCmpArgLen::Dword, compare, value)
+            .and_then(|condition| SeccompRule::new(vec![condition]))
+    };
+    let requests = REQUESTS
+        .into_iter()
+        .map(|request| argument(1, SeccompCmpOp::MaskedEq(0xffff), request));
+    let duplicates = [
+        u64::from(libc::F_DUPFD_CLOEXEC.unsigned_abs()),
+        F_DUPFD_QUERY,
+    ]
+    .into_iter()
+    .map(|command| argument(1, SeccompCmpOp::Eq, command));
+    let name = u64::from(libc::PR_SET_NAME.unsigned_abs());
+    Ok(BTreeMap::from([
+        (libc::SYS_ioctl, requests.collect::<Result<_, _>>()?),
+        (libc::SYS_fcntl, duplicates.collect::<Result<_, _>>()?),
+        (libc::SYS_close, Vec::new()),
+        // Its threads were just started, and set themselves up on their own time.
+        (libc::SYS_prctl, vec![argument(0, SeccompCmpOp::Eq, name)?]),
+        (libc::SYS_rseq, Vec::new()),
+        (libc::SYS_sched_setaffinity, Vec::new()),
+        (libc::SYS_set_robust_list, Vec::new()),
+        (libc::SYS_setpriority, Vec::new()),
+    ]))
 }

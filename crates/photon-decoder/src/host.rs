@@ -48,7 +48,7 @@ const fn patience(kind: MediaKind) -> Duration {
     match kind {
         // Everyone's sound waits behind this one packet.
         MediaKind::Audio => Duration::from_millis(500),
-        MediaKind::Video => Duration::from_secs(2),
+        MediaKind::Video | MediaKind::VideoOnCard => Duration::from_secs(2),
     }
 }
 
@@ -180,12 +180,18 @@ impl Slot {
                 }
                 Err(error) => {
                     self.note_failure(now);
-                    tracing::error!(
-                        ?kind,
-                        failures = self.failures,
-                        error = with_causes(&error),
-                        "no confined decoder child; nothing is decoded"
-                    );
+                    let error_line = with_causes(&error);
+                    if kind == MediaKind::VideoOnCard {
+                        // Ordinary on a machine without a card this knows; software takes over.
+                        tracing::info!(error = error_line, "no decoder child on the graphics card");
+                    } else {
+                        tracing::error!(
+                            ?kind,
+                            failures = self.failures,
+                            error = error_line,
+                            "no confined decoder child; nothing is decoded"
+                        );
+                    }
                     return Err(error.into());
                 }
             }
@@ -429,9 +435,7 @@ impl Host {
         }
         match answer {
             Ok(Answer::Refused(refusal)) => Err(SandboxError::Refused(refusal)),
-            Ok(Answer::Decoded(Output::Nothing))
-                if track.fresh && self.kind == MediaKind::Video =>
-            {
+            Ok(Answer::Decoded(Output::Nothing)) if track.fresh && self.kind.is_video() => {
                 Err(SandboxError::AwaitingKeyframe)
             }
             Ok(Answer::Decoded(output)) => {
@@ -460,6 +464,9 @@ impl Host {
     ) -> CrashCause {
         let cause = match failure {
             Failure::Closed => CrashCause::Ended(end),
+            Failure::Forbidden { call, second } => {
+                CrashCause::Ended(ChildEnd::ForbiddenCallTo { call, second })
+            }
             Failure::Stuck => CrashCause::Stuck,
             Failure::Malformed(why) => CrashCause::Malformed(why),
             Failure::Line(error) => CrashCause::Line(error),
@@ -519,6 +526,7 @@ enum Answer {
 
 enum Failure {
     Closed,
+    Forbidden { call: u32, second: u32 },
     Stuck,
     Malformed(MalformedAnswer),
     Line(std::io::Error),
@@ -562,7 +570,7 @@ fn exchange(
                 y_stride,
                 uv_stride,
             },
-            MediaKind::Video,
+            MediaKind::Video | MediaKind::VideoOnCard,
         ) if seq == asked => {
             let len = picture_bytes(width, height, y_stride, uv_stride, kind.output_room())
                 .ok_or(MalformedAnswer::Picture)?;
@@ -596,6 +604,7 @@ fn exchange(
             }
             Ok(Answer::Decoded(Output::Samples(samples)))
         }
+        (Reply::Forbidden { call, second }, _) => Err(Failure::Forbidden { call, second }),
         _ => Err(MalformedAnswer::Unasked.into()),
     }
 }

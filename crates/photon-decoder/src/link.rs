@@ -65,6 +65,11 @@ pub enum ChildEnd {
     /// It made a system call that decoding does not need. Either our list is missing one, or
     /// a packet took the decoder over.
     ForbiddenCall,
+    /// The same, and it said which call: its number, and its second argument.
+    ForbiddenCallTo {
+        call: u32,
+        second: u32,
+    },
     /// The system would not say.
     Unknown,
 }
@@ -75,9 +80,26 @@ impl fmt::Display for ChildEnd {
             Self::Exited { code } => write!(f, "exited with code {code}"),
             Self::Signalled { signal } => write!(f, "was ended by signal {signal}"),
             Self::ForbiddenCall => f.write_str("was stopped at a forbidden system call"),
+            Self::ForbiddenCallTo { call, second } => {
+                write!(f, "was stopped at forbidden system call {call}")?;
+                if is_ioctl(*call) {
+                    write!(f, ", an ioctl with request {second:#010x}")?;
+                }
+                Ok(())
+            }
             Self::Unknown => f.write_str("ended in an unknown way"),
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn is_ioctl(call: u32) -> bool {
+    i64::from(call) == libc::SYS_ioctl
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn is_ioctl(_: u32) -> bool {
+    false
 }
 
 /// Why the line to a child failed.

@@ -26,6 +26,9 @@ pub const MAX_SAMPLES: u32 = 48 * 120 * 2;
 pub enum MediaKind {
     Audio,
     Video,
+    /// H.264 on the graphics card. In a child of its own, as its driver needs more of the
+    /// system than the software decoders do.
+    VideoOnCard,
 }
 
 impl MediaKind {
@@ -35,12 +38,13 @@ impl MediaKind {
         match self {
             Self::Audio => "audio",
             Self::Video => "video",
+            Self::VideoOnCard => "video-on-card",
         }
     }
 
     #[must_use]
     pub fn from_argument(argument: &str) -> Option<Self> {
-        [Self::Audio, Self::Video]
+        [Self::Audio, Self::Video, Self::VideoOnCard]
             .into_iter()
             .find(|kind| kind.as_argument() == argument)
     }
@@ -51,7 +55,7 @@ impl MediaKind {
     pub const fn packet_room(self) -> u32 {
         match self {
             Self::Audio => 64 * KIB,
-            Self::Video => 8 * MIB,
+            Self::Video | Self::VideoOnCard => 8 * MIB,
         }
     }
 
@@ -61,7 +65,7 @@ impl MediaKind {
     pub const fn output_room(self) -> u32 {
         match self {
             Self::Audio => 64 * KIB,
-            Self::Video => 54 * MIB,
+            Self::Video | Self::VideoOnCard => 54 * MIB,
         }
     }
 
@@ -70,8 +74,13 @@ impl MediaKind {
     pub const fn memory_budget(self) -> u64 {
         match self {
             Self::Audio => 128 * 1024 * 1024,
-            Self::Video => 1024 * 1024 * 1024,
+            Self::Video | Self::VideoOnCard => 1024 * 1024 * 1024,
         }
+    }
+
+    #[must_use]
+    pub const fn is_video(self) -> bool {
+        matches!(self, Self::Video | Self::VideoOnCard)
     }
 }
 
@@ -167,16 +176,19 @@ pub enum SetupStep {
     Landlock,
     Limits,
     Syscalls,
+    /// Opening the graphics card's decoder.
+    Driver,
 }
 
 impl SetupStep {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Descriptors,
         Self::Privileges,
         Self::SingleThread,
         Self::Landlock,
         Self::Limits,
         Self::Syscalls,
+        Self::Driver,
     ];
 
     const fn code(self) -> u8 {
@@ -187,6 +199,7 @@ impl SetupStep {
             Self::Landlock => 4,
             Self::Limits => 5,
             Self::Syscalls => 6,
+            Self::Driver => 7,
         }
     }
 }
@@ -235,6 +248,9 @@ pub enum Reply {
     Nothing { seq: u32 },
     /// The packet was not taken.
     Refused { seq: u32, refusal: Refusal },
+    /// Stopped at system call number `call`, whose second argument was `second`, and about to
+    /// exit.
+    Forbidden { call: u32, second: u32 },
 }
 
 /// A message this module could not have written.
@@ -257,6 +273,7 @@ const PICTURE: u8 = 3;
 const SAMPLES: u8 = 4;
 const NOTHING: u8 = 5;
 const REFUSED: u8 = 6;
+const FORBIDDEN: u8 = 7;
 
 /// `[tag, detail, 0, 0]` followed by little-endian words. `N` is 4 more than the words' bytes.
 fn pack<const N: usize>(tag: u8, detail: u8, words: &[u32]) -> [u8; N] {
@@ -343,6 +360,7 @@ impl Reply {
             Self::Samples { seq, samples } => pack(SAMPLES, 0, &[seq, samples]),
             Self::Nothing { seq } => pack(NOTHING, 0, &[seq]),
             Self::Refused { seq, refusal } => pack(REFUSED, refusal.code(), &[seq]),
+            Self::Forbidden { call, second } => pack(FORBIDDEN, 0, &[call, second]),
         }
     }
 
@@ -382,6 +400,10 @@ impl Reply {
                     .find(|refusal| refusal.code() == detail)
                     .ok_or(WireError::Value)?,
             },
+            FORBIDDEN => Self::Forbidden {
+                call: first,
+                second,
+            },
             READY => return Err(WireError::Value),
             other => return Err(WireError::Kind(other)),
         };
@@ -411,9 +433,7 @@ pub fn picture_bytes(
         return None;
     }
     let luma = y_stride.checked_mul(height)?;
-    let chroma = uv_stride
-        .checked_mul(height.div_ceil(2))?
-        .checked_mul(2)?;
+    let chroma = uv_stride.checked_mul(height.div_ceil(2))?.checked_mul(2)?;
     luma.checked_add(chroma).filter(|&bytes| bytes <= room)
 }
 
@@ -456,6 +476,10 @@ mod tests {
             },
             Reply::Samples { seq: 5, samples: 6 },
             Reply::Nothing { seq: 7 },
+            Reply::Forbidden {
+                call: 16,
+                second: 9,
+            },
         ];
         replies.extend(SetupStep::ALL.map(|step| Reply::SetupFailed { step, errno: 13 }));
         replies.extend(Refusal::ALL.map(|refusal| Reply::Refused { seq: 8, refusal }));
@@ -496,10 +520,10 @@ mod tests {
     fn unknown_layers_kinds_and_reasons_are_refused() {
         for (tag, detail, error) in [
             (0, 0, WireError::Kind(0)),
-            (7, 0, WireError::Kind(7)),
+            (8, 0, WireError::Kind(8)),
             (1, 16, WireError::Value),
             (2, 0, WireError::Value),
-            (2, 7, WireError::Value),
+            (2, 8, WireError::Value),
             (6, 4, WireError::Value),
         ] {
             let mut bytes = [0; REPLY_BYTES];

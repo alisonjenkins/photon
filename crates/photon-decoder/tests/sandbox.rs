@@ -14,12 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use photon_codec::h264_codec::{H264Decoder, H264Encoder};
-use photon_codec::{
-    OpusDecoder, OpusEncoder, VideoDecoder, VideoEncoder, Vp8Decoder, Vp8Encoder,
-};
-use photon_decoder::host::{
-    CrashCause, DecoderHost, MalformedAnswer, Output, SandboxError,
-};
+use photon_codec::{OpusDecoder, OpusEncoder, VideoDecoder, VideoEncoder, Vp8Decoder, Vp8Encoder};
+use photon_decoder::host::{CrashCause, DecoderHost, MalformedAnswer, Output, SandboxError};
 use photon_decoder::link::{ChildEnd, DecoderSandbox as _, SpawnError};
 use photon_decoder::linux::LinuxSandbox;
 use photon_decoder::wire::{Layers, MediaKind, Refusal, TrackCodec};
@@ -68,7 +64,7 @@ fn a_confined_child_cannot_touch_anything() {
     for what in refused.into_iter().chain(forbidden) {
         let free = attempt(what, "free");
         assert!(free.success(), "{what} should work unconfined: {free}");
-        for kind in ["audio", "video"] {
+        for kind in ["audio", "video", "video-on-card"] {
             let confined = attempt(what, kind);
             let expected = if refused.contains(&what) {
                 (Some(10), None)
@@ -87,7 +83,7 @@ fn a_confined_child_cannot_touch_anything() {
 #[test]
 fn a_confined_child_has_a_memory_limit() {
     assert!(attempt("too-much-memory", "free").success());
-    for kind in ["audio", "video"] {
+    for kind in ["audio", "video", "video-on-card"] {
         assert_eq!(attempt("too-much-memory", kind).code(), Some(10), "{kind}");
         assert!(attempt("nothing", kind).success(), "{kind}");
     }
@@ -258,12 +254,20 @@ fn assert_survives(codec: TrackCodec, result: &Result<Output, SandboxError>) {
 #[test]
 fn a_hostile_child_is_caught() {
     type Expected = fn(&CrashCause) -> bool;
-    let caught: [(&str, MediaKind, Expected); 13] = [
+    let caught: [(&str, MediaKind, Expected); 14] = [
         ("exit", MediaKind::Video, |cause| {
             matches!(cause, CrashCause::Ended(ChildEnd::Exited { code: 0 }))
         }),
         ("abort", MediaKind::Video, |cause| {
             matches!(cause, CrashCause::Ended(ChildEnd::Signalled { signal: 6 }))
+        }),
+        ("forbidden-ioctl", MediaKind::VideoOnCard, |cause| {
+            let CrashCause::Ended(end) = cause else {
+                return false;
+            };
+            // `TIOCGWINSZ`. What an update to the list needs to know.
+            end.to_string()
+                .ends_with("an ioctl with request 0x00005413")
         }),
         ("stuck", MediaKind::Audio, |cause| {
             matches!(cause, CrashCause::Stuck)
@@ -282,7 +286,7 @@ fn a_hostile_child_is_caught() {
     for (how, kind, expected) in caught {
         let codec = match kind {
             MediaKind::Audio => TrackCodec::Opus,
-            MediaKind::Video => TrackCodec::Vp8,
+            MediaKind::Video | MediaKind::VideoOnCard => TrackCodec::Vp8,
         };
         match host(hostile(how), kind).track(codec).decode(b"packet") {
             Err(SandboxError::Crashed(cause)) => {
