@@ -49,7 +49,14 @@ impl<C: PhotonCore> Shell<C> {
                 let first = self.gui.send_files.start();
                 first.map_or_else(Task::none, read_file)
             }
-            SendFilesMsg::Read(Ok(file)) => self.send_read_file(file),
+            SendFilesMsg::Smaller(on) => {
+                self.gui.send_files.make_smaller(on);
+                Task::none()
+            }
+            SendFilesMsg::Read(Ok(file)) if self.gui.send_files.shrinks(&file) => {
+                self.shrink_file(file)
+            }
+            SendFilesMsg::Read(Ok(file)) | SendFilesMsg::Shrunk(file) => self.send_read_file(file),
             SendFilesMsg::Sent {
                 reply,
                 result: Ok(()),
@@ -112,6 +119,17 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(look, |found| {
             Message::SendFiles(SendFilesMsg::LookedAt(found))
         })
+    }
+
+    /// Make the picture just read smaller, and go on.
+    fn shrink_file(&self, file: ChosenFile) -> Task<Message> {
+        let ChosenFile { filename, bytes } = file;
+        Task::perform(
+            self.core.smaller_picture(filename, bytes),
+            |(filename, bytes)| {
+                Message::SendFiles(SendFilesMsg::Shrunk(ChosenFile { filename, bytes }))
+            },
+        )
     }
 
     /// Send the file just read where the card said it goes.

@@ -113,6 +113,7 @@ pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
 mod snooze;
+mod smaller;
 pub mod sounds;
 mod source;
 pub mod speakers;
@@ -577,6 +578,14 @@ impl<P> Core<P> {
     /// Lock Photon when `desktop` says that nobody is at the computer.
     pub fn use_idle_watch(&self, desktop: Arc<dyn photon_platform::IdleWatch>) {
         self.events.lock().use_idle_watch(desktop);
+    }
+
+    /// Offer the switch that opens `matrix:` links in Photon, which `desktop` keeps.
+    pub fn use_matrix_links(
+        &self,
+        desktop: Arc<dyn photon_platform::matrix_links::MatrixLinks>,
+    ) {
+        self.startup.use_matrix_links(desktop, &self.settings);
     }
 
     /// Offer an icon in `tray`, and show it if the user switched it on before.

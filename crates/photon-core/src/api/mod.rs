@@ -63,6 +63,7 @@ mod session;
 mod sessions;
 mod settings;
 mod share;
+mod smaller;
 mod sounds;
 mod source;
 mod spaces;

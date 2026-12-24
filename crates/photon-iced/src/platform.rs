@@ -181,6 +181,9 @@ fn assemble(
     if let Some(login) = photon_native::start_at_login::Autostart::new() {
         core.use_start_at_login(Arc::new(login));
     }
+    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
+        core.use_matrix_links(Arc::new(links));
+    }
     if let Some(games) = photon_native::games::SteamGames::new() {
         let spawner = executor.spawner();
         core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));

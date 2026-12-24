@@ -19,6 +19,8 @@ use photon_iced::app_lock::FORGOT;
 use photon_iced::app_lock::PinField;
 use photon_iced::app_lock::TITLE;
 use photon_iced::app_lock::UNLOCK;
+use photon_iced::asked::Ask;
+use photon_iced::asked::Asks;
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Handoff;
 use photon_iced::shell::Message;
@@ -59,6 +61,10 @@ fn den() -> FakeClient {
         room(ROOM, "Den"),
         vec![message_from_bob("$m", "a secret of ours")],
     )
+}
+
+fn open_room(shell: &mut Shell<FakeCore>) -> Option<String> {
+    shell.gui().open_room_id().map(ToString::to_string)
 }
 
 /// A signed-in shell that can lock but has no PIN yet.
@@ -130,6 +136,25 @@ fn a_locked_window_shows_nothing_of_the_account_and_the_pin_brings_it_back() {
     click(&mut shell, UNLOCK);
     assert!(!shows(&shell, TITLE));
     assert!(shows(&shell, "Den"));
+}
+
+#[test]
+fn a_link_from_another_app_waits_until_photon_is_unlocked() {
+    let asks = Asks::default();
+    let two = den().with_room(room("!attic:example.org", "Attic"), Vec::new());
+    let mut shell = with_pin(two).with_asks(asks.clone());
+    let before = open_room(&mut shell);
+    assert_ne!(before.as_deref(), Some(ROOM));
+    press(&mut shell, Key::L, Modifiers::CTRL | Modifiers::SHIFT);
+
+    asks.ask(Ask::Open("matrix:roomid/den:example.org".to_owned()));
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open_room(&mut shell), before);
+
+    type_pin(&mut shell, PinField::Unlock, PIN);
+    click(&mut shell, UNLOCK);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open_room(&mut shell).as_deref(), Some(ROOM));
 }
 
 #[test]
