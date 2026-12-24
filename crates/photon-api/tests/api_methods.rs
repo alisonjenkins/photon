@@ -111,6 +111,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ExploreApi", "more_rooms", User(&[BrowseRooms, ExploreSpace])),
     ("FindServerApi", "find_server", User(&[FindServer])),
     ("FindServerApi", "forget_server", User(&[FindServer])),
+    ("FindServerApi", "last_server", Gui("read as the sign-in form opens")),
     ("FindServerApi", "server_found", Gui(SHOWN)),
     ("ForwardApi", "close_forward", Gui(CLOSES)),
     ("ForwardApi", "find_forward_rooms", User(&[Forward])),
