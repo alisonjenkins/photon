@@ -165,6 +165,7 @@ fn a_room_open_to_spaces_can_be_made_invite_only() {
             joins: WhoJoins::SpaceMembers,
             reads: None,
             takes_requests: true,
+            takes_spaces: true,
         },
     );
     assert!(block_on(core.follow_room_info().expect("it is followed")));
@@ -187,4 +188,57 @@ fn who_gets_in_is_not_changed_without_the_power() {
         assert_eq!(panel(&core).save_failure, Some(RoomEditFailure::NotAllowed));
     }
     assert!(port.take_requests().is_empty());
+}
+
+#[test]
+fn the_members_of_a_space_that_holds_the_room_are_let_in_and_kept_out_again() {
+    const CLUB: &str = "!club:example.org";
+    const GONE: &str = "!gone:example.org";
+    let (core, session, client, port) = opened(true);
+    let club = photon_client::RoomSummary {
+        kind: photon_client::RoomKind::Space {
+            children: vec![GAMES.to_owned()],
+        },
+        display_name: "Club".to_owned(),
+        ..room_summary(CLUB)
+    };
+    let _client = client.with_room(club, Vec::new());
+    let shown = |core: &FakeCore| {
+        let spaces = panel(core).spaces;
+        spaces
+            .iter()
+            .map(|one| (one.name.as_deref().map(str::to_owned), one.let_in))
+            .collect::<Vec<_>>()
+    };
+    let followed = |core: &FakeCore| {
+        assert!(block_on(core.follow_room_info().expect("it is followed")));
+        shown(core)
+    };
+    let let_in = |spaces: &[&str]| {
+        let spaces = spaces.iter().copied().map(RoomId::new).collect();
+        block_on(
+            core.edit_room(&session, vec![RoomEdit::JoinsFrom(spaces)])
+                .expect("it ends"),
+        )
+    };
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    let read = core.open_room_info(&session, RoomId::new(GAMES));
+    assert!(block_on(read.expect("the panel opens")));
+    let club = || Some("Club".to_owned());
+    assert_eq!(shown(&core), [(club(), false)]);
+
+    assert!(let_in(&[GONE, CLUB]));
+    assert_eq!(followed(&core), [(club(), true), (None, true)]);
+    let access = panel(&core).access.expect("the room was read");
+    assert_eq!(access.joins, WhoJoins::SpaceMembers);
+
+    port.take_requests();
+    assert!(let_in(&[CLUB, GONE]), "nothing to save is no failure");
+    assert!(!port.take_requests().contains(&"edit_room"));
+
+    assert!(let_in(&[]));
+    assert_eq!(followed(&core), [(club(), false)]);
+    let access = panel(&core).access.expect("the room was read");
+    assert_eq!(access.joins, WhoJoins::Chosen(JoinChoice::Invited));
 }

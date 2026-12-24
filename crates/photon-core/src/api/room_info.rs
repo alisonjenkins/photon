@@ -36,6 +36,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             avatar: row.avatar.clone(),
             encrypted: None,
             access: None,
+            spaces: Arc::default(),
             people: None,
             direct: row.kind == RoomKind::Direct,
             loading: true,
@@ -51,8 +52,9 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             room,
         });
         let shared = Arc::clone(&self.room_info);
+        let rooms = Arc::clone(&self.rooms);
         Some(Box::pin(
-            async move { shared.arrived(generation, read.await) }
+            async move { shared.arrived(generation, read.await, &rooms.list().snapshot()) }
                 .instrument(tracing::info_span!("room_info.read")),
         ))
     }
@@ -66,13 +68,14 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
         } = self.room_info.follow()?;
         let next = Abortable::new(self.port.room_details(room_id, Some(known)), stop);
         let shared = Arc::clone(&self.room_info);
+        let rooms = Arc::clone(&self.rooms);
         Some(Box::pin(
             async move {
                 // Aborted: the panel closed or shows another room.
                 let Ok(answer) = next.await else {
                     return false;
                 };
-                shared.arrived(generation, answer)
+                shared.arrived(generation, answer, &rooms.list().snapshot())
             }
             .instrument(tracing::info_span!("room_info.follow")),
         ))

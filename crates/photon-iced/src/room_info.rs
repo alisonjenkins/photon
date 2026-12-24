@@ -460,6 +460,7 @@ mod tests {
             avatar: Some(Arc::from("mxc://example.org/room")),
             encrypted: Some(true),
             access: None,
+            spaces: Arc::default(),
             people: Some(3),
             direct: false,
             loading: false,

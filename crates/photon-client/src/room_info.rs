@@ -10,7 +10,7 @@ use photon_api::room_access::RoomAccess;
 use photon_api::room_notify::RoomNotify;
 
 use crate::edit_room::edit_powers;
-use crate::room_access::room_access;
+use crate::room_access::{let_in, room_access};
 use crate::room_notify::room_notify;
 use crate::{Media, RoomEditPowers, RoomKind, RoomSummary, SignedIn};
 
@@ -25,6 +25,8 @@ pub struct RoomDetails {
     pub encrypted: Option<bool>,
     /// Who may join and read.
     pub access: RoomAccess,
+    /// The rooms, spaces as a rule, whose members may join.
+    pub let_in: Vec<String>,
     /// How many people have joined.
     pub people: u64,
     pub direct: bool,
@@ -110,6 +112,7 @@ async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
             state => Some(state.is_encrypted()),
         },
         access: room_access(room),
+        let_in: let_in(room),
         people: room.joined_members_count(),
         direct: summary.kind == RoomKind::Direct,
         may: edit_powers(&levels, me),

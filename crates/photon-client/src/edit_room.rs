@@ -6,7 +6,7 @@ use matrix_sdk::ruma::{RoomId, UserId};
 use photon_api::room_access::{JoinChoice, WhoReads};
 
 use crate::SignedIn;
-use crate::room_access::{history_rule, join_rule};
+use crate::room_access::{history_rule, join_rule, joins_from};
 
 /// Which of a room's details the account may change.
 #[expect(
@@ -31,6 +31,8 @@ pub enum RoomEdit {
     Picture(Vec<u8>),
     NoPicture,
     Joins(JoinChoice),
+    /// The members of these spaces, besides those who may join as it is.
+    JoinsFrom(Vec<String>),
     Reads(WhoReads),
 }
 
@@ -96,6 +98,20 @@ pub async fn edit_room(
         RoomEdit::NoPicture => room.remove_avatar().await.map(drop),
         RoomEdit::Joins(choice) => {
             let rule = join_rule(choice);
+            room.privacy_settings().update_join_rule(rule).await
+        }
+        RoomEdit::JoinsFrom(spaces) => {
+            // An id from the room's own rule or the room list; one that is neither is no space.
+            let spaces = spaces
+                .iter()
+                .filter_map(|space| RoomId::parse(space).ok())
+                .collect();
+            let both = room
+                .clone_info()
+                .room_version_rules_or_default()
+                .authorization
+                .knock_restricted_join_rule;
+            let rule = joins_from(room.join_rule().as_ref(), spaces, both);
             room.privacy_settings().update_join_rule(rule).await
         }
         RoomEdit::Reads(who) => {
