@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn every_default_label_is_pinned() {
         use Shortcut as S;
-        let expected: [(Shortcut, &str, &str); 26] = [
+        let expected: [(Shortcut, &str, &str); 27] = [
             (S::QuickSwitcher, "Ctrl+K", "\u{2318}K"),
             (S::PreviousRoom, "Alt+\u{2191}", "\u{2325}\u{2191}"),
             (S::NextRoom, "Alt+\u{2193}", "\u{2325}\u{2193}"),

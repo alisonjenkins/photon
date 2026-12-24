@@ -281,7 +281,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
