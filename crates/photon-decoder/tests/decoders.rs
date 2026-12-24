@@ -40,7 +40,7 @@ fn vp8() -> PlaintextMedia {
 #[test]
 fn a_call_gets_pictures_and_sound() {
     let decoders = decoders();
-    let mut video = decoders.video(VideoCodec::Vp8).unwrap();
+    let mut video = decoders.video(VideoCodec::Vp8, None).unwrap();
     // The slot would take a GPU frame, and gets pixels as long as the child has no GPU.
     let Some(SlotFrame::Picture(picture)) = video.decode(&vp8(), true).unwrap() else {
         panic!("a keyframe is a picture");
@@ -54,7 +54,7 @@ fn a_call_gets_pictures_and_sound() {
         data: vec![0.0; 1920],
         timestamp_us: 0,
     };
-    let mut audio = decoders.audio().unwrap();
+    let mut audio = decoders.audio(None).unwrap();
     let heard = audio.decode(&encoder.encode(&silence).unwrap()).unwrap();
     assert_eq!((heard.sample_rate, heard.channels), (48_000, 2));
     assert_eq!(heard.data.len(), 1920);
@@ -62,7 +62,7 @@ fn a_call_gets_pictures_and_sound() {
 
 #[test]
 fn a_codec_without_a_decoder_is_refused_by_name() {
-    let Err(error) = decoders().video(VideoCodec::Av1) else {
+    let Err(error) = decoders().video(VideoCodec::Av1, None) else {
         panic!("there is no AV1 decoder");
     };
     assert!(error.to_string().contains("AV1"), "{error}");

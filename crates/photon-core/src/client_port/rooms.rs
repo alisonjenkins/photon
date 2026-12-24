@@ -287,6 +287,19 @@ pub trait RoomsPort {
         })
     }
 
+    /// The people invited to the room `room_id` who have not answered yet.
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who is invited",
+            })
+        })
+    }
+
     /// The people banned from the room `room_id`.
     fn banned_members(
         &self,
@@ -808,6 +821,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         (**self).banned_members(room_id)
+    }
+
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        (**self).invited_members(room_id)
     }
 
     fn moderate(

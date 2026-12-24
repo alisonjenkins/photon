@@ -34,7 +34,7 @@ pub use pixel_convert::{
     i420_to_rgba, packed_to_i420, packed_to_i420_reduced, rgb_to_i420, rgba_to_i420, scale_i420,
     scaled_dimensions, yuy2_to_i420,
 };
-pub use remote::{RemoteAudioDecoder, RemoteDecodeError, RemoteDecoders, RemoteVideoDecoder};
+pub use remote::{Pause, RemoteAudioDecoder, RemoteDecodeError, RemoteDecoders, RemoteVideoDecoder};
 pub use video::{
     EncodedFrame, EncoderConfig, EncoderKind, NegotiatedEncoder, PixelLayout, VideoCodec,
     VideoDecoder, VideoEncoder,
