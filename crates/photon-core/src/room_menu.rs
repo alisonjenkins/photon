@@ -137,6 +137,7 @@ mod tests {
             archived: false,
             unread: false,
             muted: false,
+            snoozed: None,
             busy: false,
             failure: None,
         }
