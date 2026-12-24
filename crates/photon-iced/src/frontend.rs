@@ -459,9 +459,6 @@ impl IcedFrontend {
         ) {
             return Some(card);
         }
-        if let Some(card) = self.ring_ask.card() {
-            return Some(card);
-        }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
         }
@@ -469,6 +466,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.leave.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.ring_ask.card() {
             return Some(card);
         }
         if let Some(card) = self.link_warning.card() {

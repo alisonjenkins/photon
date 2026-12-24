@@ -1447,14 +1447,14 @@ impl<C: PhotonCore> Shell<C> {
             return self.close_switcher();
         } else if self.gui.device_check.is_open() {
             return self.device_check(DeviceCheckMsg::Cancel);
-        } else if self.gui.ring_ask.is_open() {
-            return self.ring_ask(RingAskMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.send_files.is_open() {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.ring_ask.is_open() {
+            return self.ring_ask(RingAskMsg::Cancel);
         } else if self.gui.link_warning.is_open() {
             self.gui.link_warning.close();
         } else if self.gui.report.is_open() {
