@@ -13,7 +13,7 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -48,6 +48,8 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// How it orders them.
+    sort: RoomSort,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -161,6 +163,16 @@ impl RoomsShared {
         drop(state);
     }
 
+    /// Order the list by `sort`.
+    pub fn sort(&self, sort: RoomSort) {
+        let mut state = self.lock();
+        if state.sort != sort {
+            state.sort = sort;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
     /// The room `step` leads to from the open one, among those listed.
     pub fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let state = self.lock();
@@ -213,6 +225,7 @@ impl RoomsShared {
             rows,
             &mut state.shown,
             state.filter,
+            state.sort,
             kept,
             state.vm.loaded,
         );
@@ -291,6 +304,7 @@ impl RoomsShared {
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
             filter: state.filter,
+            sort: state.sort,
             ..State::default()
         };
         self.publish_rooms(&mut state);
