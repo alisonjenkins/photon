@@ -12,6 +12,7 @@ use crate::invite::InviteState;
 use crate::join_requests::JoinRequestsVm;
 use crate::room_access::RoomAccess;
 use crate::room_notify::RoomNotify;
+use crate::room_rules::RoomRule;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
 
@@ -32,6 +33,8 @@ pub struct RoomInfoVm {
     pub encrypted: Option<bool>,
     /// Who may join and read; `None` until the room is read.
     pub access: Option<RoomAccess>,
+    /// Which role each action needs; empty until the room is read.
+    pub rules: Arc<[RoomRule]>,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
     /// A direct chat with one person.
@@ -115,6 +118,7 @@ mod tests {
             avatar: None,
             encrypted: None,
             access: None,
+            rules: Arc::default(),
             people: None,
             direct: false,
             loading: true,
