@@ -42,6 +42,7 @@ pub(super) struct Shown {
     call_reactions: Seen,
     camera_effects: Seen,
     device_check: Seen,
+    edits: Seen,
     encryption: Seen,
     explore: Seen,
     find_server: Seen,
@@ -145,6 +146,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_pins();
         self.show_profile();
         self.show_call_reactions();
+        self.show_ring_in();
         self.show_ringing();
         self.show_room_info();
         self.show_room_menu();
@@ -154,6 +156,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sessions();
         self.show_settings();
         self.show_sign_out();
+        self.show_edits();
         self.show_source();
         self.show_streamer();
         self.show_switcher();
@@ -177,6 +180,9 @@ impl<C: PhotonCore> Shell<C> {
             .timeline_area()
             .hidden_pictures
             .set_all(appearance.hide_pictures);
+        self.gui
+            .timeline_area()
+            .show_name_colours(appearance.name_colours);
         self.gui.composer_area().enter_sends(appearance.enter_sends);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
@@ -276,6 +282,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.forward.moved(version) {
             self.gui.forward.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the forward card");
+        }
+    }
+
+    fn show_edits(&mut self) {
+        let card = self.core.edits();
+        let version = card.version();
+        if self.shown.edits.moved(version) {
+            self.gui.edits.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed a message's edits");
         }
     }
 

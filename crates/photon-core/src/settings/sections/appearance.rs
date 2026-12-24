@@ -1,5 +1,5 @@
-//! The appearance page: how large text is, how close messages are, what Enter does, and
-//! which changes in a room show between messages.
+//! The appearance page: how large text is, how close messages are, whether names are
+//! coloured, what Enter does, and which changes in a room show between messages.
 
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,7 @@ const COMPACT: &str = "compact";
 const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
 const PICTURES: &str = "pictures";
+const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
 const TEXT_SIZE: &str = "text-size";
 
@@ -41,6 +42,8 @@ const SIZES: [(u16, &str); 6] = [
 pub struct AppearancePrefs {
     /// Messages take as little room as they can.
     pub compact: bool,
+    /// Each person's name has their own colour.
+    pub name_colours: bool,
     /// Enter sends the message being written, rather than adding a line to it.
     pub enter_sends: bool,
     /// Show people joining and leaving a room.
@@ -57,6 +60,7 @@ impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
             compact: Appearance::default().compact,
+            name_colours: Appearance::default().name_colours,
             enter_sends: Appearance::default().enter_sends,
             show_joins: true,
             show_pictures: !Appearance::default().hide_pictures,
@@ -86,6 +90,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
             text_size: *text_size,
             compact: prefs.compact,
             hide_pictures: !prefs.show_pictures,
+            name_colours: prefs.name_colours,
             enter_sends: prefs.enter_sends,
         })
 }
@@ -120,6 +125,8 @@ impl SettingsPage for AppearancePrefs {
             Row::toggle(PICTURES, "Show pictures in messages", self.show_pictures).hint(
                 "When off, a picture is only fetched once you press its name.",
             ),
+            Row::toggle(NAME_COLOURS, "Colour people's names", self.name_colours)
+                .hint("Off, every name is the colour of the words."),
             Row::toggle(ENTER_SENDS, "Enter sends the message", self.enter_sends)
                 .hint("When off, Enter adds a line, as it always does in a code block. Ctrl+Enter sends."),
             Row::toggle(JOINS, "Show joins and leaves", self.show_joins)
@@ -140,6 +147,7 @@ impl SettingsPage for AppearancePrefs {
                     Applied::of(&mut self.text_size, *size)
                 }),
             (COMPACT, Edit::Toggle(compact)) => Applied::of(&mut self.compact, *compact),
+            (NAME_COLOURS, Edit::Toggle(on)) => Applied::of(&mut self.name_colours, *on),
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
             (PICTURES, Edit::Toggle(show)) => Applied::of(&mut self.show_pictures, *show),

@@ -1,5 +1,5 @@
 //! The menu of a room in the list: mark it read or unread, keep it as a favourite or low
-//! priority, mute it, or leave it (parity rows R5 and R7).
+//! priority, mute it, copy a link to it, or leave it (parity rows R5 and R7).
 //!
 //! A right click on the room's row opens it, and so does the Menu key or Shift+F10 while the
 //! row holds the keyboard focus. It floats under the row, so opening it moves nothing. What is
@@ -27,6 +27,8 @@ use crate::shell::Message;
 pub enum RoomMenuMsg {
     /// Close the menu.
     Close,
+    /// Copy a link to its room.
+    CopyLink(RoomId),
     /// Mark its room read.
     MarkRead,
     /// Mark its room unread.
@@ -58,6 +60,7 @@ pub const SNOOZE_HOUR: &str = "Mute for 1 hour";
 pub const SNOOZE_EIGHT_HOURS: &str = "Mute for 8 hours";
 pub const MUTE: &str = "Mute room";
 pub const UNMUTE: &str = "Unmute room";
+pub const COPY_LINK: &str = "Copy link to room";
 pub const LEAVE: &str = "Leave room";
 
 /// The line that ends a snooze, naming when it ends by itself.
@@ -121,6 +124,7 @@ fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
     }
     lines = lines
         .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
+        .push(line(COPY_LINK, Message::RoomMenu(RoomMenuMsg::CopyLink(menu.room.clone()))).boxed())
         .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
     if let Some(failure) = &menu.failure {
         lines = lines.push(
