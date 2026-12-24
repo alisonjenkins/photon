@@ -60,15 +60,7 @@ impl SettingsStorage for FsStorage {
     }
 
     fn write(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        // Write beside the file and rename over it, so a crash never leaves half a file.
-        let mut temporary = path.to_path_buf().into_os_string();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        std::fs::write(&temporary, bytes)?;
-        std::fs::rename(&temporary, path)
+        crate::private_file::replace(path, bytes)
     }
 }
 

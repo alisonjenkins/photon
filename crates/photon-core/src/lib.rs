@@ -54,6 +54,8 @@ pub mod picture;
 pub mod polls;
 mod presence;
 pub mod present;
+#[cfg(not(target_arch = "wasm32"))]
+mod private_file;
 mod reactors;
 pub mod profile;
 pub mod profile_book;
