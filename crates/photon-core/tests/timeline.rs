@@ -632,3 +632,28 @@ fn a_moderated_room_offers_delete_on_other_peoples_messages_in_a_thread() {
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| row.redact.is_some()));
 }
+
+#[test]
+fn a_reason_goes_with_a_delete_and_a_blank_one_does_not() {
+    for (typed, sent) in [("  wrong room ", Some("wrong room")), ("  ", None)] {
+        let fake = Fake::new();
+        let room = fake.open_room_with_own_message("oops");
+        fake.show_room(Some(&room));
+        let session = fake.signed_in();
+        fake.pump();
+        let vm = fake.timeline().snapshot();
+        let row = vm
+            .rows
+            .iter()
+            .find(|row| &*row.body == "oops")
+            .expect("the own message is a row");
+        let event = row.event_id.as_ref().expect("it was sent");
+        let cap = row.redact.as_ref().expect("it may be deleted");
+        fake.block_on(fake.redact(&session, event, cap, typed))
+            .expect("deleted");
+        assert_eq!(
+            fake.client.delete_reasons(),
+            [(event.to_string(), sent.map(ToOwned::to_owned))]
+        );
+    }
+}
