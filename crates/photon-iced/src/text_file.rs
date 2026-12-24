@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use iced::Center;
 use iced::Element;
 use iced::Fill;
 use iced::Fit;
@@ -13,6 +14,7 @@ use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
 use photon_api::media::MediaKey;
+use photon_api::text_file::can_read;
 use photon_api::text_file::TextFileState;
 use photon_api::text_file::TextFileVm;
 
@@ -75,9 +77,19 @@ const fn send(message: TextFileMsg) -> Message {
     Message::TextFile(message)
 }
 
-/// The button that reads the file `key`.
+/// The name of a file, with a button to read it here if it can be.
 #[must_use]
-pub fn read_button<'a>(key: &MediaKey, name: &Arc<str>) -> Element<'a, Message> {
+pub fn file_line<'a>(key: &MediaKey, name: &Arc<str>, size: Option<u64>) -> Element<'a, Message> {
+    let label = text(name.to_string()).size(12);
+    if can_read(name, size) {
+        let read = read_button(key, name);
+        return row![label, read].spacing(8).align_y(Center).boxed();
+    }
+    label.boxed()
+}
+
+/// The button that reads the file `key`.
+fn read_button<'a>(key: &MediaKey, name: &Arc<str>) -> Element<'a, Message> {
     let open = send(TextFileMsg::Open {
         key: key.clone(),
         name: Arc::clone(name),

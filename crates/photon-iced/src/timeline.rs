@@ -35,7 +35,6 @@ use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
-use photon_api::text_file::can_read;
 use photon_api::timeline::CallBack;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
@@ -88,7 +87,7 @@ use crate::selection::SelectionArea;
 use crate::selection::SelectionMsg;
 use crate::shell::Message;
 use crate::shortcuts::with_keys;
-use crate::text_file::read_button;
+use crate::text_file::file_line;
 use crate::transfers;
 use crate::trust;
 use crate::unsent;
@@ -1919,14 +1918,7 @@ impl RowParts for RowLines<'_> {
                 .then(|| picture_menu::copy(&media, name));
         }
         if let Attachment::File { caption, size, .. } = attachment {
-            let label = text(name.to_string()).size(12);
-            if can_read(name, *size) {
-                let read = read_button(&media, name);
-                let line = row![label, read].spacing(8).align_y(iced::Center);
-                self.push(line.boxed());
-            } else {
-                self.push(label.boxed());
-            }
+            self.push(file_line(&media, name, *size));
             if let Some(caption) = caption {
                 self.push(text(caption.to_string()).size(look::size::BODY).boxed());
             }
