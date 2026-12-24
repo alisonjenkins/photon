@@ -60,16 +60,73 @@ pub enum RecoveryStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackupStatus {
     Disabled,
-    Enabled {
-        /// `None` when the server could not be asked.
-        version: Option<String>,
+    /// The server has one, but this device cannot open it until it has the recovery key.
+    Locked {
+        /// How many keys it holds.
+        saved: Option<u64>,
     },
-    /// Room keys are being downloaded. The SDK does not report progress; the counts are
-    /// `None` until it does.
+    Enabled {
+        /// How many keys it holds; `None` when the server could not be asked.
+        saved: Option<u64>,
+        /// How many keys of this device are not in it yet; `None` until that is known.
+        left: Option<u64>,
+    },
+    /// Its keys are being downloaded, all in one go, so there is no telling how far it is.
     Restoring {
-        done: Option<u64>,
+        /// How many keys it holds; `None` when the server could not be asked.
         total: Option<u64>,
     },
+}
+
+impl BackupStatus {
+    /// Where the backup stands, in a sentence or two for the user.
+    #[must_use]
+    pub fn words(&self) -> String {
+        match *self {
+            Self::Disabled => {
+                "Key backup: off. If you lose this device, you lose its older encrypted messages."
+                    .to_owned()
+            }
+            Self::Locked { saved } => format!(
+                "Key backup: your server holds {}, but this device needs your recovery key to open them.",
+                keys(saved)
+            ),
+            Self::Enabled {
+                left: Some(left @ 1..),
+                ..
+            } => format!("Key backup: on, {} still to save.", keys(Some(left))),
+            Self::Enabled { saved, .. } => format!(
+                "Key backup: on. Your server holds {}, and only your recovery key opens them.",
+                keys(saved)
+            ),
+            Self::Restoring { total } => format!(
+                "Key backup: downloading {}. Older messages open once they are here.",
+                keys(total)
+            ),
+        }
+    }
+}
+
+/// "1 message key", "12,345 message keys", or just "your message keys" when nobody counted.
+fn keys(count: Option<u64>) -> String {
+    match count {
+        None => "your message keys".to_owned(),
+        Some(1) => "1 message key".to_owned(),
+        Some(count) => format!("{} message keys", grouped(count)),
+    }
+}
+
+/// `number` with a comma between every three digits.
+fn grouped(number: u64) -> String {
+    let digits = number.to_string();
+    let mut text = String::with_capacity(digits.len() + digits.len() / 3);
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 /// Whether messages from before this device existed can be decrypted.
@@ -447,5 +504,30 @@ mod tests {
         assert_eq!(direct_person(Some("!team:example.org"), &rooms()), None);
         assert_eq!(direct_person(Some("!gone:example.org"), &rooms()), None);
         assert_eq!(direct_person(None, &rooms()), None);
+    }
+
+    #[test]
+    fn the_backup_line_says_how_many_keys_are_safe_and_what_opens_them() {
+        let on = |saved, left| BackupStatus::Enabled { saved, left }.words();
+        assert_eq!(
+            on(Some(1_234_567), Some(0)),
+            "Key backup: on. Your server holds 1,234,567 message keys, and only your recovery key opens them."
+        );
+        assert_eq!(on(Some(9), Some(1)), "Key backup: on, 1 message key still to save.");
+        assert_eq!(
+            on(None, None),
+            "Key backup: on. Your server holds your message keys, and only your recovery key opens them."
+        );
+        assert!(
+            BackupStatus::Locked { saved: Some(999) }
+                .words()
+                .contains("999 message keys, but this device needs your recovery key")
+        );
+        assert!(
+            BackupStatus::Restoring { total: Some(1_000) }
+                .words()
+                .contains("downloading 1,000 message keys")
+        );
+        assert!(BackupStatus::Disabled.words().contains("off"));
     }
 }

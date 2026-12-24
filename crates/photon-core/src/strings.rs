@@ -71,9 +71,6 @@ pub const fn text(id: MessageId) -> &'static str {
             "Recovery key: set up, but this device lacks the keys. Type your recovery key or passphrase to restore them."
         }
         MessageId::RecoveryEnabled => "Recovery key: set up, and this device has the keys.",
-        MessageId::BackupOff => "Key backup: off.",
-        MessageId::BackupOn => "Key backup: on.",
-        MessageId::BackupDownloading => "Key backup: downloading keys...",
         MessageId::OlderChecking => "Older messages: checking.",
         MessageId::OlderReadable => "Older messages can be read.",
         MessageId::OlderNeedKey => "Older messages need your recovery key.",
@@ -146,7 +143,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 104] = [
+    const PINNED: [(MessageId, &str); 101] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -227,12 +224,6 @@ mod tests {
         (
             MessageId::RecoveryEnabled,
             "Recovery key: set up, and this device has the keys.",
-        ),
-        (MessageId::BackupOff, "Key backup: off."),
-        (MessageId::BackupOn, "Key backup: on."),
-        (
-            MessageId::BackupDownloading,
-            "Key backup: downloading keys...",
         ),
         (MessageId::OlderChecking, "Older messages: checking."),
         (MessageId::OlderReadable, "Older messages can be read."),

@@ -79,12 +79,17 @@ impl Flow {
 }
 
 /// Whether signing out loses this device's encrypted history: true unless recovery is set up
-/// and the keys are backed up. Not knowing counts as losing it.
+/// and the keys are backed up, all of them as far as is known. Not knowing whether there is a
+/// backup counts as losing it.
 #[must_use]
 pub fn loses_history(status: Option<&EncryptionStatus>) -> bool {
     !status.is_some_and(|status| {
         status.recovery == RecoveryStatus::Enabled
-            && !matches!(status.backup, BackupStatus::Disabled)
+            && match status.backup {
+                BackupStatus::Disabled | BackupStatus::Locked { .. } => false,
+                BackupStatus::Enabled { left, .. } => left.is_none_or(|left| left == 0),
+                BackupStatus::Restoring { .. } => true,
+            }
     })
 }
 

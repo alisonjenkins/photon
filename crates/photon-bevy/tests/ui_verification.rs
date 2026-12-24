@@ -443,7 +443,8 @@ fn an_enabled_backup_with_readable_history_says_so() {
     let view = recovery::view_model(&flow_with(Some(status(
         RecoveryStatus::Enabled,
         BackupStatus::Enabled {
-            version: Some("3".to_owned()),
+            saved: Some(3),
+            left: Some(0),
         },
         OlderHistory::Available,
     ))));
@@ -707,7 +708,7 @@ fn recovery_open(app: &App) -> bool {
 const fn enabled() -> EncryptionStatus {
     status(
         RecoveryStatus::Enabled,
-        BackupStatus::Enabled { version: None },
+        BackupStatus::Enabled { saved: Some(12_345), left: Some(0) },
         OlderHistory::Available,
     )
 }

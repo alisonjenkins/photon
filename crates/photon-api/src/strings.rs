@@ -131,12 +131,6 @@ pub enum MessageId {
     RecoveryIncomplete,
     /// "Recovery key: set up, and this device has the keys."
     RecoveryEnabled,
-    /// "Key backup: off."
-    BackupOff,
-    /// "Key backup: on."
-    BackupOn,
-    /// "Key backup: downloading keys..."
-    BackupDownloading,
     /// "Older messages: checking."
     OlderChecking,
     /// "Older messages can be read."
@@ -233,7 +227,7 @@ pub enum MessageId {
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 104] = [
+    pub const ALL: [Self; 101] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -291,9 +285,6 @@ impl MessageId {
         Self::RecoveryNotSetUp,
         Self::RecoveryIncomplete,
         Self::RecoveryEnabled,
-        Self::BackupOff,
-        Self::BackupOn,
-        Self::BackupDownloading,
         Self::OlderChecking,
         Self::OlderReadable,
         Self::OlderNeedKey,

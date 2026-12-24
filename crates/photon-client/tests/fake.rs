@@ -570,7 +570,8 @@ async fn a_scripted_encryption_status_is_what_the_client_reports() {
     let scripted = EncryptionStatus {
         recovery: RecoveryStatus::Incomplete,
         backup: BackupStatus::Enabled {
-            version: Some("7".into()),
+            saved: Some(7),
+            left: None,
         },
         older_history: OlderHistory::Unavailable,
     };

@@ -636,7 +636,7 @@ fn main() -> iced::Result {
     if std::env::var_os("PREVIEW_KEYS").is_some() {
         client.set_encryption_status(photon_client::EncryptionStatus {
             recovery: photon_client::RecoveryStatus::Enabled,
-            backup: photon_client::BackupStatus::Enabled { version: None },
+            backup: photon_client::BackupStatus::Enabled { saved: Some(12_345), left: Some(0) },
             older_history: photon_client::OlderHistory::Available,
         });
     }

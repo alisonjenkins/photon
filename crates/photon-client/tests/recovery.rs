@@ -3,16 +3,17 @@
 // The workspace's `expect_used` ban is aimed at the shipping paths, not at assertions.
 #![allow(clippy::expect_used)]
 
-use photon_client::recovery::{self, mapping};
+use photon_client::recovery::{self, ServerBackup, mapping};
 use photon_client::{
     BackupStatus, CorrelationId, OlderHistory, RecoveryKey, RecoveryRestoreError,
     RecoverySetupError, RecoveryStatus,
 };
 use photon_observability_test::LogCapture;
 use futures_util::StreamExt;
-use matrix_sdk::encryption::backups::BackupState;
+use matrix_sdk::encryption::backups::{BackupState, UploadState};
 use matrix_sdk::encryption::recovery::{RecoveryError, RecoveryState};
 use matrix_sdk::encryption::secret_storage::SecretStorageError;
+use matrix_sdk_base::crypto::store::types::RoomKeyCounts;
 use matrix_sdk::ruma::events::secret_storage::key::{
     SecretStorageEncryptionAlgorithm, SecretStorageKeyEventContent,
     SecretStorageV1AesHmacSha2Properties,
@@ -43,45 +44,62 @@ fn recovery_states_map_one_to_one() {
 }
 
 #[test]
-fn backup_states_map_to_enabled_restoring_or_disabled() {
-    let version = || Some("7".to_owned());
+fn backup_states_map_to_enabled_restoring_locked_or_disabled() {
+    let map = |state, server| mapping::backup_status(state, server, Some(2));
+    let server = Some(ServerBackup { saved: 7 });
+    let saved = Some(7);
     assert_eq!(
-        mapping::backup_status(BackupState::Enabled, version()),
-        BackupStatus::Enabled { version: version() }
-    );
-    assert_eq!(
-        mapping::backup_status(BackupState::Downloading, version()),
-        BackupStatus::Restoring {
-            done: None,
-            total: None
+        map(BackupState::Enabled, server),
+        BackupStatus::Enabled {
+            saved,
+            left: Some(2)
         }
     );
+    assert_eq!(
+        map(BackupState::Downloading, server),
+        BackupStatus::Restoring { total: saved }
+    );
+    // Without its key, whether the homeserver has one is all there is to tell.
+    assert_eq!(
+        map(BackupState::Unknown, server),
+        BackupStatus::Locked { saved }
+    );
+    assert_eq!(map(BackupState::Unknown, None), BackupStatus::Disabled);
     for inactive in [
-        BackupState::Unknown,
         BackupState::Creating,
         BackupState::Enabling,
         BackupState::Resuming,
         BackupState::Disabling,
     ] {
-        assert_eq!(
-            mapping::backup_status(inactive, version()),
-            BackupStatus::Disabled,
-            "{inactive:?}"
-        );
+        assert_eq!(map(inactive, server), BackupStatus::Disabled, "{inactive:?}");
     }
 }
 
 #[test]
-fn older_history_follows_the_key_and_the_backup() {
-    let enabled = BackupStatus::Enabled { version: None };
-    let restoring = BackupStatus::Restoring {
-        done: None,
-        total: None,
+fn what_is_left_to_back_up_comes_from_the_upload() {
+    let counts = RoomKeyCounts {
+        total: 10,
+        backed_up: 4,
     };
+    assert_eq!(mapping::left(&UploadState::Uploading(counts)), Some(6));
+    assert_eq!(mapping::left(&UploadState::Done), Some(0));
+    assert_eq!(mapping::left(&UploadState::Idle), None);
+    assert_eq!(mapping::left(&UploadState::Error), None);
+}
+
+#[test]
+fn older_history_follows_the_key_and_the_backup() {
+    let enabled = BackupStatus::Enabled {
+        saved: None,
+        left: None,
+    };
+    let restoring = BackupStatus::Restoring { total: None };
+    let locked = BackupStatus::Locked { saved: None };
     let cases = [
         (RecoveryStatus::Enabled, &enabled, OlderHistory::Available),
         (RecoveryStatus::Enabled, &restoring, OlderHistory::Available),
         // The key unlocks it.
+        (RecoveryStatus::Unknown, &locked, OlderHistory::NeedsKey),
         (
             RecoveryStatus::Incomplete,
             &BackupStatus::Disabled,
@@ -183,6 +201,19 @@ async fn a_fresh_client_has_no_backup_and_unknown_recovery() {
         .next()
         .await;
     assert_eq!(first, Some(status));
+}
+
+#[tokio::test]
+async fn a_backup_this_device_cannot_open_is_said_to_be_there() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    server.mock_room_keys_version().exists().mount().await;
+    let status = recovery::status(&client, &CorrelationId::new()).await;
+    assert!(
+        matches!(status.backup, BackupStatus::Locked { saved: Some(42) }),
+        "{status:?}"
+    );
+    assert_eq!(status.older_history, OlderHistory::NeedsKey);
 }
 
 #[tokio::test]
