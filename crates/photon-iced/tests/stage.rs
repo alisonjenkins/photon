@@ -121,6 +121,14 @@ fn mute_for_me_sets_the_volume_to_nothing_and_offers_unmute() {
     assert!(shows(&area, "Unmute for me"));
 }
 
+/// Each person's place, to two decimals.
+fn placed(slots: &[Slot]) -> Vec<(String, f32)> {
+    photon_iced::stage::places(slots)
+        .into_iter()
+        .map(|(user, place)| (user.as_str().to_owned(), (place * 100.0).round() / 100.0))
+        .collect()
+}
+
 #[test]
 fn people_are_heard_from_their_place_in_the_grid() {
     let near = |area: &CallArea, wanted: &[f32]| {
@@ -234,12 +242,4 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         ..photon_api::calls::CallPrefs::default()
     });
     assert!(shows(&area, "alice"));
-}
-
-/// Each person's place, to two decimals.
-fn placed(slots: &[Slot]) -> Vec<(String, f32)> {
-    photon_iced::stage::places(slots)
-        .into_iter()
-        .map(|(user, place)| (user.as_str().to_owned(), (place * 100.0).round() / 100.0))
-        .collect()
 }

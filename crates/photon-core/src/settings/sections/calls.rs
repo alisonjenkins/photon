@@ -770,6 +770,7 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
+    settings.keep::<KeptVoicePlaces>();
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();
@@ -779,7 +780,6 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
-    settings.keep::<KeptVoicePlaces>();
     settings.keep::<VideoPrefs>();
     settings.keep::<KeptQuality>();
 }
