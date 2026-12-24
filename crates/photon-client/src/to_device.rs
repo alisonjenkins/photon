@@ -363,6 +363,9 @@ mod tests {
             events.try_recv().expect("kept").user_id,
             "@alice:example.org"
         );
+    }
+
+    #[test]
     fn word_of_a_watched_share_reaches_a_running_call_and_is_not_kept() {
         let mut shared = Shared::default();
         let watching = ReceivedToDevice {
