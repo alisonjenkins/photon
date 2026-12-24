@@ -805,6 +805,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
+        // On the join card, for a room that takes requests.
+        UserAction::AskToJoin => control("join.ask"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),

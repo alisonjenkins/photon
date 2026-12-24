@@ -378,6 +378,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ExploreSpace
             | UserAction::Forward
             | UserAction::JoinRoom
+            | UserAction::AskToJoin
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices

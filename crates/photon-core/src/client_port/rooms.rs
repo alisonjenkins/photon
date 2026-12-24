@@ -188,6 +188,35 @@ pub trait RoomsPort {
         })
     }
 
+    /// Ask to be let in to the room at `address`, an alias or an id, through the servers `via`.
+    /// The people who can answer see `reason`.
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((address, via, reason));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Asking to join a room",
+            })
+        })
+    }
+
+    /// Take back the request to join the room `room_id`.
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Taking back the request",
+            })
+        })
+    }
+
     /// Invite `user_id` to the room `room_id`, unless they are there or banned.
     fn invite_user(
         &self,
@@ -517,6 +546,22 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         via: Vec<String>,
     ) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).join_room(address, via)
+    }
+
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).ask_to_join(address, via, reason)
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).take_back_request(room_id)
     }
 
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

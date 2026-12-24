@@ -28,7 +28,13 @@ impl<C: PhotonCore> Shell<C> {
             }
             JoinMsg::LookUp => self.look_up_room(),
             JoinMsg::Link(address) => self.join_link(&address),
-            JoinMsg::LookedUp => {
+            JoinMsg::Reason(reason) => {
+                self.gui.join.set_reason(reason);
+                Task::none()
+            }
+            JoinMsg::Ask => self.ask_to_join(),
+            JoinMsg::TakeBack => self.take_back_request(),
+            JoinMsg::LookedUp | JoinMsg::Asked => {
                 self.refresh();
                 Task::none()
             }
@@ -71,6 +77,29 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         lookup.map_or_else(Task::none, |lookup| {
             Task::perform(lookup, |()| Message::Join(JoinMsg::LookedUp))
+        })
+    }
+
+    fn ask_to_join(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("request to join ignored: nobody is signed in");
+            return Task::none();
+        };
+        let ask = self.core.ask_to_join(session, self.gui.join.reason());
+        self.refresh();
+        ask.map_or_else(Task::none, |ask| {
+            Task::perform(ask, |()| Message::Join(JoinMsg::Asked))
+        })
+    }
+
+    fn take_back_request(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let taken = self.core.take_back_request(session);
+        self.refresh();
+        taken.map_or_else(Task::none, |taken| {
+            Task::perform(taken, |()| Message::Join(JoinMsg::Asked))
         })
     }
 }

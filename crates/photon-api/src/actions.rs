@@ -91,6 +91,8 @@ user_actions! {
     Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
+    /// Ask to be let in to a room that takes requests, or take the request back.
+    AskToJoin,
     /// Start a direct chat.
     StartDm,
     /// Accept an invitation.

@@ -6,7 +6,7 @@ mod support;
 
 use std::sync::Arc;
 
-use photon_client::{FoundRoom, RoomEntry};
+use photon_client::{FoundRoom, JoinRequests, RoomEntry};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::join::JoinMsg;
@@ -18,6 +18,11 @@ const GENERAL: &str = "!general:example.org";
 const ALIAS: &str = "#games:other.org";
 
 fn signed_in() -> Shell<FakeCore> {
+    beside(RoomEntry::Open, JoinRequests::Closed)
+}
+
+/// Signed in, with a room at [`ALIAS`] that lets people in like this.
+fn beside(entry: RoomEntry, requests: JoinRequests) -> Shell<FakeCore> {
     let client = client()
         .with_room(room(GENERAL, "General"), Vec::new())
         .with_room_elsewhere(
@@ -29,7 +34,8 @@ fn signed_in() -> Shell<FakeCore> {
                 avatar: None,
                 people: 12,
                 space: false,
-                entry: RoomEntry::Open,
+                entry,
+                requests,
                 joined: false,
             },
         );
@@ -84,4 +90,22 @@ fn a_wrong_address_is_explained_and_escape_closes_the_card() {
     // The next card starts empty.
     click(&mut shell, "Join room");
     assert!(shows(&shell, "Join a room") && !shows(&shell, "games"));
+}
+
+#[test]
+fn a_room_that_takes_requests_is_asked_from_the_card() {
+    let mut shell = beside(RoomEntry::InviteOnly, JoinRequests::Open);
+    click(&mut shell, "Join room");
+    type_address(&mut shell, ALIAS);
+    click(&mut shell, "Look up");
+    assert!(!shows(&shell, "Join"), "it needs an invite");
+    let reason = JoinMsg::Reason("I play chess".to_owned());
+    send(&mut shell, Message::Join(reason));
+    click(&mut shell, "Ask to join");
+    assert!(shows(
+        &shell,
+        "You asked to join. If you are let in, an invite shows in your room list."
+    ));
+    click(&mut shell, "Take back the request");
+    assert!(shows(&shell, "Ask to join"));
 }

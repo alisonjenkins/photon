@@ -51,6 +51,8 @@ const PASSWORD: &str = "test password";
 const ROOM: &str = "!room:example.org";
 /// Where no room is found, which can still be asked for.
 const ELSEWHERE: &str = "#elsewhere:example.org";
+/// A room elsewhere that takes requests to join.
+const ASKING: &str = "#asking:other.org";
 const SPACE: &str = "!space:example.org";
 const HOMESERVER: &str = "https://example.org";
 /// A message to pin; the fake takes any.
@@ -319,6 +321,26 @@ impl GuiHarness for Iced {
                     support::send(shell, Message::Polls(message));
                 }
             }
+            UserAction::AskToJoin => {
+                let room = photon_client::FoundRoom {
+                    room_id: "!asking:other.org".to_owned(),
+                    name: Some("Asking".to_owned()),
+                    topic: None,
+                    avatar: None,
+                    people: 2,
+                    space: false,
+                    entry: photon_client::RoomEntry::InviteOnly,
+                    requests: photon_client::JoinRequests::Open,
+                    joined: false,
+                };
+                drop(self.port.client().clone().with_room_elsewhere(ASKING, room));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::click(shell, "Join room");
+                let address = JoinMsg::Address(ASKING.to_owned());
+                support::send(shell, Message::Join(address));
+                support::click(shell, "Look up");
+            }
             UserAction::JoinRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -502,6 +524,7 @@ impl GuiHarness for Iced {
             UserAction::CreatePoll => self.click(START)?,
             UserAction::Forward => self.click("Send")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
+            UserAction::AskToJoin => self.click("Ask to join")?,
             UserAction::JumpToDate => {
                 self.send(Message::JumpDate(photon_iced::jump_date::JumpDateMsg::Open))?;
                 self.click("The beginning")?;
@@ -649,6 +672,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ExploreSpace",
         "Forward",
         "JoinRoom",
+        "AskToJoin",
         "RetrySend",
         "DeleteUnsent",
         "VotePoll",

@@ -25,6 +25,7 @@ fn games(entry: RoomEntry) -> FoundRoom {
         people: 12,
         space: false,
         entry,
+        requests: photon_client::JoinRequests::Closed,
         joined: false,
     }
 }
@@ -158,4 +159,62 @@ fn signing_out_closes_the_card() {
     core.open_join();
     let _signing_out = core.sign_out(session);
     assert!(core.joining().snapshot().is_none());
+}
+
+/// Signed in, with a room at [`ALIAS`] that takes requests.
+fn asking() -> (FakeCore, Session<SignedIn>, FakeClient) {
+    let room = FoundRoom {
+        requests: photon_client::JoinRequests::Open,
+        ..games(RoomEntry::InviteOnly)
+    };
+    let client = fake_client().with_room_elsewhere(ALIAS, room);
+    let (core, session) = signed_in_core(&client);
+    look_up(&core, &session, ALIAS);
+    (core, session, client)
+}
+
+#[test]
+fn a_room_that_takes_requests_is_asked_and_the_request_taken_back() {
+    let (core, session, client) = asking();
+    assert!(core.confirm_join(&session).is_none(), "it needs an invite");
+    assert!(core.take_back_request(&session).is_none());
+    let ask = core
+        .ask_to_join(&session, " I play chess ")
+        .expect("it takes requests");
+    assert!(card(&core).asking && !card(&core).can_ask());
+    assert!(core.ask_to_join(&session, "").is_none(), "asked twice");
+    assert!(core.look_up_room(&session, ALIAS).is_none());
+    block_on(ask);
+    assert!(card(&core).can_take_back() && !card(&core).asking);
+    assert_eq!(
+        client.asked_to_join(),
+        [(GAMES.to_owned(), Some("I play chess".to_owned()))]
+    );
+
+    look_up(&core, &session, ALIAS);
+    assert!(card(&core).can_take_back(), "a new lookup forgot the request");
+    block_on(core.take_back_request(&session).expect("it was asked"));
+    assert!(card(&core).can_ask());
+    assert!(client.asked_to_join().is_empty());
+}
+
+#[test]
+fn a_blank_reason_is_not_sent() {
+    let (core, session, client) = asking();
+    block_on(core.ask_to_join(&session, "  ").expect("it takes requests"));
+    assert_eq!(client.asked_to_join(), [(GAMES.to_owned(), None)]);
+}
+
+#[test]
+fn a_request_that_fails_is_said_and_can_be_tried_again() {
+    let (core, session, client) = asking();
+    client.fail_next(Operation::AskToJoin, "no");
+    block_on(core.ask_to_join(&session, "").expect("it takes requests"));
+    assert_eq!(card(&core).failure, Some(JoinFailure::AskFailed));
+    block_on(core.ask_to_join(&session, "").expect("it takes requests"));
+    assert_eq!(card(&core).failure, None);
+    client.fail_next(Operation::TakeBackRequest, "no");
+    block_on(core.take_back_request(&session).expect("it was asked"));
+    assert_eq!(card(&core).failure, Some(JoinFailure::TakeBackFailed));
+    assert!(card(&core).can_take_back());
 }

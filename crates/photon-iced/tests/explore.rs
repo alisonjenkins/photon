@@ -32,6 +32,7 @@ fn browsing() -> Shell<FakeCore> {
         people: 3,
         space: false,
         entry: RoomEntry::Open,
+        requests: photon_client::JoinRequests::Closed,
         joined: false,
     };
     let client = client()

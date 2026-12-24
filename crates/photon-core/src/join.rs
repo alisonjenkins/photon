@@ -2,9 +2,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use photon_api::join::{Entry, JoinFailure, JoinVm, RoomPreview};
+use photon_api::join::{Entry, JoinFailure, JoinVm, Requests, RoomPreview};
 use photon_api::{Observable, RoomId};
-use photon_client::{FoundRoom, RoomEntry};
+use photon_client::{FoundRoom, JoinRequests, RoomEntry};
 
 use crate::client_port::ClientPortError;
 use crate::links::{LinkTarget, RoomRef, classify, server_of};
@@ -102,10 +102,10 @@ impl JoinShared {
     }
 
     /// Start looking up the room at `text`; the lookup's generation and address. `None` when
-    /// it is not an address, which the card then says, or a join runs.
+    /// it is not an address, which the card then says, or a join or a request runs.
     pub fn look_up(&self, text: &str) -> Option<(u64, Address)> {
         let mut state = self.state();
-        if state.card.as_ref().is_some_and(|card| card.joining) {
+        if state.card.as_ref().is_some_and(|card| card.joining || card.asking) {
             return None;
         }
         state.generation = state.generation.wrapping_add(1);
@@ -190,6 +190,56 @@ impl JoinShared {
         self.vm.publish(shown);
     }
 
+    /// Start asking to be let in to the room looked up, if the card offers it.
+    pub fn ask(&self) -> Option<(u64, Address)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let State { card, address, .. } = &mut *state;
+        let card = card.as_mut().filter(|card| card.can_ask())?;
+        let address = address.clone()?;
+        card.asking = true;
+        card.failure = None;
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+        Some((generation, address))
+    }
+
+    /// Start taking the request back, if the card offers it: the room asked.
+    pub fn take_back(&self) -> Option<(u64, RoomId)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let card = state.card.as_mut().filter(|card| card.can_take_back())?;
+        let room = card.room.as_ref()?.room.clone();
+        card.asking = true;
+        card.failure = None;
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+        Some((generation, room))
+    }
+
+    /// What [`Self::ask`] or [`Self::take_back`] started as `generation` ended: requests now
+    /// stand like this, or it failed.
+    pub fn asked(&self, generation: u64, ended: Result<Requests, JoinFailure>) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(card) = state.card.as_mut() else {
+            return;
+        };
+        card.asking = false;
+        match (ended, card.room.as_mut()) {
+            (Ok(requests), Some(room)) => room.requests = requests,
+            (Ok(_), None) => {}
+            (Err(failure), _) => card.failure = Some(failure),
+        }
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+    }
+
     /// Close the card.
     pub fn close(&self) {
         let mut state = self.state();
@@ -230,6 +280,11 @@ fn preview(found: FoundRoom, address: &str) -> RoomPreview {
             RoomEntry::Members => Entry::Members,
             RoomEntry::InviteOnly => Entry::InviteOnly,
             RoomEntry::Unknown => Entry::Unknown,
+        },
+        requests: match found.requests {
+            JoinRequests::Closed => Requests::Closed,
+            JoinRequests::Open => Requests::Open,
+            JoinRequests::Sent => Requests::Sent,
         },
         joined: found.joined,
         room: RoomId::new(found.room_id),
