@@ -671,6 +671,7 @@ impl GuiHarness for Iced {
             | UserAction::PickSpace
             | UserAction::FilterRooms
             | UserAction::SortRooms
+            | UserAction::HideSpaces
             | UserAction::PushToTalk
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom

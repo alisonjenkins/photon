@@ -43,6 +43,7 @@ use crate::call::CallArea;
 use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::composer_hint;
 use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
@@ -61,6 +62,7 @@ use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::link_warning::LinkWarning;
 use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -123,6 +125,7 @@ pub struct IcedFrontend {
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) link_warning: LinkWarning,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
@@ -184,6 +187,7 @@ impl IcedFrontend {
             keymap: ShortcutsArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
             notifications: NoticesArea,
@@ -298,7 +302,7 @@ impl IcedFrontend {
         let base = layout::arrange(Areas {
             banner: self.banner.view(),
             sign_in: self.sign_in.view(),
-            rail: self.rail.view(&self.pictures),
+            rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
@@ -421,6 +425,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.leave.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.link_warning.card() {
             return Some(card);
         }
         if let Some(card) = self.report.card() {
@@ -587,7 +594,12 @@ impl IcedFrontend {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().boxed();
         }
-        self.composer.view(self.suggesting())
+        let draft = self.composer.draft();
+        let room = draft
+            .and_then(composer_hint::room_of)
+            .and_then(|room| self.room_list.row(room));
+        self.composer
+            .view(self.suggesting(), composer_hint::hint(draft, room))
     }
 
     /// A suggestion list is open above the composer, so the field hands it the keys that move
@@ -817,6 +829,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
+        UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
