@@ -178,6 +178,20 @@ fn another_rooms_panel_does_not_ask_about_the_last_ones_choice() {
 }
 
 #[test]
+fn the_members_of_the_rooms_space_are_let_in_with_a_press() {
+    let (mut shell, server) = in_general(true, b"");
+    server.set_let_in(GENERAL, &["!club:example.org"]);
+    follow(&mut shell);
+    click(&mut shell, INVITE_ONLY);
+    assert!(shows(&shell, "Members of these spaces can join without an invite:"));
+    // It is let in, so a press keeps it out, and then nothing says it could be let in.
+    click(&mut shell, "A space you are not in");
+    follow(&mut shell);
+    assert!(!shows(&shell, "A space you are not in"));
+    assert!(shows(&shell, "People who ask and are let in"), "the list closed");
+}
+
+#[test]
 fn what_a_role_may_do_is_chosen_from_the_panel() {
     let (mut shell, _) = in_general(true, b"");
     assert!(!shows(&shell, "Invite people: Everyone"));

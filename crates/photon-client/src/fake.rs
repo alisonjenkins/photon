@@ -55,6 +55,7 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     joins: WhoJoins::Chosen(JoinChoice::Invited),
     reads: Some(WhoReads::Members),
     takes_requests: true,
+    takes_spaces: true,
 };
 
 /// What a room nobody changed asks for, of an admin or of an ordinary member.
@@ -332,6 +333,8 @@ struct State {
     topics: HashMap<String, String>,
     /// Who may join and read a room that is not as [`NEW_ROOM`].
     access: HashMap<String, RoomAccess>,
+    /// The spaces whose members may join a room, by room id.
+    let_in: HashMap<String, Vec<String>>,
     /// The power levels of a room that is not as [`new_levels`].
     levels: HashMap<String, RoomLevels>,
     /// The account's sessions.
@@ -476,6 +479,7 @@ impl FakeClient {
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
                 access: HashMap::new(),
+                let_in: HashMap::new(),
                 levels: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
@@ -681,6 +685,12 @@ impl FakeClient {
     pub fn set_access(&self, room_id: &str, access: RoomAccess) {
         self.state().access.insert(room_id.to_owned(), access);
     }
+
+    /// Name `spaces` as those whose members may join `room_id`.
+    pub fn set_let_in(&self, room_id: &str, spaces: &[&str]) {
+        let spaces = spaces.iter().map(ToString::to_string).collect();
+        self.state().let_in.insert(room_id.to_owned(), spaces);
+}
 
     /// Give `room_id` these power levels.
     pub fn set_levels(&self, room_id: &str, levels: RoomLevels) {
@@ -1007,6 +1017,7 @@ impl FakeClient {
             avatar: room.avatar.clone(),
             encrypted: Some(room.encrypted),
             access: state.access.get(room_id).copied().unwrap_or(NEW_ROOM),
+            let_in: state.let_in.get(room_id).cloned().unwrap_or_default(),
             levels: state
                 .levels
                 .get(room_id)
@@ -1487,6 +1498,7 @@ impl FakeClient {
         Self::signed_in(&state, Operation::EditRoom)?;
         let State {
             access,
+            let_in,
             levels,
             rooms,
             topics,
@@ -1516,6 +1528,16 @@ impl FakeClient {
             RoomEdit::Joins(choice) => {
                 let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
                 access.joins = WhoJoins::Chosen(choice);
+                let_in.remove(room_id);
+            }
+            RoomEdit::JoinsFrom(spaces) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.joins = if spaces.is_empty() {
+                    WhoJoins::Chosen(JoinChoice::Invited)
+                } else {
+                    WhoJoins::SpaceMembers
+                };
+                let_in.insert(room_id.to_owned(), spaces);
             }
             RoomEdit::Reads(who) => {
                 let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
