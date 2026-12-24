@@ -127,6 +127,7 @@ use crate::switcher::SwitcherMsg;
 use crate::text_file::TextFileMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
+use crate::transfers;
 use crate::typed::TypedMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
@@ -2032,6 +2033,9 @@ impl<C: PhotonCore> Shell<C> {
         }
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());
+        }
+        for file in self.core.downloads().snapshot().iter() {
+            lines = lines.push(transfers::download(file));
         }
         if let Some(notice) = &self.file_notice {
             // Another line may have taken its place, which is not about the file.

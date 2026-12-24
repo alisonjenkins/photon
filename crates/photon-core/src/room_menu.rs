@@ -136,6 +136,7 @@ mod tests {
             tag: RoomTag::None,
             unread: false,
             muted: false,
+            snoozed: None,
             busy: false,
             failure: None,
         }
