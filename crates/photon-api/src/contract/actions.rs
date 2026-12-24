@@ -103,6 +103,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
+        UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::RenameSession => Ok("rename_device"),
         UserAction::EndSession => Ok("sign_out_device"),
@@ -119,13 +120,14 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ToggleRoomList
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
+        | UserAction::PauseShare
         | UserAction::PickEmoji
         | UserAction::PickSpace
         | UserAction::FilterRooms
-        | UserAction::PauseShare
         | UserAction::SortRooms
         | UserAction::PushToTalk
         | UserAction::CopyCode
+        | UserAction::CopyMessages
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
         | UserAction::ShowShortcuts
@@ -386,6 +388,7 @@ mod tests {
                 UserAction::InvitePerson,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
+                UserAction::MutePerson,
                 UserAction::ManageSessions,
                 UserAction::RenameSession,
                 UserAction::EndSession,
