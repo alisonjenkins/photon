@@ -299,19 +299,28 @@ pub(crate) fn maybe_decrypt_event(
 }
 
 /// Decrypt a frame of stream `mid`, under its sender's keys alone when `senders` names one.
+///
+/// Notes whether it opened, so the app can say when no frame does.
 fn open_frame(
     ctx: &E2eeContext,
     data: &WireMedia,
     kind: E2eeMediaKind,
     mid: &str,
     senders: Option<&RemoteVideoRouter>,
+    diagnostics: &PcDiagnostics,
 ) -> Result<Option<PlaintextMedia>, E2eeError> {
     let sender = senders.and_then(|senders| senders.user_of_mid(mid));
-    ctx.decrypt_frame_from_sender(data, kind, mid, |participant| {
+    let opened = ctx.decrypt_frame_from_sender(data, kind, mid, |participant| {
         sender
             .as_deref()
             .is_none_or(|sender| user_in(participant) == sender)
-    })
+    });
+    if matches!(opened, Ok(Some(_))) {
+        diagnostics.locked.opened(mid);
+    } else {
+        diagnostics.locked.failed(mid, std::time::Instant::now());
+    }
+    opened
 }
 
 /// [`maybe_decrypt_event`] on a connection whose streams `senders` names.
@@ -373,8 +382,7 @@ pub(crate) fn decrypt_event_from(
             data,
             contiguous,
         } => {
-            let opened = open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders);
-            match noted(opened, &mid, diagnostics) {
+            match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders, diagnostics) {
                 Ok(Some(decrypted)) => Some(PcEvent::AudioData {
                     mid,
                     data: decrypted,
@@ -415,8 +423,7 @@ pub(crate) fn decrypt_event_from(
                 }
                 return None;
             };
-            let opened = open_frame(ctx, &data, kind, &mid, senders);
-            match noted(opened, &mid, diagnostics) {
+            match open_frame(ctx, &data, kind, &mid, senders, diagnostics) {
                 Ok(Some(decrypted)) => {
                     track.record_decrypted();
                     Some(PcEvent::VideoData { mid, data: decrypted, codec, contiguous })
@@ -447,20 +454,6 @@ pub(crate) fn decrypt_event_from(
         }
         other => passthrough(other),
     }
-}
-
-/// `opened`, after noting whether that frame of `mid` opened, so the app can say when none does.
-fn noted(
-    opened: Result<Option<PlaintextMedia>, E2eeError>,
-    mid: &str,
-    diagnostics: &PcDiagnostics,
-) -> Result<Option<PlaintextMedia>, E2eeError> {
-    if matches!(opened, Ok(Some(_))) {
-        diagnostics.locked.opened(mid);
-    } else {
-        diagnostics.locked.failed(mid, std::time::Instant::now());
-    }
-    opened
 }
 
 /// Whether this dropped frame is worth a line in the log.
