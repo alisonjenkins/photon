@@ -723,7 +723,7 @@ pub fn map_message(msgtype: &MessageType) -> ItemContent {
 }
 
 /// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
-fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+pub fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
     ItemContent::Sticker {
         body: sticker.body.clone(),
         media: Media::new(sticker.source.clone().into(), None),
