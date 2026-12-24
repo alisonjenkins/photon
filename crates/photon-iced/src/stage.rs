@@ -14,6 +14,8 @@ use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::calls::LinkQuality;
 use photon_api::calls::{ParticipantRow, SpeakingLook};
+use photon_api::connection::ConnectionVm;
+use photon_api::connection::MEASURING;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -117,6 +119,8 @@ pub struct Stage {
     own_camera: Option<FrameTarget>,
     /// The hands that are up and the emoji that show, for the tiles.
     reactions: CallReactionsVm,
+    /// How the person whose card is open reaches this device.
+    connection: Option<ConnectionVm>,
 }
 
 impl Stage {
@@ -164,6 +168,25 @@ impl Stage {
             // The windows are the call area's: it opens or closes them and tells the stage.
             StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
+    }
+
+    /// Whose card is open.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.menu.as_ref()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.connection = connection.cloned();
+    }
+
+    /// How `user` reaches this device, in the card's words.
+    fn connection_lines(&self, user: &UserId) -> Vec<String> {
+        self.connection
+            .as_ref()
+            .filter(|connection| &connection.user == user)
+            .map_or_else(|| vec![MEASURING.to_owned()], ConnectionVm::lines)
     }
 
     /// Lets go of the pin on `slot`, if that is what is pinned.
@@ -619,6 +642,13 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
+        let lines = self.connection_lines(user).into_iter().map(|line| {
+            text(line)
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed()
+        });
+        let card = column![card.boxed()].extend(lines).spacing(4);
         let card = opaque(
             container(card)
                 .padding([6, 10])

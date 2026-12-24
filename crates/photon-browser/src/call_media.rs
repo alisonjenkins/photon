@@ -784,6 +784,8 @@ pub fn inbound_track_stats(
 ) -> InboundTrackStats {
     InboundTrackStats {
         participant,
+        kind: None,
+        bytes_received: None,
         frames_received: 0,
         frames_decrypted: 0,
         frames_decoded: frames_decoded.unwrap_or(0),
@@ -793,6 +795,7 @@ pub fn inbound_track_stats(
         fps_shown: health.fps_shown,
         jitter_ms: health.jitter_ms,
         packet_loss_pct: health.packet_loss_pct,
+        rtt_ms: None,
         playout_underruns: health.playout_underruns,
     }
 }

@@ -12,7 +12,8 @@ use photon_types::{MediaTrackKey, PlaintextMedia, WireMedia};
 use crate::e2ee_io::{EncryptionPolicy, StartupHold, encrypt_or_drop, maybe_decrypt_event};
 use crate::livekit::LiveKitRoom;
 use crate::peer_connection::{
-    self, PcEvent, PeerConnectionHandle, discover_and_add_srflx, lock_pc,
+    self, PcEvent, PeerConnectionHandle, TrackLink, discover_and_add_srflx, inbound_links, lock_pc,
+    outbound_links,
 };
 
 /// Bind a UDP socket at `addr` and look up its local address, tagging any failure with
@@ -1741,11 +1742,23 @@ impl platform::MediaSession for LiveKitMediaSession {
     fn stats(&self) -> platform::TransportStats {
         // Inbound counts come from the subscriber loop; outbound ones from the app's
         // media pipeline. Fields nobody measures stay `None` or zero rather than guessed.
+        let connections = self.state.lock().ok().and_then(|state| {
+            let room = state.room.as_ref()?;
+            Some((room.publisher_connection(), room.subscriber_connection()))
+        });
+        // The state is let go first: no two of these locks are ever held together.
+        let (sent, links) = connections
+            .map(|(publisher, subscriber)| {
+                let sent = outbound_links(&lock_pc(&publisher));
+                let links = inbound_links(&lock_pc(&subscriber));
+                (sent, links)
+            })
+            .unwrap_or_default();
         let inbound = self
             .video
             .inbound_tracks()
             .iter()
-            .map(inbound_stats)
+            .map(|track| inbound_stats(track, links.get(&track.mid)))
             .collect();
         let (state, participants) =
             self.state
@@ -1767,14 +1780,28 @@ impl platform::MediaSession for LiveKitMediaSession {
                 ..platform::CallStats::default()
             },
             inbound,
+            outbound_links: sent.iter().map(outbound_link).collect(),
             ..platform::TransportStats::default()
         }
     }
 }
 
+const fn track_kind_of(source: photon_types::TrackSource) -> platform::TrackKind {
+    match source {
+        photon_types::TrackSource::Camera => platform::TrackKind::Camera,
+        photon_types::TrackSource::ScreenShare => platform::TrackKind::Screen,
+        photon_types::TrackSource::Microphone => platform::TrackKind::Microphone,
+        photon_types::TrackSource::ScreenShareAudio => platform::TrackKind::ScreenAudio,
+    }
+}
+
 /// One inbound track as the platform reports it. An owner the room has not resolved yet is
 /// named by its `mid`, never guessed.
-fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrackStats {
+fn inbound_stats(
+    track: &crate::livekit::InboundTrack,
+    link: Option<&TrackLink>,
+) -> platform::InboundTrackStats {
+    let health = link.map(|link| link.health).unwrap_or_default();
     let participant = track.identity.as_deref().map_or_else(
         || platform::ParticipantId {
             user_id: "unresolved".to_owned(),
@@ -1784,6 +1811,8 @@ fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrack
     );
     platform::InboundTrackStats {
         participant,
+        kind: track.source.map(track_kind_of),
+        bytes_received: link.map(|link| link.bytes),
         frames_received: track.count.received,
         // Decryption happens in the transport, before the room sees a frame.
         frames_decrypted: track.count.received,
@@ -1792,10 +1821,32 @@ fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrack
         decrypt_failures_bad_key: 0,
         keyframe_requests_sent: 0,
         fps_shown: None,
-        jitter_ms: None,
-        packet_loss_pct: None,
+        jitter_ms: health.jitter_ms.map(narrow),
+        packet_loss_pct: health.packet_loss_pct.map(narrow),
+        rtt_ms: health.rtt_ms.map(millis),
         playout_underruns: None,
     }
+}
+
+/// How one of our own tracks reaches the SFU, as the platform reports it.
+fn outbound_link((key, link): &(MediaTrackKey, TrackLink)) -> platform::OutboundLink {
+    platform::OutboundLink {
+        kind: track_kind_of(key.source()),
+        bytes_sent: link.bytes,
+        jitter_ms: link.health.jitter_ms.map(narrow),
+        packet_loss_pct: link.health.packet_loss_pct.map(narrow),
+        rtt_ms: link.health.rtt_ms.map(millis),
+    }
+}
+
+fn millis(ms: u64) -> f32 {
+    f32::from(u16::try_from(ms).unwrap_or(u16::MAX))
+}
+
+/// A figure already rounded to hundredths, as the platform's `f32`.
+#[allow(clippy::as_conversions, clippy::cast_possible_truncation)] // Losing digits past the second is the point.
+const fn narrow(value: f64) -> f32 {
+    value as f32
 }
 
 #[cfg(test)]

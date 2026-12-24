@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
+use photon_platform::call_media::InboundTrackStats;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CameraView,
@@ -126,6 +127,8 @@ struct HarnessState {
     speakers: Vec<ParticipantId>,
     /// Whose connection the media sessions report as weak.
     weak_links: Vec<(ParticipantId, LinkQuality)>,
+    /// What the media sessions report of the tracks that arrive.
+    inbound: Vec<InboundTrackStats>,
     /// Who the media sessions report as sharing a screen.
     sharers: Vec<ParticipantId>,
     /// Every volume and share-audio change a media session was asked for, in order.
@@ -307,6 +310,7 @@ impl MediaSession for RecordingSession {
         if lock(&self.state).epoch != self.epoch {
             stats.call.state = CallState::Ended;
         }
+        stats.inbound.clone_from(&lock(&self.state).inbound);
         stats
     }
 
@@ -539,6 +543,11 @@ impl FakeCallHarness {
     /// Replaces how the call's media rates the connections.
     pub fn set_weak_links(&self, links: Vec<(ParticipantId, LinkQuality)>) {
         lock(&self.state).weak_links = links;
+    }
+
+    /// Replaces what the call's media reports of the tracks that arrive.
+    pub fn set_inbound(&self, inbound: Vec<InboundTrackStats>) {
+        lock(&self.state).inbound = inbound;
     }
 
     /// Queue a report that `media` cannot be shown; the session hands it out once.

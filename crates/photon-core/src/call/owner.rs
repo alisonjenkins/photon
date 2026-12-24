@@ -35,6 +35,8 @@ use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 
+use super::connection::ConnectionReader;
+use super::connection::Reading;
 use super::controls::{
     CallControlRequest, CallControls, ControlsStatus, ShareControl, error_chain,
 };
@@ -187,6 +189,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
 
     let (mut known, mut diagnostics) =
         (Vec::<ParticipantId>::new(), DiagnosticsReporter::default());
+    let mut connection = 
+        ConnectionReader::new(Arc::clone(status.connection()), own.user_id.clone());
     let mut waiting = Waiting::default();
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
@@ -266,6 +270,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 }
                 Heard::Tick => {
                     tick_media(&session, &controls, &mut keys, &mut diagnostics);
+                    connection.follow(keys.now(), || reading_of(&session));
                     keys.retry_unsent().await;
                     session.renew_membership(keys.now()).await;
                     let mut changed = speakers_changed(&session, &mut speaking);
@@ -353,6 +358,22 @@ fn tick_media<M, G, S, A, C, X, T>(
     keys.switch_if_due(session);
     controls.sync_media(session);
     diagnostics.tick(keys.now(), || call_stats(session, controls));
+}
+
+/// How the tracks of the call travel now, for the person whose connection is shown.
+fn reading_of<M, G, S>(session: &CallSession<M, G, S>) -> Reading
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let stats = session.transport_stats();
+    Reading {
+        inbound: stats.inbound,
+        outbound: stats.outbound_links,
+        cameras: session.camera_senders(),
+        microphones: session.microphone_senders(),
+    }
 }
 
 /// What the call's diagnostics line reports: the transport's counters and the media

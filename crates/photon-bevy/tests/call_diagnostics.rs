@@ -53,6 +53,8 @@ fn inbound() -> InboundTrackStats {
             user_id: "@bob:example.org".into(),
             device_id: "BOBDEVICE".into(),
         },
+        kind: None,
+        bytes_received: None,
         frames_received: 600,
         frames_decrypted: 590,
         frames_decoded: 580,
@@ -62,12 +64,14 @@ fn inbound() -> InboundTrackStats {
         fps_shown: Some(24.0),
         jitter_ms: Some(11.5),
         packet_loss_pct: Some(1.0),
+        rtt_ms: None,
         playout_underruns: Some(12),
     }
 }
 
 fn stats() -> TransportStats {
     TransportStats {
+        outbound_links: Vec::new(),
         outbound_video: vec![video(VideoTrackSource::Camera)],
         outbound_audio: vec![audio(AudioTrackSource::Microphone, None)],
         inbound: vec![inbound()],

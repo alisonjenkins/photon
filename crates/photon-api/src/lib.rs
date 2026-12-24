@@ -10,6 +10,7 @@ pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
 pub mod commands;
+pub mod connection;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;
