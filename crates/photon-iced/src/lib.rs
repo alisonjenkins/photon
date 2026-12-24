@@ -106,6 +106,7 @@ pub mod side;
 pub mod sign_in;
 mod soundboard;
 pub mod source;
+pub mod space_folders;
 pub mod spelling;
 pub mod stage;
 mod status_end;

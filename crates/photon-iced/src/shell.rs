@@ -135,6 +135,7 @@ use crate::sign_in::FindServerMsg;
 use crate::sign_out::SignOutMsg;
 use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
+use crate::space_folders::SpaceFoldersMsg;
 use crate::spelling::SpellingMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
@@ -215,6 +216,7 @@ mod shortcuts;
 mod side;
 mod sign_out;
 mod source;
+mod space_folders;
 mod spelling;
 mod status_end;
 mod suggestions;
@@ -448,6 +450,8 @@ pub enum Message {
     SignedOut(Handoff<SignedOutAgain>),
     /// Something about a message's source.
     Source(SourceMsg),
+    /// Something about the folders of spaces.
+    SpaceFolders(SpaceFoldersMsg),
     /// Something about a misspelled word.
     Spelling(SpellingMsg),
     /// Something on the call stage: a tile or a person's volume menu.
@@ -910,6 +914,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Source(message) => self.source(message),
+            Message::SpaceFolders(message) => self.space_folders(message),
             Message::Spelling(message) => self.spelling(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
@@ -1459,6 +1464,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.edits(EditsMsg::Close);
         } else if self.gui.source.is_open() {
             return self.source(SourceMsg::Close);
+        } else if self.gui.space_folders.is_open() {
+            self.gui.space_folders.set_open(false);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.export.is_open() {

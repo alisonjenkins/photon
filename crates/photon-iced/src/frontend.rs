@@ -93,6 +93,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::edits::EditsArea;
 use crate::source::SourceArea;
+use crate::space_folders::SpaceFoldersArea;
 use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
@@ -169,6 +170,7 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    pub(crate) space_folders: SpaceFoldersArea,
     /// What can be done about a misspelled word; part of the composer, as `mentions` is.
     pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
@@ -234,6 +236,7 @@ impl IcedFrontend {
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
+            space_folders: SpaceFoldersArea::default(),
             spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
             thread_list: ThreadListArea::default(),
@@ -491,6 +494,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.source.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.space_folders.card(self.rail.items(), self.rail.folders()) {
             return Some(card);
         }
         if let Some(card) = self.join.card(&self.pictures) {
@@ -901,6 +907,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RoomForward => WayIn::Shortcut(KeyAction::RoomForward),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
+        // The button at the rail's foot, then the card it opens.
+        UserAction::ArrangeSpaces => control("rail.folders"),
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
