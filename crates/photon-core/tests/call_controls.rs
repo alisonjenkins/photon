@@ -28,7 +28,7 @@ use photon_platform::devices::{
 };
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
 use photon_platform::{AudioScope, BoxFuture, MaybeSend};
-use photon_types::MediaDevice;
+use photon_types::{AudioFrame, MediaDevice};
 use photon_api::strings::MessageId;
 use photon_core::call::controls::{
     CallControlRequest, CallControls, ControlsError, ControlsStatus, ShareChange, ShareControl,
@@ -40,8 +40,10 @@ use photon_core::call::state::{CallState, ReconnectPolicy};
 const NOW: Duration = Duration::ZERO;
 
 /// What the spy devices saw. A capture is live while it was started and not yet stopped.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Log {
+    /// Where the microphone opened last puts its frames.
+    mic_sink: Mutex<Option<AudioFrameSink>>,
     mic_started: Mutex<Vec<Option<String>>>,
     camera_started: Mutex<Vec<Option<String>>>,
     mic_stopped: AtomicUsize,
@@ -93,6 +95,7 @@ impl AudioDevices for SpyAudio {
         sink: AudioFrameSink,
     ) -> BoxFuture<'_, Result<CaptureHandle, AudioDeviceError>> {
         let log = Arc::clone(&self.log);
+        *log.mic_sink.lock().unwrap() = Some(Arc::clone(&sink));
         let starting = self.fake.start_capture(device_id.clone(), sink);
         Box::pin(async move {
             let handle = starting.await?;
@@ -419,6 +422,50 @@ async fn unmuting_captures_and_publishes_again() {
     assert_eq!(rig.log.mic_live(), 1);
     assert_eq!(h.published(), [TrackKind::Camera, TrackKind::Microphone]);
     assert_eq!(rig.log.audio_frames.load(Ordering::SeqCst), 2);
+}
+
+/// The microphone opened last gives a frame of `level`.
+fn give(rig: &Rig, level: f32) {
+    let sink = rig.log.mic_sink.lock().unwrap().clone().unwrap();
+    sink(AudioFrame {
+        sample_rate: 48_000,
+        channels: 1,
+        data: vec![level; 480],
+        timestamp_us: 0,
+    });
+}
+
+#[tokio::test]
+async fn a_microphone_that_gives_only_silence_is_told_until_it_is_muted_or_heard() {
+    let (mut h, rig) = joined_call().await;
+    let at = Duration::from_secs;
+    let sent = rig.log.audio_frames.load(Ordering::SeqCst);
+    assert!(!h.controls.check_microphone(false, at(1)));
+    give(&rig, 0.0);
+    assert!(h.controls.check_microphone(false, at(10)), "it changed");
+    assert!(h.status().microphone_silent);
+    assert_eq!(rig.log.audio_frames.load(Ordering::SeqCst), sent + 1, "still sent");
+
+    h.send(CallControlRequest::SetMuted(true)).await;
+    assert!(!h.status().microphone_silent, "at once");
+    h.controls.check_microphone(false, at(11));
+    h.send(CallControlRequest::SetMuted(false)).await;
+    h.controls.check_microphone(false, at(12));
+    give(&rig, 0.0);
+    h.controls.check_microphone(false, at(20));
+    assert!(h.status().microphone_silent);
+    give(&rig, 0.1);
+    assert!(h.controls.check_microphone(false, at(21)));
+    assert!(!h.status().microphone_silent);
+}
+
+#[tokio::test]
+async fn silence_behind_other_voice_processing_may_be_its_gate_and_is_not_told() {
+    let (mut h, rig) = joined_call().await;
+    h.controls.check_microphone(true, Duration::from_secs(1));
+    give(&rig, 0.0);
+    h.controls.check_microphone(true, Duration::from_secs(10));
+    assert!(!h.status().microphone_silent);
 }
 
 #[tokio::test]
