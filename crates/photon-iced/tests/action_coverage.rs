@@ -30,7 +30,9 @@ use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
 use photon_iced::encryption::EncryptionMsg;
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::report::ReportMsg;
 use photon_iced::polls::END_NOW;
 use photon_iced::polls::END_POLL;
 use photon_iced::polls::PollsMsg;
@@ -248,8 +250,18 @@ impl Iced {
         Ok(())
     }
 
+    /// A window with nobody signed in.
+    fn signed_out_shell(&mut self) -> Result<(), String> {
+        let signed_out = self.signed_out.take().ok_or("already prepared")?;
+        self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
+        Ok(())
+    }
+
+    fn type_server(&mut self) -> Result<(), String> {
+        self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))
+    }
+
     fn fill_form(&mut self) -> Result<(), String> {
-        self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
         self.send(Message::SignIn(Field::Username, USER.to_owned()))?;
         self.send(Message::SignIn(Field::Password, PASSWORD.to_owned()))
     }
@@ -268,11 +280,22 @@ impl GuiHarness for Iced {
             | UserAction::ExploreSpace
             | UserAction::FindPeople
             | UserAction::ManageSessions
+            | UserAction::OpenServerPage
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom
             | UserAction::SearchMessages
             | UserAction::ShowMentions => {
                 self.signed_in_shell()?;
+            }
+            UserAction::ReportMessage => {
+                let said = support::message_from_bob("said", "buy now");
+                drop(self.port.client().clone().with_history(ROOM, vec![said]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+                let open = ReportMsg::Open(photon_api::EventId::new("$said"));
+                support::send(shell, Message::Report(open));
             }
             UserAction::LeaveRoom => {
                 self.signed_in_shell()?;
@@ -359,7 +382,7 @@ impl GuiHarness for Iced {
                 support::click(shell, "Room info");
                 support::click(shell, "Invite");
             }
-            UserAction::IgnorePerson => {
+            UserAction::IgnorePerson | UserAction::MutePerson => {
                 self.signed_in_shell()?;
                 let bob = photon_api::UserId::new("@bob:example.org");
                 self.send(Message::OpenProfile(bob))?;
@@ -399,6 +422,10 @@ impl GuiHarness for Iced {
                     .use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
                 support::send(shell, Message::Encryption(EncryptionMsg::Toggle));
             }
+            UserAction::ResetIdentity => {
+                self.signed_in_shell()?;
+                self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
+            }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RaiseHand | UserAction::ReactInCall => {
                 self.called()?;
@@ -427,10 +454,12 @@ impl GuiHarness for Iced {
                     support::click(self.shell()?, OLD_QUOTE);
                 }
             }
-            _ => {
-                let signed_out = self.signed_out.take().ok_or("already prepared")?;
-                self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
+            UserAction::SignInPassword | UserAction::SignInSso => {
+                self.signed_out_shell()?;
+                self.type_server()?;
+                support::click(self.shell()?, "Continue");
             }
+            _ => self.signed_out_shell()?,
         }
         Ok(())
     }
@@ -439,15 +468,19 @@ impl GuiHarness for Iced {
     #[allow(clippy::too_many_lines, reason = "one arm for each action")]
     fn perform(&mut self, action: UserAction, _: WayIn) -> Result<Drive, String> {
         match action {
+            UserAction::FindServer => {
+                self.type_server()?;
+                self.click("Continue")?;
+            }
             UserAction::SignInPassword => {
                 self.fill_form()?;
                 self.click("Sign in")?;
             }
             UserAction::SignInSso => {
-                self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
+            UserAction::ReportMessage => self.click(photon_iced::report::SEND)?,
             // The card's Leave waits on a check, so what each click starts is run.
             UserAction::LeaveRoom => {
                 let shell = self.shell()?;
@@ -527,6 +560,10 @@ impl GuiHarness for Iced {
             }
             UserAction::ModeratePerson => self.click("Remove")?,
             UserAction::IgnorePerson => self.click("Ignore")?,
+            // Saved by the task it starts, so that has to run.
+            UserAction::MutePerson => {
+                support::click(self.shell()?, "Mute notifications from them");
+            }
             UserAction::ManageSessions => self.send(Message::Sessions(SessionsMsg::Open))?,
             UserAction::RenameSession => {
                 let shell = self.shell()?;
@@ -539,6 +576,15 @@ impl GuiHarness for Iced {
                 let shell = self.shell()?;
                 support::click(shell, "Sign out…");
                 support::click(shell, "Sign it out");
+            }
+            UserAction::OpenServerPage => {
+                let press = photon_iced::settings::SettingsMsg::Edit {
+                    page: "account",
+                    row: "server-page",
+                    edit: photon_api::settings::Edit::Action("open-server-page"),
+                };
+                self.send(Message::Settings(press))?;
+                self.send(Message::CoreChanged)?;
             }
             UserAction::VerifySession => support::click(self.shell()?, "Verify"),
             UserAction::ChangeRecoveryKey => {
@@ -556,6 +602,9 @@ impl GuiHarness for Iced {
                 }
                 support::click(shell, photon_iced::keys::EXPORT);
             }
+            UserAction::ResetIdentity => {
+                support::click(self.shell()?, photon_iced::identity_reset::RESET);
+            }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -570,6 +619,7 @@ impl GuiHarness for Iced {
             | UserAction::OpenSwitcher
             | UserAction::PickSpace
             | UserAction::FilterRooms
+            | UserAction::SortRooms
             | UserAction::PushToTalk
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
@@ -591,7 +641,9 @@ impl GuiHarness for Iced {
             | UserAction::AttachFile
             | UserAction::PastePicture
             | UserAction::SaveFile
+            | UserAction::ShowSavedFile
             | UserAction::ViewPicture
+            | UserAction::CopyMessages
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
@@ -636,10 +688,12 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
     let coverage = actions_contract(Iced::new).unwrap_or_else(|failures| panic!("{failures}"));
     let covered: Vec<_> = coverage.covered().map(UserAction::name).collect();
     let expected = [
+        "FindServer",
         "SignInPassword",
         "SignInSso",
         "OpenRoom",
         "LeaveRoom",
+        "ReportMessage",
         "MarkAllRead",
         "MarkRoomRead",
         "MarkRoomUnread",
@@ -672,13 +726,16 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "InvitePerson",
         "ModeratePerson",
         "IgnorePerson",
+        "MutePerson",
         "ManageSessions",
         "RenameSession",
         "EndSession",
+        "OpenServerPage",
         "VerifySession",
         "AcceptIdentity",
         "ChangeRecoveryKey",
         "ExportRoomKeys",
+        "ResetIdentity",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

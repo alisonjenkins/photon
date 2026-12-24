@@ -2,14 +2,17 @@
 //! the draft until it is sent or removed.
 
 use iced::Task;
+use iced::widget::text_editor::{Action, Edit};
+use photon_api::DraftId;
 use photon_api::PhotonCore;
+use photon_api::drafts::DraftAttachment;
 use photon_api::frontend::ComposerView;
 
 use super::Held;
 use super::Message;
 use super::Shell;
 use crate::attach::Pasted;
-use crate::composer::ComposerMsg;
+use crate::composer::{self, ComposerMsg};
 use crate::send_files::SendFilesMsg;
 
 impl<C: PhotonCore> Shell<C> {
@@ -61,6 +64,45 @@ impl<C: PhotonCore> Shell<C> {
         let shown = self.core.attach(&draft, attachment);
         self.gui.composer_area().show_draft(&draft, &shown);
         Task::none()
+    }
+
+    /// Make a paste too long for a message the attachment of `draft`, as a text file, and say
+    /// whether it was. An edit takes no file, and a file that already waits is not replaced.
+    pub(super) fn long_paste(&mut self, draft: &DraftId, action: &Action) -> bool {
+        let Action::Edit(Edit::Paste(text)) = action else {
+            return false;
+        };
+        let composer = self.gui.composer_area();
+        if composer.editing().is_some() || composer.attachment().is_some() {
+            return false;
+        }
+        let Some(attachment) = DraftAttachment::of_long_paste(text) else {
+            return false;
+        };
+        tracing::info!(bytes = attachment.bytes.len(), "long paste attached as a file");
+        let shown = self.core.attach(draft, attachment);
+        self.gui.composer_area().show_draft(draft, &shown);
+        true
+    }
+
+    /// Put the long paste that waits as a file in the field instead.
+    pub(super) fn paste_as_text(&mut self) -> Task<Message> {
+        let composer = self.gui.composer_area();
+        let Some(text) = composer
+            .attachment()
+            .and_then(DraftAttachment::pasted_text)
+            .map(ToOwned::to_owned)
+        else {
+            return Task::none();
+        };
+        let removed = self.remove_attachment();
+        let edits = self.gui.composer_area().insert_at_caret(&text);
+        self.apply_draft_edits(edits);
+        Task::batch([
+            removed,
+            iced::widget::operation::focus(composer::FIELD_ID),
+            self.typing(),
+        ])
     }
 
     /// Remove or Escape: drop the shown draft's attachment.
