@@ -111,6 +111,8 @@ pub struct CallShared {
     camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
     /// Whose connection the GUI shows, and how it is.
     connection: Arc<ConnectionWatch>,
+    /// How the running call sends its pictures, as the Calls page says.
+    video_quality: Arc<VideoQualityControl>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
     /// The backdrop every call's camera follows.
@@ -169,7 +171,6 @@ impl CallShared {
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
-            page,
             recording: Arc::new(RecordingShared::new(Arc::clone(&voice))),
             presence: Mutex::default(),
             publishing: Mutex::new(()),
@@ -180,8 +181,13 @@ impl CallShared {
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             connection: Arc::default(),
+            video_quality: page
+                .as_ref()
+                .map(|page| Arc::clone(page.quality()))
+                .unwrap_or_default(),
             voice,
             camera_effects,
+            page,
         }
     }
 
@@ -214,10 +220,7 @@ impl CallShared {
     /// it, and the Calls page sets it.
     #[must_use]
     pub fn video_quality(&self) -> Arc<VideoQualityControl> {
-        self.page
-            .as_ref()
-            .map(|page| Arc::clone(page.quality()))
-            .unwrap_or_default()
+        Arc::clone(&self.video_quality)
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
@@ -714,6 +717,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             .iter()
             .map(|user| UserId::new(user.as_str()))
             .collect(),
+        cameras_held: detail.cameras_held,
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,
