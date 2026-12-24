@@ -605,6 +605,8 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
                 Binding::Custom(Message::Composer(ComposerMsg::Paste)),
             ]))
         }
+        // The shortcut that picks a message to act on.
+        Key::Named(Named::ArrowUp) if press.modifiers == Modifiers::COMMAND => None,
         // Tab inserts nothing there, so it reaches the shell, which moves the focus.
         _ => Binding::from_key_press(press),
     }

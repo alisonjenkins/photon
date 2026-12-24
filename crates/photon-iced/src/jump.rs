@@ -19,6 +19,7 @@ use photon_api::timeline::TimelineVm;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
+use crate::timeline::JUMP_MARGIN;
 use crate::timeline::LineSpot;
 
 /// The button after the last row of an older part of the room.
@@ -67,6 +68,8 @@ struct Target {
 enum Place {
     /// With what was said before it above: a message gone to.
     Middle,
+    /// Where it is if all of it shows, or else just inside the nearer edge.
+    Nearest,
     /// At the top: the last row before newer ones came in, so reading goes on below it.
     Top,
 }
@@ -99,6 +102,13 @@ impl Land {
         let above = match self.place {
             Place::Middle => spot.view / 3.0,
             Place::Top => 0.0,
+            Place::Nearest => {
+                // The view may start anywhere from the row's foot at its foot to its top at
+                // its top. A row taller than the view shows its top.
+                let lowest = spot.from_top + spot.height + JUMP_MARGIN + JUMP_MARGIN - spot.view;
+                let start = spot.seen_from.max(lowest).min(spot.from_top);
+                spot.from_top - start
+            }
         };
         let from_top = (spot.from_top - above).clamp(0.0, room);
         if self.in_thread { from_top } else { room - from_top }
@@ -138,6 +148,14 @@ impl Landing {
         if !now.past.is_some_and(|past| past.loading) {
             self.kept = None;
         }
+    }
+
+    /// Bring the message `event` of the room into view, moving no more than it takes.
+    pub fn show(&mut self, event: EventId) {
+        self.room = Some(Target {
+            event,
+            place: Place::Nearest,
+        });
     }
 
     /// Newer messages are asked for: `newest`, the last row now, stays in view.
@@ -384,6 +402,8 @@ mod tests {
             view: 300.0,
             content: 1000.0,
             from_top,
+            height: 40.0,
+            seen_from: 400.0,
         })
     }
 
@@ -395,6 +415,11 @@ mod tests {
         assert_eq!(offset(false, Place::Top, 500.0), 200.0);
         assert_eq!(offset(false, Place::Middle, 20.0), 700.0);
         assert_eq!(offset(false, Place::Top, 990.0), 0.0);
+        // Moved to only as far as it takes: up to the top, not at all, or down to the foot.
+        assert_eq!(offset(false, Place::Nearest, 100.0), 600.0);
+        assert_eq!(offset(false, Place::Nearest, 500.0), 300.0);
+        let foot = 300.0 - (840.0 + JUMP_MARGIN + JUMP_MARGIN - 700.0);
+        assert_eq!(offset(false, Place::Nearest, 800.0), foot);
         // A thread counts from its top.
         assert_eq!(offset(true, Place::Middle, 500.0), 400.0);
     }

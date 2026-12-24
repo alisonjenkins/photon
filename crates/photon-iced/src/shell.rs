@@ -165,6 +165,7 @@ mod keys;
 mod leave;
 mod links;
 mod members;
+mod message_keys;
 mod moderation;
 mod own_picture;
 mod people;

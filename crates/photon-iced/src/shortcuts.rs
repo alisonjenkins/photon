@@ -141,12 +141,17 @@ pub fn key_press(event: Event) -> Option<Message> {
     let Event::KeyPressed {
         physical_key: Physical::Code(code),
         modifiers,
-        repeat: false,
+        repeat,
         ..
     } = event
     else {
         return None;
     };
+    // An arrow held down goes on from message to message.
+    let steps = matches!(code, Code::ArrowUp | Code::ArrowDown) && modifiers.is_empty();
+    if repeat && !steps {
+        return None;
+    }
     key_of(code).map(|key| Message::Pressed(Pressed { key, modifiers }))
 }
 

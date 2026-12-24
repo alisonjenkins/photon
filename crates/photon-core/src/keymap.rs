@@ -192,6 +192,7 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::SaveDiagnostics => KeyChord::ctrl_shift(Key::D).with_alt(),
         // Slack, Discord and Element.
         Action::SearchMessages => KeyChord::ctrl(Key::F),
+        Action::PickMessage => KeyChord::ctrl(ArrowUp),
     }
 }
 
@@ -225,6 +226,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::SignOut => "Sign out",
         Action::SaveDiagnostics => "Save diagnostics",
         Action::SearchMessages => "Search messages",
+        Action::PickMessage => "Pick a message to act on",
     }
 }
 
@@ -241,7 +243,7 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::OpenSettings
         | Action::StartChat
         | Action::CreateRoom => ActionGroup::Navigation,
-        Action::SearchMessages | Action::Upload => ActionGroup::Messages,
+        Action::PickMessage | Action::SearchMessages | Action::Upload => ActionGroup::Messages,
         Action::ToggleMicrophone
         | Action::ToggleDeafen
         | Action::ToggleCamera
@@ -259,7 +261,7 @@ pub const fn group(action: Action) -> ActionGroup {
 }
 
 /// Keys that only act in one place, listed on the help card beside the chords.
-pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 12] = [
+pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 14] = [
     (
         ActionGroup::Messages,
         "Enter",
@@ -279,6 +281,16 @@ pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 12] = [
         "Paste a picture (Esc removes it)",
     ),
     (ActionGroup::Messages, "@", "Mention someone"),
+    (
+        ActionGroup::Messages,
+        "\u{2191} / \u{2193}",
+        "Go to another message (one picked)",
+    ),
+    (
+        ActionGroup::Messages,
+        "R / E / T / A / S / D",
+        "Reply, edit, thread, react, select, delete (one picked)",
+    ),
     (
         ActionGroup::Navigation,
         "Tab / Shift+Tab",

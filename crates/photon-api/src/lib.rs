@@ -43,6 +43,7 @@ pub mod links;
 pub mod mark_all_read;
 pub mod media;
 pub mod members;
+pub mod message_keys;
 pub mod moderation;
 pub mod navigation;
 pub mod new_sessions;

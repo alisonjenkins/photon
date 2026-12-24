@@ -255,7 +255,7 @@ pub const NEW_MESSAGES: &str = "New messages";
 const LOAD_AHEAD: f32 = 600.0;
 
 /// Room left above the "New messages" line when the pill jumps to it, in pixels.
-const JUMP_MARGIN: f32 = 8.0;
+pub const JUMP_MARGIN: f32 = 8.0;
 
 /// How far above the newest message the view goes, in pixels, before the way back shows.
 const AWAY: f32 = 200.0;
@@ -283,6 +283,8 @@ pub struct TimelineArea {
     hovered: Option<Arc<str>>,
     /// The row whose action bar was opened with its button; it stays open until closed.
     pinned: Option<Arc<str>>,
+    /// The message picked from the keyboard, by its row's id.
+    keyed: Option<Arc<str>>,
     /// The row whose action menu, with the actions past the bar's, is open.
     menu: Option<Arc<str>>,
     /// The reactions the action bar offers, once the core has said which.
@@ -404,6 +406,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            self.keyed = None;
             self.picture_menu = None;
             let _ = self.selection.stop();
         }
@@ -434,6 +437,56 @@ impl TimelineArea {
         };
         if let Some(fold) = self.timeline.folds.iter().find(holds) {
             self.open_folds.insert(Arc::clone(&fold.first));
+        }
+    }
+
+    /// The message picked from the keyboard. `None` when none is, or it is gone, and in a
+    /// thread, whose messages nothing acts on.
+    #[must_use]
+    pub fn keyed_row(&self) -> Option<&TimelineRow> {
+        let keyed = self.keyed.as_ref()?;
+        if self.thread_root().is_some() {
+            return None;
+        }
+        self.timeline.rows.iter().find(|row| row.id == *keyed)
+    }
+
+    /// Close the open action menu. Returns whether one was open.
+    pub fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
+    /// Pick no message any more. Returns whether one was picked.
+    pub fn leave_keyed(&mut self) -> bool {
+        let was = self.keyed_row().is_some();
+        self.keyed = None;
+        was
+    }
+
+    /// Pick the message before the picked one, or after it, and bring it into view. With none
+    /// picked, that is the newest; after the newest, none.
+    pub fn step_keyed(&mut self, older: bool) {
+        let messages = |row: &&TimelineRow| row.kind == RowKind::Message && row.event_id.is_some();
+        let rows = &self.timeline.rows;
+        let at = self
+            .keyed_row()
+            .and_then(|keyed| rows.iter().position(|row| row.id == keyed.id));
+        let next = match at {
+            _ if self.thread_root().is_some() => None,
+            None => rows.iter().rev().find(messages).filter(|_| older),
+            // The oldest stays picked, while more history loads above it.
+            Some(at) if older => rows
+                .iter()
+                .take(at)
+                .rev()
+                .find(messages)
+                .or_else(|| rows.get(at)),
+            Some(at) => rows.iter().skip(at.saturating_add(1)).find(messages),
+        };
+        self.keyed = next.map(|row| Arc::clone(&row.id));
+        self.menu = None;
+        if let Some(event) = next.and_then(|row| row.event_id.clone()) {
+            self.landing.show(event);
         }
     }
 
@@ -757,7 +810,7 @@ impl TimelineArea {
     fn bar_open(&self, row: &str) -> bool {
         // The bar of a compact message lies over its words, so pointing does not open it.
         let hovered = self.hovered.as_ref().filter(|_| !self.compact);
-        [hovered, self.pinned.as_ref(), self.menu.as_ref()]
+        [hovered, self.pinned.as_ref(), self.keyed.as_ref(), self.menu.as_ref()]
             .into_iter()
             .flatten()
             .any(|open| **open == *row)
@@ -899,7 +952,7 @@ let look = Look {
             || container(space().height(0).boxed()),
             |banner| container(banner).padding(iced::Padding::ZERO.bottom(6)),
         );
-        column![banner, rows, typing_view(&vm.typing)].boxed()
+        column![banner, rows, typing_view(&vm.typing, self.keyed_row())].boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -1118,7 +1171,9 @@ let look = Look {
         let mut lit = container(drawn)
             .width(iced::Length::Fill)
             .padding([if look.compact { 1 } else { 2 }, 4]);
-        if jump::is_target(&self.timeline, message.event_id.as_ref()) {
+        if acts && self.keyed.as_ref() == Some(id)
+            || jump::is_target(&self.timeline, message.event_id.as_ref())
+        {
             lit = lit.style(jump::target_style);
         } else if message.mentions_me {
             lit = lit.style(mention_style).padding([2, 6]);
@@ -1243,6 +1298,10 @@ pub struct LineSpot {
     pub content: f32,
     /// How far below the top of the content the line is, less a small margin.
     pub from_top: f32,
+    /// The height of the line.
+    pub height: f32,
+    /// How far below the top of the content the view is.
+    pub seen_from: f32,
 }
 
 /// Find the marked row ([`NearRows::mark`]) of the list that `scroll` scrolls: the "New
@@ -1323,6 +1382,8 @@ impl Operation<Option<LineSpot>> for FindLine {
                     view,
                     content,
                     from_top,
+                    height: line.height,
+                    seen_from: in_view.y - top,
                 }
             },
         );
@@ -1379,6 +1440,12 @@ fn mention_style(_theme: &Theme) -> container::Style {
 
 
 /// A button on a message's action bar: compact, so the bar fits the name line.
+/// The "⋯" of the message in the row with this id, for the keyboard to go to.
+#[must_use]
+pub fn actions_id(row: &str) -> iced::widget::Id {
+    format!("timeline.actions {row}").into()
+}
+
 fn bar_button(face: Element<'_, Message>, press: Message) -> Element<'_, Message> {
     focusable_button(face, press)
         .padding([1, 5])
@@ -2024,7 +2091,10 @@ impl RowParts for RowLines<'_> {
             (true, true) => TimelineMsg::CloseMenu(id),
         });
         let more = iced::widget::popover(
-            bar_button(text(ACTIONS_LABEL).size(look::size::SMALL).boxed(), toggle),
+            focusable_button(text(ACTIONS_LABEL).size(look::size::SMALL), toggle)
+                .id(actions_id(self.id))
+                .padding([1, 5])
+                .style(look::ghost),
             menu,
         )
         .position(iced::widget::popover::Position::Bottom)

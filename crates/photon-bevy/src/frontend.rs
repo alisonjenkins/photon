@@ -379,6 +379,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VotePoll
             | UserAction::EndPoll
             | UserAction::CreatePoll
+            | UserAction::PickMessage
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace
@@ -497,7 +498,8 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 2] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 3] = [
+        (Chord::PickMessage, UserAction::PickMessage),
         (Chord::SearchMessages, UserAction::SearchMessages),
         (Chord::ToggleDeafen, UserAction::ToggleDeafen),
     ];
