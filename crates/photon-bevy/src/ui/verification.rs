@@ -16,6 +16,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use photon_client::VerificationState;
 use photon_api::rooms::RoomRow;
+use photon_api::verification_ended::cancelled_words;
 
 use crate::client_bridge::{
     RoomOpenState, SessionShown, StartVerificationRequested, VerificationCommandRequested,
@@ -98,7 +99,10 @@ fn session_view(session: &VerificationSession) -> VerificationView {
                 vec![CompareEmoji, Cancel, Close],
             ),
             VerificationState::Ready { .. } => (
-                vec!["Neither side offers a comparison this build can do.".to_owned()],
+                vec![
+                    format!("{who} cannot compare emoji, the one way Photon can verify."),
+                    "Cancel, update the app there or use another one, and start again.".to_owned(),
+                ],
                 vec![Cancel, Close],
             ),
             VerificationState::Waiting => (
@@ -145,12 +149,11 @@ fn session_view(session: &VerificationSession) -> VerificationView {
                 vec![Start, Close],
             ),
             VerificationState::Done => (vec![format!("{who} is verified.")], vec![Start, Close]),
-            VerificationState::Cancelled { reason, by_us } => {
-                let by = if *by_us {
-                    "You cancelled".to_owned()
-                } else {
-                    format!("{who} cancelled")
-                };
+            VerificationState::Cancelled { reason, by_us } => (
+                cancelled_words(session, *reason, *by_us).to_vec(),
+                vec![Start, Close],
+            ),
+        };
                 (
                     vec![format!("{by} the verification: {reason}")],
                     vec![Start, Close],

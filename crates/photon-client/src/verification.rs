@@ -29,14 +29,31 @@ pub mod mapping {
         CancelInfo, Emoji, QrVerificationState, SasState, VerificationRequestState,
     };
     use matrix_sdk::ruma::events::key::verification::VerificationMethod;
+    use matrix_sdk::ruma::events::key::verification::cancel::CancelCode;
+    use photon_api::verification_ended::CancelReason;
 
     use super::VerificationState;
 
     #[must_use]
     pub fn cancelled(info: &CancelInfo) -> VerificationState {
         VerificationState::Cancelled {
-            reason: info.reason().to_owned(),
+            reason: cancel_reason(info.cancel_code()),
             by_us: info.cancelled_by_us(),
+        }
+    }
+
+    #[must_use]
+    pub const fn cancel_reason(code: &CancelCode) -> CancelReason {
+        match code {
+            CancelCode::User => CancelReason::Pressed,
+            CancelCode::Timeout => CancelReason::Timeout,
+            CancelCode::Accepted => CancelReason::AnsweredElsewhere,
+            CancelCode::KeyMismatch
+            | CancelCode::UserMismatch
+            | CancelCode::MismatchedCommitment
+            | CancelCode::MismatchedSas => CancelReason::Mismatch,
+            CancelCode::UnknownMethod => CancelReason::Unsupported,
+            _ => CancelReason::OutOfStep,
         }
     }
 
@@ -601,7 +618,7 @@ mod tests {
         assert!(VerificationState::Done.is_terminal());
         assert!(
             VerificationState::Cancelled {
-                reason: String::new(),
+                reason: crate::CancelReason::Pressed,
                 by_us: false,
             }
             .is_terminal()

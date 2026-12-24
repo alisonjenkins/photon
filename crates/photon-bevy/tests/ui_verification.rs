@@ -226,7 +226,7 @@ fn done_and_cancelled_say_so_and_offer_a_restart() {
 
     let cancelled = verification::view_model(&flow_in(
         VerificationState::Cancelled {
-            reason: "The emoji did not match.".to_owned(),
+            reason: photon_client::CancelReason::Mismatch,
             by_us: true,
         },
         true,
@@ -235,7 +235,7 @@ fn done_and_cancelled_say_so_and_offer_a_restart() {
         cancelled
             .lines
             .iter()
-            .any(|line| line.contains("The emoji did not match."))
+            .any(|line| line.contains("nothing was verified"))
     );
 }
 

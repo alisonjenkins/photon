@@ -174,6 +174,7 @@ pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
 pub use unsent::SendFailure;
 pub use unsigned_devices::UnsignedDevices;
+pub use photon_api::verification_ended::CancelReason;
 pub use verification::{
     IncomingRequests, StateStream, VerificationHandle, VerificationState, direct_target,
 };

@@ -6,12 +6,13 @@
 use std::time::Duration;
 
 use photon_client::verification::{VerificationHandle, VerificationState, mapping};
-use photon_client::{CorrelationId, VerificationError};
+use photon_client::{CancelReason, CorrelationId, VerificationError};
 use futures_util::StreamExt;
 use matrix_sdk::encryption::verification::{
     Emoji, QrVerificationState, SasState, VerificationRequestState,
 };
 use matrix_sdk::ruma::events::key::verification::VerificationMethod;
+use matrix_sdk::ruma::events::key::verification::cancel::CancelCode;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 
 const SAS: VerificationMethod = VerificationMethod::SasV1;
@@ -134,11 +135,29 @@ fn seven_emoji_become_symbol_description_pairs() {
 }
 
 #[test]
+fn each_cancel_code_maps_to_what_the_user_can_act_on() {
+    for (code, reason) in [
+        (CancelCode::User, CancelReason::Pressed),
+        (CancelCode::Timeout, CancelReason::Timeout),
+        (CancelCode::Accepted, CancelReason::AnsweredElsewhere),
+        (CancelCode::MismatchedSas, CancelReason::Mismatch),
+        (CancelCode::MismatchedCommitment, CancelReason::Mismatch),
+        (CancelCode::KeyMismatch, CancelReason::Mismatch),
+        (CancelCode::UserMismatch, CancelReason::Mismatch),
+        (CancelCode::UnknownMethod, CancelReason::Unsupported),
+        (CancelCode::UnexpectedMessage, CancelReason::OutOfStep),
+        (CancelCode::from("com.example.new"), CancelReason::OutOfStep),
+    ] {
+        assert_eq!(mapping::cancel_reason(&code), reason, "{code:?}");
+    }
+}
+
+#[test]
 fn only_finished_states_are_terminal() {
     assert!(VerificationState::Done.is_terminal());
     assert!(
         VerificationState::Cancelled {
-            reason: "x".into(),
+            reason: CancelReason::Timeout,
             by_us: true
         }
         .is_terminal()
