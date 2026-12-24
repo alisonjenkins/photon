@@ -9,6 +9,7 @@ pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
+pub mod chat_log;
 pub mod commands;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;

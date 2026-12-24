@@ -592,6 +592,7 @@ impl GuiHarness for Iced {
             | UserAction::PastePicture
             | UserAction::SaveFile
             | UserAction::ViewPicture
+            | UserAction::CopyMessages
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder

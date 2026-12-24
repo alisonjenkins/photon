@@ -9,6 +9,7 @@ use crate::account_notify::AccountNotifyApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::chat_log::ChatLogApi;
 use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -79,6 +80,7 @@ pub trait PhotonCore:
     + InviteApi
     + CallApi
     + CameraEffectsApi
+    + ChatLogApi
     + ShareApi
     + SettingsApi
     + SoundsApi
@@ -132,7 +134,8 @@ impl<T> PhotonCore for T where
         + EncryptionApi
         + InviteApi
         + CallApi
-    + CameraEffectsApi
+        + CameraEffectsApi
+        + ChatLogApi
         + ShareApi
         + SettingsApi
         + SoundsApi

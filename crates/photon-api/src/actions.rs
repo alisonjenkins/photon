@@ -140,6 +140,8 @@ user_actions! {
     SaveFile,
     /// View a picture full size.
     ViewPicture,
+    /// Copy several messages as one text.
+    CopyMessages,
     /// Copy a message's permalink.
     CopyPermalink,
     /// Open a link in a message.

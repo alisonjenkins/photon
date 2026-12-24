@@ -103,6 +103,7 @@ use crate::room_info::RoomInfoMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
+use crate::selection::SelectionMsg;
 use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
@@ -163,6 +164,7 @@ mod room_filter;
 mod room_info;
 mod room_menu;
 mod search;
+mod selection;
 mod send_files;
 mod sessions;
 mod shortcuts;
@@ -325,6 +327,8 @@ pub enum Message {
     SaveDiagnostics,
     /// Something in the message search.
     Search(SearchMsg),
+    /// Something about picking several messages.
+    Selection(SelectionMsg),
     /// Something about files to send.
     SendFiles(SendFilesMsg),
     /// Something on the list of the account's sessions.
@@ -747,6 +751,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
+            Message::Selection(message) => self.selection(message),
             Message::SendFiles(message) => self.send_files(message),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
@@ -1273,6 +1278,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
+        } else if self.gui.timeline_area().selection.is_on() {
+            return self.selection(SelectionMsg::Stop);
         } else {
             return self.close_side();
         }

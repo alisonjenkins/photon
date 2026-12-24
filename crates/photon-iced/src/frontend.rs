@@ -842,6 +842,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
         // Copy link in the message's action bar.
+        // Copy on the bar that shows while messages are being picked.
+        UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),

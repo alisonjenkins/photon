@@ -64,6 +64,9 @@ use crate::pins::PinsArea;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
+use crate::selection::SELECT;
+use crate::selection::SelectionArea;
+use crate::selection::SelectionMsg;
 use crate::shell::Message;
 use crate::trust;
 use crate::unsent;
@@ -262,6 +265,8 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The messages picked to copy together.
+    pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -364,6 +369,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            let _ = self.selection.stop();
         }
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
@@ -802,7 +808,7 @@ let look = Look {
         } else {
             stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
         };
-        let Some(banner) = self.pins.banner() else {
+        let Some(banner) = self.selection.bar().or_else(|| self.pins.banner()) else {
             return rows;
         };
         column![banner, rows].spacing(6).boxed()
@@ -923,10 +929,11 @@ let look = Look {
         };
         let bar = acts && self.bar_open(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
-        if acts && !bar && picture.is_none() && !look.compact {
+        let picking = acts && self.selection.is_on();
+        if acts && !bar && picture.is_none() && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture, look.compact))
+        placed.with((acts, bar, picture, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -1000,6 +1007,15 @@ let look = Look {
             // A notice is set in past the messages' words, as a quiet aside.
             _ if look.compact => words.boxed(),
             _ => container(words).padding([0, 58]).boxed(),
+        };
+        let tick = message
+            .event_id
+            .as_ref()
+            .filter(|_| acts && kind == RowKind::Message)
+            .and_then(|event| self.selection.tick(event));
+        let drawn = match tick {
+            Some(tick) => row![tick, drawn].spacing(8).boxed(),
+            None => drawn,
         };
         let drawn = Column::<Element<'_, Message>>::new()
             .extend(day_line)
@@ -1911,6 +1927,8 @@ impl<'a> RowLines<'a> {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
         }
+        let select = Message::Selection(SelectionMsg::Start(event.clone()));
+        menu = menu.push(menu_line(SELECT, select));
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {

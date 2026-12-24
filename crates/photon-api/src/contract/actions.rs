@@ -143,6 +143,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PastePicture
         | UserAction::SaveFile
         | UserAction::ViewPicture
+        | UserAction::CopyMessages
         | UserAction::CopyPermalink
         | UserAction::OpenLink
         | UserAction::LoadOlder
