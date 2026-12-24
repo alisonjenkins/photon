@@ -1,5 +1,5 @@
 //! The appearance page: how large text is, how close messages are, whether names are
-//! coloured, and which changes in a room show between messages.
+//! coloured, what Enter does, and which changes in a room show between messages.
 
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,7 @@ pub const PAGE: PageInfo = PageInfo {
 };
 
 const COMPACT: &str = "compact";
+const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
 const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
@@ -31,14 +32,19 @@ const SIZES: [(u16, &str); 6] = [
 ];
 
 /// What the appearance page keeps.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, each with its own row"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-#[allow(clippy::struct_excessive_bools, reason = "each is its own switch on the page")]
 pub struct AppearancePrefs {
     /// Messages take as little room as they can.
     pub compact: bool,
     /// Each person's name has their own colour.
     pub name_colours: bool,
+    /// Enter sends the message being written, rather than adding a line to it.
+    pub enter_sends: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
     /// Show people changing their name or picture.
@@ -52,6 +58,7 @@ impl Default for AppearancePrefs {
         Self {
             compact: Appearance::default().compact,
             name_colours: Appearance::default().name_colours,
+            enter_sends: Appearance::default().enter_sends,
             show_joins: true,
             show_profile_changes: true,
             text_size: Appearance::default().text_size,
@@ -79,6 +86,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
             text_size: *text_size,
             compact: prefs.compact,
             name_colours: prefs.name_colours,
+            enter_sends: prefs.enter_sends,
         })
 }
 
@@ -111,6 +119,8 @@ impl SettingsPage for AppearancePrefs {
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
             Row::toggle(NAME_COLOURS, "Colour people's names", self.name_colours)
                 .hint("Off, every name is the colour of the words."),
+            Row::toggle(ENTER_SENDS, "Enter sends the message", self.enter_sends)
+                .hint("When off, Enter adds a line, as it always does in a code block. Ctrl+Enter sends."),
             Row::toggle(JOINS, "Show joins and leaves", self.show_joins)
                 .hint("Invites, removals and bans show either way."),
             Row::toggle(
@@ -130,6 +140,7 @@ impl SettingsPage for AppearancePrefs {
                 }),
             (COMPACT, Edit::Toggle(compact)) => Applied::of(&mut self.compact, *compact),
             (NAME_COLOURS, Edit::Toggle(on)) => Applied::of(&mut self.name_colours, *on),
+            (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             _ => Applied::NotMine,
