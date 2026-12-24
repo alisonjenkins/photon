@@ -33,6 +33,7 @@ mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
+mod invite_block;
 mod join;
 mod keep_awake;
 mod kept_drafts;
@@ -87,6 +88,7 @@ pub mod room_panel;
 mod room_search;
 pub mod room_step;
 pub mod room_switcher;
+pub mod background;
 mod call_reactions;
 mod removed;
 mod ring_in;
@@ -167,6 +169,7 @@ pub fn request_ui_wake() {
 pub struct Core<P> {
     port: P,
     appearance: Observable<Appearance>,
+    background: Arc<background::BackgroundShared>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     spelling: spelling::Spelling,
@@ -184,6 +187,7 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    outgoing: Arc<call::outgoing::OutgoingCall>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
@@ -220,6 +224,7 @@ pub struct Core<P> {
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
     keymap: Arc<keymap::KeymapShared>,
@@ -271,6 +276,7 @@ impl<P> Core<P> {
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let account_notify =
             Arc::new(account_notify::AccountNotifyShared::new(Arc::clone(&settings)));
+        let background = Arc::new(background::BackgroundShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
         let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
@@ -294,6 +300,7 @@ impl<P> Core<P> {
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
+            background,
             settings,
             speakers,
             spelling: spelling::Spelling::default(),
@@ -324,6 +331,7 @@ impl<P> Core<P> {
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
@@ -358,6 +366,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
             keymap,
@@ -409,6 +418,7 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.account_notify.use_settings(Arc::clone(&settings));
+        self.background.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
@@ -462,6 +472,12 @@ impl<P> Core<P> {
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
+    }
+
+    /// Let the user choose a picture through `files` to show behind the panels, and show the one
+    /// they chose.
+    pub fn use_background_files(&self, files: &Arc<dyn background::BackgroundFiles>) {
+        self.background.use_files(files);
     }
 
     /// Let the user choose sound files of their own through `files`, and play those they chose.

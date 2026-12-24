@@ -164,6 +164,8 @@ pub enum Operation {
     FindPeople,
     Ignored,
     SetIgnored,
+    InvitesBlocked,
+    BlockInvites,
     EventContext,
     EventNear,
     PaginateForward,
@@ -292,6 +294,8 @@ struct State {
     members: HashMap<String, Vec<RoomMember>>,
     /// The ids of the people the account ignores, sorted.
     ignored: BTreeSet<String>,
+    /// Whether every invite is refused; `None` for a homeserver that cannot.
+    invites_blocked: Option<bool>,
     /// Who is banned from each room, by room id.
     banned: HashMap<String, Vec<RoomMember>>,
     /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
@@ -433,6 +437,7 @@ impl FakeClient {
                 members: HashMap::new(),
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
+                invites_blocked: Some(false),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),
@@ -568,6 +573,38 @@ impl FakeClient {
             state.ignored.remove(user_id);
         }
         Ok(state.ignored.iter().cloned().collect())
+    }
+
+    /// Whether every invite is refused already, or `None` for a homeserver that cannot.
+    #[must_use]
+    pub fn with_invites_blocked(self, blocked: Option<bool>) -> Self {
+        self.state().invites_blocked = blocked;
+        self
+    }
+
+    /// Whether every invite is refused.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn invites_blocked(&self) -> Result<Option<bool>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::InvitesBlocked)?;
+        Self::signed_in(&state, Operation::InvitesBlocked)?;
+        Ok(state.invites_blocked)
+    }
+
+    /// Refuse every invite, or take them again.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn block_invites(&self, block: bool) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::BlockInvites)?;
+        Self::signed_in(&state, Operation::BlockInvites)?;
+        state.invites_blocked = Some(block);
+        Ok(())
     }
 
     /// Give the space `space_id` these rooms, as its server lists them.
@@ -1039,6 +1076,7 @@ impl FakeClient {
                     ItemContent::Text { body } => Some(PinnedWords {
                         sender: event.sender.clone(),
                         text: body.clone(),
+                        decryption: event.decryption.clone(),
                     }),
                     _ => None,
                 }),
@@ -1934,13 +1972,13 @@ impl FakeClient {
         Ok(())
     }
 
-    /// Delete the event `event_id`, which this account sent: it stays in the timeline as a
-    /// redacted placeholder, the way the server shows it.
+    /// Delete the event `event_id`, which this account sent or, with the power to, somebody
+    /// else's: it stays in the timeline as a redacted placeholder, the way the server shows it.
     ///
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added;
     /// [`FakeError::UnknownEvent`] for an event not in its timeline;
-    /// [`FakeError::NotDeletable`] for someone else's event.
+    /// [`FakeError::NotDeletable`] for someone else's event without the power to delete it.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn redact(
         &self,
@@ -1951,6 +1989,10 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::Redact)?;
         Self::signed_in(&state, Operation::Redact)?;
+        let others = state
+            .rooms
+            .iter()
+            .any(|room| room.room_id == room_id && room.powers.redact_others);
         let items = state
             .timelines
             .get_mut(room_id)
@@ -1967,7 +2009,7 @@ impl FakeClient {
                 room_id: room_id.to_owned(),
                 event_id: event_id.to_owned(),
             })?;
-        if event.send_state.is_none() {
+        if event.send_state.is_none() && !others {
             return Err(FakeError::NotDeletable {
                 room_id: room_id.to_owned(),
                 event_id: event_id.to_owned(),

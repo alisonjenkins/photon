@@ -32,6 +32,7 @@ pub mod ids;
 pub mod identity_reset;
 pub mod ignore;
 pub mod invite;
+pub mod invite_block;
 pub mod join;
 pub mod join_requests;
 pub mod jump;
