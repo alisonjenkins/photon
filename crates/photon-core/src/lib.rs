@@ -38,6 +38,7 @@ mod join;
 mod keep_awake;
 mod kept_drafts;
 mod identity_reset;
+mod key_check;
 pub mod keymap;
 mod keys;
 mod leave;
@@ -62,6 +63,7 @@ mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
+pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
@@ -232,6 +234,7 @@ pub struct Core<P> {
     invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
+    key_check: Arc<key_check::KeyCheckShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
@@ -289,6 +292,7 @@ impl<P> Core<P> {
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
         let sign_out = Arc::new(sign_out::SignOutShared::new());
+        let key_check = Arc::new(key_check::KeyCheckShared::new(Arc::clone(&settings)));
         let keymap = Arc::new(keymap::KeymapShared::new(
             keymap::platform_style(),
             Arc::clone(&settings),
@@ -376,6 +380,7 @@ impl<P> Core<P> {
             invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
+            key_check,
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
@@ -429,6 +434,7 @@ impl<P> Core<P> {
         self.calls_page.use_settings(Arc::clone(&settings));
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
+        self.key_check.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
         self.own_sounds.use_settings(Arc::clone(&settings));
         self.status_end.use_settings(Arc::clone(&settings));

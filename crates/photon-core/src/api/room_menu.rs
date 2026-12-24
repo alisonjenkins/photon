@@ -39,6 +39,7 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         self.room_menu.open(RoomMenuVm {
             room: room.clone(),
             tag: row.tag,
+            archived: row.archived,
             unread: is_unread(row),
             muted: false,
             snoozed: self.events.snoozer().room_until(room),
@@ -76,6 +77,15 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Moving the room in the list",
             |port, room| port.set_room_tag(room, tag),
             move |marks| marks.tag = tag,
+            false,
+        )
+    }
+
+    fn archive_room(&self, _: &Session<SignedIn>, archived: bool) -> Option<BoxFuture<()>> {
+        self.mark_room(
+            "Archiving the room",
+            |port, room| port.set_room_archived(room, archived),
+            move |marks| marks.archived = archived,
             false,
         )
     }

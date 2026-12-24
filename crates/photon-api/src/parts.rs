@@ -197,6 +197,8 @@ impl RoomRow {
             unread,
             mentions,
             tag,
+            // Only the menu says it; the row looks the same.
+            archived: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
