@@ -11,6 +11,7 @@ use crate::RoomId;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
+use crate::timeline::TrustIssue;
 
 /// What a pinned message that was deleted or could not be read says.
 pub const UNREADABLE_PIN: &str = "This message can't be shown";
@@ -41,6 +42,8 @@ pub struct PinnedRow {
     pub sender: Option<Arc<str>>,
     /// Its first line, or [`UNREADABLE_PIN`].
     pub text: Arc<str>,
+    /// Why it may not be from who it says, or was not private.
+    pub trust: Option<TrustIssue>,
 }
 
 /// The pinned messages of the room on screen.

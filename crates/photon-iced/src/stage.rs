@@ -62,6 +62,8 @@ impl Slot {
 pub enum StageMsg {
     /// A tile was clicked: show it large, or back in the grid when it already is.
     Focus(Slot),
+    /// Show this tile large beside the one picked, or no longer.
+    AlsoLarge(Slot),
     /// Open this person's menu, or close it when it is open.
     ToggleMenu(UserId),
     /// The volume slider moved to this percent.
@@ -117,6 +119,8 @@ pub struct Hidden {
 #[derive(Debug, Default)]
 pub struct Stage {
     pinned: Option<Slot>,
+    /// Shown large beside `pinned`, in the order they were picked.
+    also_large: Vec<Slot>,
     menu: Option<UserId>,
     hidden: Hidden,
     levels: HashMap<UserId, Level>,
@@ -138,11 +142,20 @@ impl Stage {
     pub fn update(&mut self, message: StageMsg) -> Option<VolumeChange> {
         match message {
             StageMsg::Focus(slot) => {
-                self.pinned = if self.pinned.as_ref() == Some(&slot) {
-                    None
+                if self.is_pinned(&slot) {
+                    self.unpin(&slot);
                 } else {
-                    Some(slot)
-                };
+                    self.pinned = Some(slot);
+                    self.also_large.clear();
+                }
+                None
+            }
+            StageMsg::AlsoLarge(slot) => {
+                if self.is_pinned(&slot) {
+                    self.unpin(&slot);
+                } else {
+                    self.also_large.push(slot);
+                }
                 None
             }
             StageMsg::ToggleMenu(user) => {
@@ -184,9 +197,34 @@ impl Stage {
 
     /// Lets go of the pin on `slot`, if that is what is pinned.
     pub fn unpin(&mut self, slot: &Slot) {
+        self.also_large.retain(|other| other != slot);
         if self.pinned.as_ref() == Some(slot) {
-            self.pinned = None;
+            self.pinned = (!self.also_large.is_empty()).then(|| self.also_large.remove(0));
         }
+    }
+
+    fn pins(&self) -> impl Iterator<Item = &Slot> {
+        self.pinned.iter().chain(&self.also_large)
+    }
+
+    fn is_pinned(&self, slot: &Slot) -> bool {
+        self.pins().any(|pin| pin == slot)
+    }
+
+    /// The tile card's button that shows `slot` large beside the one picked; `None` while
+    /// nothing else is picked, when a click on the tile does.
+    fn beside_button<'a>(&self, slot: &Slot) -> Option<Element<'a, StageMsg>> {
+        self.pins().find(|pin| *pin != slot)?;
+        let words = if self.is_pinned(slot) {
+            "Not large any more"
+        } else {
+            "Show large as well"
+        };
+        let button = focusable_button(
+            text(words).size(look::size::SMALL),
+            StageMsg::AlsoLarge(slot.clone()),
+        );
+        Some(button.padding([4, 8]).style(look::ghost).boxed())
     }
 
     /// How far `target`'s picture is zoomed.
@@ -195,17 +233,17 @@ impl Stage {
         self.zooms.get(target).copied().unwrap_or(ShareZoom::FIT)
     }
 
-    /// The screen the keys and the zoom bar act on: the focused one, or else the only one.
+    /// The screen the keys and the zoom bar act on: the only one shown large, or else the only
+    /// one.
     #[must_use]
     pub fn zoomable(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<FrameTarget> {
         let screen = |slot: &Slot| match slot {
             Slot::Video(target) if target.track == VideoTrack::Screen => Some(target.clone()),
             _ => None,
         };
-        if let Some(focus) = self.shown_focus(slots, people) {
-            return screen(&focus);
-        }
-        let mut screens = slots.iter().filter_map(screen);
+        let large = self.shown_large(slots, people);
+        let looked_at = if large.is_empty() { slots } else { &large };
+        let mut screens = looked_at.iter().filter_map(screen);
         screens.next().filter(|_| screens.next().is_none())
     }
 
@@ -327,16 +365,31 @@ impl Stage {
     #[must_use]
     pub fn watching(&self, slots: &[Slot]) -> bool {
         let screen = |slot: &Slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen);
-        self.pinned
-            .as_ref()
-            .filter(|pin| slots.contains(pin))
-            .map_or_else(|| slots.iter().any(screen), screen)
+        let mut picked = self.pins().filter(|pin| slots.contains(pin)).peekable();
+        if picked.peek().is_some() {
+            picked.any(screen)
+        } else {
+            slots.iter().any(screen)
+        }
     }
 
-    /// The cell shown large, if any: the user's pick while it is still on the stage, else the
+    /// The cells shown large: every pick of the user that is still on the stage, or else what
+    /// [`Self::shown_focus`] has.
+    #[must_use]
+    pub fn shown_large(&self, slots: &[Slot], people: &[ParticipantRow]) -> Vec<Slot> {
+        let picked = self.pins().filter(|pin| slots.contains(pin));
+        let picked: Vec<Slot> = picked.cloned().collect();
+        if picked.is_empty() {
+            self.shown_focus(slots, people).into_iter().collect()
+        } else {
+            picked
+        }
+    }
+
+    /// The cell shown large, if any: the user's first pick while it is still on the stage, else the
     /// speaker once there are [`SPEAKER_VIEW_FROM`] videos.
     pub fn shown_focus(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<Slot> {
-        if let Some(pinned) = self.pinned.as_ref().filter(|pin| slots.contains(pin)) {
+        if let Some(pinned) = self.pins().find(|pin| slots.contains(pin)) {
             return Some(pinned.clone());
         }
         let videos = slots
@@ -377,10 +430,10 @@ const TILE_EXTRAS: f32 = 48.0;
 
 impl TileSizes {
     /// Pictures as large as a stage of `size` allows for `count` tiles, 16:9 where the width
-    /// limits them, never smaller than [`TILE_HEIGHT`]; with a focus, the focus takes three
+    /// limits them, never smaller than [`TILE_HEIGHT`]; the `large` ones among them share three
     /// quarters of the width and the others share the strip beside it.
     #[must_use]
-    pub fn fit(size: iced::Size, count: usize, focused: bool) -> Self {
+    pub fn fit(size: iced::Size, count: usize, large: usize) -> Self {
         let height_for = |width: f32, rows: usize, per: usize| {
             let rows = f32::from(u16::try_from(rows.max(1)).unwrap_or(u16::MAX));
             let per = f32::from(u16::try_from(per.max(1)).unwrap_or(u16::MAX));
@@ -388,10 +441,12 @@ impl TileSizes {
             let cell_height = 8.0f32.mul_add(-(rows - 1.0), size.height) / rows - TILE_EXTRAS;
             (cell_width * 9.0 / 16.0).min(cell_height).max(TILE_HEIGHT)
         };
-        if focused {
-            let others = count.saturating_sub(1);
+        if large > 0 {
+            let others = count.saturating_sub(large);
+            let per_row = columns(large);
+            let rows = large.div_ceil(per_row.max(1));
             return Self {
-                main: height_for(size.width * 0.75, 1, 1),
+                main: height_for(size.width * 0.75, rows, per_row),
                 strip: height_for(size.width * 0.25, others, 1),
             };
         }
@@ -524,42 +579,46 @@ impl Stage {
         // What is in a window of its own is seen there: speaking does not make its place large.
         let here = |slot: &&Slot| !matches!(slot, Slot::Video(t) if windows.is_popped(t));
         let on_stage: Vec<Slot> = slots.iter().filter(here).cloned().collect();
-        let focus = self.shown_focus(&on_stage, people);
+        let mut large = self.shown_large(&on_stage, people);
+        if large.len() > 1 && large.len() == slots.len() {
+            // Nobody is left for the strip, so the grid gives them more room.
+            large.clear();
+        }
         let zoomable = self.zoomable(&slots, people);
         let faces = faces.clone();
         // The tiles grow to fill the stage, as large as its size allows.
         responsive(move |size| {
-            let sizes = TileSizes::fit(size, slots.len(), focus.is_some());
+            let sizes = TileSizes::fit(size, slots.len(), large.len());
             let tile = |slot: &Slot, height: f32| {
                 self.tile(slot, people, frames, (windows, &faces), zoomable.as_ref(), height)
             };
-            if let Some(focus) = &focus {
+            let grid = |cells: &[Slot], per_row: usize| {
+                column(cells.chunks(per_row).map(|cells| {
+                    row(cells.iter().map(|slot| tile(slot, sizes.main)))
+                        .spacing(8)
+                        .boxed()
+                }))
+                .spacing(8)
+            };
+            if !large.is_empty() {
                 let strip = column(
                     slots
                         .iter()
-                        .filter(|slot| *slot != focus)
+                        .filter(|slot| !large.contains(slot))
                         .map(|slot| tile(slot, sizes.strip)),
                 )
                 .spacing(8)
                 .width(Length::FillPortion(1));
                 return row![
-                    container(tile(focus, sizes.main)).width(Length::FillPortion(3)),
+                    container(grid(&large, columns(large.len()))).width(Length::FillPortion(3)),
                     strip
                 ]
                 .spacing(8)
                 .boxed();
             }
-            let per_row = columns(slots.len());
-            container(
-                column(slots.chunks(per_row).map(|cells| {
-                    row(cells.iter().map(|slot| tile(slot, sizes.main)))
-                        .spacing(8)
-                        .boxed()
-                }))
-                .spacing(8),
-            )
-            .center(Length::Fill)
-            .boxed()
+            container(grid(&slots, columns(slots.len())))
+                .center(Length::Fill)
+                .boxed()
         })
         .boxed()
     }
@@ -650,6 +709,18 @@ impl Stage {
         cell.boxed()
     }
 
+    /// The card's button that hides `user`'s emoji for this user alone, or shows them again.
+    fn reactions_button<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
+        let hides = self.reactions.hides(user);
+        focusable_button(
+            text(if hides { SHOW_REACTIONS } else { HIDE_REACTIONS }).size(look::size::SMALL),
+            StageMsg::HideReactions(user.clone(), !hides),
+        )
+        .padding([4, 8])
+        .style(if hides { look::selected_row } else { look::ghost })
+        .boxed()
+    }
+
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
@@ -714,15 +785,9 @@ impl Stage {
                 .style(look::ghost);
             card = card.push(window.boxed());
         }
-        let hides = self.reactions.hides(user);
-        let reactions = focusable_button(
-            text(if hides { SHOW_REACTIONS } else { HIDE_REACTIONS }).size(look::size::SMALL),
-            StageMsg::HideReactions(user.clone(), !hides),
-        )
-        .padding([4, 8])
-        .style(if hides { look::selected_row } else { look::ghost });
+        let card = card.extend(self.beside_button(slot));
         let card = opaque(
-            container(column![card, reactions].spacing(4))
+            container(card.push(self.reactions_button(user)))
                 .padding([6, 10])
                 .style(look::raised),
         );
@@ -750,14 +815,16 @@ mod tests {
 
     #[test]
     fn tiles_grow_to_fill_the_stage() {
-        let one = TileSizes::fit(iced::Size::new(1600.0, 900.0), 1, false);
+        let one = TileSizes::fit(iced::Size::new(1600.0, 900.0), 1, 0);
         assert!(one.main > 700.0, "{one:?}");
-        let four = TileSizes::fit(iced::Size::new(1600.0, 900.0), 4, false);
+        let four = TileSizes::fit(iced::Size::new(1600.0, 900.0), 4, 0);
         assert!(four.main > 350.0 && four.main < one.main, "{four:?}");
-        let tiny = TileSizes::fit(iced::Size::new(100.0, 100.0), 9, false);
+        let tiny = TileSizes::fit(iced::Size::new(100.0, 100.0), 9, 0);
         assert!(tiny.main >= TILE_HEIGHT, "{tiny:?}");
-        let focused = TileSizes::fit(iced::Size::new(1600.0, 900.0), 3, true);
+        let focused = TileSizes::fit(iced::Size::new(1600.0, 900.0), 3, 1);
         assert!(focused.main > focused.strip, "{focused:?}");
+        let two = TileSizes::fit(iced::Size::new(1600.0, 900.0), 3, 2);
+        assert!(two.main > two.strip && two.main < focused.main, "{two:?}");
     }
 
     fn user(name: &str) -> UserId {
@@ -896,6 +963,42 @@ mod tests {
         assert_eq!(stage.shown_focus(&cells, &people), Some(cells[0].clone()));
         stage.update(StageMsg::Focus(cells[0].clone()));
         assert_eq!(stage.shown_focus(&cells, &people), None);
+    }
+
+    #[test]
+    fn several_tiles_are_shown_large_until_each_is_let_go() {
+        let cells = ["alice", "bob", "cat"].map(|name| Slot::Person(user(name)));
+        let [alice, bob, cat] = cells.clone();
+        let mut stage = Stage::default();
+        assert!(stage.beside_button(&alice).is_none(), "a click picks the first");
+        stage.update(StageMsg::Focus(alice.clone()));
+        assert!(stage.beside_button(&alice).is_none());
+        assert!(stage.beside_button(&bob).is_some());
+        stage.update(StageMsg::AlsoLarge(bob.clone()));
+        assert_eq!(stage.shown_large(&cells, &[]), [alice.clone(), bob.clone()]);
+        // One who left makes no gap, and is back when they are.
+        assert_eq!(stage.shown_large(&cells[1..], &[]), std::slice::from_ref(&bob));
+
+        stage.update(StageMsg::Focus(alice));
+        assert_eq!(stage.shown_large(&cells, &[]), std::slice::from_ref(&bob));
+        stage.update(StageMsg::AlsoLarge(bob.clone()));
+        assert!(stage.shown_large(&cells, &[]).is_empty());
+
+        stage.update(StageMsg::Focus(bob.clone()));
+        stage.update(StageMsg::AlsoLarge(cat.clone()));
+        stage.update(StageMsg::AlsoLarge(cat));
+        assert_eq!(stage.shown_large(&cells, &[]), [bob]);
+    }
+
+    #[test]
+    fn a_click_on_a_small_tile_shows_it_alone() {
+        let cells = ["alice", "bob", "cat"].map(|name| Slot::Person(user(name)));
+        let [alice, bob, cat] = cells.clone();
+        let mut stage = Stage::default();
+        stage.update(StageMsg::Focus(alice));
+        stage.update(StageMsg::AlsoLarge(bob));
+        stage.update(StageMsg::Focus(cat.clone()));
+        assert_eq!(stage.shown_large(&cells, &[]), [cat]);
     }
 
     #[test]
