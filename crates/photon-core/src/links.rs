@@ -93,25 +93,28 @@ pub fn link_spans(body: &str) -> Vec<LinkSpan> {
 }
 
 /// `link` without the punctuation a sentence puts after it.
-fn trim_link(mut link: &str) -> &str {
-    loop {
-        let Some(last) = link.chars().last() else {
-            return link;
-        };
-        let unbalanced = |open: char, close: char| {
-            last == close && link.matches(open).count() < link.matches(close).count()
-        };
-        if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '_')
-            || unbalanced('(', ')')
-            || unbalanced('[', ']')
-        {
-            link = link
-                .get(..link.len().saturating_sub(last.len_utf8()))
-                .unwrap_or_default();
-        } else {
-            return link;
-        }
-    }
+fn trim_link(link: &str) -> &str {
+    // Closing brackets with no opening one. Only closing ones are ever trimmed, so counting
+    // once is enough.
+    let surplus = |open: char, close: char| {
+        let closing = link.matches(close).count();
+        closing.saturating_sub(link.matches(open).count())
+    };
+    let mut round = surplus('(', ')');
+    let mut square = surplus('[', ']');
+    link.trim_end_matches(|last: char| match last {
+        '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '_' => true,
+        ')' => take_one(&mut round),
+        ']' => take_one(&mut square),
+        _ => false,
+    })
+}
+
+/// Takes one from `count`, or says there was none to take.
+fn take_one(count: &mut usize) -> bool {
+    let left = count.checked_sub(1);
+    *count = left.unwrap_or_default();
+    left.is_some()
 }
 
 /// The address a written link opens, or `None` when it is not one Photon opens.
@@ -384,6 +387,20 @@ mod tests {
         Segment::Link {
             text: t.to_owned(),
             href: href.to_owned(),
+        }
+    }
+
+    #[test]
+    fn closing_brackets_leave_a_link_only_while_none_opened_them() {
+        for (written, kept) in [
+            ("https://a.org/x)).", "https://a.org/x"),
+            ("https://a.org/(x))].", "https://a.org/(x)"),
+            ("https://a.org/[(x)])!]", "https://a.org/[(x)]"),
+            ("https://a.org/)(x)", "https://a.org/)(x"),
+        ] {
+            let spans = link_spans(written);
+            assert_eq!(spans.len(), 1, "{written}");
+            assert_eq!(&*spans[0].href, kept, "{written}");
         }
     }
 
