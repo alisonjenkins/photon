@@ -251,7 +251,7 @@ impl std::fmt::Debug for Background {
     }
 }
 
-/// How the window looks.
+/// How the window looks, and what its Enter key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Appearance {
     /// The size of text, and of everything laid out around it, in percent of the usual.
@@ -259,6 +259,8 @@ pub struct Appearance {
     /// Messages take as little room as they can: no pictures of people, and the name on the
     /// message's own line.
     pub compact: bool,
+    /// Enter sends the message being written. Otherwise it adds a line, and Ctrl+Enter sends.
+    pub enter_sends: bool,
 }
 
 impl Default for Appearance {
@@ -266,6 +268,7 @@ impl Default for Appearance {
         Self {
             text_size: 100,
             compact: false,
+            enter_sends: true,
         }
     }
 }
