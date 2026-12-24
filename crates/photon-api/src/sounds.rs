@@ -17,6 +17,8 @@ pub enum SoundId {
     Mute,
     /// The own microphone was unmuted in a call.
     Unmute,
+    /// The person the user calls is being rung. Repeated while they are.
+    Ringback,
     /// Someone mentioned the user.
     Mention,
     /// Someone calls the user. Repeated while the call rings.
@@ -34,6 +36,7 @@ impl SoundId {
         Self::ShareEnded,
         Self::Mute,
         Self::Unmute,
+        Self::Ringback,
         Self::Mention,
         Self::Ring,
         Self::Board(BoardSound::TaDa),
