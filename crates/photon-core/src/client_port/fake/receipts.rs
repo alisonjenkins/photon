@@ -9,13 +9,17 @@ use super::*;
 use crate::client_port::ReceiptsPort;
 
 impl ReceiptsPort for FakePort {
-    fn mark_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Marking a room read";
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
         Box::pin(async move {
             client
-                .mark_read(&room_id)
+                .mark_read(&room_id, private)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let rooms = client

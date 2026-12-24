@@ -36,6 +36,7 @@ use crate::client_port::{
     TimelineUpdate, TypingPort, TypingUpdate,
 };
 use crate::present::HiddenNotices;
+use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
 use crate::unread::{self, Anchor};
@@ -222,7 +223,7 @@ impl TimelineShared {
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
-        crate::call_story::tell(&mut rows, &state.items, state.direct);
+        crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new.
         let (new_messages_line, new_messages) = if state.around.is_some() {
             (None, 0)
@@ -700,6 +701,16 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
     }
 }
 
+impl<P> Core<P> {
+    /// Whether other people may see how far this account has read.
+    pub(crate) fn read_receipts_shown(&self) -> bool {
+        self.settings
+            .value::<PrivacyPrefs>()
+            .unwrap_or_default()
+            .read_receipts
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
@@ -794,6 +805,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 filename: file.filename,
                 bytes: file.bytes,
                 caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+                in_reply_to: file.in_reply_to.map(|id| id.to_string()),
             },
         );
         Box::pin(
@@ -966,7 +978,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             Receipting::Wait(due) => MarkRead::Wait(due),
             Receipting::Send { showing, latest } => {
                 let shared = Arc::clone(&self.timeline);
-                let sending = self.port.mark_read(showing.room.clone());
+                let sending = self.port.mark_read(showing.room.clone(), !self.read_receipts_shown());
                 MarkRead::Send(Box::pin(
                     async move { shared.receipt_done(&showing, latest, sending.await) }
                         .instrument(tracing::info_span!("timeline.send_receipt")),
