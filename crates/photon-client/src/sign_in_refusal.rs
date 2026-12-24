@@ -3,13 +3,16 @@
 use std::time::Duration;
 
 use matrix_sdk::authentication::oauth::OAuthError;
+use matrix_sdk::authentication::oauth::error::DeviceAuthorizationOAuthError;
 use matrix_sdk::authentication::oauth::error::OAuthAuthorizationCodeError;
 use matrix_sdk::authentication::oauth::error::OAuthClientRegistrationError;
 use matrix_sdk::authentication::oauth::error::OAuthDiscoveryError;
+use matrix_sdk::authentication::oauth::qrcode::{QRCodeLoginError, SecureChannelError};
 use matrix_sdk::ruma::api::error::{ErrorKind, RetryAfter};
 use matrix_sdk::ruma::time::SystemTime;
 use matrix_sdk::{ClientBuildError, HttpError};
 
+use crate::PhoneSignInError;
 use crate::error::{ClientError, OAuthSignInError, PasswordSignInError};
 
 /// Why a sign-in was refused, for the causes a user can do something about.
@@ -60,6 +63,30 @@ impl OAuthSignInError {
             Self::Finish { source, .. } => of_sdk(source),
             _ => None,
         }
+    }
+}
+
+impl PhoneSignInError {
+    /// Why the homeserver refused, or `None` when it is not known or the error says it itself.
+    #[must_use]
+    pub fn refusal(&self) -> Option<SignInRefusal> {
+        match self {
+            Self::Client { source, .. } => of_client(source),
+            Self::Failed(source) => of_code(source),
+            _ => None,
+        }
+    }
+}
+
+fn of_code(error: &QRCodeLoginError) -> Option<SignInRefusal> {
+    match error {
+        QRCodeLoginError::SecureChannel(SecureChannelError::RendezvousChannel(error))
+        | QRCodeLoginError::UserIdDiscovery(error) => of_http(error),
+        QRCodeLoginError::OAuth(DeviceAuthorizationOAuthError::OAuth(error)) => {
+            // Single sign-on is not what the user asked for here.
+            of_oauth(error).filter(|refusal| *refusal != SignInRefusal::SsoNotOffered)
+        }
+        _ => None,
     }
 }
 

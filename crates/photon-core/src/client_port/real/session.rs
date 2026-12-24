@@ -5,10 +5,16 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use photon_client::{FindServerError, FoundServer, find_server_through};
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use photon_client::{
+    FindServerError, FoundServer, PhoneSignInRequest, PhoneStep, find_server_through,
+    sign_in_with_phone_through,
+};
 
 use super::*;
 use crate::client_port::SessionPort;
+use crate::client_port::session::phone_failed;
 
 impl SessionPort for RealPort {
     fn find_server(
@@ -87,6 +93,38 @@ impl SessionPort for RealPort {
             )
             .await
             .map_err(|error| through(&proxy, map_sso(&error)))?;
+            inner.carry_over(&signed_in).await;
+            inner.go_live(signed_in).await
+        })
+    }
+
+    fn sign_in_with_phone(
+        &self,
+        homeserver: String,
+        steps: UnboundedSender<PhoneStep>,
+        digits: UnboundedReceiver<u8>,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let proxy = inner.proxy().await?;
+            let request = PhoneSignInRequest {
+                homeserver: &homeserver,
+                client_name: photon_types::product::DISPLAY_NAME,
+                client_uri: CLIENT_URI,
+            };
+            let secrets = &*inner.config.secrets;
+            let store = &inner.config.store;
+            let signed_in =
+                sign_in_with_phone_through(&proxy, &request, steps, digits, secrets, store)
+                    .await
+                    .map_err(|error| {
+                        let refusal = error.refusal();
+                        let failed = refusal.map_or_else(
+                            || phone_failed(&error),
+                            |_| not_signed_in(&homeserver, refusal, &error),
+                        );
+                        through(&proxy, failed)
+                    })?;
             inner.carry_over(&signed_in).await;
             inner.go_live(signed_in).await
         })

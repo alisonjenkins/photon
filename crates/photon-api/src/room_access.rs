@@ -1,5 +1,10 @@
 //! Who may join a room, and who may read what was said in it before they came.
 
+use std::fmt;
+use std::sync::Arc;
+
+use crate::RoomId;
+
 /// Who may join, of what this account can choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JoinChoice {
@@ -77,6 +82,36 @@ impl WhoReads {
     }
 }
 
+/// A space whose members can be let join a room.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AccessSpace {
+    pub space: RoomId,
+    /// `None` for one this account is not in.
+    pub name: Option<Arc<str>>,
+    /// Its members can join now.
+    pub let_in: bool,
+}
+
+// What a space is called stays out of logs.
+impl fmt::Debug for AccessSpace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccessSpace")
+            .field("space", &self.space)
+            .field("let_in", &self.let_in)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The spaces let in once `space`'s members are, or no longer are.
+#[must_use]
+pub fn toggled(spaces: &[AccessSpace], space: &RoomId) -> Vec<RoomId> {
+    spaces
+        .iter()
+        .filter(|one| one.let_in != (one.space == *space))
+        .map(|one| one.space.clone())
+        .collect()
+}
+
 /// Who gets into a room and who reads it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoomAccess {
@@ -85,6 +120,8 @@ pub struct RoomAccess {
     pub reads: Option<WhoReads>,
     /// This room's version knows requests to join.
     pub takes_requests: bool,
+    /// This room's version can let in the members of chosen spaces.
+    pub takes_spaces: bool,
 }
 
 impl RoomAccess {
@@ -143,6 +180,20 @@ mod tests {
         };
         assert!(offered(Some(false)));
         assert!(!offered(Some(true)) && !offered(None));
+    }
+
+    #[test]
+    fn a_toggle_changes_one_space_and_keeps_the_others() {
+        let space = |id: &str, let_in| AccessSpace {
+            space: RoomId::new(id),
+            name: None,
+            let_in,
+        };
+        let spaces = [space("!a", true), space("!b", false), space("!c", true)];
+        let after = |id: &str| toggled(&spaces, &RoomId::new(id));
+        let ids = |ids: &[&str]| ids.iter().copied().map(RoomId::new).collect::<Vec<_>>();
+        assert_eq!(after("!b"), ids(&["!a", "!b", "!c"]));
+        assert_eq!(after("!a"), ids(&["!c"]));
     }
 
     #[test]

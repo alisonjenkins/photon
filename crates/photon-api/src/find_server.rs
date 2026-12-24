@@ -8,6 +8,7 @@ use crate::session::BoxFuture;
 
 /// A homeserver one can sign in to.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a way in that a server has or not")]
 pub struct FoundServer {
     /// What the user knows it by, such as `example.org`.
     pub name: Arc<str>,
@@ -21,6 +22,8 @@ pub struct FoundServer {
     pub sso: bool,
     /// That page can make a new account.
     pub sign_up: bool,
+    /// It signs this window in with a QR code that a phone scans.
+    pub phone: bool,
 }
 
 /// Why no homeserver was found. The `Display` text is what the user reads.

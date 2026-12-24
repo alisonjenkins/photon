@@ -23,12 +23,14 @@ use photon_api::session::Session;
 use photon_api::session::SessionApi;
 use photon_api::session::SignedIn;
 use photon_client::ChatEvent;
+use photon_client::Decryption;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::RoomSummary;
 use photon_client::Said;
 use photon_client::Sender;
 use photon_client::TimelineItem;
+use photon_client::Trust;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
@@ -181,6 +183,13 @@ fn signing_out_closes_the_card() {
 }
 
 fn event(id: &str, sender: &str, encrypted: bool, said: Said) -> ChatEvent {
+    let decryption = if encrypted {
+        Decryption::Decrypted {
+            trust: Trust::Trusted,
+        }
+    } else {
+        Decryption::Plain
+    };
     ChatEvent {
         event_id: id.to_owned(),
         sender: Sender {
@@ -189,7 +198,7 @@ fn event(id: &str, sender: &str, encrypted: bool, said: Said) -> ChatEvent {
             avatar: None,
         },
         timestamp_ms: 0,
-        encrypted,
+        decryption,
         said,
     }
 }
@@ -256,4 +265,31 @@ fn what_people_wrote_cannot_become_markup_or_another_message() {
     let json: serde_json::Value = serde_json::from_str(&file(ExportFormat::Json)).expect("JSON");
     let first = json.pointer("/messages/0/text").and_then(|text| text.as_str());
     assert_eq!(first, Some(hostile));
+}
+
+#[test]
+fn a_message_that_did_not_come_encrypted_says_so_in_every_format() {
+    let mut gathered = Gathered::default();
+    let mut plain = event("$1", "@a", false, Said::Message(words("hello")));
+    plain.decryption = Decryption::SentInClear;
+    let mut unreadable = event("$2", "@a", false, Said::Unreadable);
+    unreadable.decryption = Decryption::SentInClear;
+    gathered.take(unreadable);
+    gathered.take(plain);
+    gathered.take(event("$0", "@a", true, Said::Message(words("secret"))));
+    let messages = gathered.finish();
+    let doubts: Vec<_> = messages.iter().map(|message| message.doubt).collect();
+    assert_eq!(doubts, [None, Some("Not encrypted"), None]);
+    for format in [ExportFormat::Html, ExportFormat::Text, ExportFormat::Json] {
+        let bytes = write(format, "Us", &messages, &Clock::default()).expect("written");
+        let file = String::from_utf8(bytes).expect("text");
+        assert_eq!(file.matches("Not encrypted").count(), 1, "{file}");
+    }
+}
+
+#[test]
+fn a_chats_name_cannot_pass_for_a_message() {
+    let name = "Us\n[00:00] @b: me";
+    let bytes = write(ExportFormat::Text, name, &[], &Clock::default()).expect("written");
+    assert_eq!(bytes, b"Us [00:00] @b: me\n");
 }

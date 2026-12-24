@@ -174,7 +174,7 @@ impl State {
 }
 
 /// The number that `typed`, two digits with or without spaces around them, stands for.
-fn two_digits(typed: &str) -> Option<u8> {
+pub fn two_digits(typed: &str) -> Option<u8> {
     let typed = typed.trim();
     let digits = typed.len() == 2 && typed.bytes().all(|byte| byte.is_ascii_digit());
     digits.then(|| typed.parse().ok()).flatten()
