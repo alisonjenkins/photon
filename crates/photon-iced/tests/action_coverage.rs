@@ -707,6 +707,7 @@ impl GuiHarness for Iced {
             | UserAction::ToggleWatchChat
             | UserAction::WatchShare
             | UserAction::SetParticipantVolume
+            | UserAction::HideCallReactions
             | UserAction::OpenProfile
             | UserAction::EditProfile
             | UserAction::ToggleMemberList

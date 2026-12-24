@@ -765,6 +765,7 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
+    settings.keep::<super::hidden_reactions::HiddenReactions>();
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();
