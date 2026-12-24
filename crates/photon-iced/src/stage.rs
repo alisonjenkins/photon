@@ -930,10 +930,10 @@ mod tests {
         stage.update(StageMsg::AlsoLarge(bob.clone()));
         assert_eq!(stage.shown_large(&cells, &[]), [alice.clone(), bob.clone()]);
         // One who left makes no gap, and is back when they are.
-        assert_eq!(stage.shown_large(&cells[1..], &[]), [bob.clone()]);
+        assert_eq!(stage.shown_large(&cells[1..], &[]), std::slice::from_ref(&bob));
 
         stage.update(StageMsg::Focus(alice));
-        assert_eq!(stage.shown_large(&cells, &[]), [bob.clone()]);
+        assert_eq!(stage.shown_large(&cells, &[]), std::slice::from_ref(&bob));
         stage.update(StageMsg::AlsoLarge(bob.clone()));
         assert!(stage.shown_large(&cells, &[]).is_empty());
 
