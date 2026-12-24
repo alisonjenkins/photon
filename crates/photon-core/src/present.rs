@@ -349,7 +349,10 @@ fn thread_link(event: &EventItem) -> Option<ThreadLink> {
 /// What calls `event` off while it is on its way.
 fn cancel(event: &EventItem) -> Option<UnsentId> {
     match (event.send_state.as_ref()?, &event.event_ref) {
-        (SendState::Sending, EventRef::LocalEcho { transaction_id }) => {
+        (
+            SendState::Sending | SendState::Uploading { .. },
+            EventRef::LocalEcho { transaction_id },
+        ) => {
             Some(UnsentId::new(transaction_id.as_str()))
         }
         _ => None,
