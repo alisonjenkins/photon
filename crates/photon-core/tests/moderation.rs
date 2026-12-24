@@ -180,7 +180,7 @@ fn reading_books(may_delete: bool) -> (FakeCore, Session<SignedIn>, FakeClient) 
     let from = |id: &str, user: &str| {
         let mut item = message_from_other(id, id);
         if let ItemBody::Event(event) = &mut item.body {
-            event.sender.user_id = user.to_owned();
+            user.clone_into(&mut event.sender.user_id);
         }
         item
     };

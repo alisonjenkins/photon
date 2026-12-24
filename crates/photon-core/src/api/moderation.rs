@@ -121,11 +121,7 @@ impl<P: MessagesPort> Core<P> {
 
     /// Delete `messages`, one after another. One that is refused does not stop the rest, and
     /// is among those left to try again.
-    fn delete_messages(
-        &self,
-        messages: Vec<EventId>,
-        confirmed: Confirmed,
-    ) -> BoxFuture<()> {
+    fn delete_messages(&self, messages: Vec<EventId>, confirmed: Confirmed) -> BoxFuture<()> {
         // Each request is only sent once it is awaited, so the homeserver gets one at a time.
         let asked: Vec<_> = messages
             .into_iter()
