@@ -63,6 +63,7 @@ pub mod report;
 pub mod ring_in;
 pub mod ringing;
 pub mod room_access;
+pub mod room_files;
 pub mod room_info;
 pub mod room_menu;
 pub mod room_notify;

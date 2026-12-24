@@ -73,6 +73,7 @@ pub(super) struct Shown {
     removed: Seen,
     report: Seen,
     ringing: Seen,
+    room_files: Seen,
     room_info: Seen,
     room_menu: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
@@ -161,6 +162,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_reactions();
         self.show_ring_in();
         self.show_ringing();
+        self.show_room_files();
         self.show_room_info();
         self.show_room_menu();
         self.show_rooms();
@@ -527,6 +529,17 @@ impl<C: PhotonCore> Shell<C> {
             let call = outgoing.snapshot();
             self.gui.ringing().show_outgoing(call.as_ref().as_ref());
             tracing::debug!(version, "showed the call this user started");
+        }
+    }
+
+    fn show_room_files(&mut self) {
+        let page = self.core.room_files();
+        let version = page.version();
+        if self.shown.room_files.moved(version) {
+            let shown = page.snapshot();
+            self.gui.room_files.show(shown.as_ref().as_ref());
+            self.gui.viewer_area().show_files(shown.as_ref().as_ref());
+            tracing::debug!(version, "showed the files page");
         }
     }
 

@@ -49,6 +49,7 @@ use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
 use crate::ring_in::RingInApi;
 use crate::ringing::RingingApi;
+use crate::room_files::RoomFilesApi;
 use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
@@ -127,6 +128,7 @@ pub trait PhotonCore:
     + IgnoreApi
     + InviteBlockApi
     + ModerationApi
+    + RoomFilesApi
     + RoomInfoApi
     + MarkAllReadApi
     + RoomMenuApi
@@ -197,6 +199,7 @@ impl<T> PhotonCore for T where
         + IgnoreApi
         + InviteBlockApi
         + ModerationApi
+        + RoomFilesApi
         + RoomInfoApi
         + MarkAllReadApi
         + RoomMenuApi

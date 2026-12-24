@@ -390,7 +390,7 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
-            UserAction::PinMessage | UserAction::ToggleRoomInfo => {
+            UserAction::PinMessage | UserAction::ToggleRoomFiles | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
@@ -610,6 +610,7 @@ impl GuiHarness for Iced {
                 let open = EditsMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Edits(open))?;
             }
+            UserAction::ToggleRoomFiles => self.click("Files")?,
             UserAction::ViewSource => {
                 let open = SourceMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Source(open))?;
@@ -809,6 +810,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ToggleRoomInfo",
         "ExportChat",
         "SeeEdits",
+        "ToggleRoomFiles",
         "ViewSource",
         "EditRoom",
         "SetRoomNotify",

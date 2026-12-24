@@ -79,6 +79,8 @@ use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
 use crate::pins::PinsArea;
+use crate::room_files::FILES;
+use crate::room_files::RoomFilesMsg;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
@@ -915,6 +917,7 @@ let look = Look {
                 row![
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
+                    opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
                     self.search_opener(),
                 ]
                 .spacing(4)

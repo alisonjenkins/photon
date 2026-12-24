@@ -399,6 +399,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
             | UserAction::ToggleRoomInfo
             | UserAction::SeeEdits

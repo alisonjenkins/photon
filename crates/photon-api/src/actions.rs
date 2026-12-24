@@ -242,6 +242,8 @@ user_actions! {
     ExportChat,
     /// See what an edited message said before.
     SeeEdits,
+    /// Open or close the list of the open room's files, or read more of it.
+    ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
     /// Change the open room's name, topic or picture.

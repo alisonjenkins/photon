@@ -110,6 +110,7 @@ use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::room_files::RoomFilesMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
 use crate::saved_line;
@@ -186,6 +187,7 @@ mod call_reactions;
 mod ring_in;
 mod ringing;
 mod removed;
+mod room_files;
 mod room_filter;
 mod room_info;
 mod room_menu;
@@ -373,6 +375,8 @@ pub enum Message {
     Restored(Handoff<SessionSlot>),
     /// Ring this person into the call.
     RingPerson(UserId),
+    /// Something on the open room's files page.
+    RoomFiles(RoomFilesMsg),
     /// Something about which rooms the list shows.
     RoomFilter(FilterMsg),
     /// Something about the open room's panel.
@@ -844,6 +848,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
             Message::RingPerson(user) => self.ring_person(user),
+            Message::RoomFiles(message) => self.room_files(message),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),

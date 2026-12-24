@@ -79,6 +79,7 @@ pub mod recent_emoji;
 pub mod replies;
 mod report;
 mod room_filter;
+mod room_files;
 mod room_info;
 mod room_rules;
 pub mod room_label;
@@ -203,6 +204,7 @@ pub struct Core<P> {
     playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
+    room_files: Arc<room_files::RoomFilesShared>,
     room_info: Arc<room_info::RoomInfoShared>,
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
@@ -347,6 +349,7 @@ impl<P> Core<P> {
             pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
+            room_files: Arc::new(room_files::RoomFilesShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),

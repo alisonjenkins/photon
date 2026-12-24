@@ -77,6 +77,7 @@ pub mod removed;
 pub mod report;
 pub mod right_click;
 pub mod ringing;
+pub mod room_files;
 pub mod room_filter;
 pub mod room_access;
 pub mod room_info;
