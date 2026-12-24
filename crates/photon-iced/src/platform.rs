@@ -156,6 +156,11 @@ fn assemble(
         photon_native::files::downloads_dir(),
     )));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
+    // Mute and deafen from a key the desktop binds, while another window has the keyboard.
+    let keyed_core = Arc::clone(&core);
+    executor.spawn(photon_native::outside_keys::serve(Arc::new(move |key| {
+        keyed_core.calls().press(key)
+    })));
     core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let even_loudness = EvenLoudness::default();
     core.use_even_loudness(even_loudness.clone());
