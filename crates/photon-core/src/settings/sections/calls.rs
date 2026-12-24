@@ -27,6 +27,7 @@ use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
 use crate::speakers::SpeakerChoice;
+use crate::voice::OverhearChoice;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -45,6 +46,7 @@ pub const DEVICE_CHECK: &str = "device_check";
 const VOICE_PLACES: &str = "voice-places";
 const EVEN_LOUDNESS: &str = "even-loudness";
 const KEEP_AWAKE: &str = "keep-awake";
+const TALKING_MUTED: &str = "talking-muted";
 /// The row for whether calls start with the microphone on.
 pub const MICROPHONE_ON: &str = "microphone_on";
 /// The row for whether video calls start with the camera on.
@@ -271,6 +273,26 @@ impl Setting for KeptVoicePlaces {
     const KEY: &'static str = "voice_places";
 }
 
+/// Whether the user is told when they talk while muted. Off until asked for, as it keeps the
+/// microphone open.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptTalkingMuted {
+    warn: bool,
+}
+
+impl Setting for KeptTalkingMuted {
+    const KEY: &'static str = "talking_muted";
+}
+
+/// The switch for the warning about talking while muted.
+fn talking_muted_row(on: bool) -> Row {
+    Row::toggle(TALKING_MUTED, "Warn me when I talk while muted", on).hint(
+        "Photon then listens to your microphone while you are muted in a call, so your desktop \
+         shows it in use. Nothing is sent or kept.",
+    )
+}
+
 /// The switch for bringing everyone to one loudness.
 fn even_loudness_row(on: bool) -> Row {
     Row::toggle(EVEN_LOUDNESS, "Even out how loud people are", on).hint(
@@ -463,6 +485,8 @@ pub struct CallsPage {
     offers_check: AtomicBool,
     /// Keeps the screen on through a call.
     awake: KeepAwake,
+    /// Tell the user when they talk while muted.
+    talking_muted: OverhearChoice,
     /// The switch the call audio follows. Set once by the frontend, or there is none.
     even_loudness: Mutex<Option<EvenLoudness>>,
     /// The places the call audio follows. Set once by the frontend, or there are none.
@@ -484,6 +508,7 @@ impl CallsPage {
             ring_speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
             awake: KeepAwake::default(),
+            talking_muted: OverhearChoice::default(),
             even_loudness: Mutex::default(),
             voice_places: Mutex::default(),
             quality: Arc::default(),
@@ -656,6 +681,11 @@ impl CallsPage {
         kept.map(|_| ())
     }
 
+    /// Whether the user asked to be told when they talk while muted.
+    pub(crate) fn overhears_muted(&self) -> bool {
+        self.talking_muted.is_on()
+    }
+
     /// Turn `audio` as the page says, and show the switch for it.
     pub(crate) fn use_even_loudness(&self, audio: EvenLoudness) {
         *self.even_loudness.lock().unwrap_or_else(PoisonError::into_inner) = Some(audio);
@@ -767,6 +797,7 @@ impl CallsPage {
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
+            (TALKING_MUTED, Edit::Toggle(on)) => settings.set(&KeptTalkingMuted { warn: *on }),
             (MICROPHONE_ON, Edit::Toggle(on)) => settings.set(&KeptOn {
                 microphone: *on,
                 ..self.kept_on()
@@ -812,6 +843,9 @@ impl CallsPage {
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
         }
+        let warn = settings.value::<KeptTalkingMuted>().unwrap_or_default().warn;
+        self.talking_muted.set(warn);
+        rows.push(talking_muted_row(warn));
         rows.push(end_direct_row(self.ends_direct_calls()));
         let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
         self.awake.set_wanted(awake);
@@ -850,6 +884,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
+    settings.keep::<KeptTalkingMuted>();
     settings.keep::<KeptTiles>();
     settings.keep::<VideoPrefs>();
     settings.keep::<KeptLowBandwidth>();
