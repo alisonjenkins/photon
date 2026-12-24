@@ -34,6 +34,7 @@ mod messages;
 mod receipts;
 mod rooms;
 mod scheduled;
+mod saved;
 mod server_page;
 mod session;
 mod threads;

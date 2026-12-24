@@ -43,6 +43,17 @@ impl<C: PhotonCore> Shell<C> {
                     Task::perform(page, |()| Message::Explore(ExploreMsg::Loaded))
                 })
             }
+            ExploreMsg::JoinAll => {
+                let Held::SignedIn(session) = &self.session else {
+                    return Task::none();
+                };
+                let joining = self.core.join_listed(session);
+                self.refresh();
+                joining.map_or_else(Task::none, |joining| {
+                    tracing::info!("joining every room listed");
+                    Task::perform(joining, |()| Message::Explore(ExploreMsg::Loaded))
+                })
+            }
             ExploreMsg::Loaded => {
                 self.refresh();
                 Task::none()
