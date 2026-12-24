@@ -1,12 +1,13 @@
-//! The startup page: whether Photon starts when the user logs in, and whether it has an icon in
-//! the tray, from where it goes on with its window closed.
+//! The desktop page: whether Photon starts when the user logs in, whether `matrix:` links open
+//! in it, and whether it has an icon in the tray, from where it goes on with its window closed.
 //!
-//! What starts at login is the desktop's to say, behind [`StartAtLogin`], and Photon keeps no
-//! answer of its own. Each row shows only where a platform offers it.
+//! What starts at login and where links open is the desktop's to say, behind [`StartAtLogin`]
+//! and [`MatrixLinks`], and Photon keeps no answer of its own. Each row shows only where a platform offers it.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_platform::matrix_links::MatrixLinks;
 use photon_platform::start_at_login::StartAtLogin;
 use serde::{Deserialize, Serialize};
 
@@ -16,12 +17,15 @@ use crate::tray::TrayShared;
 /// The page's place in the list: after the date and time.
 pub const PAGE: PageInfo = PageInfo {
     id: "startup",
-    title: "Startup and tray",
+    title: "Desktop",
     order: 55,
 };
 
 /// The row that says whether Photon starts at login.
 pub const AT_LOGIN: &str = "at-login";
+
+/// The row that says whether `matrix:` links open in Photon.
+pub const LINKS: &str = "matrix-links";
 
 /// The row that says whether Photon has an icon in the tray.
 pub const TRAY: &str = "tray";
@@ -41,6 +45,7 @@ impl Setting for TrayPrefs {
 /// What the page asks.
 pub struct StartupPage {
     login: Mutex<Option<Arc<dyn StartAtLogin>>>,
+    links: Mutex<Option<Arc<dyn MatrixLinks>>>,
     tray: Arc<TrayShared>,
 }
 
@@ -54,6 +59,7 @@ impl StartupPage {
     pub(crate) fn new(tray: Arc<TrayShared>) -> Self {
         Self {
             login: Mutex::default(),
+            links: Mutex::default(),
             tray,
         }
     }
@@ -71,6 +77,16 @@ impl StartupPage {
         self.show(settings);
     }
 
+    /// Ask `desktop` about links from now on, and show its row.
+    pub(crate) fn use_matrix_links(
+        &self,
+        desktop: Arc<dyn MatrixLinks>,
+        settings: &SettingsService,
+    ) {
+        *self.links.lock().unwrap_or_else(PoisonError::into_inner) = Some(desktop);
+        self.show(settings);
+    }
+
     /// Show in `settings` what the desktop says now, if there is one to ask.
     pub(crate) fn show(&self, settings: &SettingsService) {
         let mut rows = Vec::new();
@@ -78,6 +94,12 @@ impl StartupPage {
             rows.push(
                 Row::toggle(AT_LOGIN, "Start Photon when you log in", desktop.is_on())
                     .hint("Opens its window each time you log in to this computer."),
+            );
+        }
+        if let Some(links) = self.links() {
+            rows.push(
+                Row::toggle(LINKS, "Open Matrix links in Photon", links.is_on())
+                    .hint("For links that start with matrix: in other apps, such as a browser."),
             );
         }
         if self.tray.is_offered() {
@@ -106,7 +128,14 @@ impl StartupPage {
             return Err(unknown());
         };
         match row {
-            AT_LOGIN => self.start_at_login(*on, settings).ok_or_else(unknown)?,
+            AT_LOGIN => {
+                let desktop = self.desktop().ok_or_else(unknown)?;
+                self.changed(row, desktop.set(*on), settings)
+            }
+            LINKS => {
+                let links = self.links().ok_or_else(unknown)?;
+                self.changed(row, links.set(*on), settings)
+            }
             TRAY if self.tray.is_offered() => {
                 let kept = settings.set(&TrayPrefs { icon: *on });
                 self.tray.switch(*on);
@@ -120,15 +149,15 @@ impl StartupPage {
         }
     }
 
-    /// `None` when there is no desktop to ask.
-    fn start_at_login(
+    /// The desktop's answer to a change of `row`.
+    fn changed(
         &self,
-        on: bool,
+        row: &str,
+        set: std::io::Result<()>,
         settings: &SettingsService,
-    ) -> Option<Result<(), SettingsEditError>> {
-        let desktop = self.desktop()?;
-        let set = desktop.set(on).map_err(|error| {
-            tracing::warn!(%error, on, "could not change what starts at login");
+    ) -> Result<(), SettingsEditError> {
+        let set = set.map_err(|error| {
+            tracing::warn!(%error, row, "the desktop's choice could not be changed");
             SettingsEditError::Save {
                 page: PAGE.id.to_owned(),
                 reason: error.to_string(),
@@ -136,7 +165,14 @@ impl StartupPage {
         });
         // Also after a failure: the switch goes back to what is so.
         self.show(settings);
-        Some(set)
+        set
+    }
+
+    fn links(&self) -> Option<Arc<dyn MatrixLinks>> {
+        self.links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn desktop(&self) -> Option<Arc<dyn StartAtLogin>> {

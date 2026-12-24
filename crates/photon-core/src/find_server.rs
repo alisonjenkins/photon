@@ -106,6 +106,7 @@ fn shown(wanted: &Wanted, answer: Result<Answered, ClientPortError>) -> FindServ
             password: found.password,
             sso: found.sso,
             sign_up: found.sign_up,
+            phone: found.phone,
         }),
         Err(ClientPortError::HomeserverNotSecure) => {
             FindServerVm::Failed(FindServerFailure::NotSecure { server: name })
@@ -167,6 +168,7 @@ mod tests {
                 password: true,
                 sso: false,
                 sign_up: false,
+                phone: false,
             })
         };
         let older = shared.show(FindServerVm::Finding);
