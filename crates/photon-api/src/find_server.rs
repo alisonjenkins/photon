@@ -8,6 +8,7 @@ use crate::session::BoxFuture;
 
 /// A homeserver one can sign in to.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a way in that a server has or not")]
 pub struct FoundServer {
     /// What the user knows it by, such as `example.org`.
     pub name: Arc<str>,

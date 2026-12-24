@@ -56,8 +56,10 @@ fn the_steps_follow_the_phone_to_a_signed_in_session() {
     assert_eq!(step(&core), Some(PhoneSignInVm::Checking));
     assert!(!core.send_phone_digits("42"), "they were sent already");
     assert!(run(&mut signing).is_none());
-    let code = PHONE_CODE.into();
-    assert_eq!(step(&core), Some(PhoneSignInVm::Allow { code }));
+    let allow = PhoneSignInVm::Allow {
+        code: PHONE_CODE.into(),
+    };
+    assert_eq!(step(&core), Some(allow));
     assert!(client.sign_in_phone_goes_on(), "the phone is not asked");
     let end = run(&mut signing).expect("it goes on");
     assert!(end.is_ok(), "{end:?}");

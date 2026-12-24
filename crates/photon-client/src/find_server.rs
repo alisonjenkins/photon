@@ -8,6 +8,7 @@ use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
 
 /// A homeserver that answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a way in that a server has or not")]
 pub struct FoundServer {
     /// Its address, which every sign-in takes.
     pub homeserver: String,
