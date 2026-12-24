@@ -16,6 +16,7 @@ use photon_platform::call_media::{
     MissingSfu, SessionError, SfuAddress, SfuGrant, TrackId, TransportStats, UnsupportedMedia,
 };
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera, PlaybackChange};
+use photon_platform::track_reading::TrackReading;
 
 use super::{CallBuilder, CallParts, run_call};
 use crate::call::controls::{
@@ -126,6 +127,9 @@ struct HarnessState {
     speakers: Vec<ParticipantId>,
     /// Whose connection the media sessions report as weak.
     weak_links: Vec<(ParticipantId, LinkQuality)>,
+    /// How the media sessions say each track arrives, and how often they were asked.
+    track_readings: Option<Vec<TrackReading>>,
+    track_readings_asked: usize,
     /// Who the media sessions report as sharing a screen.
     sharers: Vec<ParticipantId>,
     /// Every volume and share-audio change a media session was asked for, in order.
@@ -320,6 +324,12 @@ impl MediaSession for RecordingSession {
 
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         lock(&self.state).weak_links.clone()
+    }
+
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        let mut state = lock(&self.state);
+        state.track_readings_asked = state.track_readings_asked.saturating_add(1);
+        state.track_readings.clone()
     }
 
     fn take_unsupported_media(&self) -> Vec<UnsupportedMedia> {
@@ -539,6 +549,17 @@ impl FakeCallHarness {
     /// Replaces how the call's media rates the connections.
     pub fn set_weak_links(&self, links: Vec<(ParticipantId, LinkQuality)>) {
         lock(&self.state).weak_links = links;
+    }
+
+    /// Replaces how the call's media says each track arrives.
+    pub fn set_track_readings(&self, readings: Option<Vec<TrackReading>>) {
+        lock(&self.state).track_readings = readings;
+    }
+
+    /// How often the call's media was asked how the tracks arrive.
+    #[must_use]
+    pub fn track_readings_asked(&self) -> usize {
+        lock(&self.state).track_readings_asked
     }
 
     /// Queue a report that `media` cannot be shown; the session hands it out once.

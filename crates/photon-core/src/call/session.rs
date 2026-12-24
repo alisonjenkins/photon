@@ -18,6 +18,7 @@ use photon_platform::call_media::{
     MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
     TrackId, TrackKind, TransportStats,
 };
+use photon_platform::track_reading::TrackReading;
 use photon_platform::{MaybeSend, MaybeSync};
 use photon_types::CorrelationId;
 use thiserror::Error;
@@ -520,6 +521,13 @@ where
         self.media
             .as_ref()
             .map_or_else(Vec::new, MediaSession::weak_links)
+    }
+
+    /// How each track of the others arrives now; `None` when the media cannot measure or the
+    /// call has no media yet.
+    #[must_use]
+    pub fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        self.media.as_ref()?.track_readings()
     }
 
     /// How the others are set to play.
