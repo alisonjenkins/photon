@@ -5,6 +5,9 @@
 # merges land rebased commits unsigned. This script lands each PR as a fast-forward push of
 # its own signed commits instead.
 #
+# Replaced by the merge train. It cannot land anything as it stands: it needs a `full ci` check
+# on the PR head, and that job now runs only on the train's PR and on main.
+#
 # Each run, oldest PR first, for every open PR whose base is main:
 #   - skip drafts, PRs from forks, PRs by anyone but the repository owner (a bot's onboarding
 #     PR must not land unreviewed) and PRs labelled `queue:hold`;
