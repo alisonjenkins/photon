@@ -14,7 +14,9 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm};
+use photon_api::navigation::{
+    NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm, Visit,
+};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -35,6 +37,7 @@ use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
 use crate::tray::TrayShared;
+use crate::visits::Visits;
 use crate::{Core, request_ui_wake};
 
 #[derive(Debug, Default)]
@@ -59,6 +62,8 @@ struct State {
     awaited: Option<RoomId>,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
+    /// The rooms opened since sign-in, to go back and forward through.
+    visits: Visits,
 }
 
 impl State {
@@ -222,6 +227,18 @@ impl RoomsShared {
             navigation::open_room(&state.vm.open),
             step,
         )
+    }
+
+    /// Go `visit` through the rooms opened since sign-in, passing over those not listed.
+    pub fn visit_room(&self, visit: Visit) -> Option<RoomId> {
+        let mut state = self.lock();
+        let rows = self.list.snapshot();
+        let State { visits, vm, .. } = &mut *state;
+        let room = visits.step(visit, navigation::open_room(&vm.open), |room| {
+            rows.iter().any(|row| row.id == *room)
+        });
+        drop(state);
+        room
     }
 
     /// Call `with` with the list's rows and which rooms are encrypted.
@@ -410,6 +427,7 @@ impl RoomsShared {
     pub fn begin_open(&self, room: &RoomId) -> (u64, bool) {
         let mut state = self.lock();
         state.open_seq = state.open_seq.saturating_add(1);
+        state.visits.opened(room);
         if state.missed.remove(room.as_str()) {
             self.publish_rooms(&mut state);
         }
