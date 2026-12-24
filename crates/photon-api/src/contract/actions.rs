@@ -70,6 +70,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
+        UserAction::SignInWithPhone => Ok("sign_in_with_phone"),
         UserAction::SignOut => Ok("sign_out"),
         UserAction::LeaveRoom => Ok("leave_room"),
         UserAction::ReportMessage => Ok("report_message"),
@@ -109,6 +110,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
+        UserAction::AskForKey => Ok("ask_for_key"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::CreateSpace => Ok("create_space"),
@@ -156,7 +158,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::HideCallReactions
         | UserAction::RoomBack
         | UserAction::RoomForward
+        | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
+        | UserAction::TakeScreenshot
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -378,6 +382,7 @@ mod tests {
                 UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
+                UserAction::SignInWithPhone,
                 UserAction::SignOut,
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,
@@ -421,6 +426,7 @@ mod tests {
                 UserAction::SeeEdits,
                 UserAction::ToggleRoomFiles,
                 UserAction::ViewSource,
+                UserAction::AskForKey,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
                 UserAction::CreateSpace,

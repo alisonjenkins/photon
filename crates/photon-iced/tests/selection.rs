@@ -180,5 +180,5 @@ fn messages_of_others_are_not_offered_and_a_refusal_is_told() {
     client.fail_next(Operation::Redact, "no");
     click(&mut shell, DELETE_SELECTED);
     click(&mut shell, DELETE_THEM);
-    assert!(shows(&shell, SomeNotDeleted::TEXT));
+    assert!(shows(&shell, SomeNotDeleted::Messages.text()));
 }

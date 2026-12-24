@@ -62,8 +62,22 @@ fn one_that_is_refused_does_not_stop_the_rest() {
     let (core, client, session, events) = opened();
     client.fail_next(Operation::Redact, "no");
     let deleted = block_on(core.delete_several(&session, &events, ""));
-    assert_eq!(deleted, Err(SomeNotDeleted));
+    assert_eq!(deleted, Err(SomeNotDeleted::Messages));
     assert_eq!(client.delete_reasons(), [(events[2].to_string(), None)]);
+}
+
+#[test]
+fn edits_that_are_left_are_said_unless_a_message_is_left_too() {
+    let (core, client, session, events) = opened();
+    client.keep_next_edits();
+    let deleted = block_on(core.delete_several(&session, &events, ""));
+    assert_eq!(deleted, Err(SomeNotDeleted::Edits));
+
+    let (core, client, session, events) = opened();
+    client.fail_next(Operation::Redact, "no");
+    client.keep_next_edits();
+    let deleted = block_on(core.delete_several(&session, &events, ""));
+    assert_eq!(deleted, Err(SomeNotDeleted::Messages));
 }
 
 #[test]

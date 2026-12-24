@@ -919,8 +919,12 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             async move {
                 deleted.await.map_err(|error| {
                     tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not deleted");
-                    TimelineError::Failed {
-                        operation: "Deleting the message",
+                    if matches!(error, ClientPortError::EditsLeft) {
+                        TimelineError::EditsLeft
+                    } else {
+                        TimelineError::Failed {
+                            operation: "Deleting the message",
+                        }
                     }
                 })
             }

@@ -117,6 +117,8 @@ struct Live {
     call_reactions: photon_client::CallReactionWatch,
     /// Reactions to this account's messages, from the first sync on.
     reacted: photon_client::ReactedWatch,
+    /// Says when a device or an identity changed, for who is verified in a call.
+    trust: photon_client::TrustWatch,
     /// Being removed from a room by someone else, from the first sync on.
     removed: photon_client::RemovedWatch,
     /// The newest message each room notified about, from the first sync on.
@@ -232,6 +234,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_alerts,
         call_reactions,
         reacted,
+        trust,
         removed,
         notified: _,
         identity_reset,
@@ -255,6 +258,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_alerts,
         call_reactions,
         reacted,
+        trust,
         removed,
     ));
     #[cfg(not(target_arch = "wasm32"))]
@@ -358,6 +362,7 @@ impl Inner {
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
         let reacted = photon_client::ReactedWatch::start(&signed_in.client);
+        let trust = photon_client::TrustWatch::start(&signed_in.client);
         let removed = photon_client::RemovedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
@@ -396,6 +401,7 @@ impl Inner {
             call_alerts,
             call_reactions,
             reacted,
+            trust,
             removed,
             notified,
             #[cfg(not(target_arch = "wasm32"))]
@@ -535,6 +541,7 @@ fn map_timeline(operation: &'static str, room_id: &str, error: &TimelineError) -
                 room_id: room_id.to_owned(),
             }
         }
+        TimelineError::EditsLeft { .. } => ClientPortError::EditsLeft,
         _ => ClientPortError::Failed {
             operation,
             source: cause(error),

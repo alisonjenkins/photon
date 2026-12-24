@@ -429,6 +429,24 @@ impl CallShared {
         (slot.revision, slot.detail.clone())
     }
 
+    /// The other devices in the call as (user id, device id), sorted, with the detail's
+    /// revision; `None` when that is `seen`.
+    pub fn other_devices_since(&self, seen: Option<u64>) -> Option<(u64, Vec<(String, String)>)> {
+        let slot = lock(&self.detail);
+        if seen == Some(slot.revision) {
+            return None;
+        }
+        let others = &slot.detail.members.others;
+        let mut devices: Vec<_> = others
+            .iter()
+            .map(|device| (device.user_id.clone(), device.device_id.clone()))
+            .collect();
+        let revision = slot.revision;
+        drop(slot);
+        devices.sort();
+        Some((revision, devices))
+    }
+
     /// Lend each video track's newest waiting frame to `sink`, and clear the tiles of tracks
     /// that left. A new frame asks the UI for a frame, so a frontend calls this each time it
     /// wakes; with no call it does next to nothing.
@@ -687,6 +705,11 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         unsupported: detail.unsupported.vms().into(),
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
+        share_watchers: detail
+            .share_watchers
+            .iter()
+            .map(|user| UserId::new(user.as_str()))
+            .collect(),
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,

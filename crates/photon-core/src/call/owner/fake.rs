@@ -807,7 +807,7 @@ impl FakeCallHarness {
             ),
             participants: HarnessPeers(Arc::clone(&self.state)),
             keys: KeyExchange {
-                port: HarnessToDevice(Arc::clone(&self.state)),
+                port: Arc::new(HarnessToDevice(Arc::clone(&self.state))),
                 incoming,
                 ring,
                 own,
