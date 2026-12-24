@@ -53,6 +53,11 @@ async fn serve(listener: TcpListener) -> MockServer {
 
 /// A homeserver that takes files and messages.
 async fn taking(listener: TcpListener) -> MockServer {
+    taking_after(listener, Duration::ZERO).await
+}
+
+/// As [`taking`], with this long between the end of an upload and its answer.
+async fn taking_after(listener: TcpListener, upload: Duration) -> MockServer {
     let server = serve(listener).await;
     for (verb, path, answer) in [
         (
@@ -76,27 +81,40 @@ async fn taking(listener: TcpListener) -> MockServer {
             serde_json::json!({ "event_id": "$file:example.org" }),
         ),
     ] {
+        let wait = if verb == "POST" {
+            upload
+        } else {
+            Duration::ZERO
+        };
+        let answer = ResponseTemplate::new(200)
+            .set_body_json(answer)
+            .set_delay(wait);
         Mock::given(method(verb))
             .and(path_regex(path))
-            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .respond_with(answer)
             .mount(&server)
             .await;
     }
     server
 }
 
-/// Whether `server` was sent the file and then the message for it.
+/// Whether `server` was sent the message that names the file.
+async fn has_the_message(server: &MockServer) -> bool {
+    let requests = server.received_requests().await.expect("recorded");
+    requests.iter().any(|request| {
+        request.url.path().contains("/send/m.room.message/")
+            && String::from_utf8_lossy(&request.body).contains("mxc://example.org/file")
+    })
+}
+
+/// Whether `server` was sent the file and the message for it.
 async fn has_the_file(server: &MockServer) -> bool {
     for _ in 0..1_000 {
         let requests = server.received_requests().await.expect("recorded");
         let uploaded = requests
             .iter()
             .any(|request| request.url.path().ends_with("/upload") && request.body == CONTENTS);
-        let told = requests.iter().any(|request| {
-            request.url.path().contains("/send/m.room.message/")
-                && String::from_utf8_lossy(&request.body).contains("mxc://example.org/file")
-        });
-        if uploaded && told {
+        if uploaded && has_the_message(server).await {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -178,5 +196,53 @@ fn a_file_sent_offline_goes_out_at_the_next_launch() {
         let (_status, statuses) = watch::channel(SyncStatus::Running);
         let _watch = SendQueueWatch::start(&signed_in.client, statuses, &CorrelationId::new());
         assert!(has_the_file(&server).await);
+    });
+}
+
+/// Photon ends after the upload and before the message that names the file.
+#[test]
+fn a_file_uploaded_at_the_last_moment_is_told_about_at_the_next_launch() {
+    let first = TcpListener::bind("127.0.0.1:0").expect("binds");
+    let port = port(&first);
+    let secrets = FakeSecretStore::default();
+    let store = tempfile::tempdir().expect("tempdir");
+    let launch = tokio::runtime::Runtime::new().expect("starts");
+    let account = launch.block_on(async {
+        let (signed_in, account) = sent_offline(first, &secrets, store.path()).await;
+        let slow = Duration::from_millis(500);
+        let listener = TcpListener::bind(("127.0.0.1", port)).expect("binds");
+        let server = taking_after(listener, slow).await;
+        let mut uploads = 0;
+        while uploads == 0 {
+            let requests = server.received_requests().await.expect("recorded");
+            uploads = requests
+                .iter()
+                .filter(|it| it.url.path().ends_with("/upload"))
+                .count();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // The send queue now stops once this upload is answered.
+        drop(signed_in);
+        tokio::time::sleep(slow * 2).await;
+        assert!(!has_the_message(&server).await, "sent already");
+        account
+    });
+    drop(launch);
+
+    let launch = tokio::runtime::Runtime::new().expect("starts");
+    launch.block_on(async {
+        let server = taking(TcpListener::bind(("127.0.0.1", port)).expect("binds")).await;
+        let signed_in = SignedIn::restore(account.meta, &secrets, &store.path().to_path_buf())
+            .await
+            .expect("restored");
+        let (_status, statuses) = watch::channel(SyncStatus::Running);
+        let _watch = SendQueueWatch::start(&signed_in.client, statuses, &CorrelationId::new());
+        for _ in 0..500 {
+            if has_the_message(&server).await {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the message never went out");
     });
 }
