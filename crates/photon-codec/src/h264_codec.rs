@@ -11,7 +11,11 @@
 //! able to diagnose it.
 
 use photon_types::media::{I420Frame, PlaintextMedia};
+use openh264::OpenH264API;
+use openh264::decoder::DecodedYUV;
 use openh264::decoder::Decoder;
+use openh264::decoder::DecoderConfig;
+use openh264::decoder::Flush;
 use openh264::formats::YUVSource;
 use openh264::nal_units;
 
@@ -40,6 +44,40 @@ impl H264Decoder {
         })
     }
 
+    /// Create a decoder for a video in a file, whose pictures may be packed in another order
+    /// than they are shown in.
+    ///
+    /// It holds a picture back until it knows that none comes before it, so pictures come out
+    /// in the order they are shown, a few packets late; [`Self::remaining`] gives the last
+    /// ones. A call wants each at once instead, and never reorders them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn for_file() -> Result<Self, CodecError> {
+        let config = DecoderConfig::new().flush_after_decode(Flush::NoFlush);
+        let inner = Decoder::with_api_config(OpenH264API::from_source(), config)
+            .map_err(|e| CodecError::new(Codec::H264Software, CodecErrorKind::Openh264(e)))?;
+        Ok(Self {
+            inner,
+            reported: false,
+        })
+    }
+
+    /// The pictures still held back, once the last packet was decoded.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodecError`] if openh264 cannot give them.
+    pub fn remaining(&mut self) -> Result<Vec<I420Frame>, CodecError> {
+        self.inner
+            .flush_remaining()
+            .map_err(|e| CodecError::new(Codec::H264Software, CodecErrorKind::Openh264(e)))?
+            .iter()
+            .map(picture)
+            .collect()
+    }
+
     /// Decode one packet, returning whatever frames it completed.
     ///
     /// # Errors
@@ -60,84 +98,11 @@ impl H264Decoder {
         for nal in nal_units(bytes) {
             match self.inner.decode(nal) {
                 Ok(Some(yuv)) => {
-                    let (width, height) = yuv.dimensions();
-                    let (pic_w, pic_h) = (
-                        u32::try_from(width).map_err(|source| {
-                            CodecError::new(
-                                Codec::H264Software,
-                                CodecErrorKind::ImplausibleGeometry {
-                                    field: "width",
-                                    source,
-                                },
-                            )
-                        })?,
-                        u32::try_from(height).map_err(|source| {
-                            CodecError::new(
-                                Codec::H264Software,
-                                CodecErrorKind::ImplausibleGeometry {
-                                    field: "height",
-                                    source,
-                                },
-                            )
-                        })?,
-                    );
+                    let frame = picture(&yuv)?;
                     if !self.reported {
                         self.reported = true;
-                        tracing::info!(width = pic_w, height = pic_h, "H264 decoder produced its first frame");
+                        tracing::info!(width = frame.width(), height = frame.height(), "H264 decoder produced its first frame");
                     }
-                    // Copied row by row, honouring openh264's strides.
-                    //
-                    // Its planes are padded: the stride is the allocation's width, which is
-                    // wider than the picture. Handing those slices straight to
-                    // `from_planes`, which packs rows at exactly `width`, skews every row
-                    // after the first by the padding -- a picture that is the right size,
-                    // the right colours and the wrong shape. Found by decoding the same
-                    // stream in hardware and comparing, which is the only reason it was
-                    // ever noticed: the frame looked entirely plausible on its own.
-                    let (y_stride, u_stride, v_stride) = yuv.strides();
-                    let packed = |plane: &[u8], stride: usize, width: usize, rows: usize| {
-                        let mut out = Vec::with_capacity(width.saturating_mul(rows));
-                        for row in 0..rows {
-                            let start = row.saturating_mul(stride);
-                            match plane.get(start..start.saturating_add(width)) {
-                                Some(line) => out.extend_from_slice(line),
-                                None => return None,
-                            }
-                        }
-                        Some(out)
-                    };
-                    let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
-                    let (Some(luma), Some(chroma_b), Some(chroma_r)) = (
-                        packed(yuv.y(), y_stride, width, height),
-                        packed(yuv.u(), u_stride, cw, ch),
-                        packed(yuv.v(), v_stride, cw, ch),
-                    ) else {
-                        return Err(CodecError::new(
-                            Codec::H264Software,
-                            CodecErrorKind::PlaneStrideMismatch,
-                        ));
-                    };
-                    let frame = I420Frame::from_planes(
-                        pic_w,
-                        pic_h,
-                        &luma,
-                        &chroma_b,
-                        &chroma_r,
-                        // Zero, as the VP8 decoder does. A decoded frame's presentation
-                        // time comes from the RTP timestamp on the receive path, not from
-                        // the codec, and inventing one here would put a second, disagreeing
-                        // clock into the pipeline.
-                        0,
-                    )
-                    .ok_or_else(|| {
-                        CodecError::new(
-                            Codec::H264Software,
-                            CodecErrorKind::GeometryMismatch {
-                                width: pic_w,
-                                height: pic_h,
-                            },
-                        )
-                    })?;
                     frames.push(frame);
                 }
                 // No picture yet. Normal: a frame spans several NAL units, and parameter
@@ -158,6 +123,84 @@ impl H264Decoder {
         }
         Ok(frames)
     }
+}
+
+/// A picture as the decoder lent it, copied to one of our own.
+fn picture(yuv: &DecodedYUV<'_>) -> Result<I420Frame, CodecError> {
+    let (width, height) = yuv.dimensions();
+    let (pic_w, pic_h) = (
+        u32::try_from(width).map_err(|source| {
+            CodecError::new(
+                Codec::H264Software,
+                CodecErrorKind::ImplausibleGeometry {
+                    field: "width",
+                    source,
+                },
+            )
+        })?,
+        u32::try_from(height).map_err(|source| {
+            CodecError::new(
+                Codec::H264Software,
+                CodecErrorKind::ImplausibleGeometry {
+                    field: "height",
+                    source,
+                },
+            )
+        })?,
+    );
+    // Copied row by row, honouring openh264's strides.
+    //
+    // Its planes are padded: the stride is the allocation's width, which is
+    // wider than the picture. Handing those slices straight to
+    // `from_planes`, which packs rows at exactly `width`, skews every row
+    // after the first by the padding -- a picture that is the right size,
+    // the right colours and the wrong shape. Found by decoding the same
+    // stream in hardware and comparing, which is the only reason it was
+    // ever noticed: the frame looked entirely plausible on its own.
+    let (y_stride, u_stride, v_stride) = yuv.strides();
+    let packed = |plane: &[u8], stride: usize, width: usize, rows: usize| {
+        let mut out = Vec::with_capacity(width.saturating_mul(rows));
+        for row in 0..rows {
+            let start = row.saturating_mul(stride);
+            match plane.get(start..start.saturating_add(width)) {
+                Some(line) => out.extend_from_slice(line),
+                None => return None,
+            }
+        }
+        Some(out)
+    };
+    let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
+    let (Some(luma), Some(chroma_b), Some(chroma_r)) = (
+        packed(yuv.y(), y_stride, width, height),
+        packed(yuv.u(), u_stride, cw, ch),
+        packed(yuv.v(), v_stride, cw, ch),
+    ) else {
+        return Err(CodecError::new(
+            Codec::H264Software,
+            CodecErrorKind::PlaneStrideMismatch,
+        ));
+    };
+    I420Frame::from_planes(
+        pic_w,
+        pic_h,
+        &luma,
+        &chroma_b,
+        &chroma_r,
+        // Zero, as the VP8 decoder does. A decoded frame's presentation
+        // time comes from the RTP timestamp on the receive path, not from
+        // the codec, and inventing one here would put a second, disagreeing
+        // clock into the pipeline.
+        0,
+    )
+    .ok_or_else(|| {
+        CodecError::new(
+            Codec::H264Software,
+            CodecErrorKind::GeometryMismatch {
+                width: pic_w,
+                height: pic_h,
+            },
+        )
+    })
 }
 
 impl VideoDecoder for H264Decoder {

@@ -1,3 +1,4 @@
+pub mod aac_codec;
 pub mod capture_format;
 pub mod codec_error;
 pub mod h264_bitstream;
@@ -19,6 +20,7 @@ pub mod video;
 #[allow(unsafe_code, reason = "libvpx FFI; every block carries a SAFETY comment")]
 pub mod vpx_codec;
 
+pub use aac_codec::AacDecoder;
 pub use capture_format::{CaptureFormat, ConversionCost, EncodeTarget};
 pub use codec_error::{Codec, CodecError, CodecErrorKind};
 pub use hardware::{
