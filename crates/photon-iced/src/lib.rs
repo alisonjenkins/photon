@@ -77,6 +77,7 @@ pub mod saved_line;
 pub mod search;
 pub mod selection;
 pub mod send_files;
+pub mod second_device;
 pub mod sessions;
 pub mod settings;
 pub mod share;
