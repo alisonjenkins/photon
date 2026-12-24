@@ -1729,6 +1729,31 @@ struct RowLines<'a> {
     head: Option<Vec<Element<'a, Message>>>,
 }
 
+impl RowLines<'_> {
+    /// A voice message where it can play, and otherwise its name, as for any file.
+    fn voice_or_file(&mut self, attachment: &Attachment, name: &str) {
+        if let Attachment::Voice {
+            key,
+            length,
+            loudness,
+            ..
+        } = attachment
+            && self.look.voice.can_play
+        {
+            self.push(self.look.voice.view(key, *length, loudness));
+            return;
+        }
+        self.push(text(name.to_owned()).size(12).boxed());
+        if let Attachment::File {
+            caption: Some(caption),
+            ..
+        } = attachment
+        {
+            self.push(text(caption.to_string()).size(look::size::BODY).boxed());
+        }
+    }
+}
+
 impl RowParts for RowLines<'_> {
     fn row(&mut self, _id: &str, kind: RowKind) {
         self.kind = kind;
@@ -1927,23 +1952,8 @@ impl RowParts for RowLines<'_> {
             self.copy = (!matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }))
                 .then(|| picture_menu::copy(&media, name));
         }
-        if let Attachment::Voice {
-            length, loudness, ..
-        } = attachment
-            && self.look.voice.can_play
-        {
-            self.push(self.look.voice.view(key, *length, loudness));
-            return;
-        }
-        if let Attachment::Voice { .. } = attachment {
-            self.push(text(name.to_string()).size(12).boxed());
-            return;
-        }
-        if let Attachment::File { caption, .. } = attachment {
-            self.push(text(name.to_string()).size(12).boxed());
-            if let Some(caption) = caption {
-                self.push(text(caption.to_string()).size(look::size::BODY).boxed());
-            }
+        if matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }) {
+            self.voice_or_file(attachment, name);
             return;
         }
         if self.hidden_pictures.hides(self.id) {

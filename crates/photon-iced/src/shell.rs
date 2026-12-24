@@ -451,11 +451,11 @@ pub enum Message {
     Typed(TypedMsg),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
-    VoiceMessage(VoiceMessageMsg),
     /// The mouse's back or forward button, and the window it was pressed in.
     VisitButton(Visit, window::Id),
     /// Go back or forward through the rooms opened before.
     VisitRoom(Visit),
+    VoiceMessage(VoiceMessageMsg),
     /// Something in the watch party around a watched screen.
     Watch(WatchMsg),
     /// A window is gone, closed by us or by the window system.
@@ -883,9 +883,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
             Message::Viewer(message) => self.viewer(message),
-            Message::VoiceMessage(message) => self.voice_message(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),
+            Message::VoiceMessage(message) => self.voice_message(message),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
