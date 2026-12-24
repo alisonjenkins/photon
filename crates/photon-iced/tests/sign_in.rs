@@ -4,19 +4,23 @@ mod support;
 
 use photon_client::fake::Operation;
 use photon_iced::shell::Message;
-use photon_iced::sign_in::Field;
-use support::{USER, click, client, fill, shell, shows};
+use support::{USER, click, client, fill, find_server, shell, shows};
 
 #[test]
 fn a_signed_out_window_asks_for_an_account() {
-    let shell = shell(client());
+    let mut shell = shell(client());
+    assert!(shows(&shell, "User ID or server"));
+    assert!(!shows(&shell, "Password"), "the server is not known yet");
+    find_server(&mut shell);
 
     for label in [
-        "Homeserver",
+        "Sign in to example.org",
         "Username",
         "Password",
         "Sign in",
         "Sign in with SSO",
+        "Create an account",
+        "Use another server",
     ] {
         assert!(shows(&shell, label), "the window does not show {label:?}");
     }
@@ -57,7 +61,7 @@ fn a_wrong_password_says_why_and_offers_the_form_again() {
 #[test]
 fn single_sign_on_signs_in_through_the_browser_and_names_the_account() {
     let mut shell = shell(client());
-    let _ = shell.update(Message::SignIn(Field::Homeserver, "example.org".to_owned()));
+    find_server(&mut shell);
     click(&mut shell, "Sign in with SSO");
 
     click(&mut shell, "Settings");
@@ -72,6 +76,7 @@ fn a_failed_single_sign_on_says_so_and_offers_the_form_again() {
     let client = client();
     client.fail_next(Operation::SignInOauth, "browser closed");
     let mut shell = shell(client);
+    find_server(&mut shell);
     click(&mut shell, "Sign in with SSO");
 
     assert!(
@@ -106,6 +111,7 @@ fn a_single_sign_on_waiting_on_the_browser_can_be_cancelled() {
 #[test]
 fn the_cancel_button_is_gone_once_the_sign_in_ends() {
     let mut shell = shell(client());
+    find_server(&mut shell);
     click(&mut shell, "Sign in with SSO");
 
     assert!(
@@ -118,21 +124,22 @@ fn the_cancel_button_is_gone_once_the_sign_in_ends() {
 fn tab_walks_the_form_to_the_sign_in_buttons_and_enter_presses_them() {
     use support::keyboard::{Key, Keyboard};
 
-    let shell = shell(client());
+    let mut shell = shell(client());
+    find_server(&mut shell);
     let mut keys = Keyboard::new();
-    for _ in 0..4 {
+    for _ in 0..3 {
         let _ = keys.press(shell.view(), Key::Tab);
     }
     assert_eq!(
         keys.press(shell.view(), Key::Enter),
         vec![Message::SubmitSignIn],
-        "the fourth Tab stop is not the Sign in button"
+        "the third Tab stop is not the Sign in button"
     );
 
     let _ = keys.press(shell.view(), Key::Tab);
     assert_eq!(
         keys.press(shell.view(), Key::Space),
         vec![Message::SubmitSso],
-        "the fifth Tab stop is not the single sign-on button"
+        "the fourth Tab stop is not the single sign-on button"
     );
 }

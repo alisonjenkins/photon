@@ -18,6 +18,7 @@ mod explore;
 mod ignore;
 mod invite;
 mod forward;
+mod find_server;
 mod join;
 mod jump;
 mod jump_date;

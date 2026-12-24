@@ -248,8 +248,18 @@ impl Iced {
         Ok(())
     }
 
+    /// A window with nobody signed in.
+    fn signed_out_shell(&mut self) -> Result<(), String> {
+        let signed_out = self.signed_out.take().ok_or("already prepared")?;
+        self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
+        Ok(())
+    }
+
+    fn type_server(&mut self) -> Result<(), String> {
+        self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))
+    }
+
     fn fill_form(&mut self) -> Result<(), String> {
-        self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
         self.send(Message::SignIn(Field::Username, USER.to_owned()))?;
         self.send(Message::SignIn(Field::Password, PASSWORD.to_owned()))
     }
@@ -427,10 +437,12 @@ impl GuiHarness for Iced {
                     support::click(self.shell()?, OLD_QUOTE);
                 }
             }
-            _ => {
-                let signed_out = self.signed_out.take().ok_or("already prepared")?;
-                self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
+            UserAction::SignInPassword | UserAction::SignInSso => {
+                self.signed_out_shell()?;
+                self.type_server()?;
+                support::click(self.shell()?, "Continue");
             }
+            _ => self.signed_out_shell()?,
         }
         Ok(())
     }
@@ -439,12 +451,15 @@ impl GuiHarness for Iced {
     #[allow(clippy::too_many_lines, reason = "one arm for each action")]
     fn perform(&mut self, action: UserAction, _: WayIn) -> Result<Drive, String> {
         match action {
+            UserAction::FindServer => {
+                self.type_server()?;
+                self.click("Continue")?;
+            }
             UserAction::SignInPassword => {
                 self.fill_form()?;
                 self.click("Sign in")?;
             }
             UserAction::SignInSso => {
-                self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
@@ -636,6 +651,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
     let coverage = actions_contract(Iced::new).unwrap_or_else(|failures| panic!("{failures}"));
     let covered: Vec<_> = coverage.covered().map(UserAction::name).collect();
     let expected = [
+        "FindServer",
         "SignInPassword",
         "SignInSso",
         "OpenRoom",

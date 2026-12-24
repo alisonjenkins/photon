@@ -26,6 +26,8 @@ pub struct OAuthSignInRequest<'a> {
     pub client_uri: &'a str,
     /// How long to wait for the redirect after the browser was opened.
     pub timeout: Duration,
+    /// Open the homeserver's page to make a new account, rather than to sign in to one.
+    pub create_account: bool,
 }
 
 /// Sign in, keep the session's secrets in `secrets`, and open the local store at `store` under
@@ -132,6 +134,7 @@ mod flow {
     use matrix_sdk::authentication::oauth::registration::{
         ApplicationType, ClientMetadata, Localized, OAuthGrantType,
     };
+    use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::Prompt;
     use matrix_sdk::ruma::serde::Raw;
     use url::Url;
 
@@ -158,6 +161,7 @@ mod flow {
         pub redirect_uri: Url,
         pub client_uri: Url,
         pub client_name: &'a str,
+        pub create_account: bool,
     }
 
     /// Open the client over a fresh store passphrase, register it for `registration`'s
@@ -201,9 +205,15 @@ mod flow {
         let metadata =
             Raw::new(&metadata).map_err(|source| OAuthSignInError::Metadata { source })?;
 
-        let authorization = client
+        let login = client
             .oauth()
-            .login(registration.redirect_uri, None, Some(metadata.into()), None)
+            .login(registration.redirect_uri, None, Some(metadata.into()), None);
+        let login = if registration.create_account {
+            login.prompt(vec![Prompt::Create])
+        } else {
+            login
+        };
+        let authorization = login
             .build()
             .await
             .map_err(|source| OAuthSignInError::Authorize {
@@ -334,6 +344,7 @@ mod native {
                 redirect_uri: listener.redirect_uri(),
                 client_uri,
                 client_name: request.client_name,
+                create_account: request.create_account,
             },
             store,
         )

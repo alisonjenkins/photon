@@ -20,6 +20,7 @@ use crate::explore::ExploreApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
+use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::jump_date::JumpDateApi;
@@ -95,6 +96,7 @@ pub trait PhotonCore:
     + PollsApi
     + PinsApi
     + ExploreApi
+    + FindServerApi
     + SearchApi
     + SessionsApi
     + ProfilesApi
@@ -149,6 +151,7 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PinsApi
         + ExploreApi
+        + FindServerApi
         + SearchApi
         + SessionsApi
         + ProfilesApi

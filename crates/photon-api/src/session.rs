@@ -64,6 +64,8 @@ pub struct PasswordSignIn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SsoSignIn {
     pub homeserver: String,
+    /// Make a new account on that page, rather than sign in to one.
+    pub create_account: bool,
 }
 
 /// The signed-in account, as a GUI shows it.

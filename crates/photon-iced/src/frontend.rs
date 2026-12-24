@@ -760,6 +760,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
     match action {
         UserAction::UnlockStore => control("vault.unlock"),
         UserAction::ForgetSavedSignIn => control("vault.forget"),
+        UserAction::FindServer => control("sign_in.find_server"),
         UserAction::SignInPassword => control("sign_in.password"),
         UserAction::SignInSso => control("sign_in.sso"),
         UserAction::CancelSignIn => control("sign_in.cancel"),

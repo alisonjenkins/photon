@@ -19,6 +19,7 @@ use matrix_sdk::ruma::events::room::MediaSource;
 mod devices;
 pub use devices::SignOutBy;
 mod search;
+mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
@@ -52,6 +53,7 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     AcceptIdentity,
+    FindServer,
     SignInPassword,
     SignInOauth,
     Restore,
@@ -186,6 +188,8 @@ struct Failure {
 struct State {
     password: Option<(String, String)>,
     oauth_user: String,
+    /// The homeserver every server's name leads to.
+    server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
     rooms: Vec<RoomSummary>,
@@ -315,6 +319,7 @@ impl FakeClient {
             state: Arc::new(Mutex::new(State {
                 password: None,
                 oauth_user: "@oauth:example.org".to_owned(),
+                server: find_server::everything(),
                 session: None,
                 saved: None,
                 rooms: Vec::new(),

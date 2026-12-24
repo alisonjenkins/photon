@@ -5,10 +5,26 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::FoundServer;
+
 use super::*;
 use crate::client_port::SessionPort;
 
 impl SessionPort for FakePort {
+    fn find_server(
+        &self,
+        server: String,
+    ) -> BoxFuture<'static, Result<FoundServer, ClientPortError>> {
+        self.log_request("find_server");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .find_server(&server)
+                .await
+                .map_err(|error| map_error("Finding your server", error))
+        })
+    }
+
     fn sign_in_password(
         &self,
         request: PasswordSignIn,
