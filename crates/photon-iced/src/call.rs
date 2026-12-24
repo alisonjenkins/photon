@@ -10,6 +10,7 @@ use iced::Widget as _;
 use iced::time::Instant;
 use iced::widget::{column, row, shader, text};
 use iced::window;
+use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
@@ -58,6 +59,10 @@ impl CallView for CallArea {
             .iter()
             .map(|server| Arc::clone(&server.notice))
             .collect();
+    }
+
+    fn show_call_trust(&mut self, trust: &CallTrustVm) {
+        self.stage.show_trust(trust);
     }
 
     fn frames(&mut self) -> &mut impl FrameSink {

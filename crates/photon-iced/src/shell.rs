@@ -176,6 +176,7 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_reactions;
+mod call_trust;
 mod ring_in;
 mod ringing;
 mod room_filter;
@@ -1007,6 +1008,7 @@ impl<C: PhotonCore> Shell<C> {
         self.drain();
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
+        let trust = self.poll_call_trust();
         self.refresh();
         let mut tasks: Vec<_> = self
             .alerts
@@ -1016,6 +1018,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(ringing);
         tasks.push(reactions);
+        tasks.push(trust);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.go_on_copying());
@@ -1747,6 +1750,9 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
+            }
+            StageMsg::Verify(user) => {
+                return self.update(Message::Encryption(EncryptionMsg::VerifyChanged(user)));
             }
             _ => {}
         }

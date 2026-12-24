@@ -215,7 +215,7 @@ impl EncryptionArea {
                 Some(EncryptionRequest::Verify(VerifyWith::OwnSessions))
             }
             EncryptionMsg::VerifyChanged(user) => {
-                tracing::info!("verifying someone whose identity changed");
+                tracing::info!("verifying someone from a notice or the call");
                 self.open = true;
                 Some(EncryptionRequest::Verify(VerifyWith::Person(user)))
             }

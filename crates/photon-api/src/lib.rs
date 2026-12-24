@@ -6,6 +6,7 @@
 pub mod account_notify;
 pub mod actions;
 pub mod call_reactions;
+pub mod call_trust;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
