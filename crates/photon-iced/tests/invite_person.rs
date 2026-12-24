@@ -4,6 +4,8 @@
 
 mod support;
 
+use photon_api::room_access::RoomAccess;
+use photon_api::room_access::WhoReads;
 use photon_client::FoundUser;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
@@ -78,4 +80,21 @@ fn start_chat_takes_the_search_from_the_panel() {
     send(&mut shell, Message::Dialog(DialogMsg::OpenStartDm));
     send(&mut shell, Message::Dialog(DialogMsg::Cancel));
     assert!(!shows(&shell, "Done inviting"));
+}
+
+#[test]
+fn the_search_says_what_someone_invited_gets_to_read() {
+    const NOTE: &str = "People you invite can read only what is sent after they join.";
+    let client = client();
+    client.set_access(
+        GENERAL,
+        RoomAccess {
+            reads: Some(WhoReads::SinceJoined),
+            ..RoomAccess::default()
+        },
+    );
+    let (mut shell, _) = in_general(client);
+    assert!(!shows(&shell, NOTE), "nobody is being invited yet");
+    click(&mut shell, "Invite");
+    assert!(shows(&shell, NOTE));
 }
