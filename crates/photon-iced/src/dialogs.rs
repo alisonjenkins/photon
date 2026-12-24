@@ -23,8 +23,6 @@ use crate::icons::Icon;
 use crate::join::JoinMsg;
 use crate::media::Pictures;
 use crate::media::Wanted;
-use crate::people::PeoplePicker;
-use crate::people::Sends;
 use crate::saved::SAVED_MESSAGES;
 use crate::saved::SavedMsg;
 use crate::shell::Message;
