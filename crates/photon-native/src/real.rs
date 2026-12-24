@@ -76,6 +76,7 @@ use crate::voice::NativeVoiceBackends;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -86,6 +87,7 @@ pub struct RealCallBuilder {
     port: Arc<dyn ClientPort + Send + Sync>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
     even_loudness: EvenLoudness,
+    voice_places: VoicePlaces,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -101,6 +103,7 @@ impl RealCallBuilder {
             port,
             streams: None,
             even_loudness: EvenLoudness::default(),
+            voice_places: VoicePlaces::default(),
         }
     }
 
@@ -115,6 +118,13 @@ impl RealCallBuilder {
     #[must_use]
     pub fn with_even_loudness(mut self, switch: EvenLoudness) -> Self {
         self.even_loudness = switch;
+        self
+    }
+
+    /// Play each person in a call from where `places` says.
+    #[must_use]
+    pub fn with_voice_places(mut self, places: VoicePlaces) -> Self {
+        self.voice_places = places;
         self
     }
 }
@@ -290,7 +300,9 @@ fn assemble(
         // Only a test stack on this machine has a plain-text service of its own.
         livekit_service_url.starts_with("http://"),
     );
-    let media = LiveKitCallMedia::default().with_even_loudness(builder.even_loudness);
+    let media = LiveKitCallMedia::default()
+        .with_even_loudness(builder.even_loudness)
+        .with_voice_places(builder.voice_places);
     let media = MultiSfu::new(
         Arc::new(Traced::new(media, id.clone())),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),

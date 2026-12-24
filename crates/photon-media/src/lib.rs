@@ -11,6 +11,7 @@ pub mod even_loudness;
 pub mod fake_camera;
 pub mod fake_mic;
 pub mod mjpeg;
+pub mod panning;
 pub mod pipewire_audio;
 pub mod pipewire_capture;
 pub mod pipewire_nodes;

@@ -34,6 +34,7 @@ pub mod traced;
 pub mod ui_wake;
 pub mod upstream;
 pub mod voice;
+pub mod voice_places;
 pub mod window_owner;
 pub mod xr;
 

@@ -15,6 +15,7 @@ use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::awake::StayAwake;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 use serde::{Deserialize, Serialize};
 
 use crate::call::cut_off::KeptCall;
@@ -57,6 +58,7 @@ const SHARE_QUALITY: &str = "share-quality";
 
 /// Whether Photon encodes the video it sends. In a browser, the browser does.
 const SENDS_VIDEO_ITSELF: bool = cfg!(not(target_arch = "wasm32"));
+const VOICE_PLACES: &str = "voice-places";
 
 /// [`SpeakingLook`] as its file names it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +271,25 @@ impl Setting for KeptLoudness {
     const KEY: &'static str = "call_loudness";
 }
 
+/// The switch for hearing people from where they are on screen.
+fn voice_places_row(on: bool) -> Row {
+    Row::toggle(VOICE_PLACES, "Hear people from where they are on screen", on).hint(
+        "Voices on the left of the call come more from the left, and those on the right from \
+         the right. Best with headphones or two speakers.",
+    )
+}
+
+/// Whether voices come from where people are on screen.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptVoicePlaces {
+    as_on_screen: bool,
+}
+
+impl Setting for KeptVoicePlaces {
+    const KEY: &'static str = "voice_places";
+}
+
 /// The switch for keeping the screen on.
 fn keep_awake_row(on: bool) -> Row {
     Row::toggle(KEEP_AWAKE, "Keep the screen on in a call", on)
@@ -427,6 +448,8 @@ pub struct CallsPage {
     even_loudness: Mutex<Option<EvenLoudness>>,
     /// What every call's camera and share follow.
     quality: Arc<VideoQualityControl>,
+    /// The places the call audio follows. Set once by the frontend, or there are none.
+    voice_places: Mutex<Option<VoicePlaces>>,
 }
 
 impl CallsPage {
@@ -444,6 +467,7 @@ impl CallsPage {
             awake: KeepAwake::default(),
             even_loudness: Mutex::default(),
             quality: Arc::default(),
+            voice_places: Mutex::default(),
         };
         page.show(false);
         page
@@ -624,6 +648,23 @@ impl CallsPage {
         audio.clone()
     }
 
+    pub(crate) fn use_voice_places(&self, audio: VoicePlaces) {
+        *self.voice_places.lock().unwrap_or_else(PoisonError::into_inner) = Some(audio);
+        self.show_again();
+    }
+
+    fn call_voice_places(&self) -> Option<VoicePlaces> {
+        let audio = self.voice_places.lock().unwrap_or_else(PoisonError::into_inner);
+        audio.clone()
+    }
+
+    /// Where each person is on screen now, from -1 on the left to 1 on the right.
+    pub(crate) fn place_voices(&self, places: &[(photon_api::UserId, f32)]) {
+        if let Some(audio) = self.call_voice_places() {
+            audio.place(places.iter().map(|(user, place)| (user.as_str().to_owned(), *place)));
+        }
+    }
+
     /// Keep the screen on through calls with `desktop`, and show the switch for it.
     pub(crate) fn use_stay_awake(&self, desktop: Arc<dyn StayAwake>) {
         self.awake.use_desktop(desktop);
@@ -700,6 +741,9 @@ impl CallsPage {
             (EVEN_LOUDNESS, Edit::Toggle(on)) if self.call_loudness().is_some() => {
                 settings.set(&KeptLoudness { even: *on })
             }
+            (VOICE_PLACES, Edit::Toggle(on)) if self.call_voice_places().is_some() => {
+                settings.set(&KeptVoicePlaces { as_on_screen: *on })
+            }
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
@@ -756,6 +800,11 @@ impl CallsPage {
             audio.set(even);
             rows.push(even_loudness_row(even));
         }
+        if let Some(audio) = self.call_voice_places() {
+            let on = settings.value::<KeptVoicePlaces>().unwrap_or_default().as_on_screen;
+            audio.turn(on);
+            rows.push(voice_places_row(on));
+        }
         settings.show(Page { info: PAGE, rows });
         if *self.prefs.snapshot() != prefs {
             self.prefs.publish(prefs);
@@ -778,6 +827,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
     settings.keep::<KeptTiles>();
+    settings.keep::<KeptVoicePlaces>();
     settings.keep::<VideoPrefs>();
     settings.keep::<KeptQuality>();
 }

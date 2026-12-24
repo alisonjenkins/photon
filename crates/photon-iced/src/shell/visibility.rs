@@ -15,4 +15,11 @@ impl<C: PhotonCore> Shell<C> {
             self.core.show_tile_sights(&sights);
         }
     }
+
+    /// Tell the core where across the call each person is, for who wants to hear them there.
+    pub(super) fn show_voice_places(&self) {
+        if self.joined.is_some() {
+            self.core.place_voices(&self.gui.call.places());
+        }
+    }
 }
