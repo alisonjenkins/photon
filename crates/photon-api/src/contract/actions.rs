@@ -111,7 +111,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::AcceptSession => Ok("accept_new_devices"),
         UserAction::RenameSession => Ok("rename_device"),
-        UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::EndSession => Ok("sign_out_devices"),
         UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
