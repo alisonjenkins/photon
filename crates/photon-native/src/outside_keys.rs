@@ -9,7 +9,7 @@ use std::sync::Arc;
 use photon_core::outside_keys::CallKey;
 use photon_types::product::APP_ID;
 use zbus::connection::Builder;
-use zbus::{Connection, interface};
+use zbus::{Connection, block_on, interface};
 
 const PATH: &str = "/com/alisonjenkins/photon";
 const INTERFACE: &str = "com.alisonjenkins.photon.Call";
@@ -42,7 +42,7 @@ impl CallKeys {
 /// Hands every key pressed from outside to `press`, for as long as this runs. Ends at once
 /// where there is no session bus, or another Photon has the name already.
 pub async fn serve(press: Press) {
-    match offer(Builder::session(), press).await {
+    match offer(press).await {
         Ok(_desktop) => {
             tracing::info!("other programs can mute and deafen the call");
             // The connection serves until it is dropped.
@@ -52,9 +52,12 @@ pub async fn serve(press: Press) {
     }
 }
 
-async fn offer(bus: zbus::Result<Builder<'_>>, press: Press) -> zbus::Result<Connection> {
+async fn offer(press: Press) -> zbus::Result<Connection> {
     // The object first, so whoever finds the name finds the keys.
-    let desktop = bus?.serve_at(PATH, CallKeys(press))?.build().await?;
+    let desktop = Builder::session()
+        .serve_at(PATH, CallKeys(press))
+        .build()
+        .await?;
     desktop.request_name(APP_ID).await?;
     Ok(desktop)
 }
@@ -64,16 +67,17 @@ async fn offer(bus: zbus::Result<Builder<'_>>, press: Press) -> zbus::Result<Con
 /// # Errors
 /// [`SendError`] when there is none, or it is not in a call.
 pub fn send(key: CallKey) -> Result<(), SendError> {
-    let desktop = zbus::blocking::Connection::session()?;
-    press_on(&desktop, key)
+    block_on(async { press_on(&Connection::session().await?, key).await })
 }
 
-fn press_on(desktop: &zbus::blocking::Connection, key: CallKey) -> Result<(), SendError> {
+async fn press_on(desktop: &Connection, key: CallKey) -> Result<(), SendError> {
     let method = match key {
         CallKey::Mute => "ToggleMute",
         CallKey::Deafen => "ToggleDeafen",
     };
-    let reply = desktop.call_method(Some(APP_ID), PATH, Some(INTERFACE), method, &())?;
+    let reply = desktop
+        .call_method(Some(APP_ID), PATH, Some(INTERFACE), method, &())
+        .await?;
     let pressed: bool = reply.body().deserialize()?;
     if pressed { Ok(()) } else { Err(SendError::NoCall) }
 }
@@ -103,24 +107,22 @@ mod tests {
         });
         let (ours, theirs) = UnixStream::pair().expect("a socket pair");
         let photon = std::thread::spawn(move || {
-            zbus::blocking::connection::Builder::async_io_unix_stream(theirs)
-                .server(zbus::Guid::generate())
-                .expect("a guid")
-                .p2p()
-                .serve_at(PATH, CallKeys(press))
-                .expect("the object")
-                .build()
-                .expect("Photon's end")
+            block_on(
+                Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    .serve_at(PATH, CallKeys(press))
+                    .build(),
+            )
+            .expect("Photon's end")
         });
-        let command = zbus::blocking::connection::Builder::async_io_unix_stream(ours)
-            .p2p()
-            .build()
-            .expect("the command's end");
+        let command =
+            block_on(Builder::unix_stream(ours).p2p().build()).expect("the command's end");
         let _photon = photon.join().expect("Photon runs");
 
-        assert!(press_on(&command, CallKey::Mute).is_ok());
+        assert!(block_on(press_on(&command, CallKey::Mute)).is_ok());
         assert!(matches!(
-            press_on(&command, CallKey::Deafen),
+            block_on(press_on(&command, CallKey::Deafen)),
             Err(SendError::NoCall)
         ));
         let pressed = pressed.lock().expect("no test panicked").clone();
