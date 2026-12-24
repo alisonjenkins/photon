@@ -214,3 +214,22 @@ fn play_plays_the_rows_own_sound() {
     press(&core, "own-mention", "play");
     assert_eq!(*heard.0.lock().unwrap(), [SoundId::Ring, SoundId::Mention]);
 }
+
+/// A desktop whose Do Not Disturb is always on.
+struct Busy;
+
+impl photon_platform::do_not_disturb::DoNotDisturb for Busy {
+    fn unless_on(&self, _act: Box<dyn FnOnce() + Send>) {}
+}
+
+#[test]
+fn play_is_heard_while_the_desktop_is_on_do_not_disturb() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(dir.path());
+    let heard = Arc::new(Heard::default());
+    core.attach_events(heard.clone());
+    core.use_sound_files(Arc::new(Desktop::default()));
+    core.use_do_not_disturb(Arc::new(Busy));
+    press(&core, "own-ring", "play");
+    assert_eq!(*heard.0.lock().unwrap(), [SoundId::Ring]);
+}
