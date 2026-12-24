@@ -63,6 +63,10 @@ user_actions! {
     NextUnreadRoom,
     /// Step to the previous room with unread messages.
     PreviousUnreadRoom,
+    /// Go back to the room that was open before.
+    RoomBack,
+    /// Go forward again, to the room that going back left.
+    RoomForward,
     /// Open the quick room switcher.
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
@@ -120,6 +124,10 @@ user_actions! {
     PickEmoji,
     /// Pick a person from the mention list.
     PickMention,
+    /// Put a correction over a misspelled word.
+    FixSpelling,
+    /// Never mark a word as misspelled again.
+    LearnWord,
     /// Send the draft.
     Send,
     /// Try to send a message again after its send failed.
@@ -193,6 +201,8 @@ user_actions! {
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
+    /// Play a sound into the call for everyone to hear.
+    PlayCallSound,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
@@ -209,6 +219,8 @@ user_actions! {
     ToggleObsShare,
     /// Step to the next share audio source.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    PauseShare,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
     /// Show or fold the chat in a call.
@@ -228,6 +240,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Save a chat to a file.
+    ExportChat,
     /// See what an edited message said before.
     SeeEdits,
     /// See the JSON a message came as.
