@@ -3,8 +3,6 @@
 //! It opens in the side panel ([`crate::side`]) from the timeline's Room info button, and
 //! leads to the member list.
 
-use std::sync::Arc;
-
 use iced::Element;
 use iced::Fill;
 use iced::Widget as _;
@@ -16,8 +14,7 @@ use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
-use photon_api::media::MediaKey;
-use photon_api::media::PictureSize;
+use photon_api::join_requests::Answer;
 use photon_api::people::PeopleVm;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
@@ -27,12 +24,15 @@ use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
 use crate::look;
 use crate::media::Pictures;
+use crate::media::avatar_key;
 use crate::media::Wanted;
 use crate::people::PeoplePicker;
 use crate::people::Sends;
 use crate::room_access::AccessArea;
 use crate::room_access::AccessMsg;
 use crate::room_list::disc;
+use crate::room_rules::RulesArea;
+use crate::room_rules::RulesMsg;
 use crate::shell::Message;
 use crate::side;
 
@@ -73,6 +73,8 @@ pub enum RoomInfoMsg {
     Saved(bool),
     /// Something about who may join and read.
     Access(AccessMsg),
+    /// Something about what each role may do.
+    Rules(RulesMsg),
     /// Open the search for someone to invite, or close it.
     Invite,
     /// Text typed into that search.
@@ -81,6 +83,8 @@ pub enum RoomInfoMsg {
     SubmitPerson,
     /// Invite this person.
     PickPerson(UserId),
+    /// Answer someone who asks to join.
+    Answer(UserId, Answer),
     /// An invite ended; `true` when it was sent.
     Invited(bool),
     /// Make the room notify as this, or as the account's default.
@@ -113,6 +117,8 @@ pub struct RoomInfoArea {
     choose_failure: Option<String>,
     /// The lists of who may join and read.
     access: AccessArea,
+    /// The list of what each role may do.
+    rules: RulesArea,
 }
 
 impl RoomInfoArea {
@@ -124,6 +130,7 @@ impl RoomInfoArea {
             self.invite = None;
             self.choose_failure = None;
             self.access = AccessArea::default();
+            self.rules = RulesArea::default();
         }
         self.panel = panel.cloned();
     }
@@ -203,6 +210,11 @@ impl RoomInfoArea {
         &mut self.access
     }
 
+    /// The list of what each role may do.
+    pub const fn rules_mut(&mut self) -> &mut RulesArea {
+        &mut self.rules
+    }
+
     /// The name and topic as typed, each only if this account may change it.
     #[must_use]
     pub fn edits(&self) -> Vec<RoomEdit> {
@@ -233,14 +245,15 @@ impl RoomInfoArea {
     /// The room's picture, at avatar size, while the panel is open.
     #[must_use]
     pub fn wanted_picture(&self) -> Option<Wanted> {
-        let key = self.panel.as_ref()?.avatar.as_ref()?;
-        Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
+        avatar_key(self.panel.as_ref()?.avatar.as_ref())
     }
 
     /// Every picture the panel shows.
     pub fn wanted_pictures(&self) -> impl Iterator<Item = Wanted> + '_ {
         let found = self.invite.iter().flat_map(PeoplePicker::wanted_pictures);
-        self.wanted_picture().into_iter().chain(found)
+        let asking = self.panel.iter().flat_map(|panel| panel.requests.people.iter());
+        let asking = asking.filter_map(|person| avatar_key(person.avatar.as_ref()));
+        self.wanted_picture().into_iter().chain(found).chain(asking)
     }
 
     /// The button that opens the search, and the search. An account that may not invite gets
@@ -267,6 +280,7 @@ impl RoomInfoArea {
                 typed: |typed| send(RoomInfoMsg::Person(typed)),
                 submit: || send(RoomInfoMsg::SubmitPerson),
                 picked: |user| send(RoomInfoMsg::PickPerson(user)),
+                add: None,
             };
             lines.push(picker.view(INVITE_FIELD, sends, pictures));
             lines.extend(
@@ -316,6 +330,7 @@ impl RoomInfoArea {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
         lines = lines.extend(self.access.view(panel));
+        lines = lines.extend(self.rules.view(panel));
         if let Some(people) = panel.people_line() {
             lines = lines.push(
                 focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
@@ -323,6 +338,7 @@ impl RoomInfoArea {
                     .boxed(),
             );
         }
+        lines = lines.extend(crate::join_requests::lines(panel, pictures));
         lines = lines.extend(self.invite_lines(panel, pictures));
         lines = lines.extend(notify_lines(panel));
         lines = lines.push(LeaveArea::opener(panel.room.clone()));
@@ -445,8 +461,12 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use photon_api::edit_room::RoomEditPowers;
     use photon_api::invite::InviteState;
+    use photon_api::join_requests::JoinRequestsVm;
+    use photon_api::media::MediaKey;
 
     use iced_test::simulator;
 
@@ -460,6 +480,7 @@ mod tests {
             avatar: Some(Arc::from("mxc://example.org/room")),
             encrypted: Some(true),
             access: None,
+            rules: Arc::default(),
             people: Some(3),
             direct: false,
             loading: false,
@@ -469,6 +490,7 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,
             notify_failed: false,

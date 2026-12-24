@@ -12,6 +12,10 @@ use iced_test::runtime::{Action, Task, clipboard, task};
 use photon_api::EventId;
 use photon_api::links::PermalinkFailed;
 use photon_iced::asked::{Ask, Asks};
+use photon_iced::link_warning::LEAVE_IT;
+use photon_iced::link_warning::LinkWarningMsg;
+use photon_iced::link_warning::OPEN_ANYWAY;
+use photon_iced::room_menu::{COPY_LINK, RoomMenuMsg};
 use photon_iced::shell::{LINK_NOT_OPENED, LINK_REFUSED, Message, PERMALINK_FAILED, Shell};
 use photon_iced::timeline::TimelineMsg;
 use photon_core::FakeCore;
@@ -140,6 +144,22 @@ fn copy_link_puts_a_permalink_to_the_message_on_the_clipboard() {
 }
 
 #[test]
+fn a_rooms_menu_puts_a_link_to_it_on_the_clipboard() {
+    let (mut shell, _) = opened();
+    let general = photon_api::RoomId::new("!general:example.org");
+    send(&mut shell, Message::RoomMenu(RoomMenuMsg::Open(general.clone())));
+    assert!(shows(&shell, COPY_LINK), "the menu does not offer it");
+
+    let task = shell.update(Message::RoomMenu(RoomMenuMsg::CopyLink(general)));
+
+    assert!(!shows(&shell, COPY_LINK), "the menu stayed open");
+    assert_eq!(
+        clipboard_writes(&mut shell, task),
+        ["https://matrix.to/#/!general:example.org?via=example.org"]
+    );
+}
+
+#[test]
 fn a_permalink_that_could_not_be_made_says_so() {
     let (mut shell, _) = opened();
 
@@ -210,4 +230,27 @@ fn a_link_given_at_the_start_waits_for_the_sign_in() {
     }
 
     assert!(shows(&shell, "in random"), "the link was forgotten");
+}
+
+#[test]
+fn a_link_that_names_another_site_asks_first() {
+    let (mut shell, opened) = opened();
+    let ask = || {
+        Message::LinkWarning(LinkWarningMsg::Ask {
+            href: Arc::from("https://evil.example/login"),
+            says: Arc::from("bank.com"),
+        })
+    };
+    let went = || opened.lock().unwrap_or_else(PoisonError::into_inner).clone();
+
+    send(&mut shell, ask());
+    assert!(shows(&shell, "It reads bank.com, but it opens:"));
+    assert!(shows(&shell, "https://evil.example/login"));
+    click(&mut shell, LEAVE_IT);
+    assert!(went().is_empty(), "it opened without a yes");
+    assert!(!shows(&shell, OPEN_ANYWAY), "the card stayed");
+
+    send(&mut shell, ask());
+    click(&mut shell, OPEN_ANYWAY);
+    assert_eq!(went(), ["https://evil.example/login"]);
 }

@@ -24,7 +24,7 @@ impl<P: RoomsPort + Clone + Send + 'static> EditRoomApi for Core<P> {
             async move {
                 // All of them first, so a picture held back leaves the room as it was.
                 let edits: Result<Vec<_>, _> =
-                    edits.into_iter().map(|edit| port_edit(edit, strip)).collect();
+                    edits.into_iter().map(|edit| ready(edit, strip)).collect();
                 let edits = match edits {
                     Ok(edits) => edits,
                     Err(error) => {
@@ -49,16 +49,14 @@ impl<P: RoomsPort + Clone + Send + 'static> EditRoomApi for Core<P> {
 }
 
 /// `edit` for the client, its picture without the place it was taken when `strip`.
-fn port_edit(edit: RoomEdit, strip: bool) -> Result<photon_client::RoomEdit, Unreadable> {
+fn ready(
+    edit: photon_client::RoomEdit,
+    strip: bool,
+) -> Result<photon_client::RoomEdit, Unreadable> {
     Ok(match edit {
-        RoomEdit::Name(name) => photon_client::RoomEdit::Name(name),
-        RoomEdit::Topic(topic) => photon_client::RoomEdit::Topic(topic),
-        RoomEdit::Picture(bytes) if strip => {
+        photon_client::RoomEdit::Picture(bytes) if strip => {
             photon_client::RoomEdit::Picture(without_details(bytes)?)
         }
-        RoomEdit::Picture(bytes) => photon_client::RoomEdit::Picture(bytes),
-        RoomEdit::NoPicture => photon_client::RoomEdit::NoPicture,
-        RoomEdit::Joins(choice) => photon_client::RoomEdit::Joins(choice),
-        RoomEdit::Reads(who) => photon_client::RoomEdit::Reads(who),
+        edit => edit,
     })
 }

@@ -103,6 +103,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.forward.close();
         self.join.close();
         self.room_info.close();
+        self.edits.close();
         self.mark_all_read.clear();
         self.source.close();
         self.account_notify.clear();
@@ -111,9 +112,11 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.explore.close();
         self.search.clear();
         self.sessions.close();
+        self.new_sessions.clear();
         self.forget_presence();
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
+        self.removed.clear();
         shared.show(SessionState::SigningOut, None);
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
@@ -150,6 +153,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.forward.close();
                 self.join.close();
                 self.room_info.close();
+                self.edits.close();
                 self.mark_all_read.clear();
                 self.source.close();
                 self.account_notify.clear();
@@ -158,6 +162,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.explore.close();
                 self.search.clear();
                 self.sessions.close();
+                self.new_sessions.clear();
                 self.calls.follow_room(None);
                 self.ringing.clear();
                 self.cut_off.forget();
@@ -165,6 +170,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();
+                self.removed.clear();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;
