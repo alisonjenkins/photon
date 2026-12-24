@@ -214,10 +214,25 @@ fn call_devices(
     )
 }
 
+/// The call service, following the settings pages that shape a call.
+fn call_service(
+    events: &Arc<Events>,
+    calls: &Arc<CallsPage>,
+    voice: &settings::sections::voice::VoicePage,
+    camera: &settings::sections::camera::CameraPage,
+) -> Arc<CallShared> {
+    Arc::new(CallShared::with_events(
+        Arc::clone(events),
+        Some(Arc::clone(calls)),
+        Arc::clone(voice.control()),
+        Arc::clone(camera.control()),
+    ))
+}
+
 impl<P> Core<P> {
     /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
-    #[allow(clippy::too_many_lines, reason = "one line for each part of the core")]
+    #[allow(clippy::too_many_lines, reason = "one line for each service")]
     pub fn new(port: P) -> (Self, Session<SignedOut>) {
         let settings = Arc::new(SettingsService::in_memory(request_ui_wake));
         register_core_pages(&settings);
@@ -237,12 +252,7 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
-        let calls = Arc::new(CallShared::with_events(
-            Arc::clone(&events),
-            Some(Arc::clone(&calls_page)),
-            Arc::clone(voice_page.control()),
-            Arc::clone(camera_page.control()),
-        ));
+        let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let rooms = Arc::new(RoomsShared::new());
@@ -314,12 +324,17 @@ impl<P> Core<P> {
             #[cfg(target_os = "linux")]
             obs_page,
         };
-        let (account, sessions) = (Arc::clone(&core.account), Arc::clone(&core.sessions));
-        core.events.streamer().tell(Box::new(move |hidden| {
+        core.hide_details_while_streaming();
+        (core, Session::signed_out())
+    }
+
+    /// Streamer mode hides the user's own details on the pages that show them.
+    fn hide_details_while_streaming(&self) {
+        let (account, sessions) = (Arc::clone(&self.account), Arc::clone(&self.sessions));
+        self.events.streamer().tell(Box::new(move |hidden| {
             account.hide(hidden);
             sessions.hide(hidden);
         }));
-        (core, Session::signed_out())
     }
 
     /// The core with its recent emoji kept in `file` between launches, read from it now,
@@ -385,10 +400,11 @@ impl<P> Core<P> {
         self
     }
 
-    /// The core timing the sounds' repeat gap, ringing calls and the waits between restarts of a
-    /// failed sync by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap, ringing calls, the wait for someone who left a
+    /// direct call and the waits between restarts of a failed sync by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
@@ -431,6 +447,12 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Have the calls page turn `audio`, the switch the platform's call audio follows, and
+    /// offer it to the user.
+    pub fn use_even_loudness(&self, audio: photon_platform::loudness::EvenLoudness) {
+        self.calls_page.use_even_loudness(audio);
     }
 
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.

@@ -183,15 +183,17 @@ pub fn switcher_of(
     .cloned();
     let people = people_found(&found, query, search);
     let same_text = *search.query == *query.trim();
+    let address = crate::join::parse(query).is_some();
     SwitcherVm {
         first_person: search
             .only_match()
             .filter(|user| found.is_empty() && people.iter().any(|person| &person.user == *user))
             .cloned(),
-        note: search
-            .status()
-            .filter(|_| same_text && (found.is_empty() || search.searching || search.failed)),
+        note: search.status().filter(|_| {
+            !address && same_text && (found.is_empty() || search.searching || search.failed)
+        }),
         people,
+        address,
         rows: found
             .into_iter()
             .map(|FoundRoom { row, space }| SwitcherRow {
@@ -460,6 +462,23 @@ mod tests {
 
     fn typed(rows: &[RoomRow], query: &str, search: &PeopleVm) -> SwitcherVm {
         switcher_of(rows, query, None, &CallVm::default(), search)
+    }
+
+    #[test]
+    fn a_rooms_address_or_link_is_offered_to_look_up() {
+        let nobody = PeopleVm::default();
+        for text in [
+            "#new:example.org",
+            " https://matrix.to/#/#new:example.org ",
+            "matrix:r/new:example.org",
+        ] {
+            let found = typed(&rows(), text, &search(text.trim(), Vec::new()));
+            assert!(found.address, "{text}");
+            assert_eq!(found.note, None, "a room is not a person: {text}");
+        }
+        for text in ["", "new", "#new", "@zoe:example.org", "https://example.org"] {
+            assert!(!typed(&rows(), text, &nobody).address, "{text}");
+        }
     }
 
     #[test]

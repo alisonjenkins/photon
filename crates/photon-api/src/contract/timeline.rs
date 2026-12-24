@@ -215,6 +215,7 @@ fn notes() -> FileToSend {
         bytes: b"hello".to_vec(),
         caption: None,
         thread_root: None,
+        in_reply_to: None,
     }
 }
 

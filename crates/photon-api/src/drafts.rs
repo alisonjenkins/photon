@@ -248,7 +248,8 @@ pub trait DraftsApi: Sized {
     /// What to send from draft `id`, in order. `file` is its attachment, to the draft's
     /// thread if it is a thread's. `message` is its text with the blank space round it
     /// removed, [`Self::outgoing_mentions`] moved to match (those in the blank space dropped),
-    /// the thread root of a thread's draft, and the message it answers ([`Self::reply`]).
+    /// the thread root of a thread's draft, and the message it answers ([`Self::reply`]); with
+    /// no text, the attachment is what answers it.
     /// `None` when there is neither.
     fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft>;
 
