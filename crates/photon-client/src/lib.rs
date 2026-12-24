@@ -51,6 +51,11 @@ mod notified;
 mod people;
 mod permalink;
 mod polls;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "so far only the message search asks, which the browser has not")
+)]
+mod origin;
 mod pins;
 mod presence;
 mod profile;
@@ -76,6 +81,7 @@ mod to_device;
 mod typing;
 mod unsent;
 mod unsigned_devices;
+mod valid_edit;
 pub mod verification;
 
 pub use account_notify::{
