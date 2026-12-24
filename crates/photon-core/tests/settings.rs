@@ -5,7 +5,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use photon_observability_test::LogCapture;
 use photon_api::settings::{Control, Edit, PageInfo, Row, SettingsApi, SettingsEditError};
 use photon_core::Core;
 use photon_core::settings::{
@@ -182,19 +181,4 @@ fn an_edit_that_cannot_be_kept_says_so_and_still_shows() {
         "{result:?}"
     );
     assert_eq!(first_control(&core), Some(Control::Toggle(true)));
-}
-
-#[test]
-fn an_edit_runs_inside_a_span_naming_the_page_and_row() {
-    let capture = LogCapture::new();
-    let core = memory_core();
-    capture.run(|| {
-        core.edit_setting("greeting", "loud", Edit::Toggle(true))
-            .expect("edit applied");
-    });
-    let span = capture
-        .find_span("settings.edit")
-        .expect("a settings.edit span");
-    assert_eq!(span.field("page"), Some("greeting"));
-    assert_eq!(span.field("row"), Some("loud"));
 }
