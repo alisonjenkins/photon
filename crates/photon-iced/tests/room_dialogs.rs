@@ -341,8 +341,10 @@ fn several_people_added_are_chatted_with_together() {
     assert_eq!(shell.gui().dialogs().user_id(), Some(""));
     click(&mut shell, "Start");
     assert!(!shows(&shell, "Start a chat"), "the card stays open");
+    let rooms = shell.core().room_list().snapshot();
+    let names: Vec<&str> = rooms.iter().map(|row| row.name.as_ref()).collect();
     assert!(
-        shows(&shell, "@friend:example.org, @pal:example.org"),
-        "the chat is not listed"
+        names.contains(&"@friend:example.org, @pal:example.org"),
+        "{names:?}"
     );
 }
