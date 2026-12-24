@@ -156,3 +156,24 @@ fn a_long_list_of_devices_leaves_the_answers_on_the_card() {
     send(&mut shell, Message::CoreChanged);
     assert!(joined(&port));
 }
+
+#[test]
+fn a_background_is_chosen_before_anyone_sees_the_camera() {
+    use photon_api::camera_effects::CameraEffectsApi as _;
+    use photon_api::camera_effects::CameraEffect;
+
+    let (mut shell, port) = asked_to_join();
+    assert!(shows(&shell, "Background"));
+    click(&mut shell, "Blur");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "\u{2713} Blur"));
+    assert_ne!(
+        shell.core().camera_effects().snapshot().prefs.effect,
+        CameraEffect::Off
+    );
+    assert!(shows(&shell, TITLE), "the check is still open");
+    assert!(!joined(&port));
+
+    click(&mut shell, "Camera on");
+    assert!(!shows(&shell, "Background"), "there is no picture to put it in");
+}
