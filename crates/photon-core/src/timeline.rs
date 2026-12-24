@@ -223,7 +223,7 @@ impl TimelineShared {
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
-        crate::call_story::tell(&mut rows, &state.items, state.direct);
+        crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new.
         let (new_messages_line, new_messages) = if state.around.is_some() {
             (None, 0)
