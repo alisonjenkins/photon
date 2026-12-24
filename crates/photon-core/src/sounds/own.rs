@@ -391,7 +391,7 @@ impl OwnSounds {
 }
 
 /// The name of `file`, short enough for its row.
-fn name_of(file: &Path) -> String {
+pub(crate) fn name_of(file: &Path) -> String {
     let name = file.file_name().unwrap_or(file.as_os_str());
     shortened(&name.to_string_lossy(), 24, 12)
 }

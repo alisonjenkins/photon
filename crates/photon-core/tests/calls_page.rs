@@ -99,9 +99,16 @@ fn choices_reach_the_call_prefs_and_are_there_at_the_next_start() {
     core.edit_setting("calls", "gpu_jpeg", Edit::Toggle(false))
         .expect("the GPU switch is the core's");
 
+    core.edit_setting("calls", "show-own-camera", Edit::Toggle(false))
+        .expect("which tiles show is the core's");
+    core.edit_setting("calls", "show-without-video", Edit::Toggle(false))
+        .expect("which tiles show is the core's");
+
     let chosen = CallPrefs {
         speaking: SpeakingLook::Edge,
         gpu_jpeg_decode: false,
+        show_own_camera: false,
+        show_without_video: false,
     };
     assert_eq!(*core.call_prefs().snapshot(), chosen);
     assert!(core.call_prefs().version() > before);
@@ -129,7 +136,7 @@ fn files_written_before_the_page_moved_load_unchanged() {
         *core.call_prefs().snapshot(),
         CallPrefs {
             speaking: SpeakingLook::Off,
-            gpu_jpeg_decode: true,
+            ..CallPrefs::default()
         }
     );
 }
@@ -159,7 +166,13 @@ fn the_camera_and_share_quality_are_picked_apart_followed_by_calls_and_kept() {
     assert_eq!(quality.limits(TrackKind::Camera), wanted.0, "a running call follows");
     assert_eq!(picked(&core), wanted);
     drop(core);
-    assert_eq!(picked(&core_in(dir.path())), wanted, "kept for the next start");
+    let core = core_in(dir.path());
+    assert_eq!(picked(&core), wanted, "kept for the next start");
+    core.edit_setting("calls", "share-quality", Edit::Choose(3))
+        .expect("the quality is the core's");
+    assert_eq!(picked(&core).1, VideoQuality::Text.screen());
+    let unlisted = core.edit_setting("calls", "camera-quality", Edit::Choose(3));
+    assert!(unlisted.is_err(), "a camera has no choice for text");
 }
 
 #[test]

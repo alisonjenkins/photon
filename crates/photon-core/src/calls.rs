@@ -14,7 +14,7 @@ use photon_api::calls::{
 };
 use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
-    ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
+    ObsEndpointVm, RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
 use photon_api::sounds::{BoardSound, OwnSlot, SoundId};
 use photon_api::{Observable, RoomId, UserId, Volume};
@@ -682,7 +682,9 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         mute: MuteVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
+            deafened: detail.controls.deafened,
         },
+        microphone_silent: detail.controls.microphone_silent,
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
@@ -800,6 +802,11 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
         audio_can_change: controls.screen_audio_choices.len() > 1,
+        flow: if controls.screen_paused {
+            ShareFlow::Paused
+        } else {
+            ShareFlow::Running
+        },
     })
 }
 
@@ -1021,7 +1028,8 @@ mod tests {
             vm_of(&detail).mute,
             MuteVm {
                 microphone_muted: false,
-                camera_on: true
+                camera_on: true,
+                deafened: false
             }
         );
         // No call: nothing is captured, so the microphone shows muted and the camera off.
@@ -1029,7 +1037,8 @@ mod tests {
             vm_of(&CallDetail::default()).mute,
             MuteVm {
                 microphone_muted: true,
-                camera_on: false
+                camera_on: false,
+                deafened: false
             }
         );
     }
@@ -1163,6 +1172,7 @@ mod tests {
                 follow_active_tab: true,
                 transcoded: false,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }
@@ -1182,6 +1192,7 @@ mod tests {
                 follow_active_tab: false,
                 transcoded: true,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }

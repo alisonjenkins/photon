@@ -11,6 +11,7 @@ use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
+use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::sounds::BoardSound;
 use photon_api::voice::{InputProfile, VoiceVm};
@@ -31,11 +32,14 @@ pub enum CallBarMsg {
     Start(CallKind),
     Leave,
     ToggleMicrophone,
+    ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    TogglePauseShare,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -354,6 +358,7 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
+    controls = controls.push(deafen(call, keys));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -445,7 +450,7 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
     Some(tip(button, "Go to the room this call is in"))
 }
 
-/// The controls of a live share: its audio, when there is a choice, and following the tab.
+/// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
@@ -461,7 +466,12 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    audio.into_iter().chain([follow]).collect()
+    let pause = if share.flow == ShareFlow::Paused {
+        control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
+    } else {
+        control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
+    };
+    std::iter::once(pause).chain(audio).chain([follow]).collect()
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -496,6 +506,12 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
+    } else if call.microphone_silent {
+        tip(
+            control(Icon::Mic, "No sound", toggle, Style::End),
+            "Your microphone gives only silence. It may be switched off, or the wrong one: \
+             pick another under Devices.",
+        )
     } else if let Some(voice) = talk {
         let words = format!(
             "Hold {} to talk. Press to mute.",
@@ -511,6 +527,24 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
         )
     } else {
         tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
+    }
+}
+
+/// The control that silences everybody and the microphone at once, named for its state like
+/// [`mic`]: struck through and tinted while nobody is heard.
+fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleDeafen;
+    let says = |words| keys.with_keys(words, Action::ToggleDeafen);
+    if call.mute.deafened {
+        tip(
+            control(Icon::HeadphonesOff, "Deafened", toggle, Style::Off),
+            says("Hear everyone again"),
+        )
+    } else {
+        tip(
+            control(Icon::Headphones, "Sound", toggle, Style::Quiet),
+            says("Deafen: mute everyone and your microphone"),
+        )
     }
 }
 
@@ -604,7 +638,7 @@ pub(crate) enum Style {
     On,
     /// Something the user turned off, such as a muted microphone: tinted, so it shows.
     Off,
-    /// Ends the call.
+    /// Ends the call, or needs seeing to at once: red.
     End,
 }
 
@@ -689,6 +723,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            flow: ShareFlow::Running,
         }
     }
 

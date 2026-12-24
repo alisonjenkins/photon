@@ -515,6 +515,8 @@ pub struct FakeCallMedia {
     /// How many more screen frames come by before the screen track can be sent, from
     /// [`FakeCallMedia::screen_not_ready_for`], shared with every session.
     screen_not_ready: Arc<AtomicU64>,
+    /// What every session says cannot be decrypted, from [`FakeCallMedia::set_locked_media`].
+    locked: Arc<Mutex<Vec<(ParticipantId, TrackKind)>>>,
     /// What every session says of the connections, from [`FakeCallMedia::set_weak_links`].
     weak_links: Arc<Mutex<Vec<(ParticipantId, LinkQuality)>>>,
     /// Who every session says is speaking, from [`FakeCallMedia::set_speakers`].
@@ -541,6 +543,8 @@ pub enum PlaybackChange {
     Volume { user_id: String, gain: f32 },
     ShareAudioHeard { user_id: String, heard: bool },
     ShareVolume { user_id: String, gain: f32 },
+    /// Whether nobody is heard.
+    Deafened(bool),
     /// How much of each remote camera is needed.
     CameraViews(Vec<(ParticipantId, CameraView)>),
 }
@@ -628,6 +632,11 @@ impl FakeCallMedia {
         *lock(&self.speakers) = speakers;
     }
 
+    /// Replace what every session says arrives and cannot be decrypted.
+    pub fn set_locked_media(&self, locked: Vec<(ParticipantId, TrackKind)>) {
+        *lock(&self.locked) = locked;
+    }
+
     /// Play the SFU rating the connections as `links`, on every session.
     pub fn set_weak_links(&self, links: Vec<(ParticipantId, LinkQuality)>) {
         *lock(&self.weak_links) = links;
@@ -688,6 +697,7 @@ impl CallMediaBackend for FakeCallMedia {
         let sizes = Arc::clone(&self.sizes);
         let screen_not_ready = Arc::clone(&self.screen_not_ready);
         let speakers = Arc::clone(&self.speakers);
+        let locked = Arc::clone(&self.locked);
         let weak_links = Arc::clone(&self.weak_links);
         let sharers = Arc::clone(&self.sharers);
         let playback = Arc::clone(&self.playback);
@@ -711,6 +721,7 @@ impl CallMediaBackend for FakeCallMedia {
                 keys: Mutex::new(Vec::new()),
                 next_id: AtomicU64::new(1),
                 speakers,
+                locked,
                 weak_links,
                 sharers,
                 playback,
@@ -731,6 +742,7 @@ struct FakeMediaSession {
     keys: Mutex<Vec<(ParticipantId, u8)>>,
     next_id: AtomicU64,
     speakers: Arc<Mutex<Vec<ParticipantId>>>,
+    locked: Arc<Mutex<Vec<(ParticipantId, TrackKind)>>>,
     weak_links: Arc<Mutex<Vec<(ParticipantId, LinkQuality)>>>,
     sharers: Arc<Mutex<Vec<ParticipantId>>>,
     playback: Arc<Mutex<Vec<PlaybackChange>>>,
@@ -833,6 +845,10 @@ impl MediaSession for FakeMediaSession {
         lock(&self.speakers).clone()
     }
 
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        lock(&self.locked).clone()
+    }
+
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         lock(&self.weak_links).clone()
     }
@@ -857,6 +873,10 @@ impl MediaSession for FakeMediaSession {
             user_id: user_id.to_owned(),
             heard,
         });
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        lock(&self.playback).push(PlaybackChange::Deafened(deafened));
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {

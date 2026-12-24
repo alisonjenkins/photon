@@ -112,7 +112,11 @@ impl RoomFilter {
 pub struct NavVm {
     /// Every entry, in the order to draw them.
     pub rail: Arc<[RailItem]>,
-    /// The entry whose rooms the list shows: one of `rail` once the core has published it.
+    /// The user hid the rail: the GUI leaves it out, `rail` is empty and the list shows every
+    /// chat, those in a space and People too.
+    pub rail_hidden: bool,
+    /// The entry whose rooms the list shows: one of `rail` once the core has published it,
+    /// or Home while the rail is hidden.
     pub shown: RailEntry,
     /// The list's heading for `shown`.
     pub title: Arc<str>,
@@ -136,6 +140,7 @@ impl Default for NavVm {
     fn default() -> Self {
         Self {
             rail: Arc::from([]),
+            rail_hidden: false,
             shown: RailEntry::Home,
             title: Arc::from(""),
             filter: RoomFilter::All,
@@ -156,6 +161,15 @@ pub enum RoomStep {
     PreviousUnread,
     /// The nearest room below with unread messages.
     NextUnread,
+}
+
+/// A move through the rooms opened since sign-in, as a browser moves through pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Visit {
+    /// To the room that was open before.
+    Back,
+    /// To the room [`Self::Back`] came from.
+    Forward,
 }
 
 /// One row of the room switcher.
@@ -207,6 +221,9 @@ pub trait NavigationApi: Sized {
     /// Order the list by `sort`. Kept between launches.
     fn sort_rooms(&self, sort: RoomSort);
 
+    /// Hide the rail, or show it again on Home. Kept between launches.
+    fn hide_rail(&self, hidden: bool);
+
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);
 
@@ -214,6 +231,12 @@ pub trait NavigationApi: Sized {
     /// when there is none that way. With no room open (or one not shown) Next starts at the
     /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
     fn step_room(&self, step: RoomStep) -> Option<RoomId>;
+
+    /// Go `visit` through the rooms opened since sign-in and say which room that is, or `None`
+    /// when there is none that way. Rooms no longer in the list are passed over. The GUI opens
+    /// it through `RoomsApi::open_room`, which keeps its place among them; opening any other
+    /// room forgets those that were ahead.
+    fn visit_room(&self, visit: Visit) -> Option<RoomId>;
 
     /// The room switcher's rows as they stand now for `query`, the text typed in it. Each word
     /// typed must be in the room's name or its space's; case does not matter. A direct chat
