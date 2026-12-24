@@ -306,6 +306,22 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("report_message");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .report(&room_id, &event_id, reason.as_deref())
+                .await
+                .map_err(|error| map_error("Reporting a message", error))
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,

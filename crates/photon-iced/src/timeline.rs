@@ -37,6 +37,7 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
+use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
@@ -44,6 +45,7 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
+use crate::report::ReportMsg;
 use crate::look;
 use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
@@ -60,6 +62,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::readers;
 use crate::pins::PinsArea;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
@@ -778,7 +781,8 @@ impl TimelineArea {
                     .as_ref()
                     .filter(|_| !self.compact)
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-                picture.into_iter().chain(playing).chain(avatar)
+                let readers = row.readers.iter().flat_map(readers::wanted);
+                picture.into_iter().chain(playing).chain(avatar).chain(readers)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
@@ -1005,6 +1009,7 @@ let look = Look {
             day_line: None,
             face: None,
             head: None,
+            readers: None,
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -1015,6 +1020,7 @@ let look = Look {
             face,
             head,
             bar,
+            readers,
             ..
         } = parts;
         let mut words = Column::<Element<'_, Message>>::new()
@@ -1033,6 +1039,7 @@ let look = Look {
                 .align_y(iced::Alignment::Center)
                 .height(BAR_HEIGHT)
                 .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
+                .extend(readers)
                 .extend(bar);
             words = words.push(head.boxed());
         }
@@ -1477,6 +1484,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The menu line that reports a message to whoever runs the homeserver.
+pub const REPORT: &str = "Report…";
 /// The menu line that shows the JSON a message came as.
 pub const VIEW_SOURCE: &str = "View source";
 /// The label of the bar button that copies a permalink to the message.
@@ -1537,6 +1546,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// Who has read up to the message, at the name line's end.
+    readers: Option<Element<'a, Message>>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1614,6 +1625,10 @@ impl RowParts for RowLines<'_> {
         if let Some(head) = &mut self.head {
             head.push(trust::mark(issue));
         }
+    }
+
+    fn readers(&mut self, readers: &ReadersRow) {
+        self.readers = Some(readers::faces(readers, self.look.pictures));
     }
 
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
@@ -1989,6 +2004,10 @@ impl<'a> RowLines<'a> {
                 ));
             }
         }
+        if actions.acts.report {
+            let report = Message::Report(ReportMsg::Open(event.clone()));
+            menu = menu.push(menu_line(REPORT, report));
+        }
         let source = Message::Source(SourceMsg::Open(event.clone()));
         menu = menu.push(menu_line(VIEW_SOURCE, source));
         if let Some(cap) = actions.redact {
@@ -2046,6 +2065,7 @@ pub(crate) mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
