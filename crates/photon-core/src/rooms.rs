@@ -528,9 +528,22 @@ fn rows_of(rooms: &[RoomSummary], missed: &HashSet<String>) -> Vec<RoomRow> {
         .enumerate()
         .map(|(index, summary)| RoomRow {
             missed_call: missed.contains(&summary.room_id),
+            replaced: is_replaced(rooms, summary),
             ..row_of(index, summary)
         })
         .collect()
+}
+
+/// Whether the account is in the room that took the place of `old`. Both rooms must say so, or
+/// anyone who may upgrade one room could hide it behind an unrelated one.
+fn is_replaced(rooms: &[RoomSummary], old: &RoomSummary) -> bool {
+    old.versions.after.as_ref().is_some_and(|after| {
+        rooms.iter().any(|new| {
+            new.room_id == *after
+                && new.membership == PortMembership::Joined
+                && new.versions.before.as_ref() == Some(&old.room_id)
+        })
+    })
 }
 
 /// The row the list shows for `summary` at `index`; public to tests that need a row as the
@@ -569,6 +582,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             CallIntent::Unspecified => None,
         },
         missed_call: false,
+        replaced: false,
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),
         edit_room: summary.powers.edit_room.then(CanEditRoom::granted),

@@ -142,6 +142,7 @@ pub fn room_summary(id: &str) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -184,6 +185,7 @@ pub fn message_from_other(id: &str, body: &str) -> TimelineItem {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }

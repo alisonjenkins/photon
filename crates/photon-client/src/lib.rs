@@ -33,6 +33,7 @@ pub mod fake;
 mod forward;
 mod http;
 mod identity_changes;
+pub mod identity_reset;
 mod ignore;
 mod invite_user;
 mod invites;
@@ -148,7 +149,7 @@ pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_roo
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
-    ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
+    RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
 #[cfg(not(target_arch = "wasm32"))]
@@ -163,6 +164,7 @@ pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedI
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::Reactor;
+pub use timeline::Reader;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
