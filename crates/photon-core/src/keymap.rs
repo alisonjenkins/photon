@@ -256,8 +256,13 @@ pub const fn group(action: Action) -> ActionGroup {
 }
 
 /// Keys that only act in one place, listed on the help card beside the chords.
-pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 11] = [
-    (ActionGroup::Messages, "Enter", "Send"),
+pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 12] = [
+    (
+        ActionGroup::Messages,
+        "Enter",
+        "Send, or a new line if you chose that in Settings",
+    ),
+    (ActionGroup::Messages, "Ctrl+Enter", "Send"),
     (ActionGroup::Messages, "Shift+Enter", "New line"),
     (
         ActionGroup::Messages,

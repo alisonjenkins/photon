@@ -41,6 +41,7 @@ mod receipts;
 mod rooms;
 mod saved;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
