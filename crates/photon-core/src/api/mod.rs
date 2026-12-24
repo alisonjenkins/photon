@@ -5,6 +5,7 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod call_log;
 mod call_reactions;
 mod calls;
 mod camera_effects;
@@ -62,6 +63,7 @@ mod sessions;
 mod settings;
 mod share;
 mod show_media;
+mod smaller;
 mod sounds;
 mod source;
 mod spaces;
