@@ -1,6 +1,7 @@
 //! [`SettingsApi`](photon_api) for [`Core`].
 
 use crate::Core;
+use crate::background::BackgroundShared;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
@@ -18,10 +19,12 @@ use photon_api::Observable;
 use photon_api::calls::CallPrefs;
 use photon_api::events::Event;
 use photon_api::settings::Appearance;
+use photon_api::settings::Background;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
+use std::sync::Arc;
 
 use crate::sounds::own::OwnSounds;
 
@@ -34,6 +37,10 @@ impl<P> SettingsApi for Core<P> {
     fn settings_opened(&self) {
         self.speakers.look_up();
         self.startup.show(&self.settings);
+    }
+
+    fn background(&self) -> &Observable<Option<Arc<Background>>> {
+        self.background.shown()
     }
 
     fn show_telemetry(&self, endpoint: Option<&str>) {
@@ -82,6 +89,9 @@ impl<P> SettingsApi for Core<P> {
         {
             self.events.push(Event::Open(surface));
             return Ok(());
+        }
+        if page == appearance_page::PAGE.id && BackgroundShared::has(row) {
+            return self.background.edit(&edit);
         }
         if page == appearance_page::PAGE.id {
             let edited = self.settings.edit(page, row, &edit);

@@ -225,9 +225,30 @@ pub trait SettingsApi: Sized {
     /// How the window looks, as chosen on the appearance page, for a GUI to apply itself.
     fn appearance(&self) -> &Observable<Appearance>;
 
+    /// The picture to draw behind everything, covering the window; `None` for the GUI's own.
+    fn background(&self) -> &Observable<Option<Arc<Background>>>;
+
     /// Show on the telemetry page that this run sends telemetry to `endpoint`, or, for
     /// `None`, how to turn sending on (with [`TELEMETRY_ENDPOINT_VARIABLE`]).
     fn show_telemetry(&self, endpoint: Option<&str>);
+}
+
+/// A picture of the user's own behind the panels, already dark enough to read text on.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Background {
+    pub width: u32,
+    pub height: u32,
+    /// Its pixels, row by row from the top: red, green, blue and an alpha of 255.
+    pub rgba: Arc<[u8]>,
+}
+
+impl std::fmt::Debug for Background {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Background")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
 }
 
 /// How the window looks.

@@ -240,6 +240,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SessionsApi", "rename_session", User(&[RenameSession])),
     ("SessionsApi", "sessions", Gui(SHOWN)),
     ("SettingsApi", "appearance", Gui(SHOWN)),
+    ("SettingsApi", "background", Gui(SHOWN)),
     ("SettingsApi", "call_prefs", Gui(SHOWN)),
     ("SettingsApi", "edit_setting", User(&[EditSetting])),
     ("SettingsApi", "settings", User(&[OpenSettings])),

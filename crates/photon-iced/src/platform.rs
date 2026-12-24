@@ -25,6 +25,8 @@ use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
 use photon_core::settings::SettingsService;
 use photon_native::obs::Obs;
+use photon_core::background::BackgroundFiles;
+use photon_native::background::NativeBackgroundFiles;
 use photon_native::own_sounds::NativeSoundFiles;
 use photon_native::wire::{Options, WireError, Wired};
 
@@ -142,6 +144,8 @@ fn assemble(
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),
     );
+    let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
+    core.use_background_files(&background_files);
     core.use_sound_files(Arc::new(sound_files));
     let core = Arc::new(core);
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
