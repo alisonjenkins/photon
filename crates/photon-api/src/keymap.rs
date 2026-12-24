@@ -354,6 +354,13 @@ impl KeymapVm {
         self.binding(action).map(|binding| binding.keys.as_str())
     }
 
+    /// `words`, which say what `action` does, with its chord after them while it has one.
+    #[must_use]
+    pub fn with_keys(&self, words: &str, action: Action) -> String {
+        self.label(action)
+            .map_or_else(|| words.to_owned(), |keys| format!("{words} ({keys})"))
+    }
+
     /// The action bound to `chord`, if any.
     #[must_use]
     pub fn bound_to(&self, chord: KeyChord) -> Option<Action> {
@@ -413,6 +420,11 @@ mod tests {
         let vm = vm();
         assert_eq!(vm.chord(Action::SignOut), None);
         assert_eq!(vm.label(Action::SignOut), None);
+        assert_eq!(
+            vm.with_keys("Open", Action::OpenSettings),
+            "Open (Ctrl+,)"
+        );
+        assert_eq!(vm.with_keys("Leave", Action::SignOut), "Leave");
         assert_eq!(vm.bound_to(KeyChord::ctrl(Key::P)), None);
     }
 
