@@ -65,6 +65,7 @@ mod send_queue;
 mod session;
 mod session_watch;
 mod source;
+mod space_children;
 mod space_rooms;
 mod timeline;
 mod to_device;
@@ -161,6 +162,10 @@ pub use send_queue::SendQueueWatch;
 pub use source::MessageSource;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
+pub use space_children::{
+    SpaceChild, SpaceChildEdit, SpaceChildren, SpaceChildrenError, edit_space_child,
+    space_children,
+};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::Reactor;
 pub use timeline::{

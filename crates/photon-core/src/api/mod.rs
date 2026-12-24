@@ -43,6 +43,7 @@ mod settings;
 mod share;
 mod sounds;
 mod source;
+mod space_rooms;
 mod streamer;
 mod strings;
 mod voice;

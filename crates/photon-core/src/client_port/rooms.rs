@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren};
 use photon_platform::BoxFuture;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -141,6 +142,33 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Browsing public rooms",
+            })
+        })
+    }
+
+    /// What the space `space_id` holds, in its order.
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        drop(space_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the rooms of a space",
+            })
+        })
+    }
+
+    /// Make `edit` to what the space `space_id` holds.
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((space_id, edit));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the rooms of a space",
             })
         })
     }
@@ -493,6 +521,21 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         since: Option<String>,
     ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
         (**self).public_rooms(query, since)
+    }
+
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        (**self).space_children(space_id)
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).edit_space_child(space_id, edit)
     }
 
     fn space_rooms(

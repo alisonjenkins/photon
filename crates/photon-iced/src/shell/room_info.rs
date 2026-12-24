@@ -19,9 +19,13 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn room_info(&mut self, message: RoomInfoMsg) -> Task<Message> {
         match message {
             RoomInfoMsg::Toggle if !self.gui.room_info.is_open() => self.open_room_info(),
-            RoomInfoMsg::Space(space) => self.open_panel(space, true),
+            RoomInfoMsg::Space(space) => {
+                let panel = self.open_panel(space.clone(), true);
+                Task::batch([panel, self.open_space_rooms(space)])
+            }
             RoomInfoMsg::Toggle | RoomInfoMsg::Close => {
                 self.core.close_room_info();
+                self.core.close_space_rooms();
                 self.refresh();
                 Task::none()
             }

@@ -27,6 +27,7 @@ pub mod file_uri;
 pub mod formatted;
 mod forward;
 mod ignore;
+mod space_rooms;
 mod join;
 mod keep_awake;
 pub mod keymap;
@@ -183,6 +184,7 @@ pub struct Core<P> {
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
@@ -291,6 +293,7 @@ impl<P> Core<P> {
             explore: Arc::new(explore::ExploreShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),

@@ -96,6 +96,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.leave.clear();
         self.moderation.close();
         self.ignore.clear();
+        self.space_rooms.close();
         self.people.forget();
         self.pins.close();
         self.forward.close();
@@ -138,6 +139,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.leave.clear();
                 self.moderation.close();
                 self.ignore.clear();
+                self.space_rooms.close();
                 self.people.forget();
                 self.pins.close();
                 self.forward.close();

@@ -62,6 +62,7 @@ pub(super) struct Shown {
     profile: Seen,
     ringing: Seen,
     room_info: Seen,
+    space_rooms: Seen,
     room_menu: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
@@ -139,6 +140,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_reactions();
         self.show_ringing();
         self.show_room_info();
+        self.show_space_rooms();
         self.show_room_menu();
         self.show_rooms();
         self.show_search();
@@ -419,6 +421,16 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.room_info.moved(version) {
             self.gui.room_info.show(panel.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the room panel");
+        }
+    }
+
+    fn show_space_rooms(&mut self) {
+        let list = self.core.space_rooms();
+        let version = list.version();
+        if self.shown.space_rooms.moved(version) {
+            self.gui.space_rooms.show(list.snapshot().as_ref().as_ref());
+            self.find_rooms_to_add();
+            tracing::debug!(version, "showed the space's rooms");
         }
     }
 
