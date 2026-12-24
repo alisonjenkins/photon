@@ -44,6 +44,7 @@ pub mod keys;
 pub mod leave;
 pub mod look;
 pub mod media;
+pub mod muted;
 #[cfg(all(feature = "bin", not(target_arch = "wasm32")))]
 pub mod logging;
 pub mod members;
@@ -71,6 +72,7 @@ pub mod room_list;
 pub mod room_menu;
 pub mod saved_line;
 pub mod search;
+pub mod selection;
 pub mod send_files;
 pub mod sessions;
 pub mod settings;
