@@ -816,7 +816,7 @@ fn run() -> iced::Result {
     )
     .title(Shell::title)
     .scale_factor(|shell, _| shell.scale_factor())
-    .theme(photon_iced::look::theme())
+    .theme(|shell: &Shell<_>, _| shell.theme())
     .style(|_, theme| photon_iced::look::window(theme))
     .subscription(Shell::subscription)
     .run()

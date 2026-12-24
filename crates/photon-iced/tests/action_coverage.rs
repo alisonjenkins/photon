@@ -413,7 +413,8 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
-            UserAction::PinMessage
+            UserAction::ListThreads
+            | UserAction::PinMessage
             | UserAction::PlayVideo
             | UserAction::PlayVoice
             | UserAction::ToggleRoomFiles
@@ -637,6 +638,7 @@ impl GuiHarness for Iced {
             }
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
+            UserAction::ListThreads => self.click("Threads")?,
             UserAction::PinMessage => {
                 let event = photon_api::EventId::new(PINNABLE);
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
@@ -807,6 +809,7 @@ impl GuiHarness for Iced {
             | UserAction::ToggleWatchChat
             | UserAction::WatchShare
             | UserAction::SetParticipantVolume
+            | UserAction::HideCallReactions
             | UserAction::CloseRoom
             | UserAction::OpenProfile
             | UserAction::EditProfile
@@ -876,6 +879,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "RaiseHand",
         "ReactInCall",
+        "ListThreads",
         "PinMessage",
         "ToggleRoomInfo",
         "SaveMessage",

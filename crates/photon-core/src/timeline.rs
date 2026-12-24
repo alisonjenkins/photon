@@ -16,6 +16,8 @@ use photon_client::{
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionTarget;
+use crate::links::room_link;
+use crate::links::server_of;
 use photon_api::jump::Jump;
 use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
@@ -774,6 +776,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     target: match span.target {
                         MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
                         MentionTarget::Room => ClientMentionTarget::Room,
+                        // The client finds a better way in when it knows the room.
+                        MentionTarget::OtherRoom(room) => {
+                            let via = server_of(room.as_str()).map(ToOwned::to_owned);
+                            ClientMentionTarget::RoomLink(room_link(room.as_str(), via.as_slice()))
+                        }
                     },
                     start: span.start,
                     end: span.end,
@@ -961,9 +968,20 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             root: root.to_string(),
         });
         let shared = Arc::clone(&self.thread);
-        let opened = self.port.open_thread(showing.room, root.to_string());
+        let list = Arc::clone(&self.thread_list);
+        let port = self.port.clone();
+        let root = root.clone();
+        let opened = port.open_thread(showing.room.clone(), root.to_string());
         Box::pin(
-            async move { shared.opened(&opening, opened.await) }
+            async move {
+                shared.opened(&opening, opened.await)?;
+                list.opened(&root);
+                let marked = port.mark_thread_read(showing.room, root.to_string()).await;
+                if let Err(error) = marked {
+                    tracing::debug!(%error, "the thread was not marked read");
+                }
+                Ok(())
+            }
                 .instrument(tracing::info_span!("timeline.open_thread")),
         )
     }
