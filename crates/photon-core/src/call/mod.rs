@@ -12,6 +12,7 @@ pub mod members;
 pub mod mic_muted;
 pub mod missing_servers;
 pub mod multi_sfu;
+pub mod mute_asks;
 pub mod owner;
 pub mod participants;
 pub mod peer_words;

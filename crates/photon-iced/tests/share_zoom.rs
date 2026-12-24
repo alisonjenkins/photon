@@ -413,6 +413,7 @@ fn the_wheel_message_zooms_about_the_pointer_and_keeps_it_there() {
 
 fn person(name: &str) -> ParticipantRow {
     ParticipantRow {
+        me: false,
         user: UserId::new(format!("@{name}:example.org")),
         speaking: false,
         microphone_muted: false,

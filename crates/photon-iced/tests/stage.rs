@@ -20,6 +20,7 @@ fn area(names: &[&str]) -> CallArea {
         participants: names
             .iter()
             .map(|name| ParticipantRow {
+                me: false,
                 user: UserId::new(format!("@{name}:example.org")),
                 speaking: false,
                 microphone_muted: false,
@@ -162,6 +163,7 @@ fn a_person_with_no_camera_gets_an_avatar_card_with_their_initial_and_name() {
 #[test]
 fn a_muted_microphone_shows_a_badge_in_the_pill() {
     let muted = call_with(ParticipantRow {
+        me: false,
         user: alice(),
         speaking: false,
         microphone_muted: true,
@@ -176,6 +178,7 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
 #[test]
 fn a_deafened_person_wears_that_badge_in_place_of_muted() {
     let deafened = call_with(ParticipantRow {
+        me: false,
         user: alice(),
         speaking: false,
         microphone_muted: true,
@@ -190,6 +193,7 @@ fn a_deafened_person_wears_that_badge_in_place_of_muted() {
 #[test]
 fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
     let music = call_with(ParticipantRow {
+        me: false,
         user: alice(),
         speaking: false,
         microphone_muted: false,
@@ -204,6 +208,7 @@ fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
 #[test]
 fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
     let mut area = call_with(ParticipantRow {
+        me: false,
         user: alice(),
         speaking: true,
         microphone_muted: false,
@@ -216,4 +221,43 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         ..photon_api::calls::CallPrefs::default()
     });
     assert!(shows(&area, "alice"));
+}
+
+#[test]
+fn someone_whose_microphone_is_on_can_be_asked_to_mute_once() {
+    let mut area = area(&["alice"]);
+    assert!(!shows(&area, "Ask to mute"));
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    let pressed = click(&area, "Ask to mute");
+    assert!(
+        matches!(&pressed[..], [Message::Stage(StageMsg::AskToMute(user))] if *user == alice()),
+        "{pressed:?}"
+    );
+    area.stage_update(StageMsg::AskToMute(alice()));
+    assert!(!shows(&area, "Ask to mute"));
+    assert!(shows(&area, "Asked. They see it if they use Photon."));
+}
+
+#[test]
+fn nobody_is_asked_whose_microphone_is_off_and_ones_own_tile_has_no_menu() {
+    let row = ParticipantRow {
+        user: alice(),
+        me: false,
+        speaking: false,
+        microphone_muted: true,
+        deafened: false,
+        music: false,
+        connection: photon_api::calls::LinkQuality::Fine,
+    };
+    let mut muted = call_with(row.clone());
+    muted.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(shows(&muted, "Mute for me"));
+    assert!(!shows(&muted, "Ask to mute"));
+    let mut mine = call_with(ParticipantRow {
+        me: true,
+        microphone_muted: false,
+        ..row
+    });
+    mine.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(!shows(&mine, "Mute for me"));
 }

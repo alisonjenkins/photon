@@ -49,6 +49,7 @@ pub mod logging;
 pub mod members;
 pub mod mentions;
 pub mod moderation;
+pub mod mute_ask;
 pub mod near_rows;
 pub mod own_picture;
 pub mod panels;

@@ -894,6 +894,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        // A person's Volume button on their tile, then the button under its slider.
+        UserAction::AskToMute => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.ask_to_mute"),
+        ),
+        UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
@@ -1012,6 +1018,7 @@ mod tests {
             participants: ["ana", "cy"]
                 .iter()
                 .map(|name| ParticipantRow {
+                    me: false,
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,

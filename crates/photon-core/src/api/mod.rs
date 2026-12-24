@@ -29,6 +29,7 @@ mod links;
 mod mark_all_read;
 mod members;
 mod moderation;
+mod mute_ask;
 mod people;
 mod pins;
 mod polls;

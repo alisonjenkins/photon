@@ -618,6 +618,8 @@ impl GuiHarness for Iced {
             | UserAction::JoinOrLeaveCall
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
+            | UserAction::AskToMute
+            | UserAction::DismissMuteAsk
             | UserAction::ToggleCamera
             | UserAction::CheckDevices
             | UserAction::PickDevice

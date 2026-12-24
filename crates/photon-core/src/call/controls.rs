@@ -76,6 +76,12 @@ pub enum CallControlRequest {
     /// How much of each remote camera is needed, from how the GUI's tiles stand on screen. A
     /// camera not named is needed in full.
     SetCameraViews(Vec<(ParticipantId, CameraView)>),
+    /// Ask `user_id` to mute their microphone. The call owner sends it.
+    AskToMute {
+        user_id: String,
+    },
+    /// Let go of the asks to mute without muting. The call owner keeps them.
+    DismissMuteAsks,
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
     /// that lost the SFU tries again on the new network at once. The call owner handles it.
     NetworkChanged,
@@ -877,7 +883,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             // The call owner runs it against the session (`CallSession::network_changed`);
             // there is nothing for the controls themselves to do.
-            CallControlRequest::NetworkChanged => Ok(()),
+            CallControlRequest::NetworkChanged
+            // The owner's as well: they are between people, not about this device's media.
+            | CallControlRequest::AskToMute { .. }
+            | CallControlRequest::DismissMuteAsks => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
         .map(|()| None)

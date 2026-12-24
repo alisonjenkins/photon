@@ -68,6 +68,8 @@ pub enum StageMsg {
     SetVolume(UserId, u8),
     /// Silence this person for the user alone, or play them again.
     ToggleMute(UserId),
+    /// Ask this person to mute their microphone.
+    AskToMute(UserId),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -107,6 +109,8 @@ impl Level {
 pub struct Stage {
     pinned: Option<Slot>,
     menu: Option<UserId>,
+    /// The person with the open menu was asked to mute since it opened.
+    asked: bool,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
@@ -132,6 +136,7 @@ impl Stage {
                 None
             }
             StageMsg::ToggleMenu(user) => {
+                self.asked = false;
                 self.menu = if self.menu.as_ref() == Some(&user) {
                     None
                 } else {
@@ -159,6 +164,11 @@ impl Stage {
                     tracing::debug!(scale = zoomed.scale, "share zoom");
                     self.zooms.insert(target, zoomed);
                 }
+                None
+            }
+            // The shell tells the core.
+            StageMsg::AskToMute(_) => {
+                self.asked = true;
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
@@ -368,6 +378,31 @@ fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) 
     }
 }
 
+/// The button that asks `person` to mute, once their microphone is on; what became of it
+/// after the press.
+fn ask_to_mute<'a>(person: &ParticipantRow, asked: bool) -> Option<Element<'a, StageMsg>> {
+    if person.microphone_muted {
+        return None;
+    }
+    if asked {
+        return Some(
+            text("Asked. They see it if they use Photon.")
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed(),
+        );
+    }
+    Some(
+        focusable_button(
+            text("Ask to mute").size(look::size::SMALL),
+            StageMsg::AskToMute(person.user.clone()),
+        )
+        .padding([4, 8])
+        .style(look::ghost)
+        .boxed(),
+    )
+}
+
 const fn change(user: UserId, level: Level) -> VolumeChange {
     VolumeChange {
         user,
@@ -557,13 +592,13 @@ impl Stage {
             focusable_button(face, StageMsg::Focus(slot.clone())).boxed();
         let user = slot.user();
         // Only other people have a volume; the local preview is not in the call's list.
-        if people.iter().any(|person| &person.user == user) {
+        if let Some(person) = people.iter().find(|person| &person.user == user && !person.me) {
             // A right click on the tile opens their volume card too, as Bevy's tile menu.
             let face = mouse_area(face)
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(user))).boxed(),
+                stack(std::iter::once(face).chain(self.volume_layers(person))).boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -574,7 +609,8 @@ impl Stage {
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open their volume card along the tile's foot. Nothing is stacked under the tile,
     /// so opening it moves no tile.
-    fn volume_layers<'a>(&self, user: &UserId) -> Vec<Element<'a, StageMsg>> {
+    fn volume_layers<'a>(&self, person: &ParticipantRow) -> Vec<Element<'a, StageMsg>> {
+        let user = &person.user;
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
         let speaker = focusable_button(
@@ -620,6 +656,7 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
+        let card = column![card].extend(ask_to_mute(person, self.asked)).spacing(4);
         let card = opaque(
             container(card)
                 .padding([6, 10])
@@ -681,6 +718,7 @@ mod tests {
 
     fn person(name: &str, speaking: bool) -> ParticipantRow {
         ParticipantRow {
+            me: false,
             user: user(name),
             speaking,
             microphone_muted: false,

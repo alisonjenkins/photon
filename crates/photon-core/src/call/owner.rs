@@ -43,6 +43,7 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
+use super::mute_asks::{self, MuteAsks};
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
@@ -160,6 +161,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     // Whom this device told that it is deafened, and who said so of themselves.
     let mut told_deafened = Told::new(PeerWord::Deafened);
     let deafened = Mutex::new(Said::new(PeerWord::Deafened));
+    let mute_asks = Mutex::new(MuteAsks::default());
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -179,6 +181,13 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .on_every_device(&members.others);
+        let mute_asks = {
+            let mut asks = mute_asks.lock().unwrap_or_else(PoisonError::into_inner);
+            if !controls.microphone_live {
+                asks.clear();
+            }
+            asks.users(&members.others)
+        };
         status.publish_detail(CallDetail {
             call: CallStatus {
                 room_id: Some(room_id.clone()),
@@ -199,6 +208,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
             share_watchers,
             deafened,
+            mute_asks,
             unsupported: unsupported
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -307,6 +317,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     let said = match PeerWord::of(&event.event_type) {
                         Some(PeerWord::Watching) => &watchers,
                         Some(PeerWord::Deafened) => &deafened,
+                        Some(PeerWord::AsksToMute) => {
+                            let more = mute_asks
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .heard(&event, &known, keys.now());
+                            if more {
+                                report(&session, &controls);
+                            }
+                            continue;
+                        }
                         None => {
                             keys.received(&session, &event);
                             continue;
@@ -375,6 +395,18 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             controls.end_share_if_not_restored(&mut session).await;
             report(&session, &controls);
             continue;
+        }
+        if let CallControlRequest::AskToMute { user_id } = &request {
+            for message in mute_asks::ask(&room_id, user_id, &known) {
+                let _ = tell.unbounded_send(message);
+            }
+            continue;
+        }
+        if request == CallControlRequest::DismissMuteAsks {
+            mute_asks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .dismiss(keys.now());
         }
         let leaving = request == CallControlRequest::Leave;
         if leaving {
@@ -729,6 +761,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         remote: RemoteMedia::default(),
         share_watchers: Vec::new(),
         deafened: Vec::new(),
+        mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
     }
@@ -1034,6 +1067,7 @@ pub async fn fail_until_left(
         remote: RemoteMedia::default(),
         share_watchers: Vec::new(),
         deafened: Vec::new(),
+        mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
     });
@@ -1057,6 +1091,7 @@ pub async fn fail_until_left(
         remote: RemoteMedia::default(),
         share_watchers: Vec::new(),
         deafened: Vec::new(),
+        mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
     });
