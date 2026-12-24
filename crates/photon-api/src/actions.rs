@@ -69,6 +69,8 @@ user_actions! {
     FilterRooms,
     /// Order the room list by newest message or by name.
     SortRooms,
+    /// Fold a section of the room list away under its heading, or show it again.
+    FoldSection,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.

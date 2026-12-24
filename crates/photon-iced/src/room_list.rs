@@ -13,7 +13,7 @@ use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
-use photon_api::navigation::{NavVm, RailEntry};
+use photon_api::navigation::{NavVm, RailEntry, RailUnread, SectionVm};
 use photon_api::parts::RoomRowParts;
 use photon_api::mark_all_read::MarkAllReadVm;
 use photon_api::room_menu::RoomMenuVm;
@@ -39,11 +39,21 @@ use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_filter;
+use crate::room_filter::FilterMsg;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::MENTIONS;
 use crate::search::SearchMsg;
 use crate::shell::Message;
+
+/// What one row of the list is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// A heading: its section's index in the core's.
+    Section(usize),
+    /// A room: its index in the rows.
+    Room(usize),
+}
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
 #[derive(Debug)]
@@ -51,9 +61,9 @@ pub struct RoomListArea {
     rows: Arc<[RoomRow]>,
     state: RoomsVm,
     nav: Arc<NavVm>,
-    /// The rows the rail picks, in list order: each one's index in `rows`, and the row as the
-    /// list places it.
-    visible: Vec<(usize, Row)>,
+    /// The rows the rail picks and the headings over them, in list order, each with the row as
+    /// the list places it.
+    visible: Vec<(Line, Row)>,
     /// The version of each of `rows`.
     versions: Vec<u64>,
     counter: Versions,
@@ -147,20 +157,36 @@ impl RoomListArea {
             .enumerate()
             .map(|(index, row)| (&row.id, index))
             .collect();
-        self.visible = self
-            .nav
-            .visible
-            .iter()
-            .filter_map(|id| {
-                let index = *at.get(id)?;
+        let room = |id: &RoomId| {
+            let index = *at.get(id)?;
+            let row = Row {
+                key: key(id),
+                version: *self.versions.get(index)?,
+                gap: 2,
+            };
+            Some((Line::Room(index), row))
+        };
+        let sections = &self.nav.sections;
+        self.visible = if sections.is_empty() {
+            self.nav.visible.iter().filter_map(room).collect()
+        } else {
+            let heading = |(index, section): (usize, &SectionVm)| {
+                // Every heading is as tall as the next, whatever it says.
                 let row = Row {
-                    key: key(id),
-                    version: *self.versions.get(index)?,
-                    gap: 2,
+                    key: key(section.section),
+                    version: 0,
+                    gap: 8,
                 };
-                Some((index, row))
-            })
-            .collect();
+                (Line::Section(index), row)
+            };
+            sections
+                .iter()
+                .enumerate()
+                .flat_map(|at| {
+                    std::iter::once(heading(at)).chain(at.1.rooms.iter().filter_map(room))
+                })
+                .collect()
+        };
     }
 
     /// The rows last shown, in list order.
@@ -185,7 +211,10 @@ impl RoomListArea {
     fn visible(&self) -> impl Iterator<Item = &RoomRow> {
         self.visible
             .iter()
-            .filter_map(|&(index, _)| self.rows.get(index))
+            .filter_map(|&(line, _)| match line {
+                Line::Room(index) => self.rows.get(index),
+                Line::Section(_) => None,
+            })
     }
 
     /// The space whose rooms the list shows, if it is one.
@@ -248,9 +277,18 @@ impl RoomListArea {
             let rows = self.visible.iter().map(|&(_, row)| row).collect();
             let build = |at: usize| {
                 let mut pieces = RowPieces::default();
-                let row = self.visible.get(at);
-                if let Some(row) = row.and_then(|&(index, _)| self.rows.get(index)) {
-                    row.draw(&mut pieces);
+                match self.visible.get(at).map(|&(line, _)| line) {
+                    Some(Line::Section(index)) => {
+                        if let Some(section) = self.nav.sections.get(index) {
+                            return section_heading(section);
+                        }
+                    }
+                    Some(Line::Room(index)) => {
+                        if let Some(row) = self.rows.get(index) {
+                            row.draw(&mut pieces);
+                        }
+                    }
+                    None => {}
                 }
                 pieces.view(pictures, self.menu.as_ref())
             };
@@ -319,6 +357,8 @@ const LIVE_DOT: f32 = 7.0;
 
 /// The size of the star that marks a favourite.
 const STAR: f32 = 12.0;
+/// How tall a section's heading is.
+const SECTION_HEIGHT: f32 = 24.0;
 
 impl RowPieces {
     fn mentioned(&self) -> bool {
@@ -465,6 +505,46 @@ const fn semibold() -> Font {
         weight: font::Weight::Semibold,
         ..Font::DEFAULT
     }
+}
+
+/// A section's heading, which folds its rooms away or shows them. While they are folded it says
+/// what is new in them.
+fn section_heading<'a>(section: &SectionVm) -> Element<'a, Message> {
+    let chevron = if section.folded {
+        Icon::ChevronRight
+    } else {
+        Icon::ChevronDown
+    };
+    let RailUnread {
+        count,
+        mentioned,
+        unread,
+    } = section.unread;
+    let colour = if unread { look::TEXT } else { look::TEXT_3 };
+    let mut line = row![
+        icons::icon(chevron, 14.0, look::TEXT_3),
+        text(section.section.label())
+            .size(look::size::SMALL)
+            .color(colour)
+            .width(Fill)
+    ]
+    .spacing(6)
+    .height(SECTION_HEIGHT)
+    .align_y(Center);
+    if count > 0 {
+        line = line.push(
+            container(text(count.to_string()).size(look::size::CAPTION).color(Color::WHITE))
+                .padding([1, 6])
+                .style(move |theme| pill_style(theme, mentioned))
+                .boxed(),
+        );
+    }
+    let fold = FilterMsg::Fold(section.section, !section.folded);
+    focusable_button(line, Message::RoomFilter(fold))
+        .width(Fill)
+        .padding([0, 6])
+        .style(look::ghost)
+        .boxed()
 }
 
 /// A quiet line in the list, such as why it is empty.

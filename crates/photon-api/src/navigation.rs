@@ -46,13 +46,13 @@ pub struct RailItem {
     pub unread: RailUnread,
 }
 
-/// How the room list is ordered. Favourites come first and low priority rooms last either way.
+/// How the rooms of each [`RoomSection`] are ordered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum RoomSort {
     /// The room with the newest message first.
     #[default]
     Newest,
-    /// By name, whatever its case, after the invites.
+    /// By name, whatever its case.
     Name,
 }
 
@@ -68,6 +68,50 @@ impl RoomSort {
             Self::Name => "A to Z",
         }
     }
+}
+
+/// A part of the room list with a heading of its own, in the order they come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RoomSection {
+    /// The rooms the user is asked into.
+    Invites,
+    Favourites,
+    /// The rooms in none of the others.
+    Rooms,
+    LowPriority,
+}
+
+impl RoomSection {
+    /// The sections in list order.
+    pub const ALL: [Self; 4] = [
+        Self::Invites,
+        Self::Favourites,
+        Self::Rooms,
+        Self::LowPriority,
+    ];
+
+    /// What its heading says.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Invites => "Invites",
+            Self::Favourites => "Favourites",
+            Self::Rooms => "Rooms",
+            Self::LowPriority => "Low priority",
+        }
+    }
+}
+
+/// One section of the list as it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionVm {
+    pub section: RoomSection,
+    /// The user folded its rooms away.
+    pub folded: bool,
+    /// The rooms under the heading, in order. Folded, that is only the open room.
+    pub rooms: Arc<[RoomId]>,
+    /// What is new in the rooms folded away, for the heading to say; nothing while they show.
+    pub unread: RailUnread,
 }
 
 /// Which rooms the list shows of those its rail entry holds.
@@ -124,6 +168,9 @@ pub struct NavVm {
     /// listed. A filter on Home looks through every chat, those in a space and People too. The
     /// open room stays when reading it takes it out of the filter, until another is opened.
     pub visible: Arc<[RoomId]>,
+    /// `visible` by section, folded ones too. Empty when no heading is to show: with a filter
+    /// on, or when every room is in the same section.
+    pub sections: Arc<[SectionVm]>,
     /// One of `visible` can be marked read:
     /// [`MarkAllReadApi`](crate::mark_all_read::MarkAllReadApi) marks them all.
     pub unread: bool,
@@ -141,6 +188,7 @@ impl Default for NavVm {
             filter: RoomFilter::All,
             sort: RoomSort::Newest,
             visible: Arc::from([]),
+            sections: Arc::from([]),
             unread: false,
             empty: Some(MessageId::LoadingRooms),
         }
@@ -203,6 +251,10 @@ pub trait NavigationApi: Sized {
 
     /// Order the list by `sort`. Kept between launches.
     fn sort_rooms(&self, sort: RoomSort);
+
+    /// Fold the rooms of `section` away under its heading, or show them again. Kept between
+    /// launches.
+    fn fold_section(&self, section: RoomSection, folded: bool);
 
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);

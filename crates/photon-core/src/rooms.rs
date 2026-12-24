@@ -1,6 +1,7 @@
 //! The room list, opening rooms, creating them, direct messages and invites, served through
 //! `RoomsApi`.
 
+use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,7 +14,7 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSection, RoomSort, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -32,7 +33,17 @@ use tracing::Instrument;
 use crate::client_port::{ClientPortError, RoomsPort};
 use crate::navigation;
 use crate::notifications::NotificationWatch;
+use crate::sections::unfolded;
 use crate::{Core, request_ui_wake};
+
+/// How the user has the room list show. It is theirs, so it stays at sign-out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Arrangement {
+    pub filter: RoomFilter,
+    pub sort: RoomSort,
+    /// The sections whose rooms are folded away.
+    pub folded: BTreeSet<RoomSection>,
+}
 
 #[derive(Debug, Default)]
 struct State {
@@ -46,10 +57,8 @@ struct State {
     open_seq: u64,
     /// The rail entry whose rooms the list shows.
     shown: RailEntry,
-    /// Which of them it shows.
-    filter: RoomFilter,
-    /// How it orders them.
-    sort: RoomSort,
+    /// Which of them it shows, and how.
+    how: Arrangement,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -156,8 +165,8 @@ impl RoomsShared {
     /// Show only the rooms `filter` lets through.
     pub fn filter(&self, filter: RoomFilter) {
         let mut state = self.lock();
-        if state.filter != filter {
-            state.filter = filter;
+        if state.how.filter != filter {
+            state.how.filter = filter;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -166,10 +175,34 @@ impl RoomsShared {
     /// Order the list by `sort`.
     pub fn sort(&self, sort: RoomSort) {
         let mut state = self.lock();
-        if state.sort != sort {
-            state.sort = sort;
+        if state.how.sort != sort {
+            state.how.sort = sort;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
+        drop(state);
+    }
+
+    /// Fold `section` away, or show it again; the sections folded now.
+    pub fn fold(&self, section: RoomSection, folded: bool) -> BTreeSet<RoomSection> {
+        let mut state = self.lock();
+        let changed = if folded {
+            state.how.folded.insert(section)
+        } else {
+            state.how.folded.remove(&section)
+        };
+        if changed {
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        let folded = state.how.folded.clone();
+        drop(state);
+        folded
+    }
+
+    /// Show the list as `how` says.
+    pub fn arrange(&self, how: Arrangement) {
+        let mut state = self.lock();
+        state.how = how;
+        self.publish_nav(&self.list.snapshot(), &mut state);
         drop(state);
     }
 
@@ -177,9 +210,15 @@ impl RoomsShared {
     pub fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let state = self.lock();
         let rows = self.list.snapshot();
+        let nav = self.nav.snapshot();
+        // Going through the unread rooms finds one in a folded section too.
+        let listed = match step {
+            RoomStep::NextUnread | RoomStep::PreviousUnread => nav.visible.to_vec(),
+            RoomStep::Next | RoomStep::Previous => unfolded(&nav.visible, &nav.sections),
+        };
         navigation::stepped(
             &rows,
-            &self.nav.snapshot().visible,
+            &listed,
             navigation::open_room(&state.vm.open),
             step,
         )
@@ -217,15 +256,15 @@ impl RoomsShared {
         let before = self.nav.snapshot();
         // Reading a room takes it out of Unread, but not from under the pointer.
         let kept = navigation::open_room(&state.vm.open).filter(|open| {
-            before.filter == state.filter
+            before.filter == state.how.filter
                 && before.shown == state.shown
                 && before.visible.contains(open)
         });
         let nav = navigation::nav_of(
             rows,
             &mut state.shown,
-            state.filter,
-            state.sort,
+            &state.how,
+            navigation::open_room(&state.vm.open),
             kept,
             state.vm.loaded,
         );
@@ -303,8 +342,7 @@ impl RoomsShared {
         let mut state = self.lock();
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
-            filter: state.filter,
-            sort: state.sort,
+            how: std::mem::take(&mut state.how),
             ..State::default()
         };
         self.publish_rooms(&mut state);

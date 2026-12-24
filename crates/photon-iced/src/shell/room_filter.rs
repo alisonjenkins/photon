@@ -33,6 +33,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 focus(BUTTON)
             }
+            FilterMsg::Fold(section, folded) => {
+                self.core.fold_section(section, folded);
+                self.refresh();
+                Task::none()
+            }
             FilterMsg::MarkAllRead => self.mark_listed_read(),
             // The menu stays open on a failure, to say it.
             FilterMsg::Marked => {
