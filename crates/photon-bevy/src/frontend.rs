@@ -362,9 +362,11 @@ impl Frontend for BevyFrontend {
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::AcceptIdentity
+            | UserAction::FindServer
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
             | UserAction::FilterRooms
+            | UserAction::SortRooms
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
@@ -402,6 +404,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
             | UserAction::PauseShare
+            | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
