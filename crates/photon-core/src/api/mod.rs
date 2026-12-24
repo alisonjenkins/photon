@@ -6,6 +6,7 @@
 
 mod account_notify;
 mod call_reactions;
+mod call_trust;
 mod calls;
 mod camera_effects;
 mod commands;

@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_api::call_trust::CallTrust;
 use photon_client::CallAlert;
 use photon_client::CallIntent;
 use photon_client::CallReaction;
@@ -66,6 +67,24 @@ pub trait CallsPort {
         None
     }
 
+    /// Whether any device or identity this account knows changed since the last call. Never
+    /// blocks.
+    fn poll_trust_changed(&self) -> bool {
+        false
+    }
+
+    /// What this account's keys know about each of `devices`, (user id, device id) pairs.
+    fn call_device_trust(
+        &self,
+        _devices: Vec<(String, String)>,
+    ) -> BoxFuture<'static, Result<Vec<(String, CallTrust)>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Checking who is in a call",
+            })
+        })
+    }
+
     /// The hands that are up in `room_id`'s call.
     fn raised_hands(
         &self,
@@ -121,6 +140,17 @@ pub trait CallsPort {
 impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         (**self).poll_call_reaction()
+    }
+
+    fn poll_trust_changed(&self) -> bool {
+        (**self).poll_trust_changed()
+    }
+
+    fn call_device_trust(
+        &self,
+        devices: Vec<(String, String)>,
+    ) -> BoxFuture<'static, Result<Vec<(String, CallTrust)>, ClientPortError>> {
+        (**self).call_device_trust(devices)
     }
 
     fn raised_hands(

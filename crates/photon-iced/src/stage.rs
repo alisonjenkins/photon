@@ -12,6 +12,8 @@ use std::sync::Arc;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
+use photon_api::call_trust::CallTrust;
+use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
 use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
 use photon_api::device_check::is_preview;
@@ -70,6 +72,8 @@ pub enum StageMsg {
     ToggleMute(UserId),
     /// Hide this person's emoji for the user alone, or show them again.
     HideReactions(UserId, bool),
+    /// Verify this person.
+    Verify(UserId),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -131,6 +135,8 @@ pub struct Stage {
     reactions: CallReactionsVm,
     /// Whose picture or sound cannot play, and why, for the tiles.
     notices: Arc<[UnsupportedVm]>,
+    /// What is known about each other person, for the tiles and cards.
+    trust: CallTrustVm,
 }
 
 impl Stage {
@@ -178,6 +184,8 @@ impl Stage {
             // The windows are the call area's: it opens or closes them and tells the stage.
             // Whose emoji are hidden is the core's.
             StageMsg::HideReactions(..)
+            // Verifying is the encryption area's.
+            | StageMsg::Verify(_)
             | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
     }
@@ -251,6 +259,11 @@ impl Stage {
                 .then(|| tile_notice(&self.notices, user, TileKind::Screen))
                 .flatten()
         })
+    }
+
+    /// What is known about each other person in the call.
+    pub fn show_trust(&mut self, trust: &CallTrustVm) {
+        self.trust.clone_from(trust);
     }
 
     #[must_use]
@@ -364,6 +377,8 @@ pub struct TileSizes {
 pub const HIDE_REACTIONS: &str = "Hide their reactions";
 /// See [`HIDE_REACTIONS`].
 pub const SHOW_REACTIONS: &str = "Show their reactions";
+/// The button of a person's card that starts verifying them.
+pub const VERIFY: &str = "Verify";
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
 /// Moves a screen or camera into a window of its own.
@@ -418,7 +433,12 @@ fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
 /// The tile for `slot`: a person's name, whether they speak, whether their microphone is off,
 /// whether they send music and how their connection holds up; on their face, not on their
 /// screen, their raised hand and the emoji they sent.
-fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) -> TileVm {
+fn tile_vm(
+    slot: &Slot,
+    people: &[ParticipantRow],
+    reactions: &CallReactionsVm,
+    trust: Option<CallTrust>,
+) -> TileVm {
     let screen = matches!(slot, Slot::Video(target) if target.track == VideoTrack::Screen);
     let reactions = (!screen).then_some(reactions);
     let user = slot.user();
@@ -434,6 +454,7 @@ fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) 
         speaking: person.is_some_and(|person| person.speaking),
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
         music: person.is_some_and(|person| person.music),
+        trust,
         connection: person.map_or_else(LinkQuality::default, |person| person.connection),
         unsupported: None,
         hand: reactions.and_then(|now| now.place(user)),
@@ -575,7 +596,7 @@ impl Stage {
     ) -> Element<'a, StageMsg> {
         let tile = TileVm {
             unsupported: self.notice(slot, frames),
-            ..tile_vm(slot, people, &self.reactions)
+            ..tile_vm(slot, people, &self.reactions, self.trust.of(slot.user()))
         };
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
@@ -721,8 +742,11 @@ impl Stage {
         )
         .padding([4, 8])
         .style(if hides { look::selected_row } else { look::ghost });
+        let rows = [card.boxed(), reactions.boxed()]
+            .into_iter()
+            .chain(self.trust_row(user));
         let card = opaque(
-            container(column![card, reactions].spacing(4))
+            container(column(rows).spacing(4))
                 .padding([6, 10])
                 .style(look::raised),
         );
@@ -739,6 +763,28 @@ impl Stage {
                 .boxed(),
         );
         layers
+    }
+
+    /// What is known about `user`, for their card, with the way to verify them where that
+    /// would settle it.
+    fn trust_row<'a>(&self, user: &UserId) -> Option<Element<'a, StageMsg>> {
+        let trust = self.trust.of(user)?;
+        let words = text(trust.label())
+            .size(look::size::SMALL)
+            .color(if trust.badge().is_some() { look::DANGER } else { look::TEXT_2 });
+        let mut line = row![words].spacing(10).align_y(iced::Center);
+        if trust.can_verify() {
+            line = line.push(
+                focusable_button(
+                    text(VERIFY).size(look::size::SMALL),
+                    StageMsg::Verify(user.clone()),
+                )
+                .padding([4, 8])
+                .style(look::ghost)
+                .boxed(),
+            );
+        }
+        Some(line.boxed())
     }
 }
 
