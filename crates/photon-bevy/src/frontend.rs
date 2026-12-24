@@ -366,6 +366,7 @@ impl Frontend for BevyFrontend {
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
             | UserAction::FilterRooms
+            | UserAction::SortRooms
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
@@ -404,6 +405,7 @@ impl Frontend for BevyFrontend {
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
