@@ -44,6 +44,7 @@ mod settings;
 mod share;
 mod sounds;
 mod source;
+mod streamer;
 mod strings;
 mod voice;
 
