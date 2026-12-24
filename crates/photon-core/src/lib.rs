@@ -79,6 +79,7 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 mod call_reactions;
+mod ring_in;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -168,6 +169,7 @@ pub struct Core<P> {
     thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
@@ -292,6 +294,7 @@ impl<P> Core<P> {
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
@@ -418,6 +421,7 @@ impl<P> Core<P> {
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
         self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
+        self.ring_in.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);

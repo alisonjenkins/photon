@@ -93,7 +93,7 @@ pub use call_reactions::{
 };
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
-    decline_call,
+    decline_call, ring_person, RINGS_FOR,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
@@ -122,7 +122,9 @@ pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
-pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
+pub use join::{
+    FoundRoom, JoinError, JoinRequests, RoomEntry, ask_to_join, join_room, look_up_room, take_back_request,
+};
 pub use mentions::{
     MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
