@@ -130,6 +130,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
         | UserAction::ShowShortcuts
+        | UserAction::TakeScreenshot
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -149,7 +150,6 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenThread
         | UserAction::AttachFile
         | UserAction::PastePicture
-        | UserAction::TakeScreenshot
         | UserAction::SaveFile
         | UserAction::ViewPicture
         | UserAction::CopyPermalink
