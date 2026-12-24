@@ -304,13 +304,6 @@ struct Host {
 }
 
 impl Host {
-    fn warm_up(&mut self) -> Result<(), SandboxError> {
-        let now = (self.clock)();
-        self.shared
-            .running(&*self.sandbox, self.kind, now)
-            .map(|_| ())
-    }
-
     fn decode(&mut self, id: u32, packet: &[u8]) -> Result<Output, SandboxError> {
         let now = (self.clock)();
         let Some(mut track) = self.tracks.remove(&id) else {
@@ -550,15 +543,6 @@ impl DecoderHost {
 
     fn lock(&self) -> MutexGuard<'_, Host> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Start the shared child now rather than at the first packet, which would wait for it.
-    ///
-    /// # Errors
-    ///
-    /// As [`TrackDecoder::decode`] when no child can be started.
-    pub fn warm_up(&self) -> Result<(), SandboxError> {
-        self.lock().warm_up()
     }
 
     /// A decoder for one track. The track is forgotten when it is dropped.

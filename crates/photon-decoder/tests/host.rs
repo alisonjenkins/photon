@@ -182,15 +182,6 @@ fn tracks_share_one_child_until_the_last_is_gone() {
 }
 
 #[test]
-fn a_warm_child_is_the_one_the_first_packet_uses() {
-    let bench = Bench::new();
-    bench.host.warm_up().unwrap();
-    bench.host.warm_up().unwrap();
-    assert!(shows(&mut bench.track(), KEYFRAME));
-    assert_eq!(bench.spawned(), 1);
-}
-
-#[test]
 fn after_a_crash_everyone_recovers_at_their_next_keyframe() {
     let bench = Bench::new();
     let (mut bad, mut good) = (bench.track(), bench.track());
