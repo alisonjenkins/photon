@@ -248,7 +248,7 @@ impl Seen {
 /// to the event calls for one.
 ///
 /// On a connection that does not track them this is
-/// [`crate::e2ee_io::maybe_decrypt_event`] and nothing more.
+/// [`crate::e2ee_io::decrypt_event_from`] and nothing more.
 pub fn decrypt_inbound(
     pc: &mut PeerConnectionInner,
     event: WirePcEvent,
@@ -256,7 +256,12 @@ pub fn decrypt_inbound(
     now: Instant,
 ) -> Option<PcEvent> {
     let seen = pc.keyframe_needs.as_ref().and_then(|_| Seen::of(&event));
-    let out = crate::e2ee_io::maybe_decrypt_event(event, e2ee, &pc.diagnostics);
+    let out = crate::e2ee_io::decrypt_event_from(
+        event,
+        e2ee,
+        &pc.diagnostics,
+        pc.senders.as_deref(),
+    );
     let (Some(needs), Some(seen)) = (pc.keyframe_needs.clone(), seen) else {
         return out;
     };

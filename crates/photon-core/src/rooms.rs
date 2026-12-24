@@ -13,7 +13,7 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -32,6 +32,8 @@ use tracing::Instrument;
 use crate::client_port::{ClientPortError, RoomsPort};
 use crate::navigation;
 use crate::notifications::NotificationWatch;
+use crate::rail::unread_everywhere;
+use crate::tray::TrayShared;
 use crate::{Core, request_ui_wake};
 
 #[derive(Debug, Default)]
@@ -48,6 +50,8 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// How it orders them.
+    sort: RoomSort,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -75,12 +79,14 @@ pub struct RoomsShared {
     list: ObservableList<RoomRow>,
     vm: Observable<RoomsVm>,
     nav: Observable<NavVm>,
+    tray: Arc<TrayShared>,
     state: Mutex<State>,
 }
 
 impl RoomsShared {
-    pub fn new() -> Self {
+    pub fn new(tray: Arc<TrayShared>) -> Self {
         Self {
+            tray,
             list: ObservableList::new(Vec::new(), request_ui_wake),
             vm: Observable::new(RoomsVm::default(), request_ui_wake),
             nav: Observable::new(NavVm::default(), request_ui_wake),
@@ -116,6 +122,13 @@ impl RoomsShared {
             .rooms
             .iter()
             .any(|summary| summary.room_id == room && matches!(summary.kind, PortKind::Direct))
+    }
+
+    /// What `room` is called in the room list, if it is there.
+    pub fn name_of(&self, room: &str) -> Option<Arc<str>> {
+        let rows = self.list.snapshot();
+        let row = rows.iter().find(|row| row.id.as_str() == room);
+        row.map(|row| Arc::clone(&row.name))
     }
 
     /// The user ids of the people in `room`'s call, as the room list has them.
@@ -156,6 +169,16 @@ impl RoomsShared {
         let mut state = self.lock();
         if state.filter != filter {
             state.filter = filter;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// Order the list by `sort`.
+    pub fn sort(&self, sort: RoomSort) {
+        let mut state = self.lock();
+        if state.sort != sort {
+            state.sort = sort;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -202,6 +225,7 @@ impl RoomsShared {
     }
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
+        self.tray.unread(unread_everywhere(rows));
         let before = self.nav.snapshot();
         // Reading a room takes it out of Unread, but not from under the pointer.
         let kept = navigation::open_room(&state.vm.open).filter(|open| {
@@ -213,6 +237,7 @@ impl RoomsShared {
             rows,
             &mut state.shown,
             state.filter,
+            state.sort,
             kept,
             state.vm.loaded,
         );
@@ -291,6 +316,7 @@ impl RoomsShared {
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
             filter: state.filter,
+            sort: state.sort,
             ..State::default()
         };
         self.publish_rooms(&mut state);
@@ -750,7 +776,9 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
             .poll(|| self.port.poll_room_list(), reading.as_deref());
         let mentioned = notices
             .iter()
-            .any(|notice| notice.kind == NotificationKind::Mention);
+            .any(|notice| {
+                notice.kind == NotificationKind::Mention && !self.events.snoozer().holds(notice)
+            });
         for notice in notices {
             self.events.notify(notice);
         }

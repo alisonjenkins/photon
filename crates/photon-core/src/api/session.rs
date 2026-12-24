@@ -103,9 +103,11 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.forward.close();
         self.join.close();
         self.room_info.close();
+        self.edits.close();
         self.mark_all_read.clear();
         self.source.close();
         self.account_notify.clear();
+        self.events.snoozer().forget_rooms();
         self.room_menu.close();
         self.explore.close();
         self.search.clear();
@@ -117,6 +119,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
         self.ringing.clear();
+        self.cut_off.forget();
+        self.ringing.offer_cut_off(None);
         drop(self.device_check.close());
         let attempt = self.port.sign_out();
         Box::pin(
@@ -147,15 +151,19 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.forward.close();
                 self.join.close();
                 self.room_info.close();
+                self.edits.close();
                 self.mark_all_read.clear();
                 self.source.close();
                 self.account_notify.clear();
+        self.events.snoozer().forget_rooms();
                 self.room_menu.close();
                 self.explore.close();
                 self.search.clear();
                 self.sessions.close();
                 self.calls.follow_room(None);
                 self.ringing.clear();
+                self.cut_off.forget();
+                self.ringing.offer_cut_off(None);
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();

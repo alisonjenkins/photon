@@ -84,6 +84,7 @@ use crate::shortcuts::with_keys;
 use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
+use crate::edits::EditsArea;
 use crate::source::SourceArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
@@ -108,6 +109,7 @@ pub struct IcedFrontend {
     pub(crate) device_check: DeviceCheckArea,
     pub(crate) devices: DevicePickerArea,
     pub(crate) dialogs: DialogsArea,
+    pub(crate) edits: EditsArea,
     /// The emoji picker card, to react to a message with any emoji.
     pub(crate) emoji: EmojiPickerArea,
     /// The list a typed `:name` opens; part of the composer, as `mentions` is.
@@ -170,6 +172,7 @@ impl IcedFrontend {
             device_check: DeviceCheckArea::default(),
             devices: DevicePickerArea::default(),
             dialogs: DialogsArea::default(),
+            edits: EditsArea::default(),
             emoji: EmojiPickerArea::default(),
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
@@ -403,10 +406,12 @@ impl IcedFrontend {
         {
             return Some(card);
         }
-        if let Some(card) = self
-            .device_check
-            .card(self.call.vm(), self.call.video(), self.say)
-        {
+        if let Some(card) = self.device_check.card(
+            self.call.vm(),
+            self.call.video(),
+            self.camera_effects.shown(),
+            self.say,
+        ) {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
@@ -425,6 +430,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
+            return Some(card);
+        }
+        if let Some(card) = self.edits.card() {
             return Some(card);
         }
         if let Some(card) = self.source.card() {
@@ -808,6 +816,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickSpace => control("rail.entry"),
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
+        UserAction::SortRooms => control("room_list.sort"),
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
@@ -828,6 +837,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
+        // On the join card, for a room that takes requests.
+        UserAction::AskToJoin => control("join.ask"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),
@@ -880,9 +891,14 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
         // Copy link in the message's action bar.
+        // Copy on the bar that shows while messages are being picked.
+        UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
+        UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
+        // Show in folder, on the line that says a file was saved.
+        UserAction::ShowSavedFile => control("files.show_saved"),
         // A message's picture, which opens the picture viewer.
         UserAction::ViewPicture => control("timeline.picture"),
         // A link in a message, or its Open button in the message's action bar.
@@ -898,10 +914,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
         UserAction::RaiseHand => control("call_bar.hand"),
+        UserAction::RingPerson => control("profile.ring_in"),
         UserAction::ReactInCall => control("call_bar.react"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
@@ -919,6 +937,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ManageSessions => control("settings.sessions"),
         UserAction::RenameSession => control("sessions.rename"),
         UserAction::EndSession => control("sessions.sign_out"),
+        // Beside Password and email, and Close your account, on the same page.
+        UserAction::OpenServerPage => control("settings.server_page"),
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),
@@ -929,6 +949,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Each opens a form under the key backup, whose last button does it.
         UserAction::ChangeRecoveryKey => control("keys.change"),
         UserAction::ExportRoomKeys => control("keys.export"),
+        UserAction::ImportRoomKeys => control("keys.import"),
         UserAction::ResetIdentity => control("identity_reset.confirm"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
@@ -939,6 +960,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // The mark on an edited message.
+        UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
         UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.
@@ -949,6 +972,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
+        UserAction::MutePerson => control("profile.mute_person"),
         UserAction::SetPresence => control("profile.presence"),
         UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.

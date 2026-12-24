@@ -640,6 +640,10 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         key: FrameKey,
     ) -> Result<(), SessionError>;
 
+    /// Drop every frame key of `participant`, who is not in the call any more: nothing sent
+    /// under them is heard or shown from then on.
+    fn forget_frame_keys(&self, participant: &ParticipantId);
+
     /// A snapshot of the counters.
     fn stats(&self) -> TransportStats;
 
@@ -704,6 +708,10 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// 0 is silent, 1 as sent. Until set, a share plays at 1 once heard.
     fn set_share_volume(&self, _user_id: &str, _gain: f32) {}
 
+    /// Whether this user hears nobody, whatever the volumes say. Off until turned on. The
+    /// volumes and the watched shares stay as set, and count again once it is off.
+    fn set_deafened(&self, _deafened: bool) {}
+
     /// How much of each remote camera is needed, replacing any said before; a camera not named
     /// is needed in full. A transport that can asks the far end to send no more than that.
     /// Audio is never touched.
@@ -766,6 +774,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
         (**self).set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        (**self).forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         (**self).stats()
     }
@@ -812,6 +824,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         (**self).set_share_volume(user_id, gain);
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        (**self).set_deafened(deafened);
     }
 
     fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
@@ -911,6 +927,7 @@ mod publish_spec_tests {
         fn set_frame_key(&self, _: ParticipantId, _: u8, _: FrameKey) -> Result<(), SessionError> {
             Ok(())
         }
+        fn forget_frame_keys(&self, _: &ParticipantId) {}
         fn stats(&self) -> TransportStats {
             TransportStats::default()
         }

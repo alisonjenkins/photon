@@ -366,9 +366,11 @@ impl Frontend for BevyFrontend {
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
             | UserAction::FilterRooms
+            | UserAction::SortRooms
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
@@ -380,29 +382,38 @@ impl Frontend for BevyFrontend {
             | UserAction::ExploreSpace
             | UserAction::Forward
             | UserAction::JoinRoom
+            | UserAction::AskToJoin
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::PushToTalk
+            | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
+            | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
+            | UserAction::MutePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
+            | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
+            | UserAction::ImportRoomKeys
             | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
@@ -482,8 +493,10 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 1] =
-        [(Chord::SearchMessages, UserAction::SearchMessages)];
+    const DESKTOP_ONLY: [(Chord, UserAction); 2] = [
+        (Chord::SearchMessages, UserAction::SearchMessages),
+        (Chord::ToggleDeafen, UserAction::ToggleDeafen),
+    ];
 
     #[test]
     fn every_keymap_chord_is_the_way_in_to_some_action() {
