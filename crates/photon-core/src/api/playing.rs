@@ -5,6 +5,7 @@ use std::sync::Arc;
 use photon_api::UserId;
 use photon_platform::BoxFuture;
 use photon_platform::games::GameWatch;
+use photon_platform::music::MusicWatch;
 
 use crate::Core;
 use crate::calls::CallSpawn;
@@ -23,12 +24,22 @@ impl<P: ProfilesPort + SessionPort + Clone + Send + Sync + 'static> Core<P> {
     /// Offer the switch that shows the game `games` tells of as the user's status. `spawn` runs
     /// what asks the homeserver.
     pub fn use_games(&self, games: Arc<dyn GameWatch>, spawn: CallSpawn) {
-        let account = Arc::new(PortAccount {
+        self.playing
+            .wire_games(games, self.status_account(), spawn, Arc::clone(&self.settings));
+    }
+
+    /// Offer the switch that shows the music `music` tells of as the user's status, while no
+    /// game does. `spawn` is as for [`Self::use_games`].
+    pub fn use_music(&self, music: Arc<dyn MusicWatch>, spawn: CallSpawn) {
+        self.playing
+            .wire_music(music, self.status_account(), spawn, Arc::clone(&self.settings));
+    }
+
+    fn status_account(&self) -> Arc<dyn StatusAccount> {
+        Arc::new(PortAccount {
             port: self.port.clone(),
             profiles: Arc::clone(&self.profiles),
-        });
-        self.playing
-            .wire(games, account, spawn, Arc::clone(&self.settings));
+        })
     }
 }
 

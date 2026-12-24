@@ -221,6 +221,7 @@ impl<C: PhotonCore> Shell<C> {
         self.core.close_room_files();
         let read = self.core.open_room_info(session, room);
         self.core.close_members();
+        self.core.close_thread_list();
         self.gui.room_info.set_space(space);
         self.refresh();
         read.map_or_else(Task::none, |read| {
