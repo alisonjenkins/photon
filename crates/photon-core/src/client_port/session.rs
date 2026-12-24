@@ -12,6 +12,20 @@ use super::*;
 /// Signing in and out, and the session's life.
 /// Part of [`ClientPort`].
 pub trait SessionPort {
+    /// Find the homeserver of `server`, a server's name or address, and how one signs in there.
+    /// Ports that cannot say so.
+    fn find_server(
+        &self,
+        server: String,
+    ) -> BoxFuture<'static, Result<photon_client::FoundServer, ClientPortError>> {
+        let _ = server;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Finding your server",
+            })
+        })
+    }
+
     /// Sign in with a password. The caller owns the password and drops it after this call.
     fn sign_in_password(
         &self,
@@ -60,6 +74,13 @@ pub trait SessionPort {
 }
 
 impl<T: SessionPort + ?Sized> SessionPort for std::sync::Arc<T> {
+    fn find_server(
+        &self,
+        server: String,
+    ) -> BoxFuture<'static, Result<photon_client::FoundServer, ClientPortError>> {
+        (**self).find_server(server)
+    }
+
     fn sign_in_password(
         &self,
         request: PasswordSignIn,

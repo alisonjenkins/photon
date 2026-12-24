@@ -38,6 +38,8 @@ macro_rules! user_actions {
 
 user_actions! {
     // Session.
+    /// Say which server the account is on, or a user ID to find it from.
+    FindServer,
     /// Send the sign-in form with a password.
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
@@ -75,6 +77,8 @@ user_actions! {
     CloseRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Report a message to whoever runs the homeserver.
+    ReportMessage,
     /// Mark every room the list shows read.
     MarkAllRead,
     /// Mark a room in the list read, without opening it.
@@ -246,6 +250,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Give the account a new identity, after the card says what is lost.
+    ResetIdentity,
     // App.
     /// Open the settings.
     OpenSettings,
