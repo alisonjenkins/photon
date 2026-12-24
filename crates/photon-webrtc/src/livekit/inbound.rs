@@ -1,0 +1,634 @@
+//! Decodes what the SFU sends and hands it to the speaker and the picture slots.
+//!
+//! One decoder per remote track (`mid`), never one for the connection: `LiveKit` puts every
+//! remote participant's tracks on the one subscriber connection, and decoding is stateful, so
+//! two people's packets through one decoder corrupt both (once a real "digital screeching"
+//! bug).
+//!
+//! The decoders may be in another process, and may be slow or gone for a while. Audio is
+//! decoded as it arrives; video has a thread of its own behind a bounded queue, so a decoder
+//! stuck on a picture never holds up anyone's voice.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+
+use photon_codec::opus_codec::DECODE_FAILURE_REPORT_EVERY;
+use photon_codec::{RemoteAudioDecoder, RemoteDecoders, RemoteVideoDecoder, VideoCodec};
+use photon_media::audio_playback::AudioSink;
+use photon_media::even_loudness::Leveller;
+use photon_platform::{FrameSlot, SlotFrame};
+use photon_types::PlaintextMedia;
+
+use crate::keyframe_needs::{DecodeWatch, KeyframeNeeds};
+use crate::livekit::video_router::RemoteVideoRouter;
+use crate::video_pipeline::is_keyframe;
+
+/// Video packets waiting for the decoder: a few seconds of everyone's video. Beyond that the
+/// picture would only fall further behind.
+const VIDEO_QUEUE: usize = 256;
+/// Failures of one video track between two log lines about it.
+const VIDEO_FAILURE_REPORT_EVERY: u64 = 100;
+
+/// Scale `samples` by `gain`. A gain of 1 leaves them alone.
+fn apply_gain(samples: &mut [f32], gain: f32) {
+    if (gain - 1.0).abs() < f32::EPSILON {
+        return;
+    }
+    for sample in samples {
+        *sample *= gain;
+    }
+}
+
+/// Everyone's audio.
+pub struct InboundAudio {
+    decoders: Arc<dyn RemoteDecoders>,
+    tracks: HashMap<String, AudioTrack>,
+}
+
+struct AudioTrack {
+    decoder: Box<dyn RemoteAudioDecoder>,
+    /// Beside the decoder, as it too must not carry one person's level over to the next.
+    leveller: Leveller,
+    decoded: u64,
+    failed: u64,
+}
+
+impl InboundAudio {
+    pub fn new(decoders: Arc<dyn RemoteDecoders>) -> Self {
+        Self {
+            decoders,
+            tracks: HashMap::new(),
+        }
+    }
+
+    /// Drop what is held for `mid`, which has just been announced.
+    ///
+    /// The SFU reuses a mid for another sender: someone who rejoined, or somebody else
+    /// altogether. A first announcement finds nothing to drop.
+    pub fn forget(&mut self, mid: &str) {
+        self.tracks.remove(mid);
+    }
+
+    /// Decode one Opus packet and play it at `gain` times its level, after evening it out if
+    /// `even`, so that a volume set by hand stays what it says. Returns whether it decoded.
+    ///
+    /// A packet at gain 0 is still decoded, so the track's decoder stays in step and it
+    /// resumes cleanly when the gain comes back up.
+    ///
+    /// Lost packets are not concealed. `conceal()` corrupts the next real packet's decode
+    /// (photon-codec's `interleaved_plc_calls_corrupt_subsequent_real_decodes`), and str0m
+    /// says of its gap signal that it most likely doesn't matter for audio.
+    pub fn play(
+        &mut self,
+        mid: &str,
+        packet: &PlaintextMedia,
+        player: Option<&AudioSink>,
+        even: bool,
+        gain: f32,
+    ) -> bool {
+        if !self.tracks.contains_key(mid) {
+            match self.decoders.audio() {
+                Ok(decoder) => {
+                    let track = AudioTrack {
+                        decoder,
+                        leveller: Leveller::default(),
+                        decoded: 0,
+                        failed: 0,
+                    };
+                    self.tracks.insert(mid.to_owned(), track);
+                }
+                Err(error) => {
+                    tracing::error!(mid, %error, "no decoder for a remote audio track");
+                    return false;
+                }
+            }
+        }
+        let Some(track) = self.tracks.get_mut(mid) else {
+            return false;
+        };
+        let mut frame = match track.decoder.decode(packet) {
+            Ok(frame) => frame,
+            Err(error) => {
+                track.failed = track.failed.saturating_add(1);
+                // Throttled: a packet that fails is usually one of a stream of them.
+                if track.failed == 1 || track.failed.is_multiple_of(DECODE_FAILURE_REPORT_EVERY) {
+                    tracing::warn!(
+                        mid,
+                        opus_len = packet.len(),
+                        decode_failures = track.failed,
+                        %error,
+                        "Failed to decode inbound Opus frame, dropping"
+                    );
+                }
+                return false;
+            }
+        };
+        track.decoded = track.decoded.saturating_add(1);
+        // Per frame, at TRACE so it costs nothing in production: the throttled line below
+        // cannot show what fraction of a sender's frames arrived.
+        tracing::trace!(
+            mid,
+            count = track.decoded,
+            opus_len = packet.len(),
+            decoded_samples = frame.data.len(),
+            decoded_channels = frame.channels,
+            peak = frame.data.iter().fold(0.0_f32, |a, s| a.max(s.abs())),
+            "Inbound audio frame decoded"
+        );
+        if track.decoded.is_multiple_of(100) {
+            tracing::debug!(
+                mid,
+                count = track.decoded,
+                opus_len = packet.len(),
+                decoded_samples = frame.data.len(),
+                decoded_sample_rate = frame.sample_rate,
+                decoded_channels = frame.channels,
+                player_available = player.is_some(),
+                "Decoded inbound Opus audio frame"
+            );
+        }
+        if let Some(player) = player {
+            if even {
+                track.leveller.apply(&mut frame.data);
+            }
+            apply_gain(&mut frame.data, gain);
+            // Keyed by `mid`, so the mixer plays this track's frames one after another
+            // while summing it with the others' -- see `AudioSink::play`.
+            player.play(mid, frame);
+        }
+        true
+    }
+}
+
+/// A video packet on its way to the decode thread.
+struct VideoPacket {
+    mid: String,
+    /// Which sender the mid belongs to: [`InboundVideo::senders`].
+    sender: u64,
+    codec: VideoCodec,
+    data: PlaintextMedia,
+    /// Where the picture goes. Looked up when the packet arrived, so that a mid given to
+    /// somebody else meanwhile does not show this sender's picture as theirs.
+    slot: Option<FrameSlot>,
+}
+
+/// Everyone's video: the near end of the queue to the decode thread, which ends when this is
+/// dropped.
+pub struct InboundVideo {
+    queue: SyncSender<VideoPacket>,
+    router: Arc<RemoteVideoRouter>,
+    needs: Arc<KeyframeNeeds>,
+    /// How often each mid has been announced. The SFU reuses mids, and the next sender must
+    /// not be decoded against the last one's pictures.
+    senders: HashMap<String, u64>,
+    /// Mids that lost a packet to a full queue. What follows builds on it, so nothing more is
+    /// queued until a keyframe.
+    behind: HashSet<String>,
+}
+
+impl InboundVideo {
+    /// Start the decode thread.
+    ///
+    /// # Errors
+    ///
+    /// When the system has no thread to give.
+    pub fn start(
+        decoders: Arc<dyn RemoteDecoders>,
+        router: Arc<RemoteVideoRouter>,
+        needs: Arc<KeyframeNeeds>,
+    ) -> std::io::Result<Self> {
+        let (queue, packets) = sync_channel(VIDEO_QUEUE);
+        let worker = VideoWorker {
+            decoders,
+            router: Arc::clone(&router),
+            needs: Arc::clone(&needs),
+            tracks: HashMap::new(),
+            watch: DecodeWatch::default(),
+        };
+        let span = tracing::Span::current();
+        std::thread::Builder::new()
+            .name("photon-video-in".to_owned())
+            .spawn(move || {
+                let _entered = span.enter();
+                worker.run(&packets);
+            })?;
+        Ok(Self {
+            queue,
+            router,
+            needs,
+            senders: HashMap::new(),
+            behind: HashSet::new(),
+        })
+    }
+
+    /// `mid` was announced, and what comes on it next is a new sender's.
+    pub fn forget(&mut self, mid: &str) {
+        let sender = self.senders.entry(mid.to_owned()).or_default();
+        *sender = sender.saturating_add(1);
+        self.behind.remove(mid);
+    }
+
+    /// Queue one packet for decoding. Never waits.
+    pub fn show(&mut self, mid: String, codec: VideoCodec, data: PlaintextMedia) {
+        if self.behind.contains(&mid) {
+            if !is_keyframe(codec, data.as_bytes()) {
+                self.router.count_inbound(&mid, true, false);
+                return;
+            }
+            self.behind.remove(&mid);
+        }
+        let packet = VideoPacket {
+            sender: self.senders.get(&mid).copied().unwrap_or_default(),
+            codec,
+            data,
+            slot: self.router.slot_for_mid(&mid),
+            mid,
+        };
+        if let Err(TrySendError::Full(packet) | TrySendError::Disconnected(packet)) =
+            self.queue.try_send(packet)
+        {
+            tracing::warn!(
+                mid = packet.mid,
+                "the video decoder is behind; dropping this track until its next keyframe"
+            );
+            self.router.count_inbound(&packet.mid, true, false);
+            self.needs.decode_failed(&packet.mid);
+            self.behind.insert(packet.mid);
+        }
+    }
+}
+
+struct VideoTrack {
+    sender: u64,
+    codec: VideoCodec,
+    /// `None` when there is no decoder for the codec.
+    decoder: Option<Box<dyn RemoteVideoDecoder>>,
+    shown: u64,
+    failed: u64,
+}
+
+/// What one packet came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Picture,
+    /// Taken, but it completed no picture.
+    Nothing,
+    /// Refused, which a new keyframe from the sender can put right.
+    Refused,
+    /// There is no decoder for the codec, and no keyframe helps.
+    NoDecoder,
+}
+
+/// The decode thread.
+struct VideoWorker {
+    decoders: Arc<dyn RemoteDecoders>,
+    router: Arc<RemoteVideoRouter>,
+    needs: Arc<KeyframeNeeds>,
+    tracks: HashMap<String, VideoTrack>,
+    watch: DecodeWatch,
+}
+
+impl VideoWorker {
+    fn run(mut self, packets: &Receiver<VideoPacket>) {
+        while let Ok(packet) = packets.recv() {
+            let outcome = self.decode(&packet);
+            let decoded = outcome == Outcome::Picture;
+            self.router.count_inbound(&packet.mid, true, decoded);
+            self.watch.outcome(
+                &self.needs,
+                &packet.mid,
+                decoded,
+                outcome == Outcome::Refused,
+                || is_keyframe(packet.codec, packet.data.as_bytes()),
+            );
+        }
+    }
+
+    /// The decoder state for a packet, new if the sender or the codec is: a decoder built
+    /// for another codec silently decodes nothing.
+    fn track(&mut self, packet: &VideoPacket) -> Option<&mut VideoTrack> {
+        let known = self
+            .tracks
+            .get(&packet.mid)
+            .is_some_and(|track| track.sender == packet.sender && track.codec == packet.codec);
+        if !known {
+            self.watch.forget(&packet.mid);
+            let decoder = self
+                .decoders
+                .video(packet.codec)
+                .inspect_err(|error| {
+                    let (mid, codec) = (&packet.mid, packet.codec);
+                    tracing::warn!(mid, ?codec, %error, "a remote video track cannot be shown");
+                })
+                .ok();
+            let track = VideoTrack {
+                sender: packet.sender,
+                codec: packet.codec,
+                decoder,
+                shown: 0,
+                failed: 0,
+            };
+            self.tracks.insert(packet.mid.clone(), track);
+        }
+        self.tracks.get_mut(&packet.mid)
+    }
+
+    /// Decode one packet into the slot the GUI draws from.
+    ///
+    /// Pictures and failures are both counted and logged, throttled, so that the log can
+    /// tell a decoder that fails on every packet from a track nobody is publishing on.
+    fn decode(&mut self, packet: &VideoPacket) -> Outcome {
+        let Some(track) = self.track(packet) else {
+            return Outcome::NoDecoder;
+        };
+        let Some(decoder) = track.decoder.as_mut() else {
+            return Outcome::NoDecoder;
+        };
+        // Asked before decoding: a slot whose GUI refused a GPU frame gets pixels from then
+        // on, and a decoder lends its picture only to a slot that takes it.
+        let on_gpu = packet
+            .slot
+            .as_ref()
+            .is_some_and(FrameSlot::takes_gpu_frames);
+        match decoder.decode(&packet.data, on_gpu) {
+            Ok(Some(frame)) => {
+                track.shown = track.shown.saturating_add(1);
+                // About once a second at 30 fps: often enough to read a rate from.
+                if track.shown.is_multiple_of(30) {
+                    tracing::debug!(
+                        mid = packet.mid,
+                        codec = ?packet.codec,
+                        frames_decoded = track.shown,
+                        decode_failures = track.failed,
+                        "Inbound video frame decoded"
+                    );
+                }
+                match (&packet.slot, frame) {
+                    (Some(slot), SlotFrame::Picture(picture)) => slot.put(picture),
+                    (Some(slot), SlotFrame::Gpu(lease)) => slot.put_gpu(lease),
+                    (None, _) => {}
+                }
+                Outcome::Picture
+            }
+            Ok(None) => Outcome::Nothing,
+            Err(error) => {
+                track.failed = track.failed.saturating_add(1);
+                if track.failed == 1 || track.failed.is_multiple_of(VIDEO_FAILURE_REPORT_EVERY) {
+                    tracing::warn!(
+                        mid = packet.mid,
+                        codec = ?packet.codec,
+                        frames_decoded = track.shown,
+                        decode_failures = track.failed,
+                        %error,
+                        "Failed to decode inbound video frame, dropping"
+                    );
+                }
+                Outcome::Refused
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Sender, channel};
+    use std::time::Duration;
+
+    use photon_codec::RemoteDecodeError;
+    use photon_types::AudioFrame;
+
+    use super::*;
+
+    const SOON: Duration = Duration::from_secs(10);
+
+    /// Decoders that report every packet with the number of the decoder it went to, and take
+    /// packets only as `allow` lets them.
+    struct Watched {
+        made: Mutex<u32>,
+        seen: Sender<(u32, Vec<u8>)>,
+        allow: Option<Arc<Mutex<Receiver<()>>>>,
+    }
+
+    struct WatchedTrack {
+        number: u32,
+        seen: Sender<(u32, Vec<u8>)>,
+        allow: Option<Arc<Mutex<Receiver<()>>>>,
+    }
+
+    impl Watched {
+        fn track(&self) -> WatchedTrack {
+            let mut made = self.made.lock().unwrap();
+            *made = made.saturating_add(1);
+            WatchedTrack {
+                number: *made,
+                seen: self.seen.clone(),
+                allow: self.allow.clone(),
+            }
+        }
+    }
+
+    impl WatchedTrack {
+        fn see(&self, packet: &PlaintextMedia) {
+            if let Some(allow) = &self.allow {
+                let _ = allow.lock().unwrap().recv();
+            }
+            let _ = self.seen.send((self.number, packet.as_bytes().to_vec()));
+        }
+    }
+
+    impl RemoteDecoders for Watched {
+        fn video(
+            &self,
+            codec: VideoCodec,
+        ) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
+            if codec == VideoCodec::Av1 {
+                return Err(RemoteDecodeError::new("no AV1 here"));
+            }
+            Ok(Box::new(self.track()))
+        }
+
+        fn audio(&self) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
+            Ok(Box::new(self.track()))
+        }
+    }
+
+    /// A packet of which the second byte is 1 is refused.
+    fn refused(packet: &PlaintextMedia) -> Result<(), RemoteDecodeError> {
+        if packet.as_bytes().get(1) == Some(&1) {
+            return Err(RemoteDecodeError::new("refused"));
+        }
+        Ok(())
+    }
+
+    impl RemoteVideoDecoder for WatchedTrack {
+        fn decode(
+            &mut self,
+            packet: &PlaintextMedia,
+            _: bool,
+        ) -> Result<Option<SlotFrame>, RemoteDecodeError> {
+            self.see(packet);
+            refused(packet).map(|()| None)
+        }
+    }
+
+    impl RemoteAudioDecoder for WatchedTrack {
+        fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
+            self.see(packet);
+            refused(packet).map(|()| AudioFrame {
+                sample_rate: 48_000,
+                channels: 2,
+                data: vec![0.0; 1920],
+                timestamp_us: 0,
+            })
+        }
+    }
+
+    type Seen = Receiver<(u32, Vec<u8>)>;
+
+    fn watched(allow: Option<Receiver<()>>) -> (Arc<Watched>, Seen) {
+        let (seen, record) = channel();
+        let decoders = Watched {
+            made: Mutex::new(0),
+            seen,
+            allow: allow.map(|allow| Arc::new(Mutex::new(allow))),
+        };
+        (Arc::new(decoders), record)
+    }
+
+    fn video(decoders: Arc<Watched>) -> (InboundVideo, Arc<KeyframeNeeds>) {
+        let needs = Arc::new(KeyframeNeeds::default());
+        let router = Arc::new(RemoteVideoRouter::default());
+        let video = InboundVideo::start(decoders, router, Arc::clone(&needs)).unwrap();
+        (video, needs)
+    }
+
+    fn packet(bytes: &[u8]) -> PlaintextMedia {
+        PlaintextMedia::from_decrypted(bytes.to_vec())
+    }
+
+    /// VP8 calls an even first byte a keyframe.
+    const KEYFRAME: u8 = 0;
+    const DELTA: u8 = 1;
+
+    /// A mid announced again carries another sender, whose packets must not meet the last
+    /// one's decoder. The other mids keep theirs.
+    #[test]
+    fn an_announced_mid_gets_a_new_video_decoder() {
+        let (decoders, seen) = watched(None);
+        let (mut video, _) = video(decoders);
+        let number = |video: &mut InboundVideo, mid: &str| {
+            video.show(mid.to_owned(), VideoCodec::Vp8, packet(&[KEYFRAME]));
+            seen.recv_timeout(SOON).unwrap().0
+        };
+        assert_eq!(number(&mut video, "3"), 1);
+        assert_eq!(number(&mut video, "4"), 2);
+        assert_eq!(number(&mut video, "3"), 1);
+        video.forget("3");
+        assert_eq!(number(&mut video, "3"), 3);
+        assert_eq!(number(&mut video, "4"), 2);
+    }
+
+    #[test]
+    fn a_change_of_codec_gets_a_new_video_decoder() {
+        let (decoders, seen) = watched(None);
+        let (mut video, _) = video(decoders);
+        for codec in [VideoCodec::Vp8, VideoCodec::Av1, VideoCodec::H264] {
+            video.show("3".to_owned(), codec, packet(&[KEYFRAME]));
+        }
+        assert_eq!(seen.recv_timeout(SOON).unwrap().0, 1);
+        assert_eq!(
+            seen.recv_timeout(SOON).unwrap().0,
+            2,
+            "AV1 has none, H.264 does"
+        );
+    }
+
+    #[test]
+    fn an_announced_mid_gets_a_new_audio_decoder() {
+        let (decoders, seen) = watched(None);
+        let mut audio = InboundAudio::new(decoders);
+        for mid in ["3", "4"] {
+            assert!(audio.play(mid, &packet(&[0]), None, false, 1.0));
+        }
+        audio.forget("3");
+        assert!(audio.play("3", &packet(&[0]), None, false, 1.0));
+        assert!(
+            !audio.play("4", &packet(&[0, 1]), None, false, 1.0),
+            "a refused packet"
+        );
+        let numbers: Vec<_> = seen.try_iter().map(|(number, _)| number).collect();
+        assert_eq!(numbers, [1, 2, 3, 2]);
+    }
+
+    /// Whoever sends more than the decoder can take loses pictures, not the call.
+    #[test]
+    fn a_full_queue_drops_a_track_until_its_next_keyframe_and_asks_for_one() {
+        let (allow, allowed) = channel();
+        let (decoders, seen) = watched(Some(allowed));
+        let (mut video, needs) = video(decoders);
+        let mut show = |bytes: &[u8]| video.show("3".to_owned(), VideoCodec::Vp8, packet(bytes));
+
+        // One is in the decoder at most, so this is one more than fits.
+        for _ in 0..=VIDEO_QUEUE.saturating_add(1) {
+            show(&[DELTA]);
+        }
+        assert!(needs.needs_keyframe("3"));
+
+        drop(allow);
+        for _ in 0..VIDEO_QUEUE {
+            seen.recv_timeout(SOON).unwrap();
+        }
+        while seen.recv_timeout(Duration::from_millis(100)).is_ok() {}
+        show(&[DELTA, 7]);
+        show(&[KEYFRAME, 8]);
+        show(&[DELTA, 9]);
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME, 8]);
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [DELTA, 9]);
+    }
+
+    #[test]
+    fn a_refused_keyframe_asks_for_another() {
+        let (decoders, seen) = watched(None);
+        let (mut video, needs) = video(decoders);
+        needs.frame("3", true, true, std::time::Instant::now());
+        assert!(!needs.needs_keyframe("3"));
+
+        video.show("3".to_owned(), VideoCodec::Vp8, packet(&[KEYFRAME, 1]));
+        // The second is seen only once the first is dealt with.
+        video.show("3".to_owned(), VideoCodec::Vp8, packet(&[DELTA]));
+        seen.recv_timeout(SOON).unwrap();
+        seen.recv_timeout(SOON).unwrap();
+        assert!(needs.needs_keyframe("3"));
+    }
+}
+
+#[cfg(test)]
+// The gains and samples are powers of two, so the products are exact.
+#[allow(clippy::float_cmp)]
+mod gain_tests {
+    use super::apply_gain;
+
+    #[test]
+    fn gain_scales_every_sample() {
+        let mut samples = [0.5, -0.25, 0.0];
+        apply_gain(&mut samples, 2.0);
+        assert_eq!(samples, [1.0, -0.5, 0.0]);
+    }
+
+    #[test]
+    fn unit_gain_leaves_samples_exact() {
+        let mut samples = [0.123_456_79, -0.987_654_3];
+        apply_gain(&mut samples, 1.0);
+        assert_eq!(samples, [0.123_456_79, -0.987_654_3]);
+    }
+
+    #[test]
+    fn zero_gain_silences() {
+        let mut samples = [0.5, -0.5];
+        apply_gain(&mut samples, 0.0);
+        assert_eq!(samples, [0.0, 0.0]);
+    }
+}

@@ -455,6 +455,22 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let room_id = client
+                .start_group_dm(&user_ids)
+                .await
+                .map_err(|error| map_error("Starting the direct message", error))?;
+            report_room_list(&client, &diffs, "Starting the direct message").await?;
+            Ok(room_id)
+        })
+    }
+
     fn public_rooms(
         &self,
         query: String,
