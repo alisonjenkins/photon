@@ -64,6 +64,7 @@ mod pins;
 mod presence;
 mod profile;
 mod public_rooms;
+mod reacted;
 pub mod recovery;
 mod removed;
 mod room_access;
@@ -86,6 +87,7 @@ mod sign_in_refusal;
 mod slow_join;
 mod source;
 mod space_rooms;
+mod threads;
 mod timeline;
 mod to_device;
 mod typing;
@@ -151,13 +153,15 @@ pub use mentions::{
     MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
-    MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
+    MemberPowers, Moderation, ModerationError, Standing, banned_members, invited_members,
+    member_powers, moderate,
 };
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
+pub use reacted::{Reacted, ReactedWatch};
 pub use removed::Removed;
 pub use removed::RemovedWatch;
 pub use polls::NewPoll;
@@ -221,6 +225,7 @@ pub use timeline::{
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
     map_sent_in_clear, map_timeline_item, map_trust, map_utd_reason,
 };
+pub use threads::{RoomThread, ThreadMessage, ThreadsError, ThreadsPage, threads};
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
 pub use unsent::SendFailure;

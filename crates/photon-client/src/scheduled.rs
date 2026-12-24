@@ -20,6 +20,7 @@ use crate::MessageStyle;
 use crate::SignedIn;
 use crate::kept_drafts::keep;
 use crate::kept_drafts::kept;
+use crate::mentions::routed;
 use crate::mentions::styled_content;
 
 /// Where they are kept: no room has this id, as `.invalid` is no server's name.
@@ -132,7 +133,8 @@ pub async fn send_to_room(signed_in: &SignedIn, message: RoomText) -> Result<(),
     )
 )]
 async fn queue(room: &Room, message: RoomText) -> Result<(), SendToRoomError> {
-    let content = styled_content(&message.body, &message.mentions, message.style);
+    let mentions = routed(&room.client(), &message.mentions).await;
+    let content = styled_content(&message.body, &mentions, message.style);
     let answers = match (message.thread_root, message.in_reply_to) {
         (Some(thread), _) => Some((thread, EnforceThread::Threaded(ReplyWithinThread::No))),
         (None, Some(event)) => Some((event, EnforceThread::MaybeThreaded)),
