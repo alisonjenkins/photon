@@ -154,10 +154,13 @@ fn file_lines<'a>(file: &'a RoomFile, pictures: &Pictures) -> Element<'a, Messag
             .boxed()
     };
     let (name, key, size) = match &file.attachment {
-        Attachment::Image { name, key, .. }
-        | Attachment::Sticker { name, key, .. }
-        | Attachment::Voice { name, key, .. } => (name, key, None),
+        Attachment::Image { name, key, .. } | Attachment::Sticker { name, key, .. } => {
+            (name, key, None)
+        }
         Attachment::File {
+            name, key, size, ..
+        }
+        | Attachment::Voice {
             name, key, size, ..
         } => (name, key, *size),
     };
