@@ -5,6 +5,7 @@ mod support;
 
 use photon_api::EventId;
 use photon_api::timeline::TimelineApi;
+use photon_client::Decryption;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::Media;
@@ -143,4 +144,20 @@ fn a_file_leads_to_its_message() {
         shown.rows.iter().any(|row| row.event_id == Some(EventId::new("$m3"))),
         "the timeline did not go there"
     );
+}
+
+#[test]
+fn a_file_sent_in_the_clear_has_the_chats_mark() {
+    let (mut shell, client) = opened();
+    click(&mut shell, FILES);
+    assert!(!shows(&shell, "Not encrypted"));
+    send(&mut shell, Message::RoomFiles(RoomFilesMsg::Close));
+    let mut clear = picture(60);
+    if let ItemBody::Event(event) = &mut clear.body {
+        event.decryption = Decryption::SentInClear;
+    }
+    // Only the list has it: it is older than what the timeline shows.
+    drop(client.with_history(GENERAL, vec![clear]));
+    click(&mut shell, FILES);
+    assert!(shows(&shell, "60.png") && shows(&shell, "⚠ Not encrypted"));
 }

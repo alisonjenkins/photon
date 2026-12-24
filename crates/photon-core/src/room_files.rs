@@ -21,6 +21,7 @@ use photon_client::SentFile;
 use crate::client_port::ClientPortError;
 use crate::local_time::Clock;
 use crate::present::attachment_of;
+use crate::present::doubt_about;
 use crate::request_ui_wake;
 
 /// The open list.
@@ -185,5 +186,6 @@ fn row(file: &SentFile, clock: &Clock) -> Option<RoomFile> {
         sender: Arc::from(sender.display_name.as_deref().unwrap_or(&sender.user_id)),
         when: format!("{}, {}", clock.day(at), clock.time(at)).into(),
         attachment: attachment_of(&file.content)?,
+        trust: doubt_about(&file.decryption),
     })
 }

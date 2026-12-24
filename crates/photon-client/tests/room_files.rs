@@ -8,6 +8,7 @@ mod homeserver;
 use matrix_sdk::ruma::room_id;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::mocks::RoomMessagesResponseTemplate;
+use photon_client::Decryption;
 use photon_client::ItemContent;
 use photon_client::PasswordCredentials;
 use photon_client::RoomFilesError;
@@ -26,6 +27,16 @@ const ROOM: &str = "!files:example.org";
 
 /// Alice signed in, in [`ROOM`], which is not encrypted.
 async fn alice(store: &tempfile::TempDir) -> (SignedIn, MatrixMockServer) {
+    let missing = json!({ "errcode": "M_NOT_FOUND", "error": "not encrypted" });
+    let answer = ResponseTemplate::new(404).set_body_json(missing);
+    alice_in(store, answer).await
+}
+
+/// Alice signed in, in [`ROOM`], whose encryption the homeserver tells with `encryption`.
+async fn alice_in(
+    store: &tempfile::TempDir,
+    encryption: ResponseTemplate,
+) -> (SignedIn, MatrixMockServer) {
     let server = homeserver::password_homeserver("syt_files", "FILESDEV").await;
     let session = sign_in_with_password(
         &PasswordCredentials {
@@ -39,10 +50,9 @@ async fn alice(store: &tempfile::TempDir) -> (SignedIn, MatrixMockServer) {
     )
     .await
     .expect("sign in");
-    let missing = json!({ "errcode": "M_NOT_FOUND", "error": "not encrypted" });
     wiremock::Mock::given(method("GET"))
         .and(path_regex("/state/m.room.encryption"))
-        .respond_with(ResponseTemplate::new(404).set_body_json(missing))
+        .respond_with(encryption)
         .mount(server.server())
         .await;
     let room = server
@@ -133,6 +143,7 @@ async fn files_are_gathered_newest_first_to_the_start_of_the_room() {
     let first = &part.files[0];
     assert_eq!((first.event_id.as_str(), first.timestamp_ms), ("$3", 3));
     assert_eq!(first.sender.user_id, "@bob:example.org");
+    assert_eq!(first.decryption, Decryption::Plain);
 
     // The homeserver leaves out what has no file, as the room is not encrypted.
     let requests = server.server().received_requests().await.unwrap();
@@ -146,6 +157,18 @@ async fn files_are_gathered_newest_first_to_the_start_of_the_room() {
                 .any(|(key, value)| key == "filter" && value.contains("\"contains_url\":true"))
         });
     assert!(filtered, "asked for every event");
+}
+
+#[tokio::test]
+async fn a_plain_file_in_an_encrypted_room_says_so() {
+    let store = tempfile::tempdir().unwrap();
+    let encryption = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+    let answer = ResponseTemplate::new(200).set_body_json(encryption);
+    let (alice, server) = alice_in(&store, answer).await;
+    let sent = vec![event("$1", 1, &upload("m.file", "notes.txt"))];
+    serve(&server, None, sent, None).await;
+    let part = room_files(&alice, ROOM, None).await.expect("read");
+    assert_eq!(part.files[0].decryption, Decryption::SentInClear);
 }
 
 #[tokio::test]

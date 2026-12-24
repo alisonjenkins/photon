@@ -47,6 +47,7 @@ mod join;
 mod mentions;
 mod moderation;
 mod notified;
+mod origin;
 mod people;
 mod permalink;
 mod polls;

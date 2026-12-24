@@ -32,6 +32,7 @@ use crate::media::Shown;
 use crate::media::Wanted;
 use crate::shell::Message;
 use crate::side;
+use crate::trust;
 
 /// The button over the timeline that opens the page, and its title.
 pub const FILES: &str = "Files";
@@ -179,8 +180,11 @@ fn file_lines<'a>(file: &'a RoomFile, pictures: &Pictures) -> Element<'a, Messag
             .padding([2, 0])
             .style(look::ghost)
     };
+    about = about.push(small(file.sender.to_string()));
+    if let Some(issue) = file.trust {
+        about = about.push(trust::mark(issue));
+    }
     let about = about
-        .push(small(file.sender.to_string()))
         .push(small(file.when.to_string()))
         .push(
             row![

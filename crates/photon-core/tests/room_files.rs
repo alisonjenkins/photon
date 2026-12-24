@@ -12,6 +12,8 @@ use photon_api::session::Session;
 use photon_api::session::SessionApi;
 use photon_api::session::SignedIn;
 use photon_api::timeline::Attachment;
+use photon_api::timeline::TrustIssue;
+use photon_client::Decryption;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::Media;
@@ -123,4 +125,17 @@ fn signing_out_closes_the_list() {
     block_on(core.open_room_files(&session, &RoomId::new(GAMES)));
     drop(core.sign_out(session));
     assert!(core.room_files().snapshot().is_none());
+}
+
+#[test]
+fn a_file_sent_in_the_clear_is_marked_as_the_chat_marks_it() {
+    let mut clear = file(1);
+    if let ItemBody::Event(event) = &mut clear.body {
+        event.decryption = Decryption::SentInClear;
+    }
+    let client = fake_client().with_room(room_summary(GAMES), vec![file(0), clear]);
+    let (core, session) = signed_in_core(&client);
+    block_on(core.open_room_files(&session, &RoomId::new(GAMES)));
+    let marks: Vec<_> = list(&core).files.iter().map(|file| file.trust).collect();
+    assert_eq!(marks, [Some(TrustIssue::NotEncrypted), None]);
 }

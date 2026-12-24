@@ -754,7 +754,13 @@ fn trust_issue(event: &EventItem) -> Option<TrustIssue> {
     if is_redacted(event) {
         return None;
     }
-    let doubt = match &event.decryption {
+    doubt_about(&event.decryption)
+}
+
+/// What to say of where a message sent like `decryption` came from.
+#[must_use]
+pub const fn doubt_about(decryption: &Decryption) -> Option<TrustIssue> {
+    let doubt = match decryption {
         Decryption::SentInClear => return Some(TrustIssue::NotEncrypted),
         Decryption::Decrypted {
             trust: Trust::Doubted(doubt),

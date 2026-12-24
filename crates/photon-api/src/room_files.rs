@@ -13,6 +13,7 @@ use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
 use crate::timeline::Attachment;
+use crate::timeline::TrustIssue;
 
 /// The open list of a room's files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +45,8 @@ pub struct RoomFile {
     /// The day and time it was sent.
     pub when: Arc<str>,
     pub attachment: Attachment,
+    /// Why it may not be from who it says, or was not private.
+    pub trust: Option<TrustIssue>,
 }
 
 /// The files of the open room.

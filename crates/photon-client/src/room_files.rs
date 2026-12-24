@@ -12,9 +12,12 @@ use matrix_sdk::ruma::events::room::message::Relation;
 use matrix_sdk::ruma::events::room::message::SyncRoomMessageEvent;
 use matrix_sdk::ruma::uint;
 
+use crate::Decryption;
 use crate::ItemContent;
 use crate::Sender;
 use crate::SignedIn;
+use crate::origin::is_encrypted;
+use crate::origin::sent_as;
 use crate::timeline::map_message;
 
 /// How many files one part has before reading stops.
@@ -42,6 +45,7 @@ pub struct SentFile {
     pub timestamp_ms: u64,
     /// [`ItemContent::Image`] or [`ItemContent::File`].
     pub content: ItemContent,
+    pub decryption: Decryption,
 }
 
 /// Why a room's files were not read.
@@ -81,6 +85,7 @@ pub async fn room_files(
         .ok_or_else(|| RoomFilesError::UnknownRoom {
             room_id: room_id.to_owned(),
         })?;
+    let encrypted = is_encrypted(&room).await;
     let mut part = RoomFilesPart {
         files: Vec::new(),
         next: from,
@@ -100,7 +105,7 @@ pub async fn room_files(
                 source: Box::new(source),
             })?;
         for event in &messages.chunk {
-            part.files.extend(sent_file(signed_in, &room, event).await);
+            part.files.extend(sent_file(signed_in, &room, encrypted, event).await);
         }
         part.next = messages.end;
         if part.next.is_none() || part.files.len() >= ENOUGH {
@@ -112,7 +117,12 @@ pub async fn room_files(
 }
 
 /// The picture or file in `event`, if it is a message with one.
-async fn sent_file(signed_in: &SignedIn, room: &Room, event: &TimelineEvent) -> Option<SentFile> {
+async fn sent_file(
+    signed_in: &SignedIn,
+    room: &Room,
+    encrypted: bool,
+    event: &TimelineEvent,
+) -> Option<SentFile> {
     let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
         SyncRoomMessageEvent::Original(message),
     )) = event.raw().deserialize().ok()?
@@ -142,5 +152,6 @@ async fn sent_file(signed_in: &SignedIn, room: &Room, event: &TimelineEvent) -> 
         },
         timestamp_ms: message.origin_server_ts.get().into(),
         content,
+        decryption: sent_as(event, encrypted),
     })
 }

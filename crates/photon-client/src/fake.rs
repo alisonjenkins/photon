@@ -940,6 +940,7 @@ impl FakeClient {
                     sender: event.sender.clone(),
                     timestamp_ms: event.timestamp_ms,
                     content: event.content.clone(),
+                    decryption: event.decryption.clone(),
                 })
             })
             .collect();
