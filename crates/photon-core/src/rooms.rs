@@ -1,6 +1,7 @@
 //! The room list, opening rooms, creating them, direct messages and invites, served through
 //! `RoomsApi`.
 
+use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,7 +14,9 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm};
+use photon_api::navigation::{
+    NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm, Visit,
+};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -32,6 +35,9 @@ use tracing::Instrument;
 use crate::client_port::{ClientPortError, RoomsPort};
 use crate::navigation;
 use crate::notifications::NotificationWatch;
+use crate::rail::unread_everywhere;
+use crate::tray::TrayShared;
+use crate::visits::Visits;
 use crate::{Core, request_ui_wake};
 
 #[derive(Debug, Default)]
@@ -48,8 +54,14 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// How it orders them.
+    sort: RoomSort,
+    /// The user hid the rail, so the list shows every chat.
+    rail_hidden: bool,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
+    /// The rooms opened since sign-in, to go back and forward through.
+    visits: Visits,
 }
 
 impl State {
@@ -75,12 +87,14 @@ pub struct RoomsShared {
     list: ObservableList<RoomRow>,
     vm: Observable<RoomsVm>,
     nav: Observable<NavVm>,
+    tray: Arc<TrayShared>,
     state: Mutex<State>,
 }
 
 impl RoomsShared {
-    pub fn new() -> Self {
+    pub fn new(tray: Arc<TrayShared>) -> Self {
         Self {
+            tray,
             list: ObservableList::new(Vec::new(), request_ui_wake),
             vm: Observable::new(RoomsVm::default(), request_ui_wake),
             nav: Observable::new(NavVm::default(), request_ui_wake),
@@ -136,6 +150,13 @@ impl RoomsShared {
             .any(|summary| summary.room_id == room && matches!(summary.kind, PortKind::Direct))
     }
 
+    /// What `room` is called in the room list, if it is there.
+    pub fn name_of(&self, room: &str) -> Option<Arc<str>> {
+        let rows = self.list.snapshot();
+        let row = rows.iter().find(|row| row.id.as_str() == room);
+        row.map(|row| Arc::clone(&row.name))
+    }
+
     /// The user ids of the people in `room`'s call, as the room list has them.
     pub fn people_in_call(&self, room: &str) -> Vec<String> {
         self.lock()
@@ -150,7 +171,7 @@ impl RoomsShared {
     pub fn show_rail_entry(&self, entry: RailEntry) {
         let mut state = self.lock();
         let rows = self.list.snapshot();
-        if navigation::on_rail(&rows, &entry) && state.shown != entry {
+        if !state.rail_hidden && navigation::on_rail(&rows, &entry) && state.shown != entry {
             state.shown = entry;
             self.publish_nav(&rows, &mut state);
         }
@@ -162,9 +183,20 @@ impl RoomsShared {
         let mut state = self.lock();
         let rows = self.list.snapshot();
         let next = navigation::moved(&rows, &state.shown, down);
-        if state.shown != next {
+        if !state.rail_hidden && state.shown != next {
             state.shown = next;
             self.publish_nav(&rows, &mut state);
+        }
+        drop(state);
+    }
+
+    /// Hide the rail and list every chat, or show the rail again on Home.
+    pub fn hide_rail(&self, hidden: bool) {
+        let mut state = self.lock();
+        if state.rail_hidden != hidden {
+            state.rail_hidden = hidden;
+            state.shown = RailEntry::Home;
+            self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
     }
@@ -174,6 +206,16 @@ impl RoomsShared {
         let mut state = self.lock();
         if state.filter != filter {
             state.filter = filter;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// Order the list by `sort`.
+    pub fn sort(&self, sort: RoomSort) {
+        let mut state = self.lock();
+        if state.sort != sort {
+            state.sort = sort;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -189,6 +231,18 @@ impl RoomsShared {
             navigation::open_room(&state.vm.open),
             step,
         )
+    }
+
+    /// Go `visit` through the rooms opened since sign-in, passing over those not listed.
+    pub fn visit_room(&self, visit: Visit) -> Option<RoomId> {
+        let mut state = self.lock();
+        let rows = self.list.snapshot();
+        let State { visits, vm, .. } = &mut *state;
+        let room = visits.step(visit, navigation::open_room(&vm.open), |room| {
+            rows.iter().any(|row| row.id == *room)
+        });
+        drop(state);
+        room
     }
 
     /// Call `with` with the list's rows and which rooms are encrypted.
@@ -220,6 +274,7 @@ impl RoomsShared {
     }
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
+        self.tray.unread(unread_everywhere(rows));
         let before = self.nav.snapshot();
         // Reading a room takes it out of Unread, but not from under the pointer.
         let kept = navigation::open_room(&state.vm.open).filter(|open| {
@@ -227,13 +282,13 @@ impl RoomsShared {
                 && before.shown == state.shown
                 && before.visible.contains(open)
         });
-        let nav = navigation::nav_of(
-            rows,
-            &mut state.shown,
-            state.filter,
-            kept,
-            state.vm.loaded,
-        );
+        let loaded = state.vm.loaded;
+        let (filter, sort) = (state.filter, state.sort);
+        let nav = if state.rail_hidden {
+            navigation::nav_without_rail(rows, filter, sort, kept, loaded)
+        } else {
+            navigation::nav_of(rows, &mut state.shown, filter, sort, kept, loaded)
+        };
         if *before != nav {
             self.nav.publish(nav);
         }
@@ -309,6 +364,8 @@ impl RoomsShared {
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
             filter: state.filter,
+            sort: state.sort,
+            rail_hidden: state.rail_hidden,
             ..State::default()
         };
         self.publish_rooms(&mut state);
@@ -369,6 +426,7 @@ impl RoomsShared {
     pub fn begin_open(&self, room: &RoomId) -> (u64, bool) {
         let mut state = self.lock();
         state.open_seq = state.open_seq.saturating_add(1);
+        state.visits.opened(room);
         if state.missed.remove(room.as_str()) {
             self.publish_rooms(&mut state);
         }
@@ -516,6 +574,18 @@ impl RoomsShared {
             state.vm.open = RoomOpenState::Idle;
             self.vm.publish(state.vm.clone());
         }
+    }
+
+    /// No room is open any more: the one that was, if any.
+    pub fn close_open(&self) -> Option<RoomId> {
+        let mut state = self.lock();
+        let room = navigation::open_room(&state.vm.open)?.clone();
+        // A request to open it may still run; its answer is stale now.
+        state.open_seq = state.open_seq.saturating_add(1);
+        state.vm.open = RoomOpenState::Idle;
+        self.vm.publish(state.vm.clone());
+        drop(state);
+        Some(room)
     }
 
     pub fn forget_dialog_results(&self) {
@@ -699,6 +769,34 @@ fn checked_user(user_id: &str) -> Result<String, RoomsFailure> {
     Ok(user_id.to_owned())
 }
 
+/// Report how `attempt` to open a direct chat ends, or why it never started.
+fn dm_started(
+    shared: Arc<RoomsShared>,
+    attempt: Result<BoxFuture<Result<String, ClientPortError>>, RoomsFailure>,
+) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+    let attempt = match attempt {
+        Ok(attempt) => attempt,
+        Err(failure) => {
+            tracing::info!(%failure, "direct message not started");
+            return refused(&shared, |vm| &mut vm.start_dm, failure);
+        }
+    };
+    Box::pin(
+        async move {
+            let result = attempt
+                .await
+                .map(RoomId::new)
+                .map_err(|error| failure_of(&error, "Starting the direct message"));
+            if let Ok(room) = &result {
+                tracing::info!(%room, "direct message opened");
+            }
+            shared.end(|vm| &mut vm.start_dm, &result);
+            result
+        }
+        .instrument(tracing::info_span!("rooms.start_dm")),
+    )
+}
+
 /// End the activity `pick` chooses, begun a moment ago, with `failure`, never asking the port.
 fn refused(
     shared: &RoomsShared,
@@ -768,7 +866,9 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
             .poll(|| self.port.poll_room_list(), reading.as_deref());
         let mentioned = notices
             .iter()
-            .any(|notice| notice.kind == NotificationKind::Mention);
+            .any(|notice| {
+                notice.kind == NotificationKind::Mention && !self.events.snoozer().holds(notice)
+            });
         for notice in notices {
             self.events.notify(notice);
         }
@@ -776,6 +876,7 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if mentioned {
             self.events.play(SoundId::Mention);
         }
+        self.tell_removals();
     }
 
     fn open_room(
@@ -864,28 +965,30 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if !shared.begin(|vm| &mut vm.start_dm) {
             return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
         }
-        let user_id = match checked_user(&user_id) {
-            Ok(user_id) => user_id,
-            Err(failure) => {
-                tracing::info!(%failure, "direct message not started");
-                return refused(&shared, |vm| &mut vm.start_dm, failure);
+        let attempt = checked_user(&user_id).map(|user_id| self.port.start_dm(user_id));
+        dm_started(shared, attempt)
+    }
+
+    fn start_group_dm(
+        &self,
+        _: &Session<SignedIn>,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        let shared = Arc::clone(&self.rooms);
+        if !shared.begin(|vm| &mut vm.start_dm) {
+            return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
+        }
+        let user_ids: Result<BTreeSet<String>, _> =
+            user_ids.iter().map(|user_id| checked_user(user_id)).collect();
+        let attempt = user_ids.and_then(|user_ids| {
+            let mut user_ids: Vec<String> = user_ids.into_iter().collect();
+            match user_ids.len() {
+                0 => Err(RoomsFailure::MissingUserId),
+                1 => Ok(self.port.start_dm(user_ids.remove(0))),
+                _ => Ok(self.port.start_group_dm(user_ids)),
             }
-        };
-        let attempt = self.port.start_dm(user_id);
-        Box::pin(
-            async move {
-                let result = attempt
-                    .await
-                    .map(RoomId::new)
-                    .map_err(|error| failure_of(&error, "Starting the direct message"));
-                if let Ok(room) = &result {
-                    tracing::info!(%room, "direct message opened");
-                }
-                shared.end(|vm| &mut vm.start_dm, &result);
-                result
-            }
-            .instrument(tracing::info_span!("rooms.start_dm")),
-        )
+        });
+        dm_started(shared, attempt)
     }
 
     fn answer_invite(

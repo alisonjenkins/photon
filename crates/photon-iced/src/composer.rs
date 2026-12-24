@@ -7,7 +7,8 @@
 //! change keeps its place. A draft the core changed, or another draft the field was pointed
 //! at, goes back into the editor with [`ComposerView::show_draft`].
 //!
-//! Enter sends; Shift+Enter starts a new line; Tab and Shift+Tab leave the field. While a
+//! Enter sends, or adds a line if the user chose that; Ctrl+Enter sends; Shift+Enter starts a
+//! new line; Tab and Shift+Tab leave the field. While a
 //! suggestion list is open, Tab and Enter accept from it instead ([`crate::suggestions`]).
 //!
 //! Editing a sent message puts its text in the field, and the next send replaces it. Up in an
@@ -18,13 +19,14 @@
 use iced::Widget as _;
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
 
 use iced::advanced::text::Position;
-use iced::keyboard::{Key, key::Named};
+use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
 use iced::widget::{Column, Row, image, row, text};
-use iced::{Element, Length};
+use iced::{Element, Length, Padding, Vector};
 use photon_api::capabilities::CanEdit;
 use photon_api::drafts::{DraftAttachment, DraftEdit, DraftVm, MentionPick, ReplyVm};
 use photon_api::frontend::ComposerView;
@@ -33,11 +35,16 @@ use photon_api::{DraftId, EventId};
 
 use crate::attach::Pasted;
 use crate::focusable_button::focusable_button;
+use crate::focusable_button::opens_menu;
 use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
 use crate::polls::PollsMsg;
+use crate::right_click::right_click;
 use crate::shell::Message;
+use crate::spelling::Marks;
+use crate::spelling::SpellingMsg;
+use crate::spelling::mark;
 use crate::suggestions::suggestion_key;
 
 /// What the composer reacts to.
@@ -45,7 +52,7 @@ use crate::suggestions::suggestion_key;
 pub enum ComposerMsg {
     /// A key, click or paste in the editor.
     Edit(Action),
-    /// Enter: send what is written.
+    /// Enter or Ctrl+Enter: send what is written.
     Send,
     /// Stop answering the message the reply names.
     CancelReply,
@@ -78,6 +85,8 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// Paste as text: put the long paste that waits as a file in the field instead.
+    PasteAsText,
     /// Escape or Remove: drop the shown draft's attachment.
     RemoveAttachment,
 }
@@ -117,6 +126,9 @@ pub struct KeyState {
     pub editing: bool,
     /// The field is empty, so Up edits the last message.
     pub empty: bool,
+    /// Enter adds a line, as the user chose or because the caret is in a code block, so only
+    /// Ctrl+Enter sends.
+    pub enter_breaks: bool,
     /// The draft holds an attachment, so Escape drops it.
     pub attached: bool,
     /// A suggestion list is open above the field, so Tab, Enter, Escape and the arrows are its.
@@ -128,13 +140,34 @@ pub const EDITED_DELETED: &str =
     "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
+/// The button that puts a long paste, which waits as a file, in the field after all.
+pub const PASTE_AS_TEXT: &str = "Paste as text";
 /// The attachment's button that drops it.
 pub const REMOVE: &str = "Remove";
 /// The widest a pasted picture's preview is drawn, in logical pixels.
 const PREVIEW_SHOWN: u32 = 120;
 
+/// The room between the field's edge and its text.
+const FIELD_PADDING: Padding = Padding {
+    top: 10.0,
+    right: 12.0,
+    bottom: 10.0,
+    left: 12.0,
+};
+
 /// The id iced knows the composer's field by, so a reply can move the focus there.
 pub const FIELD_ID: &str = "composer.field";
+
+/// How far the spelling of the shown draft has been checked.
+#[derive(Default)]
+struct Checked {
+    /// The misspelled words, line by line.
+    marks: Marks,
+    /// The text or the caret changed since `marks` was made.
+    unchecked: bool,
+    /// The last thing done was to write, so the word at the caret may not be finished.
+    typing: bool,
+}
 
 /// The composer as the iced GUI draws it.
 #[derive(Default)]
@@ -142,6 +175,8 @@ pub struct ComposerArea {
     editor: Content,
     /// The draft the editor shows; `None` before a room is open.
     draft: Option<DraftId>,
+    /// Whether Enter adds a line rather than sending.
+    enter_breaks: bool,
     /// The drafts the core last showed, by id.
     shown: HashMap<DraftId, DraftVm>,
     /// Why the last send failed, until the next one succeeds.
@@ -153,6 +188,7 @@ pub struct ComposerArea {
     reply: Option<ReplyVm>,
     /// The message being edited, with the draft the edit was started in.
     editing: Option<(DraftId, Editing)>,
+    spelling: Checked,
 }
 
 impl fmt::Debug for ComposerArea {
@@ -175,6 +211,11 @@ impl ComposerView for ComposerArea {
 }
 
 impl ComposerArea {
+    /// Send on Enter from now on, or add a line and leave sending to Ctrl+Enter.
+    pub const fn enter_sends(&mut self, sends: bool) {
+        self.enter_breaks = !sends;
+    }
+
     /// Show draft `id`, which holds `draft`, with the caret at its end. The draft shown before
     /// stays with the core.
     pub fn point_at(&mut self, id: &DraftId, draft: &DraftVm) {
@@ -292,6 +333,8 @@ impl ComposerArea {
         KeyState {
             editing: self.editing().is_some(),
             empty: self.editor.text().is_empty(),
+            enter_breaks: self.enter_breaks
+                || in_code_block(&self.editor.text(), self.caret()),
             attached: self.attachment().is_some(),
             suggesting,
         }
@@ -326,6 +369,8 @@ impl ComposerArea {
     /// Apply `action` to the editor and return the edits that bring the draft to the new text.
     pub fn perform(&mut self, action: Action) -> Vec<DraftEdit> {
         let before = self.editor.text();
+        self.spelling.typing = matches!(action, Action::Edit(_));
+        self.spelling.unchecked = true;
         self.editor.perform(action);
         diff(&before, &self.editor.text())
     }
@@ -374,8 +419,33 @@ impl ComposerArea {
         self.notice = result.err().map(|error| error.to_string());
     }
 
+    /// What counts as misspelled may have changed: check the text again.
+    pub const fn spelling_changed(&mut self) {
+        self.spelling.unchecked = true;
+    }
+
+    /// The text to check for misspelled words, with where a word is still being typed; `None`
+    /// when it is as last checked.
+    pub fn to_check(&mut self) -> Option<(String, Option<usize>)> {
+        std::mem::take(&mut self.spelling.unchecked)
+            .then(|| (self.text(), self.spelling.typing.then(|| self.caret())))
+    }
+
+    /// Mark the bytes `misspelled` of `text`, which is what the field holds.
+    pub fn show_misspelled(&mut self, text: &str, misspelled: &[Range<usize>]) {
+        self.spelling.marks = Marks::new(text, misspelled);
+    }
+
+    /// The misspelled words marked in the field, as bytes of its text.
+    #[must_use]
+    pub fn misspelled(&self) -> Vec<Range<usize>> {
+        self.spelling.marks.in_text(&self.text())
+    }
+
     /// Put `text` in the editor with the caret at byte `caret`.
     fn load(&mut self, text: &str, caret: usize) {
+        self.spelling.typing = false;
+        self.spelling.unchecked = true;
         self.editor = Content::with_text(text);
         let (line, column) = line_and_column(text, caret);
         self.editor.move_to(text_editor::Cursor {
@@ -387,14 +457,10 @@ impl ComposerArea {
         });
     }
 
-    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
-    #[must_use]
-    pub fn view(&self, suggesting: bool) -> Element<'_, Message> {
-        if self.draft.is_none() {
-            return Column::<Element<'_, Message>>::new().boxed();
-        }
+    /// The field, with its misspelled words marked and corrections a right-click away.
+    fn field(&self, suggesting: bool, hint: String) -> Element<'_, Message> {
         let editor = iced::widget::text_editor(&self.editor)
-            .placeholder("Write a message")
+            .placeholder(hint)
             .on_action(|action| Message::Composer(ComposerMsg::Edit(action)))
             .key_binding({
                 let state = self.key_state(suggesting);
@@ -402,9 +468,25 @@ impl ComposerArea {
             })
             .id(FIELD_ID)
             .size(look::size::MESSAGE)
-            .padding([10, 12])
+            .padding(FIELD_PADDING)
             .style(editor_style)
-            .height(Length::Shrink);
+            .height(Length::Shrink)
+            .highlight_with::<crate::spelling::Marker>(self.spelling.marks.clone(), mark);
+        right_click(editor, |at| {
+            // The editor counts from where its text starts.
+            #[expect(clippy::arithmetic_side_effects, reason = "floats, a few pixels apart")]
+            let inside = at - Vector::new(FIELD_PADDING.left, FIELD_PADDING.top);
+            Message::Spelling(SpellingMsg::Ask(Some(inside)))
+        })
+        .boxed()
+    }
+
+    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
+    #[must_use]
+    pub fn view(&self, suggesting: bool, hint: String) -> Element<'_, Message> {
+        if self.draft.is_none() {
+            return Column::<Element<'_, Message>>::new().boxed();
+        }
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(editing) = self.editing() {
             let cancel = Message::Composer(ComposerMsg::CancelEdit);
@@ -435,26 +517,7 @@ impl ComposerArea {
             );
         }
         if let Some(attachment) = self.attachment() {
-            let remove = Message::Composer(ComposerMsg::RemoveAttachment);
-            let mut pill = Row::<Element<'_, Message>>::new()
-                .spacing(8)
-                .align_y(iced::Center);
-            if let Some(preview) = &attachment.preview {
-                pill = pill.push(
-                    image(handle_of(preview))
-                        .width(preview.width.min(PREVIEW_SHOWN))
-                        .boxed(),
-                );
-            }
-            lines = lines.push(
-                pill.push(text(attachment.label()).size(12).boxed())
-                    .push(
-                        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
-                            .style(look::ghost)
-                            .boxed(),
-                    )
-                    .boxed(),
-            );
+            lines = lines.push(attachment_line(attachment));
         }
         let attach = focusable_button(
             text(ATTACH).size(look::size::SMALL),
@@ -469,7 +532,7 @@ impl ComposerArea {
         .padding([8, 12])
         .style(look::secondary);
         let mut lines = lines.push(
-            row![editor, attach, poll]
+            row![self.field(suggesting, hint), attach, poll]
                 .spacing(8)
                 .align_y(iced::Center)
                 .boxed(),
@@ -491,6 +554,36 @@ impl ComposerArea {
         }
         lines.boxed()
     }
+}
+
+/// What waits to be sent before the text: its preview, its name, and what to do with it.
+fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
+    let remove = Message::Composer(ComposerMsg::RemoveAttachment);
+    let mut pill = Row::<Element<'_, Message>>::new()
+        .spacing(8)
+        .align_y(iced::Center);
+    if let Some(preview) = &attachment.preview {
+        pill = pill.push(
+            image(handle_of(preview))
+                .width(preview.width.min(PREVIEW_SHOWN))
+                .boxed(),
+        );
+    }
+    pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.pasted_text().is_some() {
+        let as_text = Message::Composer(ComposerMsg::PasteAsText);
+        pill = pill.push(
+            focusable_button(text(PASTE_AS_TEXT).size(look::size::SMALL), as_text)
+                .style(look::ghost)
+                .boxed(),
+        );
+    }
+    pill.push(
+        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
+            .style(look::ghost)
+            .boxed(),
+    )
+    .boxed()
 }
 
 /// The composer's field: the shared text field's frost and accent edge.
@@ -515,9 +608,26 @@ fn editor_style(theme: &iced::Theme, status: text_editor::Status) -> text_editor
     }
 }
 
+/// Whether byte `caret` of `text` is in a code block that a line of three backticks opened and
+/// none has closed yet.
+#[must_use]
+pub fn in_code_block(text: &str, caret: usize) -> bool {
+    let before = text.get(..caret).unwrap_or(text);
+    before.lines().fold(false, |inside, line| {
+        let fence = line.trim_start().strip_prefix("```");
+        match fence {
+            // A line with more backticks holds code by itself and opens nothing.
+            Some(rest) if inside => !rest.trim().is_empty(),
+            Some(rest) => !rest.contains('`'),
+            None => inside,
+        }
+    })
+}
+
 /// The composer's keys, given what they depend on.
 ///
-/// Enter sends, Shift+Enter breaks the line, Up in an empty field edits the last message,
+/// Enter sends unless the user chose that it breaks the line, Ctrl+Enter sends, Shift+Enter
+/// breaks the line, Up in an empty field edits the last message,
 /// Escape drops an edit or else the attachment, Ctrl+Shift+U attaches a file, Ctrl+V also looks
 /// for a picture, and everything else is the editor's usual binding. Tab is left to the
 /// shell, which moves the focus. While a suggestion list is open its keys come first.
@@ -536,7 +646,9 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
     let bare = press.modifiers.is_empty();
     match press.key.as_ref() {
         // Shift+Enter, like any other Enter, breaks the line in the editor's own binding.
-        Key::Named(Named::Enter) if bare => {
+        Key::Named(Named::Enter)
+            if (bare && !state.enter_breaks) || press.modifiers == Modifiers::COMMAND =>
+        {
             Some(Binding::Custom(Message::Composer(ComposerMsg::Send)))
         }
         Key::Named(Named::ArrowUp) if bare && state.empty && !state.editing => {
@@ -548,6 +660,10 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
         Key::Named(Named::Escape) if state.attached => {
             Some(Binding::Custom(Message::Composer(ComposerMsg::RemoveAttachment)))
         }
+        // On a misspelled word, what can be done about it.
+        _ if opens_menu(&press.key, press.modifiers) => {
+            Some(Binding::Custom(Message::Spelling(SpellingMsg::Ask(None))))
+        }
         Key::Character("u" | "U") if press.modifiers.command() && press.modifiers.shift() => {
             Some(Binding::Custom(Message::Composer(ComposerMsg::Attach)))
         }
@@ -557,6 +673,12 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
                 Binding::Paste,
                 Binding::Custom(Message::Composer(ComposerMsg::Paste)),
             ]))
+        }
+        // Alt with an arrow moves between rooms, except on a Mac, where Option moves by words.
+        Key::Named(Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight)
+            if press.modifiers.alt() && !press.modifiers.jump() =>
+        {
+            None
         }
         // Tab inserts nothing there, so it reaches the shell, which moves the focus.
         _ => Binding::from_key_press(press),
@@ -640,10 +762,10 @@ pub fn line_and_column(text: &str, at: usize) -> (usize, usize) {
 
 #[cfg(test)]
 mod tests {
-    use iced::keyboard::Modifiers;
     use iced::keyboard::key::Physical;
 
     use super::*;
+    use crate::suggestions::SuggestionKey;
     use photon_api::timeline::TimelineError;
 
     fn insert(at: usize, text: &str) -> DraftEdit {
@@ -818,11 +940,52 @@ mod tests {
         );
         assert_eq!(
             composer_keys(
-                press(Key::Named(Named::Enter), Modifiers::CTRL),
+                press(Key::Named(Named::Enter), Modifiers::ALT),
                 KeyState::default()
             ),
             Some(Binding::Enter),
-            "only a bare Enter sends"
+            "Alt+Enter sent"
+        );
+    }
+
+    #[test]
+    fn a_code_block_is_open_until_its_closing_line() {
+        let open = "look:\n```rust\nfn main() {}";
+        assert!(!in_code_block(open, 3), "before the block");
+        assert!(in_code_block(open, 13), "at the end of the opening line");
+        assert!(in_code_block(open, open.len()));
+        let closed = format!("{open}\n```");
+        assert!(!in_code_block(&closed, closed.len()));
+        assert!(in_code_block(&closed, open.len()), "back inside it");
+        assert!(!in_code_block("```one line```", 14));
+        assert!(!in_code_block("a `word`", 8));
+    }
+
+    #[test]
+    fn enter_breaks_the_line_when_chosen_and_command_enter_always_sends() {
+        let enter = || Key::Named(Named::Enter);
+        let chosen = KeyState {
+            enter_breaks: true,
+            ..KeyState::default()
+        };
+        assert_eq!(
+            composer_keys(press(enter(), Modifiers::empty()), chosen),
+            Some(Binding::Enter)
+        );
+        for state in [KeyState::default(), chosen] {
+            assert_eq!(
+                composer_keys(press(enter(), Modifiers::COMMAND), state),
+                Some(Binding::Custom(Message::Composer(ComposerMsg::Send)))
+            );
+        }
+        let suggesting = KeyState {
+            suggesting: true,
+            ..chosen
+        };
+        assert_eq!(
+            composer_keys(press(enter(), Modifiers::empty()), suggesting),
+            Some(Binding::Custom(Message::Suggestion(SuggestionKey::Accept))),
+            "an open list keeps Enter"
         );
     }
 
@@ -882,7 +1045,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let shows = |area: &ComposerArea, text: &str| {
-            iced_test::simulator(area.view(false)).find(text).is_ok()
+            iced_test::simulator(area.view(false, String::new())).find(text).is_ok()
         };
         assert!(!shows(&area, "Sending…"));
         area.sending();
@@ -939,7 +1102,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view(false));
+        let mut ui = iced_test::simulator(area.view(false, String::new()));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -1101,7 +1264,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view(false));
+        let mut ui = iced_test::simulator(area.view(false, String::new()));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"
@@ -1111,6 +1274,21 @@ mod tests {
             ui.into_messages().collect::<Vec<_>>(),
             [Message::Composer(ComposerMsg::CancelEdit)]
         );
+    }
+
+    #[test]
+    fn alt_with_an_arrow_is_left_to_the_room_shortcuts() {
+        for arrow in [Named::ArrowUp, Named::ArrowDown, Named::ArrowLeft, Named::ArrowRight] {
+            let pressed = |modifiers| {
+                composer_keys(press(Key::Named(arrow), modifiers), KeyState::default())
+            };
+            assert_eq!(
+                pressed(Modifiers::ALT).is_none(),
+                cfg!(not(target_os = "macos")),
+                "{arrow:?}"
+            );
+            assert!(pressed(Modifiers::empty()).is_some(), "{arrow:?}");
+        }
     }
 
     #[test]

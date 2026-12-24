@@ -334,6 +334,10 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         traced_call(&span, || self.inner.set_frame_key(participant, index, key))
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         op_span!(self, "media_session.stats").in_scope(|| self.inner.stats())
     }
@@ -352,6 +356,15 @@ impl<B: MediaSession> MediaSession for Traced<B> {
 
     fn active_speakers(&self) -> Vec<crate::call_media::ParticipantId> {
         self.inner.active_speakers()
+    }
+
+    fn locked_media(
+        &self,
+    ) -> Vec<(
+        crate::call_media::ParticipantId,
+        crate::call_media::TrackKind,
+    )> {
+        self.inner.locked_media()
     }
 
     fn weak_links(
@@ -388,6 +401,11 @@ impl<B: MediaSession> MediaSession for Traced<B> {
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         tracing::debug!(user_id, gain, "call.set_share_volume");
         self.inner.set_share_volume(user_id, gain);
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        tracing::debug!(deafened, "call.set_deafened");
+        self.inner.set_deafened(deafened);
     }
 
     fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
@@ -587,6 +605,8 @@ mod media_session_tests {
         ) -> Result<(), SessionError> {
             Ok(())
         }
+
+        fn forget_frame_keys(&self, _participant: &ParticipantId) {}
 
         fn stats(&self) -> TransportStats {
             TransportStats::default()

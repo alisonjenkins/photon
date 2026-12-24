@@ -20,7 +20,7 @@ mod view;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use photon_client::{BackupStatus, OlderHistory, RecoveryKey, RecoveryStatus};
+use photon_client::{OlderHistory, RecoveryKey, RecoveryStatus};
 use photon_api::encryption::{EncryptionFailure, EncryptionVm};
 use photon_api::frontend::EncryptionView;
 use photon_api::strings::MessageId;
@@ -146,12 +146,7 @@ fn status_lines(status: &photon_client::EncryptionStatus) -> Vec<String> {
         RecoveryStatus::Enabled => strings::text(MessageId::RecoveryEnabled),
     }
     .to_owned();
-    let backup = match &status.backup {
-        BackupStatus::Disabled => strings::text(MessageId::BackupOff).to_owned(),
-        BackupStatus::Enabled { version: Some(v) } => format!("Key backup: on (version {v})."),
-        BackupStatus::Enabled { version: None } => strings::text(MessageId::BackupOn).to_owned(),
-        BackupStatus::Restoring { .. } => strings::text(MessageId::BackupDownloading).to_owned(),
-    };
+    let backup = status.backup.words();
     let history = match status.older_history {
         OlderHistory::Unknown => strings::text(MessageId::OlderChecking),
         OlderHistory::Available => strings::text(MessageId::OlderReadable),

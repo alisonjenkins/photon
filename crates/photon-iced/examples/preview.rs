@@ -5,13 +5,17 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
+//! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
+//! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
+//! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -27,6 +31,7 @@ use photon_client::Poll;
 use photon_client::PollAnswer;
 use photon_api::UserId;
 use photon_client::Reactor;
+use photon_client::Reader;
 use photon_client::fake::FakeClient;
 use photon_client::{
     AccountDevice, Decryption, DeviceTrust, EventItem, EventRef, ItemBody, ItemContent, Membership,
@@ -35,6 +40,7 @@ use photon_client::{
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
@@ -177,6 +183,7 @@ fn message(index: u64, from: &str, body: &str) -> TimelineItem {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }
@@ -220,6 +227,14 @@ fn reactions() -> Vec<Reaction> {
             .collect(),
     })
     .collect()
+}
+
+fn reader(name: &str) -> Reader {
+    Reader {
+        user_id: format!("@{}:example.org", name.to_lowercase()),
+        display_name: Some(name.to_owned()),
+        avatar: None,
+    }
 }
 
 fn quote_of(index: u64) -> ReplyQuote {
@@ -290,6 +305,9 @@ fn conversation() -> Vec<TimelineItem> {
                 event.reactions = reactions();
             }
             event.edited = index == EDITED;
+            if index == REPLY {
+                event.readers = ["Ada", "Linus"].map(reader).to_vec();
+            }
         }
         item
     });
@@ -354,6 +372,10 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let long = std::env::var_os("PREVIEW_LONG").map(|_| {
+        let lines: Vec<String> = (1..=70).map(|n| format!("Line {n} of the log")).collect();
+        message(36, "Linus", &lines.join("\n"))
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
@@ -362,6 +384,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(unsent)
+        .chain(long)
         .collect()
 }
 
@@ -377,6 +400,14 @@ fn lunch_poll() -> Poll {
                 text: text.to_owned(),
                 votes,
                 mine,
+                others: ["Grace", "Linus", "Margaret"]
+                    .into_iter()
+                    .take(usize::try_from(votes).unwrap_or_default().saturating_sub(usize::from(mine)))
+                    .map(|name| Reactor {
+                        user_id: format!("@{}:example.org", name.to_lowercase()),
+                        display_name: Some(name.to_owned()),
+                    })
+                    .collect(),
             })
             .collect(),
         max_choices: 1,
@@ -397,7 +428,10 @@ See <a href=\"https://example.org/notes\">the notes</a> or run <code>just dev-ho
 <blockquote><p>It just works now.</p></blockquote>\
 <pre><code class=\"language-rust\">fn main() {\n    println!(\"hello, a line long enough that it \
 has to scroll sideways in the block instead of wrapping, however wide the window may be\");\n}\n\
-</code></pre><hr><p>The film: <span data-mx-spoiler=\"the ending\">they get home</span></p>";
+</code></pre><hr><p>The film: <span data-mx-spoiler=\"the ending\">they get home</span></p>\
+<table><thead><tr><th>Build</th><th>Time</th><th>What changed</th></tr></thead><tbody>\
+<tr><td>41</td><td>2 min</td><td>Smoother calls, and a cell long enough that its text wraps in the \
+column</td></tr><tr><td>42</td><td>1 min</td><td><em>Nothing</em></td></tr></tbody></table>";
 
 /// The extra rooms `PREVIEW_MANY_ROOMS` puts in the space, more than the list has room for.
 const MANY_ROOMS: [&str; 10] = [
@@ -633,10 +667,13 @@ fn main() -> iced::Result {
         };
         client.set_changed_identities("!general:example.org", vec![ada]);
     }
+    if std::env::var_os("PREVIEW_NEW_SESSION").is_some() {
+        client.sign_in_elsewhere("BROWSER", Some("Element Web: Firefox"));
+    }
     if std::env::var_os("PREVIEW_KEYS").is_some() {
         client.set_encryption_status(photon_client::EncryptionStatus {
             recovery: photon_client::RecoveryStatus::Enabled,
-            backup: photon_client::BackupStatus::Enabled { version: None },
+            backup: photon_client::BackupStatus::Enabled { saved: Some(12_345), left: Some(0) },
             older_history: photon_client::OlderHistory::Available,
         });
     }
@@ -679,7 +716,15 @@ fn main() -> iced::Result {
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
                 }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_RESET").map_or_else(Task::none, |_| {
+                    Task::done(Message::IdentityReset(IdentityResetMsg::Ask))
+                }),
             );
+            if std::env::var_os("PREVIEW_SIGN_IN").is_some() {
+                return (shell, open);
+            }
             (shell, Task::batch([open, sign_in]))
         },
         Shell::update,

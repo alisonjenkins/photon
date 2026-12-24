@@ -217,6 +217,10 @@ impl MediaSession for Session {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.at(|sfu| sfu.keys.retain(|(of, _, _)| of != participant));
+    }
+
     fn stats(&self) -> TransportStats {
         self.at(|sfu| TransportStats {
             call: CallStats {
@@ -252,6 +256,13 @@ impl MediaSession for Session {
         self.at(|sfu| sfu.active.clone())
     }
 
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        self.at(|sfu| {
+            let camera = |who: &ParticipantId| (who.clone(), TrackKind::Camera);
+            sfu.active.iter().map(camera).collect()
+        })
+    }
+
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         self.at(|sfu| {
             let poor = |who: &ParticipantId| (who.clone(), LinkQuality::Poor);
@@ -277,6 +288,10 @@ impl MediaSession for Session {
 
     fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         self.at(|sfu| sfu.changes.push(format!("heard {user_id} {heard}")));
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        self.at(|sfu| sfu.changes.push(format!("deafened {deafened}")));
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
@@ -596,6 +611,16 @@ async fn each_server_gets_the_keys_and_names_of_its_own_people_only() {
         vec![(carol(), 0, vec![3; 16]), (carol(), 1, vec![4; 16])]
     );
     assert!(world.at(FAR, |sfu| sfu.keys.is_empty()));
+
+    // Out of the call: no server keeps their keys, nor is given them when it comes back.
+    call.forget_frame_keys(&carol());
+    world.at(AWAY, |sfu| {
+        assert!(sfu.keys.is_empty());
+        sfu.epoch += 1;
+    });
+    pass(Duration::from_secs(4)).await;
+    assert!(world.at(AWAY, |sfu| sfu.keys.is_empty()));
+    assert!(world.at(HOME, |sfu| sfu.keys.iter().all(|(of, _, _)| *of == bob())));
 }
 
 #[tokio::test(start_paused = true)]
@@ -633,6 +658,7 @@ async fn how_people_play_reaches_every_server_now_and_later() {
     call.set_volume("@u:x", 0.5);
     call.set_share_volume("@u:x", 0.25);
     call.set_share_audio_heard("@u:x", true);
+    call.set_deafened(true);
     call.set_camera_views(vec![(who("@u:x"), CameraView::Hidden)]);
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
@@ -642,6 +668,7 @@ async fn how_people_play_reaches_every_server_now_and_later() {
         assert_eq!(
             changes,
             [
+                "deafened true",
                 "heard @u:x true",
                 "share @u:x 0.25",
                 "view @u:x Hidden",
@@ -678,6 +705,12 @@ async fn a_server_is_believed_about_its_own_people_only() {
     assert_eq!(call.screen_sharers(), believed);
     let weak: Vec<ParticipantId> = call.weak_links().into_iter().map(|(who, _)| who).collect();
     assert_eq!(weak, believed);
+    let locked: Vec<ParticipantId> = call
+        .locked_media()
+        .into_iter()
+        .map(|(who, _)| who)
+        .collect();
+    assert_eq!(locked, believed);
     assert_eq!(call.camera_senders(), Some(believed.clone()));
     assert_eq!(call.microphone_senders(), Some(believed));
     assert_eq!(

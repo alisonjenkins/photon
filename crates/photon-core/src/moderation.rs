@@ -16,7 +16,7 @@ use photon_client::{MemberPowers, Moderation, Standing};
 use crate::profile::{Role, role};
 use crate::request_ui_wake;
 
-const ADMIN: i64 = 100;
+pub const ADMIN: i64 = 100;
 const MODERATOR: i64 = 50;
 
 /// The person shown.
@@ -248,7 +248,8 @@ impl ModerationShared {
     }
 }
 
-const fn level_of(role: RoomRole, default: i64) -> i64 {
+/// The power level of `role` in a room that gives everyone `default`.
+pub const fn level_of(role: RoomRole, default: i64) -> i64 {
     match role {
         RoomRole::Admin => ADMIN,
         RoomRole::Moderator => MODERATOR,

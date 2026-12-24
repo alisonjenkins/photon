@@ -10,6 +10,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
@@ -111,6 +112,16 @@ impl RoomsPort for WebClientPort {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
     }
 
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        self.forward("Reading the chat", move |port| {
+            port.chat_history(room_id, from)
+        })
+    }
+
     fn pins(
         &self,
         room_id: String,
@@ -190,6 +201,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Starting the direct message", move |port| {
+            port.start_group_dm(user_ids)
+        })
+    }
+
     fn event_permalink(
         &self,
         room_id: String,
@@ -197,6 +217,15 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<String, ClientPortError>> {
         self.forward("Copying the message link", move |port| {
             port.event_permalink(room_id, event_id)
+        })
+    }
+
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Copying the room's link", move |port| {
+            port.room_permalink(room_id)
         })
     }
 
@@ -238,6 +267,26 @@ impl RoomsPort for WebClientPort {
         self.forward("Joining the room", move |port| port.join_room(address, via))
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Asking to join the room", move |port| {
+            port.ask_to_join(address, via, reason)
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Taking back the request", move |port| {
+            port.take_back_request(room_id)
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Accepting the invite", move |port| {
             port.accept_invite(room_id)
@@ -250,8 +299,14 @@ impl RoomsPort for WebClientPort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        self.forward("Marking the room read", move |port| port.mark_room_read(room_id))
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room read", move |port| {
+            port.mark_room_read(room_id, private)
+        })
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -351,6 +406,18 @@ impl ProfilesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         self.forward("Changing who you ignore", move |port| {
             port.set_ignored(user_id, ignored)
+        })
+    }
+
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        self.forward("Reading who may invite you", move |port| {
+            port.invites_blocked()
+        })
+    }
+
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing who may invite you", move |port| {
+            port.block_invites(block)
         })
     }
 }

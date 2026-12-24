@@ -699,7 +699,7 @@ fn state_reports_encryption_and_verification_as_names() {
     let client = fake();
     client.set_encryption_status(EncryptionStatus {
         recovery: RecoveryStatus::Incomplete,
-        backup: BackupStatus::Enabled { version: None },
+        backup: BackupStatus::Enabled { saved: Some(12_345), left: Some(0) },
         older_history: OlderHistory::NeedsKey,
     });
     client.set_verification_state(VerificationState::Waiting);
@@ -843,6 +843,8 @@ impl MessagesPort for SilentSignIn {
     }
 }
 
+impl photon_core::client_port::IdentityResetPort for SilentSignIn {}
+
 impl EncryptionPort for SilentSignIn {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         self.0.encryption_status()
@@ -879,6 +881,8 @@ impl EncryptionPort for SilentSignIn {
 }
 
 impl photon_core::client_port::DevicesPort for SilentSignIn {}
+impl photon_core::client_port::DraftsPort for SilentSignIn {}
+impl photon_core::client_port::ServerPagePort for SilentSignIn {}
 impl photon_core::client_port::SearchPort for SilentSignIn {}
 impl TypingPort for SilentSignIn {}
 impl ProfilesPort for SilentSignIn {}

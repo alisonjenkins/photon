@@ -119,6 +119,16 @@ impl Executor {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl Executor {
+    /// Wait for `task`, the last thing to do as Photon ends. Not from within a task.
+    pub fn finish(&self, task: impl Future<Output = ()>) {
+        if let Some(runtime) = &self.runtime {
+            runtime.block_on(task);
+        }
+    }
+}
+
 /// A cloneable handle that spawns onto an [`Executor`], for code that outlives the borrow of
 /// the executor itself, such as a call task started from the core.
 #[derive(Debug, Clone)]
@@ -399,15 +409,7 @@ pub fn read_session_meta(path: &std::path::Path) -> std::io::Result<Option<Vec<u
 pub fn write_session_meta(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        // Write beside the file and rename over it, so a crash never leaves half a file.
-        let mut temporary = path.to_path_buf().into_os_string();
-        temporary.push(".tmp");
-        let temporary = std::path::PathBuf::from(temporary);
-        std::fs::write(&temporary, bytes)?;
-        std::fs::rename(&temporary, path)
+        crate::private_file::replace(path, bytes)
     }
     #[cfg(target_arch = "wasm32")]
     {

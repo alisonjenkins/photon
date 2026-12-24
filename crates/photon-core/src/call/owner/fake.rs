@@ -124,6 +124,8 @@ struct HarnessState {
     off_sfu_after_connect: Option<Vec<ParticipantId>>,
     /// Who the media sessions report as speaking.
     speakers: Vec<ParticipantId>,
+    /// What the media sessions report as arriving without its key.
+    locked: Vec<(ParticipantId, TrackKind)>,
     /// Whose connection the media sessions report as weak.
     weak_links: Vec<(ParticipantId, LinkQuality)>,
     /// Who the media sessions report as sharing a screen.
@@ -302,6 +304,13 @@ impl MediaSession for RecordingSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+        lock(&self.state)
+            .installed
+            .retain(|installed| installed.participant != *participant);
+    }
+
     fn stats(&self) -> TransportStats {
         let mut stats = self.inner.stats();
         if lock(&self.state).epoch != self.epoch {
@@ -316,6 +325,10 @@ impl MediaSession for RecordingSession {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         lock(&self.state).speakers.clone()
+    }
+
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        lock(&self.state).locked.clone()
     }
 
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
@@ -534,6 +547,11 @@ impl FakeCallHarness {
     /// Replaces who the call's media reports as speaking.
     pub fn set_speakers(&self, speakers: Vec<ParticipantId>) {
         lock(&self.state).speakers = speakers;
+    }
+
+    /// Replaces the tracks the call's media reports as arriving without their key.
+    pub fn set_locked_media(&self, locked: Vec<(ParticipantId, TrackKind)>) {
+        lock(&self.state).locked = locked;
     }
 
     /// Replaces how the call's media rates the connections.
