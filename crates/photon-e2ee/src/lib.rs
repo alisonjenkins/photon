@@ -1675,9 +1675,8 @@ mod tests {
         );
     }
 
-    /// Re-installing a key restarts its clock, because the interval that matters is from
-    /// the material actually in use -- not from an earlier copy that never worked.
     #[test]
+    #[allow(clippy::unwrap_used, clippy::expect_used)]
     fn forgotten_keys_decrypt_nothing_and_the_others_still_do() {
         let frame = PlaintextMedia::from_encoder(vec![0x78, 1, 2, 3, 4, 5]);
         let sent_by = |who: &str, material: &[u8]| {
@@ -1710,6 +1709,8 @@ mod tests {
         assert!(!receiver.key_inventory().contains("alice"));
     }
 
+    /// Re-installing a key restarts its clock, because the interval that matters is from
+    /// the material actually in use -- not from an earlier copy that never worked.
     #[test]
     #[allow(clippy::unwrap_used, clippy::expect_used)]
     fn reinstalling_a_key_does_not_double_count_it() {
