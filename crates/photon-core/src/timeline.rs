@@ -16,10 +16,13 @@ use photon_client::{
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionTarget;
+use crate::link_names::LinkNames;
 use crate::links::room_link;
 use crate::links::server_of;
 use photon_api::jump::Jump;
 use photon_api::jump::Past;
+use photon_api::observable::ObservableList;
+use photon_api::rooms::RoomRow;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
     EditFailed, FileToSend, MarkRead, MessageStyle, OutgoingMessage, OutgoingStatus, SendFileFailed,
@@ -140,6 +143,8 @@ struct State {
     unread_at_open: u64,
     /// Kept across rooms: a send outlives the room it started in.
     outgoing: OutgoingStatus,
+    /// What links to rooms read as.
+    names: LinkNames,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
     /// How the rows tell the time.
@@ -226,6 +231,7 @@ impl TimelineShared {
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
+        state.names.tell(&mut rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new.
         let (new_messages_line, new_messages) = if state.around.is_some() {
@@ -302,11 +308,20 @@ impl TimelineShared {
             unread_at_open,
             outgoing: std::mem::take(&mut state.outgoing),
             asked: state.asked.saturating_add(1),
+            names: std::mem::take(&mut state.names),
             time: std::mem::take(&mut state.time),
             hidden: state.hidden,
             ..State::default()
         };
         self.publish(&mut state);
+    }
+
+    /// Name the links to the rooms of `list`. The rows are published again when a name changes.
+    pub fn name_links(&self, list: &ObservableList<RoomRow>) {
+        let mut state = self.lock();
+        if state.names.update(list) {
+            self.publish(&mut state);
+        }
     }
 
     /// Whether the account may delete other people's messages in the open room. Rows are built
@@ -690,8 +705,8 @@ impl TimelinePort for crate::client_port::RealPort {
 }
 
 impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
-    /// Give the open room's rows what the room list knows for it: the account's power, and
-    /// whether it is a direct chat.
+    /// Give the open room's rows what the room list knows for it: the account's power, whether
+    /// it is a direct chat, and the names of the rooms its messages link to.
     fn sync_powers(&self) {
         let open = self.timeline.open();
         let redact_others = open
@@ -701,6 +716,8 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
             .set_direct(open.is_some_and(|showing| self.rooms.is_direct(&showing.room)));
         self.timeline.set_redact_others(redact_others);
         self.thread.set_redact_others(redact_others);
+        self.timeline.name_links(self.rooms.list());
+        self.thread.name_links(self.rooms.list());
     }
 }
 

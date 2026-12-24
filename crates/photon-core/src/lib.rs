@@ -45,6 +45,7 @@ mod keys;
 mod leave;
 mod link_device;
 mod link_disguise;
+mod link_names;
 mod low_light;
 pub mod links;
 pub mod local_time;

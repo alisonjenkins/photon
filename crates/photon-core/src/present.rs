@@ -835,6 +835,7 @@ fn other_room_link(event: &EventItem, body: &str) -> Option<LinkSpan> {
         start: body.len().checked_sub(words.len())?,
         end: body.len(),
         href: crate::links::room_link(room, &via).into(),
+        name: None,
     })
 }
 
