@@ -9572,6 +9572,7 @@ dependencies = [
  "photon-platform",
  "photon-types",
  "pipewire",
+ "rustix 1.1.7",
  "thiserror 2.0.24",
  "tokio",
  "tracing",
