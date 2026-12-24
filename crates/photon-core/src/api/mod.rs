@@ -5,12 +5,14 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod call_log;
 mod call_reactions;
 mod calls;
 mod camera_effects;
 mod chat_log;
 mod close_room;
 mod commands;
+mod connection;
 mod delete_several;
 mod device_check;
 mod drafts;
@@ -67,5 +69,6 @@ mod spelling;
 mod status_end;
 mod streamer;
 mod strings;
+mod thread_list;
 mod voice;
 

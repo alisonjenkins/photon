@@ -189,6 +189,8 @@ user_actions! {
     /// List the messages that mention the user, from every room.
     ShowMentions,
     // Calls and sharing.
+    /// List the calls of the past, to call back from.
+    ShowPastCalls,
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
     /// Check the microphone, camera and speaker before joining a call.
@@ -213,6 +215,8 @@ user_actions! {
     PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
@@ -238,6 +242,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// List the open room's threads, or close the list.
+    ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
     /// Open or close the open room's panel.

@@ -26,6 +26,7 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::frontend::VoiceView;
 use photon_api::rooms::RoomOpenState;
+use photon_api::session::SessionState;
 use photon_api::settings::Appearance;
 
 use super::Held;
@@ -43,6 +44,7 @@ pub(super) struct Shown {
     call_prefs: Seen,
     call_reactions: Seen,
     camera_effects: Seen,
+    connection: Seen,
     device_check: Seen,
     drafted_rooms: Seen,
     edits: Seen,
@@ -90,6 +92,7 @@ pub(super) struct Shown {
     sign_out: Seen,
     source: Seen,
     status_end: Seen,
+    thread_list: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -136,6 +139,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_frames();
         self.show_call_prefs();
         self.show_camera_effects();
+        self.show_connection();
         self.show_device_check();
         self.show_drafted_rooms();
         self.show_encryption();
@@ -182,6 +186,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
+        self.show_thread_list();
         self.show_timeline();
         self.show_vault();
         self.show_voice();
@@ -196,6 +201,7 @@ impl<C: PhotonCore> Shell<C> {
         if !self.shown.appearance.moved(appearance) {
             return;
         }
+        self.theme = crate::look::theme_with(appearance.accent);
         self.gui.timeline_area().show_compact(appearance.compact);
         self.gui
             .timeline_area()
@@ -208,6 +214,17 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    /// Read the connection of whoever's card is open on the stage, and show it there.
+    fn show_connection(&mut self) {
+        self.core.watch_connection(self.gui.call().open_card());
+        let connection = self.core.connection();
+        if self.shown.connection.moved(connection.version()) {
+            self.gui
+                .call()
+                .show_connection(connection.snapshot().as_ref().as_ref());
         }
     }
 
@@ -469,6 +486,7 @@ impl<C: PhotonCore> Shell<C> {
         let nav = self.core.navigation();
         if self.shown.nav.moved(nav.version()) {
             self.gui.show_nav(&nav.snapshot());
+            self.show_room_spaces();
         }
     }
 
@@ -579,6 +597,7 @@ impl<C: PhotonCore> Shell<C> {
         let version = panel.version();
         if self.shown.room_info.moved(version) {
             self.gui.room_info.show(panel.snapshot().as_ref().as_ref());
+            self.show_room_spaces();
             tracing::debug!(version, "showed the room panel");
         }
     }
@@ -626,6 +645,7 @@ impl<C: PhotonCore> Shell<C> {
         let rows = list.snapshot();
         let shown = rooms.snapshot();
         self.gui.room_list().show_rooms(&rows, &shown);
+        self.show_room_spaces();
         let open = match &shown.open {
             RoomOpenState::Open { room } => Some(room.as_str()),
             _ => None,
@@ -642,7 +662,15 @@ impl<C: PhotonCore> Shell<C> {
         let session = self.core.session();
         let version = session.version();
         if self.shown.session.moved(version) {
-            self.gui.sign_in().show_session(&session.snapshot());
+            let session = session.snapshot();
+            self.gui.sign_in().show_session(&session);
+            let form = matches!(
+                session.state,
+                SessionState::SignedOut | SessionState::Failed(_)
+            );
+            if form && let Some(server) = self.core.last_server() {
+                self.gui.sign_in_area().offer_server(&server);
+            }
             tracing::debug!(version, "showed session");
         }
     }
@@ -691,6 +719,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.sign_out.show(*card.snapshot());
             self.gui.sign_out.show_user(user.as_deref());
             tracing::debug!(version, "showed the sign-out card");
+        }
+    }
+
+    fn show_thread_list(&mut self) {
+        let list = self.core.thread_list();
+        if self.shown.thread_list.moved(list.version()) {
+            self.gui.thread_list.show(list.snapshot().as_ref().as_ref());
         }
     }
 

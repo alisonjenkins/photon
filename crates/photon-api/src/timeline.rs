@@ -17,6 +17,9 @@ use crate::polls::PollRow;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 
+/// What to say of a deleted message whose edits may still be there.
+pub const EDITS_LEFT: &str = "The message is deleted, but its edits may still be on the server.";
+
 /// Why a timeline action did not happen, in a form a GUI can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimelineError {
@@ -24,6 +27,8 @@ pub enum TimelineError {
     NoRoomOpen,
     /// The homeserver or client refused; the cause is in the core's log.
     Failed { operation: &'static str },
+    /// The message is deleted, and what it was edited to may still be on the homeserver.
+    EditsLeft,
 }
 
 impl fmt::Display for TimelineError {
@@ -31,6 +36,7 @@ impl fmt::Display for TimelineError {
         match self {
             Self::NoRoomOpen => f.write_str("Open a room first."),
             Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+            Self::EditsLeft => f.write_str(EDITS_LEFT),
         }
     }
 }
@@ -907,6 +913,8 @@ pub enum NotificationKind {
     Call,
     /// Someone the user waited for, who is in the room, came online.
     Online,
+    /// Someone reacted to a message of the user's.
+    Reaction,
     /// Someone removed the user from the room, or banned them. It can't be opened.
     Removed,
 }
