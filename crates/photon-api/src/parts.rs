@@ -18,6 +18,7 @@ use crate::room_menu::RoomTag;
 use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
+use crate::timeline::CallBack;
 use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
@@ -75,6 +76,8 @@ pub trait RowParts {
     fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>);
     /// The sender changed the text after sending it.
     fn edited(&mut self);
+    /// The call on this line did not take place: offer to call now.
+    fn call_back(&mut self, call: CallBack);
     fn actions(&mut self, actions: RowActions<'_>);
 }
 
@@ -150,6 +153,9 @@ impl TimelineRow {
         if *edited {
             parts.edited();
         }
+        if let Some(call) = acts.call_back {
+            parts.call_back(call);
+        }
         parts.actions(RowActions {
             event_id: event_id.as_ref(),
             edit: edit.as_ref(),
@@ -191,6 +197,8 @@ impl RoomRow {
             unread,
             mentions,
             tag,
+            // Only the menu says it; the row looks the same.
+            archived: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
@@ -330,6 +338,7 @@ mod tests {
 
     use super::*;
     use crate::drafts::MentionTarget;
+    use crate::ringing::CallKind;
 
     /// Records each call by name.
     #[derive(Default)]
@@ -410,6 +419,9 @@ mod tests {
         }
         fn edited(&mut self) {
             self.0.push("edited".to_owned());
+        }
+        fn call_back(&mut self, call: CallBack) {
+            self.0.push(format!("call back {:?}: {}", call.kind, call.label()));
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
@@ -499,6 +511,10 @@ mod tests {
             redact: Some(CanRedact::granted()),
             acts: MessageActs {
                 forward: true,
+                call_back: Some(CallBack {
+                    kind: CallKind::Voice,
+                    again: false,
+                }),
                 report: true,
             },
             attachment: Some(Attachment::File {
@@ -537,6 +553,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending cancel t1",
                 "edited",
+                "call back Voice: Call back",
                 "actions event=true edit=true redact=true forward=true report=true",
             ]
         );

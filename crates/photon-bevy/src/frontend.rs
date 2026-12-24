@@ -377,6 +377,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
+            | UserAction::ArchiveRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -385,12 +386,14 @@ impl Frontend for BevyFrontend {
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace
+            | UserAction::JoinListedRooms
             | UserAction::Forward
             | UserAction::JoinRoom
             | UserAction::AskToJoin
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
+            | UserAction::PlayCallSound
             | UserAction::AnswerCall
             | UserAction::DeclineCall
             | UserAction::RingPerson
@@ -399,26 +402,34 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
             | UserAction::ToggleRoomInfo
+            | UserAction::SaveMessage
+            | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
+            | UserAction::CreateSpace
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
             | UserAction::MutePerson
             | UserAction::ManageSessions
+            | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::RenameSession
+            | UserAction::LinkDevice
             | UserAction::EndSession
             | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::CheckRecoveryKey
+            | UserAction::PutOffKeyCheck
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys
@@ -728,6 +739,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            flow: photon_api::share::ShareFlow::Running,
         };
         gui.screen_share().show_share(Some(&share));
         gui.screen_share()

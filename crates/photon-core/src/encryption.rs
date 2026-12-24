@@ -193,7 +193,7 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
         )
     }
 
-    fn poll_encryption(&self, _: &Session<SignedIn>) {
+    fn poll_encryption(&self, session: &Session<SignedIn>) {
         let _span = tracing::debug_span!("encryption.poll").entered();
         if let Some(status) = self.port.poll_encryption_status() {
             tracing::info!(?status, "encryption status changed");
@@ -205,6 +205,7 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
                 self.events.notify_new_session(words);
             }
         }
+        self.look_at_key_reminder(session);
         while let Some(update) = self.port.poll_changed_identities() {
             self.encryption.identities(update);
         }
@@ -329,7 +330,7 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
 
     fn setup_recovery(
         &self,
-        _: &Session<SignedIn>,
+        session: &Session<SignedIn>,
         passphrase: Option<RecoveryKey>,
     ) -> BoxFuture<Result<RecoveryKey, EncryptionFailure>> {
         let shared = std::sync::Arc::clone(&self.encryption);
@@ -337,11 +338,14 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
             return Box::pin(async { Err(EncryptionFailure::Busy) });
         }
         let setup = self.port.setup_recovery(passphrase);
+        let key_check = std::sync::Arc::clone(&self.key_check);
+        let user = session.user().user_id.clone();
         let refresh = self.port.encryption_status();
         Box::pin(
             async move {
                 match setup.await {
                     Ok(key) => {
+                        key_check.new_key(&user);
                         finish_recovery(&shared, refresh).await;
                         Ok(key)
                     }

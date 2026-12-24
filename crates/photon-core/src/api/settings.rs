@@ -1,6 +1,7 @@
 //! [`SettingsApi`](photon_api) for [`Core`].
 
 use crate::Core;
+use crate::background::BackgroundShared;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
@@ -19,11 +20,13 @@ use photon_api::Observable;
 use photon_api::calls::CallPrefs;
 use photon_api::events::Event;
 use photon_api::settings::Appearance;
+use photon_api::settings::Background;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
 use photon_api::sounds::SoundId;
+use std::sync::Arc;
 
 use crate::snooze::Snoozer;
 use crate::sounds::own::OwnSounds;
@@ -40,6 +43,10 @@ impl<P> SettingsApi for Core<P> {
         self.startup.show(&self.settings);
         // A snooze may have ended since.
         self.events.snoozer().show();
+    }
+
+    fn background(&self) -> &Observable<Option<Arc<Background>>> {
+        self.background.shown()
     }
 
     fn stays_when_closed(&self) -> bool {
@@ -81,26 +88,21 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(Event::ClearSearchIndex);
             return Ok(());
         }
-        if page == account_page::PAGE.id
-            && let Edit::Action(action) = edit
-            && let Some(surface) = account_page::surface_of(action)
+        if let Edit::Action(action) = edit
+            && let Some(event) = opened_by(page, action)
         {
-            self.events.push(Event::Open(surface));
-            return Ok(());
-        }
-        if page == account_page::PAGE.id
-            && let Edit::Action(action) = edit
-            && let Some(what) = account_page::server_page_of(action)
-        {
-            self.events.push(Event::OpenServerPage(what));
+            self.events.push(event);
             return Ok(());
         }
         if page == privacy_page::PAGE.id
-            && let Edit::Action(action) = edit
-            && let Some(surface) = privacy_page::surface_of(action)
+            && row == privacy_page::BLOCK_INVITES
+            && let Edit::Toggle(block) = edit
         {
-            self.events.push(Event::Open(surface));
+            self.events.push(Event::BlockInvites(block));
             return Ok(());
+        }
+        if page == appearance_page::PAGE.id && BackgroundShared::has(row) {
+            return self.background.edit(&edit);
         }
         if page == appearance_page::PAGE.id {
             let edited = self.settings.edit(page, row, &edit);
@@ -172,5 +174,18 @@ impl<P> SettingsApi for Core<P> {
 
     fn call_prefs(&self) -> &Observable<CallPrefs> {
         self.calls_page.prefs()
+    }
+}
+
+/// The event for the button `action` on `page`, if the button only opens something.
+fn opened_by(page: &str, action: &str) -> Option<Event> {
+    if page == account_page::PAGE.id {
+        account_page::surface_of(action)
+            .map(Event::Open)
+            .or_else(|| account_page::server_page_of(action).map(Event::OpenServerPage))
+    } else if page == privacy_page::PAGE.id {
+        privacy_page::surface_of(action).map(Event::Open)
+    } else {
+        None
     }
 }

@@ -17,6 +17,7 @@ use photon_api::navigation::{NavVm, RailEntry, RailItem, RailUnread};
 use photon_api::space_folders::{FolderChange, RailRow, SpaceFolder, folder_of, rail_rows};
 use photon_api::style;
 
+use crate::dialogs::DialogMsg;
 use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
@@ -28,6 +29,9 @@ use crate::mentions::initial;
 use crate::room_list::pill_style;
 use crate::shell::Message;
 use crate::space_folders::SpaceFoldersMsg;
+
+/// The button that makes a space, for a test to press.
+pub const NEW_SPACE: &str = "rail-new-space";
 
 /// The spaces rail as the iced GUI draws it.
 #[derive(Debug, Default)]
@@ -85,7 +89,7 @@ impl RailArea {
                     unread,
                 } => self.folder(folder, &spaces, unread, pictures),
             });
-        let mut rail = column(rows).spacing(6).width(Shrink);
+        let mut rail = column(rows).spacing(6).width(Shrink).push(new_space());
         let is_space = |item: &&RailItem| matches!(item.entry, RailEntry::Space(_));
         if self.nav.rail.iter().filter(is_space).nth(1).is_some() {
             rail = rail.push(
@@ -164,6 +168,22 @@ impl RailArea {
 
 /// The button at the rail's foot that opens the card of folders.
 pub const FOLDERS: &str = "Folders";
+
+/// The button under the spaces that makes another.
+fn new_space() -> Element<'static, Message> {
+    let press = focusable_button(
+        container(icons::icon(Icon::Plus, 18.0, look::TEXT_2)).center(ICON),
+        Message::Dialog(DialogMsg::OpenCreateSpace),
+    )
+    .padding(0)
+    .style(|theme, status| icon_style(theme, status, false));
+    let words = container(text("Create a space").size(look::size::SMALL))
+        .padding([4, 8])
+        .style(look::raised);
+    container(tooltip(press, words).position(tooltip::Position::Right))
+        .id(NEW_SPACE)
+        .boxed()
+}
 
 /// What an icon shows: `@` for People, `#` for Home, the space's initial otherwise.
 fn glyph(item: &RailItem) -> String {
