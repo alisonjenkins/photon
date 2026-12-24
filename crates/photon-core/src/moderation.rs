@@ -16,7 +16,7 @@ use photon_client::{MemberPowers, Moderation, Standing};
 use crate::profile::{Role, role};
 use crate::request_ui_wake;
 
-const ADMIN: i64 = 100;
+pub const ADMIN: i64 = 100;
 const MODERATOR: i64 = 50;
 
 /// The person shown.

@@ -127,6 +127,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("KeysApi", "keys", Gui(SHOWN)),
     ("LeaveApi", "ask_leave", User(&[LeaveRoom])),
     ("LeaveApi", "confirm_leave", User(&[LeaveRoom])),
+    ("LeaveApi", "hand_over", User(&[ModeratePerson])),
     ("LeaveApi", "keep_room", Gui(CLOSES)),
     ("LeaveApi", "leaving", Gui(SHOWN)),
     ("LinksApi", "classify_link", User(&[OpenLink])),

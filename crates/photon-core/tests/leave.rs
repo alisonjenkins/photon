@@ -6,7 +6,9 @@
 mod support;
 
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::leave::LeaveApi;
+use photon_api::leave::LeaveWarning;
 use photon_api::members::MembersApi;
 use photon_api::room_info::RoomInfoApi;
 use photon_api::rooms::{RoomOpenState, RoomsApi, RoomsFailure};
@@ -136,4 +138,70 @@ fn signing_out_closes_the_card() {
     checked(&core, &session, GAMES);
     drop(core.sign_out(session));
     assert!(core.leaving().snapshot().is_none());
+}
+
+fn member(user: &str, name: Option<&str>, power_level: i64) -> photon_client::RoomMember {
+    photon_client::RoomMember {
+        user_id: user.to_owned(),
+        display_name: name.map(ToOwned::to_owned),
+        avatar: None,
+        power_level,
+    }
+}
+
+fn card(core: &FakeCore) -> photon_api::leave::LeaveVm {
+    let card = core.leaving().snapshot();
+    card.as_ref().clone().expect("the card is open")
+}
+
+#[test]
+fn the_only_admin_can_make_someone_else_one_and_then_leave() {
+    let (core, session, client) = in_games();
+    let own = session.user().user_id.to_string();
+    let people = vec![
+        member(&own, None, 100),
+        member("@zed:example.org", None, 0),
+        member("@bob:example.org", Some("Bob"), 0),
+        member("@mod:example.org", Some("Moderator"), 50),
+    ];
+    let client = client.with_members(GAMES, people);
+    checked(&core, &session, GAMES);
+    let names: Vec<String> = card(&core)
+        .heirs
+        .iter()
+        .map(|heir| heir.name.to_string())
+        .collect();
+    assert_eq!(names, ["Moderator", "@zed:example.org", "Bob"]);
+
+    let bob = UserId::new("@bob:example.org");
+    client.fail_next(Operation::Moderate, "down");
+    block_on(core.hand_over(&session, &bob).expect("it asks"));
+    assert_eq!(card(&core).warning, Some(LeaveWarning::LastAdmin));
+    assert!(card(&core).failure.is_some());
+
+    let asked = core.hand_over(&session, &bob).expect("it asks again");
+    assert!(core.confirm_leave(&session).is_none(), "it left meanwhile");
+    block_on(asked);
+    let done = card(&core);
+    assert_eq!(done.new_admin.as_deref(), Some("Bob"));
+    assert_eq!((done.warning, done.failure.is_none()), (None, true));
+    assert!(core.hand_over(&session, &bob).is_none(), "it asks for more");
+    block_on(core.confirm_leave(&session).expect("it leaves")).expect("left");
+}
+
+#[test]
+fn nobody_is_offered_when_another_admin_stays() {
+    let (core, session, client) = in_games();
+    let own = session.user().user_id.to_string();
+    let _client = client.with_members(
+        GAMES,
+        vec![
+            member(&own, None, 100),
+            member("@bob:example.org", Some("Bob"), 100),
+        ],
+    );
+    checked(&core, &session, GAMES);
+    assert!(card(&core).heirs.is_empty());
+    let bob = UserId::new("@bob:example.org");
+    assert!(core.hand_over(&session, &bob).is_none());
 }

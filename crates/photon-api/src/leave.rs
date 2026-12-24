@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use crate::RoomId;
+use crate::UserId;
 use crate::observable::Observable;
 use crate::rooms::RoomsFailure;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -43,6 +44,13 @@ impl LeaveWarning {
     }
 }
 
+/// Someone the only admin can make an admin before leaving.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heir {
+    pub user: UserId,
+    pub name: Arc<str>,
+}
+
 /// The open leave card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaveVm {
@@ -52,6 +60,13 @@ pub struct LeaveVm {
     pub checking: bool,
     /// What to warn about. `None` while checking, and when leaving costs nothing more.
     pub warning: Option<LeaveWarning>,
+    /// Who can be made an admin first, those with the most power in the room leading. Only with
+    /// [`LeaveWarning::LastAdmin`], and only the first few.
+    pub heirs: Arc<[Heir]>,
+    /// The name of who was made an admin from this card.
+    pub new_admin: Option<Arc<str>>,
+    /// Someone is being made an admin.
+    pub handing_over: bool,
     /// The user is in this room's call, which ends for them first.
     pub in_call: bool,
     /// The homeserver is being asked.
@@ -64,7 +79,7 @@ impl LeaveVm {
     /// Whether the user may confirm now.
     #[must_use]
     pub const fn can_confirm(&self) -> bool {
-        !self.checking && !self.busy
+        !self.checking && !self.busy && !self.handing_over
     }
 }
 
@@ -87,6 +102,11 @@ pub trait LeaveApi: Sized {
         session: &Session<SignedIn>,
     ) -> Option<BoxFuture<Result<RoomId, RoomsFailure>>>;
 
+    /// Make `user`, one of [`LeaveVm::heirs`], an admin of the card's room. The card stays open:
+    /// it stops warning, or says why that failed. `None` for anyone else, or unless
+    /// [`LeaveVm::can_confirm`].
+    fn hand_over(&self, session: &Session<SignedIn>, user: &UserId) -> Option<BoxFuture<()>>;
+
     /// Close the card and stay in the room. Ignored while the room is being left.
     fn keep_room(&self);
 }
@@ -101,6 +121,9 @@ mod tests {
             name: Arc::from("A"),
             checking: false,
             warning: None,
+            heirs: Arc::default(),
+            new_admin: None,
+            handing_over: false,
             in_call: false,
             busy: false,
             failure: None,

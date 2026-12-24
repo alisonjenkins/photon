@@ -3,10 +3,12 @@
 use crate::Core;
 use crate::client_port::RoomsPort;
 use crate::leave::LeaveRoom;
+use crate::moderation::ADMIN;
 use crate::rooms::failure_of;
 use crate::settings::sections::calls::holds_call;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::leave::LeaveApi;
 use photon_api::leave::LeaveVm;
 use photon_api::rooms::RoomKind;
@@ -14,6 +16,7 @@ use photon_api::rooms::RoomsFailure;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_client::Moderation;
 use std::sync::Arc;
 use tracing::Instrument;
 
@@ -81,6 +84,32 @@ impl<P: RoomsPort + Clone + Send + 'static> LeaveApi for Core<P> {
                 }
                 card.ended(&room, None);
                 Ok(room)
+            }
+            .instrument(span),
+        ))
+    }
+
+    fn hand_over(&self, _: &Session<SignedIn>, user: &UserId) -> Option<BoxFuture<()>> {
+        let (generation, room) = self.leave.hand_over(user)?;
+        let span = tracing::info_span!("leave.hand_over", %room);
+        let level = Moderation::SetLevel(ADMIN);
+        let asked = self
+            .port
+            .moderate(room.to_string(), user.to_string(), level.clone());
+        let card = Arc::clone(&self.leave);
+        let members = Arc::clone(&self.members);
+        let user = user.clone();
+        Some(Box::pin(
+            async move {
+                let failure = asked
+                    .await
+                    .err()
+                    .map(|error| failure_of(&error, "Making them an admin"));
+                if failure.is_none() {
+                    tracing::info!("the room has another admin");
+                    members.moderated(&room, &user, &level);
+                }
+                card.handed_over(generation, &user, failure);
             }
             .instrument(span),
         ))

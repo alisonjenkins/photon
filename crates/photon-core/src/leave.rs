@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use photon_api::leave::{LeaveVm, LeaveWarning};
+use photon_api::leave::{Heir, LeaveVm, LeaveWarning};
 use photon_api::rooms::RoomsFailure;
 use photon_api::{Observable, RoomId, UserId};
 use photon_client::RoomMember;
@@ -81,6 +81,9 @@ impl LeaveShared {
                 name: asked.name,
                 checking: true,
                 warning: None,
+                heirs: Arc::default(),
+                new_admin: None,
+                handing_over: false,
                 in_call: asked.in_call,
                 busy: false,
                 failure: None,
@@ -109,7 +112,13 @@ impl LeaveShared {
         };
         card.vm.checking = false;
         card.vm.warning = match members {
-            Ok(members) => warning(&members, own, card.direct),
+            Ok(members) => {
+                let warning = warning(&members, own, card.direct);
+                if warning == Some(LeaveWarning::LastAdmin) {
+                    card.vm.heirs = heirs(members, own);
+                }
+                warning
+            }
             Err(error) => {
                 tracing::warn!(%error, "members not read; leaving without knowing who stays");
                 Some(if card.direct {
@@ -119,6 +128,46 @@ impl LeaveShared {
                 })
             }
         };
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+    }
+
+    /// `user` is to be made an admin: the card's room, and the generation it is open as. `None`
+    /// when the card does not offer them.
+    pub fn hand_over(&self, user: &UserId) -> Option<(u64, RoomId)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let card = state.card.as_mut().filter(|card| {
+            card.vm.can_confirm() && card.vm.heirs.iter().any(|heir| heir.user == *user)
+        })?;
+        card.vm.handing_over = true;
+        card.vm.failure = None;
+        let room = card.vm.room.clone();
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+        Some((generation, room))
+    }
+
+    /// `user` is an admin now, or why not, for the card opened as `generation`.
+    pub fn handed_over(&self, generation: u64, user: &UserId, failure: Option<RoomsFailure>) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(card) = state.card.as_mut() else {
+            return;
+        };
+        card.vm.handing_over = false;
+        if failure.is_some() {
+            card.vm.failure = failure;
+        } else {
+            let heirs = std::mem::take(&mut card.vm.heirs);
+            let heir = heirs.iter().find(|heir| heir.user == *user);
+            card.vm.new_admin = heir.map(|heir| Arc::clone(&heir.name));
+            card.vm.warning = None;
+        }
         let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
@@ -175,6 +224,33 @@ impl LeaveShared {
             self.vm.publish(shown);
         }
     }
+}
+
+/// How many people the card offers to make an admin: more would make it a list to search,
+/// which the room's people already are.
+const HEIRS: usize = 5;
+
+/// Whom of `members` `own` can make an admin, those with the most power first and then by name.
+fn heirs(mut members: Vec<RoomMember>, own: &UserId) -> Arc<[Heir]> {
+    members.retain(|member| member.user_id != own.as_str());
+    let name = |member: &RoomMember| {
+        let name = member.display_name.as_ref().unwrap_or(&member.user_id);
+        name.clone()
+    };
+    members.sort_by_cached_key(|member| {
+        (
+            std::cmp::Reverse(member.power_level),
+            name(member).to_lowercase(),
+        )
+    });
+    members
+        .iter()
+        .take(HEIRS)
+        .map(|member| Heir {
+            user: UserId::new(member.user_id.as_str()),
+            name: name(member).into(),
+        })
+        .collect()
 }
 
 /// What to warn `own` about before they leave a room with the joined `members`.

@@ -10,10 +10,12 @@ use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::leave::LeaveVm;
 use photon_api::rooms::RoomsFailure;
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::Message;
 
 /// What leaving a room reacts to.
@@ -25,6 +27,10 @@ pub enum LeaveMsg {
     Checked,
     /// The user said yes.
     Confirm,
+    /// Make one of the people offered an admin.
+    HandOver(UserId),
+    /// They are an admin, or not; the core has published it.
+    HandedOver,
     /// Close the card and stay.
     Keep,
     /// The room was left, or could not be.
@@ -33,6 +39,8 @@ pub enum LeaveMsg {
 
 const CHECKING: &str = "Checking who else is here…";
 const ENDS_CALL: &str = "You are in this room's call, which you will leave too.";
+const HAND_OVER: &str = "You can make someone an admin first:";
+const HANDING_OVER: &str = "Making them an admin…";
 const LEAVING: &str = "Leaving the room…";
 
 /// The core's leave card as it was last published.
@@ -70,6 +78,14 @@ impl LeaveArea {
         if let Some(warning) = card.warning {
             lines = lines.push(text(warning.text()).boxed());
         }
+        if let Some(name) = &card.new_admin {
+            lines = lines.push(text(format!("{name} is an admin now.")).boxed());
+        }
+        if card.handing_over {
+            lines = lines.push(text(HANDING_OVER).boxed());
+        } else if !card.busy && !card.heirs.is_empty() {
+            lines = lines.push(heirs(card));
+        }
         if card.in_call {
             lines = lines.push(text(ENDS_CALL).boxed());
         }
@@ -93,6 +109,22 @@ impl LeaveArea {
     }
 }
 
+/// A button for each person who can be made an admin.
+fn heirs(card: &LeaveVm) -> Element<'_, Message> {
+    let mut names = column![text(HAND_OVER).size(look::size::SMALL)].spacing(4);
+    for heir in card.heirs.iter() {
+        let pick = Message::Leave(LeaveMsg::HandOver(heir.user.clone()));
+        names = names.push(
+            focusable_button(text(&*heir.name).size(look::size::SMALL), pick)
+                .width(iced::Fill)
+                .padding([5, 10])
+                .style(look::plain_row)
+                .boxed(),
+        );
+    }
+    names.boxed()
+}
+
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
@@ -109,6 +141,9 @@ mod tests {
             name: Arc::from("Book club"),
             checking: false,
             warning: None,
+            heirs: Arc::default(),
+            new_admin: None,
+            handing_over: false,
             in_call: false,
             busy: false,
             failure: None,
