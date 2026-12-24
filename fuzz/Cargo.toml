@@ -1,0 +1,24 @@
+# Fuzz targets, outside the workspace: they need nightly Rust and libFuzzer.
+#
+#     cargo +nightly fuzz run hostile_child
+[package]
+name = "photon-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+photon-decoder = { path = "../crates/photon-decoder" }
+
+[[bin]]
+name = "hostile_child"
+path = "fuzz_targets/hostile_child.rs"
+test = false
+doc = false
+bench = false

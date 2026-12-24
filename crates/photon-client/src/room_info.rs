@@ -16,6 +16,7 @@ use crate::edit_room::edit_powers;
 use crate::join_requests::{JoinRequest, join_requests};
 use crate::room_access::room_access;
 use crate::room_notify::room_notify;
+use crate::room_rules::{RoomLevels, room_levels};
 use crate::{Media, RoomEditPowers, RoomKind, RoomSummary, SignedIn};
 
 /// What a room's panel shows.
@@ -29,6 +30,8 @@ pub struct RoomDetails {
     pub encrypted: Option<bool>,
     /// Who may join and read.
     pub access: RoomAccess,
+    /// The power level each action needs.
+    pub levels: RoomLevels,
     /// How many people have joined.
     pub people: u64,
     /// How many bots that keep the room going have joined; `people` leaves them out.
@@ -129,6 +132,7 @@ async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
             state => Some(state.is_encrypted()),
         },
         access: room_access(room),
+        levels: room_levels(&levels, me),
         people,
         bots,
         direct: summary.kind == RoomKind::Direct,

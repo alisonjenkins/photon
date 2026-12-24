@@ -343,6 +343,15 @@ pub trait RoomsApi: Sized {
         user_id: String,
     ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
 
+    /// Open the direct chat with all of `user_ids` together, new or already there, and report it
+    /// through [`RoomsVm::start_dm`]. Ignored while one is running. With only one person it is
+    /// [`Self::start_dm`].
+    fn start_group_dm(
+        &self,
+        session: &Session<SignedIn>,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
+
     /// Join (`accept`) or turn down the invite to `room`, reported through [`RoomsVm::invite`].
     /// Ignored while one is running.
     fn answer_invite(
