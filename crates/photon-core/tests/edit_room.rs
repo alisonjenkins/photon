@@ -6,6 +6,7 @@ mod support;
 
 use photon_api::RoomId;
 use photon_api::edit_room::{EditRoomApi, RoomEdit, RoomEditFailure};
+use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_info::{RoomInfoApi, RoomInfoVm};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SignedIn};
@@ -128,4 +129,62 @@ fn nothing_is_saved_without_an_open_panel() {
     let (core, session, _, _) = opened(true);
     core.close_room_info();
     assert!(core.edit_room(&session, vec![name("Mine")]).is_none());
+}
+
+#[test]
+fn who_may_join_and_read_is_shown_and_changed() {
+    let (core, session, _, port) = opened(true);
+    let access = panel(&core).access.expect("the room was read");
+    assert_eq!(access.joins, WhoJoins::Chosen(JoinChoice::Invited));
+    assert_eq!(access.reads, Some(WhoReads::Members));
+
+    let edits = vec![
+        RoomEdit::Joins(JoinChoice::Asking),
+        RoomEdit::Reads(WhoReads::SinceJoined),
+        RoomEdit::Joins(JoinChoice::Invited),
+        RoomEdit::Reads(WhoReads::Members),
+    ];
+    assert!(block_on(core.edit_room(&session, edits).expect("it ends")));
+    assert_eq!(
+        port.take_requests(),
+        ["edit_room", "edit_room"],
+        "what the room already was is not sent"
+    );
+    assert!(block_on(core.follow_room_info().expect("it is followed")));
+    let access = panel(&core).access.expect("the room was read");
+    assert_eq!(access.joins, WhoJoins::Chosen(JoinChoice::Asking));
+    assert_eq!(access.reads, Some(WhoReads::SinceJoined));
+}
+
+#[test]
+fn a_room_open_to_spaces_can_be_made_invite_only() {
+    let (core, session, client, _) = opened(true);
+    client.set_access(
+        GAMES,
+        RoomAccess {
+            joins: WhoJoins::SpaceMembers,
+            reads: None,
+            takes_requests: true,
+        },
+    );
+    assert!(block_on(core.follow_room_info().expect("it is followed")));
+    let edits = vec![RoomEdit::Joins(JoinChoice::Invited)];
+    assert!(block_on(core.edit_room(&session, edits).expect("it ends")));
+    assert!(block_on(core.follow_room_info().expect("it is followed")));
+    let access = panel(&core).access.expect("the room was read");
+    assert_eq!(access.joins, WhoJoins::Chosen(JoinChoice::Invited));
+    assert_eq!(access.reads, None, "an unknown rule is not worded as another");
+}
+
+#[test]
+fn who_gets_in_is_not_changed_without_the_power() {
+    let (core, session, _, port) = opened(false);
+    for edit in [
+        RoomEdit::Joins(JoinChoice::Anyone),
+        RoomEdit::Reads(WhoReads::Anyone),
+    ] {
+        assert!(core.edit_room(&session, vec![edit]).is_none());
+        assert_eq!(panel(&core).save_failure, Some(RoomEditFailure::NotAllowed));
+    }
+    assert!(port.take_requests().is_empty());
 }

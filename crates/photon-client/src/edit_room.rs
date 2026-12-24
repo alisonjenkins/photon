@@ -1,17 +1,25 @@
-//! Changing a room's name, topic and picture.
+//! Changing a room's name, topic and picture, and who gets in.
 
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::{RoomId, UserId};
+use photon_api::room_access::{JoinChoice, WhoReads};
 
 use crate::SignedIn;
+use crate::room_access::{history_rule, join_rule};
 
 /// Which of a room's details the account may change.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent power, not a state"
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoomEditPowers {
     pub name: bool,
     pub topic: bool,
     pub picture: bool,
+    pub joins: bool,
+    pub reads: bool,
 }
 
 /// One change to a room.
@@ -22,6 +30,8 @@ pub enum RoomEdit {
     /// A picture's file, in a format [`picture_type`] knows.
     Picture(Vec<u8>),
     NoPicture,
+    Joins(JoinChoice),
+    Reads(WhoReads),
 }
 
 /// Why a room was not changed.
@@ -75,15 +85,25 @@ pub async fn edit_room(
     let id = RoomId::parse(room_id).map_err(|_| unknown())?;
     let room = signed_in.client.get_room(&id).ok_or_else(unknown)?;
     match edit {
-        RoomEdit::Name(name) => room.set_name(name).await,
-        RoomEdit::Topic(topic) => room.set_room_topic(&topic).await,
+        RoomEdit::Name(name) => room.set_name(name).await.map(drop),
+        RoomEdit::Topic(topic) => room.set_room_topic(&topic).await.map(drop),
         RoomEdit::Picture(bytes) => {
             let kind = picture_type(&bytes)
                 .and_then(|kind| kind.parse().ok())
                 .ok_or(EditRoomError::NotAPicture)?;
-            room.upload_avatar(&kind, bytes, None).await
+            room.upload_avatar(&kind, bytes, None).await.map(drop)
         }
-        RoomEdit::NoPicture => room.remove_avatar().await,
+        RoomEdit::NoPicture => room.remove_avatar().await.map(drop),
+        RoomEdit::Joins(choice) => {
+            let rule = join_rule(choice);
+            room.privacy_settings().update_join_rule(rule).await
+        }
+        RoomEdit::Reads(who) => {
+            let rule = history_rule(who);
+            room.privacy_settings()
+                .update_room_history_visibility(rule)
+                .await
+        }
     }
     .map_err(EditRoomError::Request)?;
     tracing::info!("room changed");
@@ -97,6 +117,8 @@ pub fn edit_powers(levels: &RoomPowerLevels, me: &UserId) -> RoomEditPowers {
         name: may(StateEventType::RoomName),
         topic: may(StateEventType::RoomTopic),
         picture: may(StateEventType::RoomAvatar),
+        joins: may(StateEventType::RoomJoinRules),
+        reads: may(StateEventType::RoomHistoryVisibility),
     }
 }
 

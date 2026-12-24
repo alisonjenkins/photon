@@ -62,6 +62,7 @@ pub mod push_to_talk;
 pub mod rail;
 pub mod ringing;
 pub mod room_filter;
+pub mod room_access;
 pub mod room_info;
 pub mod room_list;
 pub mod room_menu;

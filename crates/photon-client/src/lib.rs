@@ -54,6 +54,7 @@ mod presence;
 mod profile;
 mod public_rooms;
 pub mod recovery;
+mod room_access;
 mod room_info;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod room_keys;

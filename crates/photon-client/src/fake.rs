@@ -21,6 +21,7 @@ pub use devices::SignOutBy;
 mod search;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
@@ -30,6 +31,13 @@ use crate::{
     RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
+};
+
+/// Who gets into a room nobody changed.
+const NEW_ROOM: RoomAccess = RoomAccess {
+    joins: WhoJoins::Chosen(JoinChoice::Invited),
+    reads: Some(WhoReads::Members),
+    takes_requests: true,
 };
 
 /// The two of `rooms` that the page `since` names, or the first two.
@@ -237,6 +245,8 @@ struct State {
     pinned: HashMap<String, Vec<String>>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// Who may join and read a room that is not as [`NEW_ROOM`].
+    access: HashMap<String, RoomAccess>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     /// How the homeserver has sessions signed out.
@@ -356,6 +366,7 @@ impl FakeClient {
                 no_invites: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
+                access: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -517,6 +528,11 @@ impl FakeClient {
         self.state()
             .topics
             .insert(room_id.to_owned(), topic.to_owned());
+    }
+
+    /// Let these join and read `room_id`, which starts as [`NEW_ROOM`].
+    pub fn set_access(&self, room_id: &str, access: RoomAccess) {
+        self.state().access.insert(room_id.to_owned(), access);
     }
 
     /// Give `user_id` these profile fields.
@@ -788,6 +804,7 @@ impl FakeClient {
             topic: state.topics.get(room_id).cloned(),
             avatar: room.avatar.clone(),
             encrypted: Some(room.encrypted),
+            access: state.access.get(room_id).copied().unwrap_or(NEW_ROOM),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
             notify: RoomNotify {
@@ -799,6 +816,8 @@ impl FakeClient {
                 name: room.powers.edit_room,
                 topic: room.powers.edit_room,
                 picture: room.powers.edit_room,
+                joins: room.powers.edit_room,
+                reads: room.powers.edit_room,
             },
         })
     }
@@ -1087,7 +1106,12 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::EditRoom)?;
         Self::signed_in(&state, Operation::EditRoom)?;
-        let State { rooms, topics, .. } = &mut *state;
+        let State {
+            access,
+            rooms,
+            topics,
+            ..
+        } = &mut *state;
         let room = rooms
             .iter_mut()
             .find(|room| room.room_id == room_id)
@@ -1107,6 +1131,14 @@ impl FakeClient {
                 room.avatar = Some(Media::new(MediaSource::Plain(url), None));
             }
             RoomEdit::NoPicture => room.avatar = None,
+            RoomEdit::Joins(choice) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.joins = WhoJoins::Chosen(choice);
+            }
+            RoomEdit::Reads(who) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.reads = Some(who);
+            }
         }
         Ok(())
     }
