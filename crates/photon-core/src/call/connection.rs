@@ -103,6 +103,15 @@ pub struct Reading {
 }
 
 impl Reading {
+    /// Whether tracks of `user` arrive that nobody counts the bytes of.
+    fn has_unmeasured(&self, user: &UserId) -> bool {
+        self.inbound.iter().any(|track| {
+            track.participant.user_id == user.as_str()
+                && track.kind.is_none()
+                && track.bytes_received.is_none()
+        })
+    }
+
     /// Whether `user` means to send this now, so that silence is worth telling.
     fn expected(&self, user: &UserId, carries: Carries) -> bool {
         let senders = match carries {
@@ -221,6 +230,7 @@ impl ConnectionReader {
             self.watch.answer(ConnectionVm {
                 user: user.clone(),
                 own,
+                unmeasured: theirs.is_empty() && reading.has_unmeasured(user),
                 tracks,
                 round_trip_ms: worst(theirs.iter().map(|track| track.round_trip_ms)),
             });
@@ -467,6 +477,21 @@ mod tests {
     }
 
     #[test]
+    fn tracks_without_figures_are_not_called_silence() {
+        let (watch, mut reader) = watching(ALICE);
+        let bare = InboundTrackStats {
+            kind: None,
+            bytes_received: None,
+            ..track(ALICE, TrackKind::Camera, 0, 90)
+        };
+        for second in 1..=2 {
+            reader.follow(at(second), || of(vec![bare.clone()]));
+        }
+        let vm = watch.vm().snapshot();
+        assert!(vm.as_ref().as_ref().is_some_and(|vm| vm.unmeasured));
+    }
+
+    #[test]
     fn watching_someone_else_starts_afresh() {
         let (watch, mut reader) = watching(ALICE);
         for second in 1..=2 {
@@ -489,6 +514,7 @@ mod tests {
         watch.answer(ConnectionVm {
             user: UserId::new("@bob:x.test"),
             own: false,
+            unmeasured: false,
             tracks: Vec::new(),
             round_trip_ms: None,
         });

@@ -54,6 +54,7 @@ fn an_open_card_is_measured_until_it_closes() {
     connection.answer(ConnectionVm {
         user: bob.clone(),
         own: false,
+        unmeasured: false,
         tracks: Vec::new(),
         round_trip_ms: None,
     });

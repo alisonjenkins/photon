@@ -12,7 +12,9 @@ use crate::observable::Observable;
 pub const MEASURING: &str = "Measuring the connection\u{2026}";
 /// Shown when readings came and there was nothing from the person in them.
 pub const NOTHING: &str = "Nothing arrives from them now.";
-/// The same for the user's own connection.
+/// Shown when tracks arrive but this build cannot say how, as in the browser.
+pub const NOT_MEASURED: &str = "This copy of Photon can't measure the connection.";
+/// The same as [`NOTHING`] for the user's own connection.
 pub const NOTHING_SENT: &str = "You send nothing now.";
 
 /// What a track carries.
@@ -80,6 +82,8 @@ pub struct ConnectionVm {
     pub user: UserId,
     /// The person is the user, so the figures are of what they send to the call server.
     pub own: bool,
+    /// Tracks travel that the transport has no figures for.
+    pub unmeasured: bool,
     /// Sorted by what they carry; at most one of each.
     pub tracks: Vec<TrackConnection>,
     /// The round trip to the call server that sends their tracks.
@@ -91,7 +95,13 @@ impl ConnectionVm {
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
         if self.tracks.is_empty() {
-            let nothing = if self.own { NOTHING_SENT } else { NOTHING };
+            let nothing = if self.unmeasured {
+                NOT_MEASURED
+            } else if self.own {
+                NOTHING_SENT
+            } else {
+                NOTHING
+            };
             return vec![nothing.to_owned()];
         }
         self.tracks
@@ -162,6 +172,7 @@ mod tests {
         let mut vm = ConnectionVm {
             user: UserId::new("@a:x.test"),
             own: false,
+            unmeasured: false,
             tracks: vec![track(Carries::Voice)],
             round_trip_ms: Some(24.4),
         };
@@ -173,5 +184,7 @@ mod tests {
         assert_eq!(vm.lines(), [NOTHING]);
         vm.own = true;
         assert_eq!(vm.lines(), [NOTHING_SENT]);
+        vm.unmeasured = true;
+        assert_eq!(vm.lines(), [NOT_MEASURED]);
     }
 }

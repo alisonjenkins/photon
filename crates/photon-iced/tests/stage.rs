@@ -207,6 +207,7 @@ fn the_open_card_says_how_its_person_reaches_this_device_and_nobody_elses() {
     let of = |name: &str| ConnectionVm {
         user: UserId::new(format!("@{name}:example.org")),
         own: false,
+        unmeasured: false,
         tracks: vec![TrackConnection {
             carries: Carries::Voice,
             kbps: 32,
