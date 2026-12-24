@@ -18,7 +18,7 @@ use livekit_protocol::{
     SignalTarget, TrackSource, TrackType, encryption,
 };
 
-use photon_codec::RemoteDecoders;
+use photon_codec::{Pause, RemoteDecoders};
 use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
@@ -33,7 +33,7 @@ use crate::livekit::inbound::{InboundAudio, InboundVideo};
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
-use crate::livekit::video_router::RemoteVideoRouter;
+use crate::livekit::video_router::{RemoteVideoRouter, Stream};
 use crate::peer_connection::PcEvent;
 
 /// One participant starting or stopping speaking.
@@ -228,6 +228,32 @@ pub struct ShareSubscriptions {
 }
 
 impl ShareSubscriptions {
+    /// Receive nothing of a stream whose decoder has given up on it, for as long as it has.
+    pub(crate) fn pause(&self, stream: Option<Stream>, pause: Pause) {
+        // Without an owner there is nothing to unsubscribe from. The decoder drops it.
+        let Some(stream) = stream else {
+            return;
+        };
+        if self.router.pause(stream.clone(), pause) {
+            tracing::warn!(
+                %stream,
+                retry_in_s = pause
+                    .retry_at
+                    .map(|at| at.saturating_duration_since(std::time::Instant::now()).as_secs()),
+                "paused a stream that kept crashing the decoder"
+            );
+            self.sync();
+        }
+    }
+
+    /// Receive the streams again whose pause is over.
+    fn resume_due(&self) {
+        if self.router.resume_due(std::time::Instant::now()) {
+            tracing::info!("a paused stream is tried again");
+            self.sync();
+        }
+    }
+
     /// Send whatever changes the router's watched shares and camera views call for.
     pub fn sync(&self) {
         sync_subscriptions(&self.router, &self.signal_sender);
@@ -254,17 +280,17 @@ impl ShareSubscriptions {
     }
 }
 
-/// Tell the SFU which screen-share tracks to send, and how much of each camera. A failed send is logged; the signalling
-/// channel is then closed and the call is reconnecting or ending.
+/// Tell the SFU which tracks to send, and how much of each camera. A failed send is logged; the
+/// signalling channel is then closed and the call is reconnecting or ending.
 fn sync_subscriptions(router: &RemoteVideoRouter, signal_sender: &SignalSender) {
-    for update in router.share_subscription_changes() {
+    for update in router.subscription_changes() {
         tracing::info!(
             subscribe = update.subscribe,
             tracks = ?update.track_sids,
-            "changing screen-share subscriptions"
+            "changing subscriptions"
         );
         if let Err(error) = signal_sender.send(signal_request::Message::Subscription(update)) {
-            tracing::warn!(%error, "sending a screen-share subscription change failed");
+            tracing::warn!(%error, "sending a subscription change failed");
         }
     }
     for settings in router.camera_setting_changes() {
@@ -1086,6 +1112,12 @@ impl LiveKitRoom {
         Arc::clone(&self.transport.publisher)
     }
 
+    /// The connection the others' tracks arrive on, for asking how they arrive.
+    #[must_use]
+    pub fn subscriber_connection(&self) -> crate::peer_connection::PeerConnectionHandle {
+        Arc::clone(&self.transport.subscriber)
+    }
+
     /// Where the SFU's keyframe asks (PLI/FIR) for our published video land.
     #[must_use]
     pub fn keyframe_requests(&self) -> Arc<photon_platform::call_media::KeyframeRequests> {
@@ -1377,6 +1409,10 @@ async fn signal_processing_loop(
     // propagate the ambient span on its own, so capture it and enter it inside the
     // closure to keep the same correlation_id on its events.
     let router = Arc::clone(&video_router);
+    let subscriptions = ShareSubscriptions {
+        signal_sender: signal_sender.clone(),
+        router: Arc::clone(&video_router),
+    };
     let rid = room_id.clone();
     let evt = event_tx.clone();
     let transport_events_span = tracing::Span::current();
@@ -1388,8 +1424,14 @@ async fn signal_processing_loop(
     }
     tokio::task::spawn_blocking(move || {
         let _guard = transport_events_span.enter();
-        let audio = InboundAudio::new(Arc::clone(&decoders));
-        let video = match InboundVideo::start(decoders, Arc::clone(&router), keyframe_needs) {
+        let audio = InboundAudio::new(Arc::clone(&decoders), subscriptions.clone());
+        let video = InboundVideo::start(
+            decoders,
+            Arc::clone(&router),
+            subscriptions.clone(),
+            keyframe_needs,
+        );
+        let video = match video {
             Ok(video) => video,
             Err(error) => {
                 tracing::error!(%error, "no thread to decode video on; nothing is received");
@@ -1398,11 +1440,11 @@ async fn signal_processing_loop(
         };
         process_transport_events(
             &transport_event_rx,
-            &router,
             &rid,
             &evt,
             audio,
             video,
+            &subscriptions,
             diagnostics.as_deref(),
         );
     });
@@ -1733,13 +1775,14 @@ fn count_decoded_audio(
 
 fn process_transport_events(
     event_rx: &Arc<Mutex<mpsc::Receiver<TransportEvent>>>,
-    video_router: &RemoteVideoRouter,
     room_id: &str,
     event_tx: &mpsc::UnboundedSender<RoomEvent>,
     mut audio: InboundAudio,
     mut video: InboundVideo,
+    subscriptions: &ShareSubscriptions,
     diagnostics: Option<&crate::video_pipeline::PcDiagnostics>,
 ) {
+    let video_router = &*subscriptions.router;
     // Process-wide shared output stream, not a stream of its own -- see
     // `photon_media::audio_playback::shared_sink` for why: this room's subscriber PC
     // is exactly the kind of second concurrent audio source (alongside the native WebRTC
@@ -1750,8 +1793,14 @@ fn process_transport_events(
     // is the only thing draining the subscriber's events, so waiting here took remote
     // video and the whole call down with the speaker. Audio plays once it is open.
     let mut player = Speaker::new();
+    let mut looked_at_pauses = std::time::Instant::now();
 
     loop {
+        // The shortest pause is half a minute.
+        if looked_at_pauses.elapsed() >= std::time::Duration::from_secs(1) {
+            looked_at_pauses = std::time::Instant::now();
+            subscriptions.resume_due();
+        }
         let event = {
             let Ok(mut rx) = event_rx.lock() else {
                 return;
@@ -1783,6 +1832,7 @@ fn process_transport_events(
             })) => {
                 let decoded = audio.play(
                     &mid,
+                    || video_router.stream_of(&mid),
                     &opus_data,
                     player.sink(),
                     video_router.evens_loudness(&mid),

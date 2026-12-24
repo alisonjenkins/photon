@@ -95,15 +95,18 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.forget_drafts();
         self.keys.forget();
         self.identity_reset.close();
+        self.key_check.forget();
         self.leave.clear();
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
         self.invite_block.clear();
         self.people.forget();
+        self.thread_list.close();
         self.pins.close();
         self.forward.close();
         self.join.close();
+        self.room_files.close();
         self.room_info.close();
         self.edits.close();
         self.mark_all_read.clear();
@@ -112,8 +115,10 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.events.snoozer().forget_rooms();
         self.room_menu.close();
         self.explore.close();
+        self.saved.clear();
         self.export.close();
         self.search.clear();
+        self.link_device.close();
         self.sessions.close();
         self.new_sessions.clear();
         // Before the account is let go: its status goes first.
@@ -121,12 +126,14 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.forget_presence();
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
+        self.reacted.clear();
         self.removed.clear();
         shared.show(SessionState::SigningOut, None);
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
         self.ringing.clear();
         self.cut_off.forget();
+        self.call_log.forget();
         self.ringing.offer_cut_off(None);
         self.outgoing.over();
         drop(self.device_check.close());
@@ -151,15 +158,18 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.forget_drafts();
                 self.keys.forget();
                 self.identity_reset.close();
+                self.key_check.forget();
                 self.leave.clear();
                 self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
                 self.invite_block.clear();
                 self.people.forget();
+                self.thread_list.close();
                 self.pins.close();
                 self.forward.close();
                 self.join.close();
+                self.room_files.close();
                 self.room_info.close();
                 self.edits.close();
                 self.mark_all_read.clear();
@@ -168,18 +178,22 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.events.snoozer().forget_rooms();
                 self.room_menu.close();
                 self.explore.close();
+                self.saved.clear();
                 self.export.close();
                 self.search.clear();
+                self.link_device.close();
                 self.sessions.close();
                 self.new_sessions.clear();
                 self.calls.follow_room(None);
                 self.ringing.clear();
                 self.cut_off.forget();
+                self.call_log.forget();
                 self.ringing.offer_cut_off(None);
                 self.outgoing.over();
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();
+                self.reacted.clear();
                 self.removed.clear();
                 SessionPoll::Ended(Box::pin(
                     async move {

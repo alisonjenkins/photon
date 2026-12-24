@@ -12,6 +12,7 @@ use iced::widget::text;
 use photon_api::edit_room::RoomEdit;
 use photon_api::room_access::RoomAccess;
 use photon_api::room_access::WhoJoins;
+use photon_api::room_access::toggled;
 use photon_api::room_info::RoomInfoVm;
 
 use crate::focusable_button::focusable_button;
@@ -60,6 +61,11 @@ impl AccessArea {
                 self.asked = Some(edit);
                 None
             }
+            // More than one space can be let in, so the list stays for the next.
+            AccessMsg::Pick(edit @ RoomEdit::JoinsFrom(_)) => {
+                self.asked = None;
+                Some(edit)
+            }
             AccessMsg::Pick(edit) => {
                 *self = Self::default();
                 Some(edit)
@@ -84,6 +90,9 @@ impl AccessArea {
             panel.may.joins,
             || joins(access),
         );
+        if panel.may.joins && self.open == Some(AccessList::Joins) {
+            lines.extend(spaces(panel));
+        }
         let reads = access.reads.map_or("Not known", |reads| reads.label());
         lines.extend(self.list(
             AccessList::Reads,
@@ -161,6 +170,33 @@ impl AccessArea {
         }
         lines
     }
+}
+
+/// The spaces whose members can be let join as well, each lit while they are.
+fn spaces(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
+    if panel.spaces.is_empty() {
+        return Vec::new();
+    }
+    let rows = panel.spaces.iter().map(|space| {
+        let name = space.name.as_deref().unwrap_or("A space you are not in");
+        let edit = RoomEdit::JoinsFrom(toggled(&panel.spaces, &space.space));
+        focusable_button(
+            text(name).size(look::size::BODY),
+            send(AccessMsg::Pick(edit)),
+        )
+        .width(Fill)
+        .padding([5, 10])
+        .style(if space.let_in {
+            look::selected_row
+        } else {
+            look::plain_row
+        })
+        .boxed()
+    });
+    vec![
+        small("Members of these spaces can join without an invite:"),
+        Column::with_children(rows).spacing(2).boxed(),
+    ]
 }
 
 /// A choice's words, the change it makes, and whether the room is like that now.

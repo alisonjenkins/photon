@@ -134,11 +134,10 @@ impl Bench {
         let sandbox = FakeSandbox::default();
         let now = Arc::new(Mutex::new(Instant::now()));
         let clock = Arc::clone(&now);
-        let host = DecoderHost::with_clock(
-            Arc::new(sandbox.clone()),
-            MediaKind::Video,
-            move || *clock.lock().unwrap(),
-        );
+        let host =
+            DecoderHost::with_clock(Arc::new(sandbox.clone()), MediaKind::Video, move || {
+                *clock.lock().unwrap()
+            });
         Self { sandbox, now, host }
     }
 
@@ -153,7 +152,10 @@ impl Bench {
     /// Crash the track's child, and wait until a new one may start.
     fn crash(&self, track: &mut TrackDecoder) {
         let result = track.decode(CRASH);
-        assert!(matches!(result, Err(SandboxError::Crashed(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(SandboxError::Crashed(_))),
+            "{result:?}"
+        );
         self.pass(Duration::from_secs(5));
     }
 
@@ -215,7 +217,10 @@ fn a_refused_packet_is_not_a_crash() {
     let mut track = bench.track();
     for _ in 0..10 {
         let result = track.decode(BROKEN);
-        assert!(matches!(result, Err(SandboxError::Refused(Refusal::Packet))));
+        assert!(matches!(
+            result,
+            Err(SandboxError::Refused(Refusal::Packet))
+        ));
     }
     assert_eq!(track.state(), TrackState::Shared);
     assert_eq!(bench.spawned(), 1);
@@ -280,7 +285,10 @@ fn crashes_a_minute_apart_do_not_add_up() {
 
 /// Crash a track until it is paused.
 fn paused(bench: &Bench) -> TrackDecoder {
-    let mut track = bench.track();
+    pause(bench, bench.track())
+}
+
+fn pause(bench: &Bench, mut track: TrackDecoder) -> TrackDecoder {
     for _ in 0..5 {
         bench.crash(&mut track);
     }
@@ -315,6 +323,58 @@ fn a_retry_that_crashes_waits_longer_each_time() {
     }
 }
 
+/// Whether the last track of the stream is dropped before the next one starts or after.
+#[test]
+fn publishing_again_does_not_start_over() {
+    let bench = Bench::new();
+    let next = || bench.host.track_of(TrackCodec::H264, Some("ann"));
+    let first = pause(&bench, bench.host.track_of(TrackCodec::Vp8, Some("ann")));
+    let state = first.state();
+
+    let second = next();
+    assert_eq!(second.state(), state);
+    drop(first);
+    drop(second);
+    let mut third = next();
+    assert!(matches!(third.decode(KEYFRAME), Err(SandboxError::Paused)));
+    let other = bench.host.track_of(TrackCodec::Vp8, Some("bob"));
+    assert_eq!(other.state(), TrackState::Shared);
+
+    bench.pass(RETRY_WAITS[0]);
+    assert!(shows(&mut third, KEYFRAME));
+    drop(third);
+    assert!(matches!(
+        next().decode(CRASH),
+        Err(SandboxError::Crashed(_))
+    ));
+    assert!(
+        matches!(next().state(), TrackState::Paused { .. }),
+        "still on trial, so one crash is enough"
+    );
+}
+
+#[test]
+fn a_paused_stream_can_be_told_to_try_now() {
+    let bench = Bench::new();
+    let mut track = pause(&bench, bench.host.track_of(TrackCodec::Vp8, Some("ann")));
+    bench.host.retry("bob");
+    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Paused)));
+    bench.host.retry("ann");
+    assert!(shows(&mut track, KEYFRAME));
+}
+
+#[test]
+fn a_stream_that_lied_alone_is_not_tried_even_when_told() {
+    let bench = Bench::new();
+    let mut track = bench.host.track_of(TrackCodec::Vp8, Some("ann"));
+    for _ in 0..2 {
+        assert!(matches!(track.decode(LIE), Err(SandboxError::Crashed(_))));
+        bench.pass(Duration::from_secs(5));
+    }
+    bench.host.retry("ann");
+    assert_eq!(track.state(), TrackState::Paused { retry_at: None });
+}
+
 #[test]
 fn a_minute_without_a_crash_ends_the_trial() {
     let bench = Bench::new();
@@ -324,7 +384,11 @@ fn a_minute_without_a_crash_ends_the_trial() {
     bench.pass(WINDOW);
     assert!(shows(&mut track, DELTA));
     bench.crash(&mut track);
-    assert_eq!(track.state(), TrackState::Alone, "one crash is forgiven again");
+    assert_eq!(
+        track.state(),
+        TrackState::Alone,
+        "one crash is forgiven again"
+    );
 }
 
 #[test]
@@ -358,10 +422,19 @@ fn without_a_child_packets_are_refused_and_starting_is_retried() {
     let bench = Bench::new();
     bench.sandbox.seen(|seen| seen.refuse_spawns = 2);
     let mut track = bench.track();
-    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Spawn(_))));
-    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Restarting)));
+    assert!(matches!(
+        track.decode(KEYFRAME),
+        Err(SandboxError::Spawn(_))
+    ));
+    assert!(matches!(
+        track.decode(KEYFRAME),
+        Err(SandboxError::Restarting)
+    ));
     bench.pass(Duration::from_millis(100));
-    assert!(matches!(track.decode(KEYFRAME), Err(SandboxError::Spawn(_))));
+    assert!(matches!(
+        track.decode(KEYFRAME),
+        Err(SandboxError::Spawn(_))
+    ));
     bench.pass(Duration::from_millis(200));
     assert!(shows(&mut track, KEYFRAME));
     assert_eq!(track.state(), TrackState::Shared, "not the track's fault");
