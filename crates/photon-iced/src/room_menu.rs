@@ -101,9 +101,9 @@ pub(crate) fn under<'a>(
 ) -> Element<'a, Message> {
     let card = menu
         .filter(|menu| menu.vm.room == *room)
-        .map(|menu| match &menu.section {
-            Some(typed) => sections(&menu.vm, typed),
-            None => card(&menu.vm),
+        .map(|menu| {
+            let picking = menu.section.as_ref();
+            picking.map_or_else(|| card(&menu.vm), |typed| sections(&menu.vm, typed))
         });
     popover(row, card)
         .position(Position::Bottom)

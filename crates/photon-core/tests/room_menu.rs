@@ -235,8 +235,8 @@ fn rooms_go_under_headings_of_the_users_own_by_name() {
     core.open_room_menu(&RoomId::new(TEAM));
     let shown = menu(&core).expect("the menu is open");
     assert_eq!(shown.own_section.as_deref(), Some("Work"));
-    let names: Vec<&str> = shown.own_sections.iter().map(|name| &**name).collect();
-    assert_eq!(names, ["home", "Work"]);
+    let every: Vec<&str> = shown.own_sections.iter().map(|name| &**name).collect();
+    assert_eq!(every, ["home", "Work"]);
 
     put(PLANS, None);
     let rooms = vec![GAMES.to_owned(), PLANS.to_owned()];
@@ -247,9 +247,10 @@ fn rooms_go_under_headings_of_the_users_own_by_name() {
 fn a_blank_or_overlong_heading_is_not_asked_for() {
     let (core, session, _) = listed();
     core.open_room_menu(&RoomId::new(TEAM));
-    let long = "é".repeat(OWN_SECTION_MAX_CHARS + 1);
+    let longest = "é".repeat(OWN_SECTION_MAX_CHARS);
+    let long = format!("{longest}é");
     for name in ["", "  ", &long] {
         assert!(core.set_own_section(&session, Some(name)).is_none());
     }
-    assert!(core.set_own_section(&session, Some(&long[2..])).is_some());
+    assert!(core.set_own_section(&session, Some(&longest)).is_some());
 }
