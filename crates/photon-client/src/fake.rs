@@ -236,8 +236,8 @@ struct State {
     no_invites: Vec<String>,
     /// The ids of each room's pinned messages, oldest pin first.
     pinned: HashMap<String, Vec<String>>,
-    /// The key backup holds the keys that are asked for.
-    keys_in_backup: bool,
+    /// What comes of asking for a key.
+    key_asked: crate::KeyAsked,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
     /// The account's sessions.
@@ -367,7 +367,7 @@ impl FakeClient {
                 },
                 profiles: HashMap::new(),
                 presence: None,
-                keys_in_backup: false,
+                key_asked: crate::KeyAsked::Asked,
                 busy_presence: true,
                 devices: Vec::new(),
                 device_sign_out: devices::SignOutBy::default(),
@@ -1768,7 +1768,7 @@ impl FakeClient {
     /// Have the key backup hold the keys that are asked for.
     #[must_use]
     pub fn with_keys_in_backup(self) -> Self {
-        self.state().keys_in_backup = true;
+        self.state().key_asked = crate::KeyAsked::Found;
         self
     }
 
@@ -1784,11 +1784,7 @@ impl FakeClient {
     ) -> Result<crate::KeyAsked, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::AskForKey)?;
-        Ok(if state.keys_in_backup {
-            crate::KeyAsked::Found
-        } else {
-            crate::KeyAsked::Asked
-        })
+        Ok(state.key_asked)
     }
 
     /// A stand-in for the source of the message `event_id` of `room_id`: only its id.
