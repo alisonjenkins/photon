@@ -1,6 +1,7 @@
 //! The call machinery that has moved out of the Bevy app (spec 016 step 11).
 
 pub mod controls;
+pub mod cut_off;
 pub mod delayed_leave;
 pub mod diagnostics;
 pub mod frames;
@@ -18,6 +19,7 @@ pub mod participants;
 pub mod presence_feed;
 pub mod pump;
 pub mod remote;
+pub mod running_time;
 pub mod session;
 pub mod share_watchers;
 pub mod sights;
@@ -25,5 +27,6 @@ pub mod state;
 pub mod status;
 pub mod tiles;
 pub mod unsupported;
+pub mod video_quality;
 mod waiting;
 pub mod weak_links;
