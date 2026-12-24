@@ -1,6 +1,9 @@
 //! Finding an account's homeserver from its server's name, and how one signs in there.
 
-use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::Prompt;
+use matrix_sdk::Client;
+use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::{
+    AuthorizationServerMetadata, GrantType, Prompt,
+};
 use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
 
 use crate::proxy::client_builder;
@@ -8,6 +11,7 @@ use crate::{ClientError, Connection};
 
 /// A homeserver that answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a way in that a server has or not")]
 pub struct FoundServer {
     /// Its address, which every sign-in takes.
     pub homeserver: String,
@@ -17,6 +21,8 @@ pub struct FoundServer {
     pub sso: bool,
     /// That page can make a new account.
     pub sign_up: bool,
+    /// It signs a device in with a QR code that a phone scans.
+    pub phone: bool,
 }
 
 /// Why no homeserver was found.
@@ -102,17 +108,44 @@ pub async fn find_server_through(
     if let Err(error) = &page {
         tracing::info!(%error, "the homeserver has no sign-in page");
     }
+    let phone = page.as_ref().is_ok_and(signs_in_by_code) && keeps_a_code(&client).await;
     let found = FoundServer {
         homeserver: homeserver.to_string(),
         password,
         sso: page.is_ok(),
         sign_up: page.is_ok_and(|page| page.prompt_values_supported.contains(&Prompt::Create)),
+        phone,
     };
     tracing::info!(
         password = found.password,
         sso = found.sso,
         sign_up = found.sign_up,
+        phone = found.phone,
         "homeserver found"
     );
     Ok(found)
+}
+
+/// Whether the sign-in page lets a device in that has no browser of its own to open it in.
+fn signs_in_by_code(page: &AuthorizationServerMetadata) -> bool {
+    page.device_authorization_endpoint.is_some()
+        && page.grant_types_supported.contains(&GrantType::DeviceCode)
+}
+
+/// Whether the homeserver keeps the QR code's session, over which the two devices talk.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn keeps_a_code(client: &Client) -> bool {
+    match client.oauth().check_qr_login_support().await {
+        Ok(support) => support.can_generate(),
+        Err(error) => {
+            tracing::info!(%error, "the homeserver does not say whether it keeps QR codes");
+            false
+        }
+    }
 }

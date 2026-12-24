@@ -5,6 +5,8 @@
 mod support;
 
 use std::sync::Arc;
+use std::time::Duration;
+use std::time::Instant;
 
 use photon_api::settings::Edit;
 use photon_core::proxy::ProxySettings;
@@ -21,6 +23,9 @@ use support::shows;
 
 /// Where "Proxy address" stands among the choices.
 const PROXY_ADDRESS: usize = 2;
+
+/// How long the check of a choice may take on a busy computer.
+const LONGEST: Duration = Duration::from_secs(30);
 
 #[test]
 fn a_proxy_can_be_chosen_while_signed_out() {
@@ -46,5 +51,11 @@ fn a_proxy_can_be_chosen_while_signed_out() {
             edit: Edit::Choose(PROXY_ADDRESS),
         }),
     );
-    assert!(shows(&shell, "Photon cannot connect"));
+    // The choice is checked in the background, which wakes the shell when it is done.
+    let started = Instant::now();
+    while !shows(&shell, "Photon cannot connect") {
+        assert!(started.elapsed() < LONGEST, "the choice was never checked");
+        std::thread::sleep(Duration::from_millis(5));
+        send(&mut shell, Message::Woken);
+    }
 }

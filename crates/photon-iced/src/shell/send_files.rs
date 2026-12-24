@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use iced::Task;
+use photon_api::DraftId;
 use photon_api::PhotonCore;
 use photon_api::timeline::FileToSend;
 use photon_native::files::ChosenFile;
@@ -48,13 +49,30 @@ impl<C: PhotonCore> Shell<C> {
                 let first = self.gui.send_files.start();
                 first.map_or_else(Task::none, read_file)
             }
-            SendFilesMsg::Read(Ok(file)) => self.send_read_file(file),
-            SendFilesMsg::Sent(Ok(())) => {
+            SendFilesMsg::Smaller(on) => {
+                self.gui.send_files.make_smaller(on);
+                Task::none()
+            }
+            SendFilesMsg::Read(Ok(file)) if self.gui.send_files.shrinks(&file) => {
+                self.shrink_file(file)
+            }
+            SendFilesMsg::Read(Ok(file)) | SendFilesMsg::Shrunk(file) => self.send_read_file(file),
+            SendFilesMsg::Sent {
+                reply,
+                result: Ok(()),
+            } => {
                 tracing::info!("file sent");
+                if let Some((draft, answered)) = reply {
+                    self.core.reply_sent(&draft, &answered);
+                    self.show_reply_of(&draft);
+                }
                 let next = self.gui.send_files.sent();
                 next.map_or_else(Task::none, read_file)
             }
-            SendFilesMsg::Read(Err(why)) | SendFilesMsg::Sent(Err(why)) => {
+            SendFilesMsg::Read(Err(why))
+            | SendFilesMsg::Sent {
+                result: Err(why), ..
+            } => {
                 tracing::warn!(%why, "file not sent");
                 self.gui.send_files.failed(why);
                 Task::none()
@@ -103,13 +121,24 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
+    /// Make the picture just read smaller, and go on.
+    fn shrink_file(&self, file: ChosenFile) -> Task<Message> {
+        let ChosenFile { filename, bytes } = file;
+        Task::perform(
+            self.core.smaller_picture(filename, bytes),
+            |(filename, bytes)| {
+                Message::SendFiles(SendFilesMsg::Shrunk(ChosenFile { filename, bytes }))
+            },
+        )
+    }
+
     /// Send the file just read where the card said it goes.
     fn send_read_file(&mut self, file: ChosenFile) -> Task<Message> {
         let Some((place, caption)) = self.gui.send_files.next_goes() else {
             return Task::none();
         };
         // The core sends to the open room.
-        if self.files_go().map(|now| now.room) != Some(place.room) {
+        if self.files_go().is_none_or(|now| now.room != place.room) {
             self.gui.send_files.failed(ROOM_CHANGED.to_owned());
             return Task::none();
         }
@@ -117,6 +146,15 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         tracing::info!(bytes = file.bytes.len(), "sending a file");
+        // The first file answers the message the composer's reply names, which ends it, so
+        // the files after it are plain ones.
+        let reply = match place.thread {
+            None => {
+                let draft = DraftId::Composer(place.room);
+                self.core.reply(&draft).map(|reply| (draft, reply.event))
+            }
+            Some(_) => None,
+        };
         let send = self.core.send_file(
             session,
             FileToSend {
@@ -124,10 +162,14 @@ impl<C: PhotonCore> Shell<C> {
                 bytes: file.bytes,
                 caption,
                 thread_root: place.thread,
+                in_reply_to: reply.as_ref().map(|(_, answered)| answered.clone()),
             },
         );
-        Task::perform(send, |sent| {
-            Message::SendFiles(SendFilesMsg::Sent(sent.map_err(|error| error.to_string())))
+        Task::perform(send, move |sent| {
+            Message::SendFiles(SendFilesMsg::Sent {
+                reply,
+                result: sent.map_err(|error| error.to_string()),
+            })
         })
     }
 }

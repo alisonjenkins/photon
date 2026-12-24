@@ -6,19 +6,24 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::alignment::Vertical::Center;
-use iced::widget::{Space, column, container, mouse_area, row, scrollable, text};
+use iced::widget::{Space, column, container, mouse_area, row, scrollable, text, tooltip};
 use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font};
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
+use photon_api::kept_drafts::DraftedRooms;
+use photon_api::keymap::KeymapVm;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry};
 use photon_api::parts::RoomRowParts;
 use photon_api::mark_all_read::MarkAllReadVm;
+use photon_api::removed::RemovedVm;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
-use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
+use photon_api::rooms::{
+    CallPerson, Membership, RoomKind, RoomOpenState, RoomRow, RoomsVm, UnreadBadge,
+};
 use photon_api::strings::MessageId;
 use photon_api::style;
 
@@ -39,11 +44,18 @@ use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_filter;
+use crate::removed;
+use crate::room_info::RoomInfoMsg;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
+use crate::past_calls::CALLS;
+use crate::past_calls::PastCallsMsg;
 use crate::search::MENTIONS;
 use crate::search::SearchMsg;
 use crate::shell::Message;
+
+/// The button that opens the settings of the space shown, for a test to press.
+pub const SPACE_SETTINGS: &str = "room-list-space-settings";
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
 #[derive(Debug)]
@@ -59,10 +71,16 @@ pub struct RoomListArea {
     counter: Versions,
     /// The menu open on one of the rows.
     menu: Option<RoomMenuVm>,
+    /// The rooms the user was removed from.
+    removed: Vec<RemovedVm>,
     /// The menu of the filter is open.
     picking_filter: bool,
+    /// The rooms with something written and not sent.
+    drafted: Arc<DraftedRooms>,
     /// How marking every listed room read goes.
     marking: MarkAllReadVm,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    keys: KeymapVm,
     /// The core's on-screen text.
     text: fn(MessageId) -> &'static str,
 }
@@ -100,10 +118,18 @@ impl RoomListArea {
             versions: Vec::new(),
             counter: Versions::default(),
             menu: None,
+            removed: Vec::new(),
             picking_filter: false,
+            drafted: Arc::default(),
             marking: MarkAllReadVm::default(),
+            keys: KeymapVm::default(),
             text,
         }
+    }
+
+    /// Name the shortcuts of `keymap` in the tips of the buttons.
+    pub fn show_keys(&mut self, keymap: &KeymapVm) {
+        self.keys.clone_from(keymap);
     }
 
     /// Open or close the menu of the filter.
@@ -122,9 +148,33 @@ impl RoomListArea {
         self.picking_filter
     }
 
+    /// Mark the rooms that hold a draft.
+    pub fn show_drafted(&mut self, drafted: Arc<DraftedRooms>) {
+        self.drafted = drafted;
+    }
+
+    /// Whether `room`'s row says that a draft waits there. The open room's does not: its
+    /// message box shows the draft itself.
+    fn says_draft(&self, room: &RoomId) -> bool {
+        self.drafted.contains(room) && !matches!(&self.state.open, RoomOpenState::Open { room: open } if open == room)
+    }
+
+    /// Show the rooms the user was removed from.
+    pub fn show_removed(&mut self, removed: Vec<RemovedVm>) {
+        self.removed = removed;
+    }
+
     /// Take the core's room menu: `None` while it is closed.
     pub fn show_menu(&mut self, menu: Option<RoomMenuVm>) {
         self.menu = menu;
+    }
+
+    /// The room on screen.
+    const fn open_room(&self) -> Option<&RoomId> {
+        match &self.state.open {
+            RoomOpenState::Open { room } => Some(room),
+            _ => None,
+        }
     }
 
     /// The menu open on one of the rows.
@@ -225,17 +275,18 @@ impl RoomListArea {
         )
         .width(Fill)
         .padding([6, 8]);
-        let heading = row![
-            heading,
-            room_filter::view(
-                self.nav.filter,
+        let heading = row![heading]
+            .extend(self.space().map(space_settings))
+            .push(room_filter::view(
+                &self.nav,
                 self.picking_filter,
-                self.nav.unread,
                 &self.marking,
-            )
-        ]
+            ))
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
+        if let Some(removed) = removed::view(&self.removed) {
+            list = list.push(removed);
+        }
         if let Some(failure) = &self.state.list_failure {
             list = list.push(quiet(failure.to_string()));
         } else if let Some(empty) = self.nav.empty {
@@ -247,6 +298,11 @@ impl RoomListArea {
                 MENTIONS,
                 Message::Search(SearchMsg::Mentions),
             ));
+            list = list.push(dialogs::line(
+                Icon::Phone,
+                CALLS,
+                Message::PastCalls(PastCallsMsg::Open),
+            ));
         }
         if !self.visible.is_empty() {
             // A row is as tall with its pictures as without, so they are not in its version.
@@ -256,20 +312,37 @@ impl RoomListArea {
                 let row = self.visible.get(at);
                 if let Some(row) = row.and_then(|&(index, _)| self.rows.get(index)) {
                     row.draw(&mut pieces);
+                    pieces.drafted = self.says_draft(&row.id);
                 }
-                pieces.view(pictures, self.menu.as_ref())
+                pieces.view(pictures, self.menu.as_ref(), self.open_room())
             };
             list = list.push(NearRows::new(rows, build).boxed());
         }
         if self.state.loaded {
             list = list.push(
-                container(DialogsArea::openers(self.space()))
+                container(DialogsArea::openers(self.space(), &self.keys))
                     .padding(Padding::ZERO.top(look::space::CARD_PADDING))
                     .boxed(),
             );
         }
         scrollable(list).boxed()
     }
+}
+
+/// The button beside a space's name that opens its settings.
+fn space_settings(space: &RoomId) -> Element<'static, Message> {
+    let press = focusable_button(
+        crate::icons::icon(Icon::Settings, 14.0, look::TEXT_3),
+        Message::RoomInfo(RoomInfoMsg::Space(space.clone())),
+    )
+    .padding([6, 8])
+    .style(look::ghost);
+    let words = container(text("Space settings").size(look::size::SMALL))
+        .padding([4, 8])
+        .style(look::raised);
+    container(tooltip(press, words).position(tooltip::Position::Bottom))
+        .id(SPACE_SETTINGS)
+        .boxed()
 }
 
 /// One row's pieces, gathered to draw it.
@@ -284,6 +357,8 @@ struct RowPieces {
     call: Vec<CallPerson>,
     missed_call: bool,
     tag: RoomTag,
+    /// Something is written there and not sent.
+    drafted: bool,
 }
 
 impl RoomRowParts for RowPieces {
@@ -322,6 +397,9 @@ impl RoomRowParts for RowPieces {
 /// The diameter of the dot that marks a call going on in a room.
 const LIVE_DOT: f32 = 7.0;
 
+/// The word on a room with something written and not sent.
+pub const DRAFT: &str = "Draft";
+
 /// The size of the star that marks a favourite.
 const STAR: f32 = 12.0;
 
@@ -333,7 +411,12 @@ impl RowPieces {
     /// The row: the room's disc, its name (bold while anything is new), a live dot while a
     /// call is going, a word when one was missed, and the unread pill (lit when the user is mentioned); then who is in
     /// the call, one line each, so the user sees who they would join.
-    fn view<'a>(self, pictures: &Pictures, menu: Option<&RoomMenuVm>) -> Element<'a, Message> {
+    fn view<'a>(
+        self,
+        pictures: &Pictures,
+        menu: Option<&RoomMenuVm>,
+        open: Option<&RoomId>,
+    ) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
             return Space::new().boxed();
         };
@@ -367,12 +450,10 @@ impl RowPieces {
             );
         }
         if self.missed_call {
-            line = line.push(
-                text("Missed call")
-                    .size(look::size::CAPTION)
-                    .color(look::DANGER)
-                    .boxed(),
-            );
+            line = line.push(word("Missed call", look::DANGER));
+        }
+        if self.drafted {
+            line = line.push(word(DRAFT, look::TEXT_3));
         }
         if self.tag == RoomTag::Favourite {
             line = line.push(icons::icon(Icon::Star, STAR, look::TEXT_3).boxed());
@@ -397,7 +478,7 @@ impl RowPieces {
         let button = mouse_area(button)
             .on_right_press(Message::RoomMenu(RoomMenuMsg::Open(id.clone())))
             .boxed();
-        let button = room_menu::under(button, &id, menu);
+        let button = room_menu::under(button, &id, menu, open == Some(&id));
         if self.call.is_empty() {
             return button;
         }
@@ -433,6 +514,11 @@ impl RowPieces {
         .spacing(2)
         .boxed()
     }
+}
+
+/// A small word at the end of a row.
+fn word<'a>(says: &'static str, color: Color) -> Element<'a, Message> {
+    text(says).size(look::size::CAPTION).color(color).boxed()
 }
 
 /// The picture `key` at avatar size, if the window holds it.

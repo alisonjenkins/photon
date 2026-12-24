@@ -62,6 +62,45 @@ impl CallsPort for RealPort {
         self.inner.live().as_mut()?.call_reactions.try_next()
     }
 
+    fn poll_trust_changed(&self) -> bool {
+        let mut live = self.inner.live();
+        live.as_mut().is_some_and(|live| live.trust.try_changed())
+    }
+
+    fn call_device_trust(
+        &self,
+        devices: Vec<(String, String)>,
+    ) -> BoxFuture<'static, Result<Vec<(String, photon_api::call_trust::CallTrust)>, ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::call_device_trust(&signed_in.client, devices)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Checking who is in the call",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn ring_person(
+        &self,
+        room_id: String,
+        user_id: String,
+        intent: photon_client::CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::ring_person(&signed_in, &room_id, &user_id, intent)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Ringing someone",
+                    source: cause(&error),
+                })
+        })
+    }
+
     fn raised_hands(
         &self,
         room_id: String,

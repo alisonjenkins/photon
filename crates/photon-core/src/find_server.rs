@@ -42,7 +42,7 @@ impl Wanted {
     }
 
     /// What the user knows the server by.
-    fn name(&self) -> Arc<str> {
+    pub fn name(&self) -> Arc<str> {
         let name = self.server.trim_start_matches("https://");
         Arc::from(name.trim_end_matches('/'))
     }
@@ -106,6 +106,7 @@ fn shown(wanted: &Wanted, answer: Result<Answered, ClientPortError>) -> FindServ
             password: found.password,
             sso: found.sso,
             sign_up: found.sign_up,
+            phone: found.phone,
         }),
         Err(ClientPortError::Proxy { reason, .. }) => {
             tracing::warn!(%reason, "homeserver not looked for: the proxy cannot be used");
@@ -187,6 +188,7 @@ mod tests {
                 password: true,
                 sso: false,
                 sign_up: false,
+                phone: false,
             })
         };
         let older = shared.show(FindServerVm::Finding);

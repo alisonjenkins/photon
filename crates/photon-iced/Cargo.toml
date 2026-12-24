@@ -82,19 +82,25 @@ photon-client = { path = "../photon-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 photon-types = { workspace = true }
 # Builds the pictures the fake client serves.
-image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp"] }
 # The Downloads folder the save tests write to.
 tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Encodes and decodes a real H.264 stream, so the GPU path is tested on lent DMA-BUFs.
 photon-codec = { workspace = true }
+# The confined decoder child this binary also is (tests/decoder_child.rs).
+photon-decoder = { workspace = true }
 # A private store for the real account's wiring test.
 tempfile = "3"
 
 [[test]]
 name = "action_coverage"
 required-features = ["fake"]
+
+[[test]]
+name = "decoder_child"
+required-features = ["bin"]
 
 [[test]]
 name = "platform"

@@ -20,6 +20,7 @@ use photon_client::PinnedMessage;
 use photon_client::Pins;
 
 use crate::client_port::ClientPortError;
+use crate::present::doubt_about;
 use crate::present::preview;
 use crate::request_ui_wake;
 
@@ -165,5 +166,6 @@ fn row(message: &PinnedMessage) -> PinnedRow {
             || Arc::from(UNREADABLE_PIN),
             |said| Arc::from(preview(said.text.trim_start(), PIN_CHARS)),
         ),
+        trust: said.and_then(|said| doubt_about(&said.decryption)),
     }
 }

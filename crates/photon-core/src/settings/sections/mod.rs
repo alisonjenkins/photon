@@ -5,8 +5,10 @@ pub mod account;
 pub mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
 mod authorities;
+pub mod backup;
 pub mod calls;
 pub mod camera;
+pub mod hidden_reactions;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;
 pub mod notifications;
@@ -15,6 +17,7 @@ pub mod obs;
 #[cfg(not(target_arch = "wasm32"))]
 mod own_certificate;
 pub mod privacy;
+pub mod ring_speaker;
 pub mod search;
 pub mod shortcuts;
 pub mod sounds;

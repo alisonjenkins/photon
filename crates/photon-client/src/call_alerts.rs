@@ -4,7 +4,8 @@
 //!
 //! [`CallAlerts`] starts before the first sync and hears each room, open or not. It passes on
 //! only what is meant for this account and still in time: a notification that mentions someone
-//! else, comes from an ignored person or a muted room, or has run out, stops here.
+//! else, or comes from an ignored person or a muted room, stops here. One whose time ran out
+//! before it came, as Photon was closed or offline, is passed on as a call of the past.
 //!
 //! In an encrypted room the notification can arrive a moment before the key that opens it,
 //! since keys come over their own sync. A fresh event that cannot be read in a room with a
@@ -46,6 +47,11 @@ const RETRY_READ_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
 pub enum CallAlert {
     /// Someone started a call and wants this account told.
     Started(CallNotification),
+    /// Someone rang while this device could not hear it, `sent_ms` after the Unix epoch.
+    Past {
+        call: CallNotification,
+        sent_ms: u64,
+    },
     /// `user_id`, who may be this account on another device, declined a notification.
     Declined {
         room_id: String,
@@ -66,6 +72,8 @@ pub struct CallNotification {
     pub ring: bool,
     /// The chat is between two people.
     pub direct: bool,
+    /// The caller asks for this account by name, not only for the whole room.
+    pub by_name: bool,
     pub intent: CallIntent,
     /// How long from now the notification stands.
     pub rings_for: Duration,
@@ -159,13 +167,8 @@ async fn read_later(
     let encrypted: Raw<OriginalSyncRoomEncryptedEvent> = raw.cast_unchecked();
     for wait in RETRY_READ_MS {
         matrix_sdk::sleep::sleep(Duration::from_millis(wait)).await;
-        let read = room.decrypt_event(&encrypted, None).await;
-        if let Ok(event) = read
-            && matches!(
-                kind_of_raw(event.raw()),
-                Some(Kind::Notification | Kind::Decline)
-            )
-        {
+        if let Ok(event) = room.decrypt_event(&encrypted, None).await {
+            // Most are messages, which `pass_on` leaves alone. Either way it is read now.
             pass_on(event.raw(), &room, &sender).await;
             return;
         }
@@ -181,7 +184,7 @@ async fn pass_on(
         return;
     };
     let alert = match kind_of_raw(raw) {
-        Some(Kind::Notification) => started(&event, room).await.map(CallAlert::Started),
+        Some(Kind::Notification) => started(&event, room).await,
         Some(Kind::Decline) => declined(&event, room.room_id()),
         Some(Kind::Encrypted) | None => None,
     };
@@ -192,9 +195,13 @@ async fn pass_on(
     }
 }
 
-async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
+async fn started(event: &Value, room: &Room) -> Option<CallAlert> {
     let me = room.own_user_id();
     let read = Notified::read(event, me, now_ms())?;
+    let past = read.rings_for.is_zero();
+    if past && !read.ring {
+        return None;
+    }
     let caller = UserId::parse(&read.caller).ok()?;
     let room_id = room.room_id();
     if room.cached_user_defined_notification_mode() == Some(RoomNotificationMode::Mute) {
@@ -206,7 +213,7 @@ async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
         return None;
     }
     tracing::info!(%room_id, ring = read.ring, rings_for = ?read.rings_for, "a call started");
-    Some(CallNotification {
+    let call = CallNotification {
         room_id: room_id.to_string(),
         room_name: room
             .cached_display_name()
@@ -215,8 +222,17 @@ async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
         caller: call_member(room, &caller).await,
         ring: read.ring,
         direct: is_direct(room),
+        by_name: read.by_name,
         intent: read.intent,
         rings_for: read.rings_for,
+    };
+    Some(if past {
+        CallAlert::Past {
+            call,
+            sent_ms: event.get("origin_server_ts")?.as_u64()?,
+        }
+    } else {
+        CallAlert::Started(call)
     })
 }
 
@@ -237,13 +253,14 @@ struct Notified {
     id: String,
     caller: String,
     ring: bool,
+    by_name: bool,
     intent: CallIntent,
     rings_for: Duration,
 }
 
 impl Notified {
-    /// Read `event` at `now` (Unix, in ms). `None` when it is `me` who called, when it mentions
-    /// others only, or when its time ran out.
+    /// Read `event` at `now` (Unix, in ms). `None` when it is `me` who called or it mentions
+    /// others only. Nothing is left of `rings_for` once its time ran out.
     fn read(event: &Value, me: &UserId, now: u64) -> Option<Self> {
         let content = event.get("content")?;
         let caller = event.get("sender")?.as_str()?;
@@ -265,13 +282,11 @@ impl Notified {
             .saturating_add(lifetime)
             .saturating_sub(now)
             .min(lifetime);
-        if left == 0 {
-            return None;
-        }
         Some(Self {
             id: event.get("event_id")?.as_str()?.to_owned(),
             caller: caller.to_owned(),
             ring: content.get("notification_type").and_then(Value::as_str) == Some("ring"),
+            by_name: names(content, me),
             intent: match content.get("m.call.intent").and_then(Value::as_str) {
                 Some("audio") => CallIntent::Audio,
                 Some("video") => CallIntent::Video,
@@ -284,21 +299,24 @@ impl Notified {
 
 /// Whether `content` mentions `me`, by name or with the whole room.
 fn mentions(content: &Value, me: &UserId) -> bool {
-    let Some(mentions) = content.get("m.mentions") else {
-        return false;
-    };
-    mentions.get("room").and_then(Value::as_bool) == Some(true)
-        || mentions
-            .get("user_ids")
-            .and_then(Value::as_array)
-            .is_some_and(|users| users.iter().any(|user| user.as_str() == Some(me.as_str())))
+    content.pointer("/m.mentions/room").and_then(Value::as_bool) == Some(true)
+        || names(content, me)
+}
+
+/// Whether `content` mentions `me` by name.
+fn names(content: &Value, me: &UserId) -> bool {
+    content
+        .pointer("/m.mentions/user_ids")
+        .and_then(Value::as_array)
+        .is_some_and(|users| users.iter().any(|user| user.as_str() == Some(me.as_str())))
 }
 
 fn now_ms() -> u64 {
     MilliSecondsSinceUnixEpoch::now().get().into()
 }
 
-/// How long a call this account starts rings.
+/// How long a call this account starts rings, and someone it rings into a call.
+pub const RINGS_FOR: Duration = Duration::from_millis(LIFETIME_MS);
 const LIFETIME_MS: u64 = 30_000;
 
 /// Why the room was not told of a call.
@@ -336,22 +354,75 @@ pub async fn announce_call(
     room_id: &str,
     intent: CallIntent,
 ) -> Result<(), AnnounceCallError> {
+    let room = known_room(signed_in, room_id)?;
+    let ring = is_direct(&room);
+    notify(&room, None, ring, intent).await?;
+    tracing::info!(ring, "told the room of the call");
+    Ok(())
+}
+
+/// Ring `user_id`, and nobody else, into the call this device is in in `room_id`.
+///
+/// # Errors
+/// [`AnnounceCallError`]: they were not rung. The call itself is not affected.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "call.ring_person", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn ring_person(
+    signed_in: &SignedIn,
+    room_id: &str,
+    user_id: &str,
+    intent: CallIntent,
+) -> Result<(), AnnounceCallError> {
+    let user = UserId::parse(user_id).map_err(|_| AnnounceCallError::InvalidId {
+        id: user_id.to_owned(),
+    })?;
+    let room = known_room(signed_in, room_id)?;
+    notify(&room, Some(&user), true, intent).await?;
+    tracing::info!("rang someone into the call");
+    Ok(())
+}
+
+fn known_room(signed_in: &SignedIn, room_id: &str) -> Result<Room, AnnounceCallError> {
     let id = RoomId::parse(room_id).map_err(|_| AnnounceCallError::InvalidId {
         id: room_id.to_owned(),
     })?;
-    let room = signed_in
+    signed_in
         .client
         .get_room(&id)
         .ok_or_else(|| AnnounceCallError::UnknownRoom {
             room_id: room_id.to_owned(),
-        })?;
-    let membership = own_membership(&room).await?;
-    let ring = is_direct(&room);
+        })
+}
+
+/// Send the call notification to `only`, or to the whole room.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn notify(
+    room: &Room,
+    only: Option<&UserId>,
+    ring: bool,
+    intent: CallIntent,
+) -> Result<(), AnnounceCallError> {
+    let membership = own_membership(room).await?;
+    let mut content = notification(&membership, ring, intent, now_ms());
+    if let (Some(user), Some(fields)) = (only, content.as_object_mut()) {
+        fields.insert("m.mentions".to_owned(), json!({"user_ids": [user]}));
+    }
     let [event_type, ..] = NOTIFICATION_TYPES;
-    room.send_raw(event_type, notification(&membership, ring, intent, now_ms()))
+    room.send_raw(event_type, content)
         .await
         .map_err(AnnounceCallError::Request)?;
-    tracing::info!(ring, "told the room of the call");
     Ok(())
 }
 
@@ -489,6 +560,7 @@ mod tests {
                 id: "$ring".to_owned(),
                 caller: "@ana:example.org".to_owned(),
                 ring: true,
+                by_name: false,
                 intent: CallIntent::Video,
                 rings_for: Duration::from_secs(30),
             })
@@ -513,6 +585,7 @@ mod tests {
                 id: "$ring".to_owned(),
                 caller: "@ana:example.org".to_owned(),
                 ring: true,
+                by_name: true,
                 intent: CallIntent::Audio,
                 rings_for: Duration::from_secs(20),
             })
@@ -520,9 +593,10 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_whose_time_ran_out_is_dropped() {
-        assert!(read_at(&event(), SENT + 29_999).is_some());
-        assert_eq!(read_at(&event(), SENT + 30_000), None);
+    fn a_ring_whose_time_ran_out_has_nothing_left() {
+        let left = |now| read_at(&event(), now).map(|read| read.rings_for);
+        assert_eq!(left(SENT + 29_999), Some(Duration::from_millis(1)));
+        assert_eq!(left(SENT + 30_000), Some(Duration::ZERO));
     }
 
     #[test]

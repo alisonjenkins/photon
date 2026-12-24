@@ -5,7 +5,10 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::FetchWatch;
+use photon_client::MessageVersion;
 use photon_client::NewPoll;
+use photon_client::KeyAsked;
 use photon_client::MessageSource;
 use photon_platform::BoxFuture;
 
@@ -42,6 +45,20 @@ pub trait MessagesPort {
         })
     }
 
+    /// Read every version of the message `event_id` of the open room `room_id`, newest first.
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading a message's edits",
+            })
+        })
+    }
+
     /// Read the JSON of the message `event_id` of the open room `room_id`.
     fn message_source(
         &self,
@@ -52,6 +69,21 @@ pub trait MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Reading a message's source",
+            })
+        })
+    }
+
+    /// Ask again for the key of the message `event_id` in the room `room_id`, which will not
+    /// decrypt.
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Asking for a message's key",
             })
         })
     }
@@ -213,14 +245,16 @@ pub trait MessagesPort {
         })
     }
 
-    /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
+    /// Delete the message `event_id` in the open room `room_id`, for `reason` if there is one,
+    /// which the room can read. The deleted placeholder
     /// arrives through [`Self::poll_timeline`].
     fn delete_message(
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let _ = (room_id, event_id);
+        let _ = (room_id, event_id, reason);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Deleting a message",
@@ -236,6 +270,20 @@ pub trait MessagesPort {
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
         let _ = (media, size);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Fetching media",
+            })
+        })
+    }
+
+    /// [`Self::fetch_media`] for the whole file, telling `watch` how much of it has arrived.
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        let _ = (media, watch);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Fetching media",
@@ -266,12 +314,28 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         (**self).send_reply(room_id, in_reply_to, body)
     }
 
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        (**self).message_edits(room_id, event_id)
+    }
+
     fn message_source(
         &self,
         room_id: String,
         event_id: String,
     ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
         (**self).message_source(room_id, event_id)
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        (**self).ask_for_key(room_id, event_id)
     }
 
     fn toggle_reaction(
@@ -364,8 +428,9 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).delete_message(room_id, event_id)
+        (**self).delete_message(room_id, event_id, reason)
     }
 
     fn fetch_media(
@@ -374,5 +439,13 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
         (**self).fetch_media(media, size)
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        (**self).fetch_media_watched(media, watch)
     }
 }

@@ -17,10 +17,18 @@ impl<C: PhotonCore> Shell<C> {
     /// Open or close the menu, or do what one of its lines asks.
     pub(super) fn room_menu(&mut self, message: RoomMenuMsg) -> Task<Message> {
         let task = match message {
+            RoomMenuMsg::Archive(archived) => {
+                self.ask_room_menu(|core, session| core.archive_room(session, archived))
+            }
             RoomMenuMsg::Close => {
                 self.core.close_room_menu();
                 Task::none()
             }
+            RoomMenuMsg::CopyLink(room) => {
+                self.core.close_room_menu();
+                self.copy_room_link(&room)
+            }
+            RoomMenuMsg::CloseRoom => return self.close_room(),
             RoomMenuMsg::MarkRead => self.ask_room_menu(C::mark_room_read),
             RoomMenuMsg::MarkUnread => self.ask_room_menu(C::mark_room_unread),
             RoomMenuMsg::Marked => Task::none(),
@@ -37,6 +45,10 @@ impl<C: PhotonCore> Shell<C> {
                     self.ask_room_menu(C::read_room_menu),
                     focus(room_menu::FIRST_LINE),
                 ])
+            }
+            RoomMenuMsg::Snooze(snooze) => {
+                self.core.snooze_room(snooze);
+                Task::none()
             }
             RoomMenuMsg::Tag(tag) => {
                 self.ask_room_menu(|core, session| core.tag_room(session, tag))

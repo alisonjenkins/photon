@@ -18,6 +18,7 @@
 //! - **Publisher**: Client → SFU. Client creates SDP offers when publishing tracks.
 //! - **Subscriber**: SFU → Client. SFU creates SDP offers when remote tracks appear.
 
+mod inbound;
 pub mod room;
 mod roster;
 pub mod signaling;
@@ -30,4 +31,4 @@ pub use room::{LinkRating, LiveKitRoom, RoomEvent, SpeakerChange};
 pub use signaling::{SignalClient, SignalError};
 pub use transport::Transport;
 pub use trust::SfuTrust;
-pub use video_router::{InboundTrack, RemoteVideoRouter};
+pub use video_router::{InboundTrack, RemoteVideoRouter, Stream};

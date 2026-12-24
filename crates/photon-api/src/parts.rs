@@ -8,16 +8,18 @@
 
 use std::sync::Arc;
 
+use crate::call_trust::CallTrust;
 use crate::calls::LinkQuality;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
-use crate::ids::{EventId, RoomId, UserId};
+use crate::ids::{EventId, RoomId, UnsentId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
 use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
+use crate::timeline::CallBack;
 use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
@@ -70,10 +72,13 @@ pub trait RowParts {
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
     /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
-    /// Delete.
-    fn status(&mut self, status: &SendStatus);
+    /// Delete, and Cancel for one that has a `cancel` to give to
+    /// [`TimelineApi::delete_unsent`](crate::timeline::TimelineApi::delete_unsent).
+    fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>);
     /// The sender changed the text after sending it.
     fn edited(&mut self);
+    /// The call on this line did not take place: offer to call now.
+    fn call_back(&mut self, call: CallBack);
     fn actions(&mut self, actions: RowActions<'_>);
 }
 
@@ -89,6 +94,7 @@ impl TimelineRow {
             time,
             body,
             status,
+            cancel,
             day,
             thread,
             quote,
@@ -143,10 +149,13 @@ impl TimelineRow {
             parts.thread(thread);
         }
         if let Some(status) = status {
-            parts.status(status);
+            parts.status(status, cancel.as_ref());
         }
         if *edited {
             parts.edited();
+        }
+        if let Some(call) = acts.call_back {
+            parts.call_back(call);
         }
         parts.actions(RowActions {
             event_id: event_id.as_ref(),
@@ -189,6 +198,8 @@ impl RoomRow {
             unread,
             mentions,
             tag,
+            // Only the menu says it; the row looks the same.
+            archived: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
@@ -244,6 +255,8 @@ pub struct TileVm {
     pub microphone_muted: bool,
     /// The person sends music (the Music and teaching profile), so others hear it unfiltered.
     pub music: bool,
+    /// What is known about the person and their device, once it was looked up.
+    pub trust: Option<CallTrust>,
     /// How the person's connection to the call holds up.
     pub connection: LinkQuality,
     /// Why the tile cannot show its media, when it cannot.
@@ -264,6 +277,8 @@ pub trait TileParts {
     fn mute_badge(&mut self);
     /// Not called unless the person sends music (spec 020 D6).
     fn music_badge(&mut self);
+    /// Not called unless the person or their device needs a look: `badge` says why.
+    fn trust_badge(&mut self, badge: &str);
     /// Not called unless the person's connection is poor or lost, which `connection` says.
     fn connection_badge(&mut self, connection: LinkQuality);
     /// Not called unless the person is speaking; the look of it is a setting.
@@ -288,6 +303,7 @@ impl TileVm {
             speaking,
             microphone_muted,
             music,
+            trust,
             connection,
             unsupported,
             hand,
@@ -300,6 +316,9 @@ impl TileVm {
         }
         if *music {
             parts.music_badge();
+        }
+        if let Some(badge) = trust.and_then(CallTrust::badge) {
+            parts.trust_badge(badge);
         }
         if *connection != LinkQuality::Fine {
             parts.connection_badge(*connection);
@@ -328,6 +347,7 @@ mod tests {
 
     use super::*;
     use crate::drafts::MentionTarget;
+    use crate::ringing::CallKind;
 
     /// Records each call by name.
     #[derive(Default)]
@@ -401,11 +421,16 @@ mod tests {
         fn thread(&mut self, link: &ThreadLink) {
             self.0.push(format!("thread {}", link.label));
         }
-        fn status(&mut self, status: &SendStatus) {
-            self.0.push(format!("status {}", status.label()));
+        fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>) {
+            let cancel = cancel.map(|message| format!(" cancel {message}"));
+            self.0
+                .push(format!("status {}{}", status.label(), cancel.unwrap_or_default()));
         }
         fn edited(&mut self) {
             self.0.push("edited".to_owned());
+        }
+        fn call_back(&mut self, call: CallBack) {
+            self.0.push(format!("call back {:?}: {}", call.kind, call.label()));
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
@@ -429,6 +454,7 @@ mod tests {
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: None,
@@ -475,6 +501,7 @@ mod tests {
             event_id: Some(EventId::new("$e:example.org")),
             avatar: Some(Arc::from("mxc://example.org/alice")),
             status: Some(SendStatus::Sending),
+            cancel: Some(UnsentId::new("t1")),
             day: Some(Arc::from("Tuesday")),
             thread: Some(ThreadLink {
                 root: EventId::new("$r:example.org"),
@@ -493,6 +520,11 @@ mod tests {
             redact: Some(CanRedact::granted()),
             acts: MessageActs {
                 forward: true,
+                call_back: Some(CallBack {
+                    kind: CallKind::Voice,
+                    again: false,
+                }),
+                unlock: None,
                 report: true,
             },
             attachment: Some(Attachment::File {
@@ -529,8 +561,9 @@ mod tests {
                 "attachment a.txt",
                 "reactions 1",
                 "thread 2 replies",
-                "status sending",
+                "status sending cancel t1",
                 "edited",
+                "call back Voice: Call back",
                 "actions event=true edit=true redact=true forward=true report=true",
             ]
         );
@@ -652,6 +685,9 @@ mod tests {
         fn music_badge(&mut self) {
             self.0.push("music_badge".to_owned());
         }
+        fn trust_badge(&mut self, badge: &str) {
+            self.0.push(format!("trust_badge {badge}"));
+        }
         fn connection_badge(&mut self, connection: LinkQuality) {
             self.0.push(format!("connection_badge {connection:?}"));
         }
@@ -680,6 +716,7 @@ mod tests {
             speaking: false,
             microphone_muted: false,
             music: false,
+            trust: None,
             connection: LinkQuality::Fine,
             unsupported: None,
             hand: None,
@@ -707,6 +744,7 @@ mod tests {
             speaking: true,
             microphone_muted: true,
             music: true,
+            trust: Some(CallTrust::UnsignedDevice),
             connection: LinkQuality::Poor,
             unsupported: Some(Arc::from("This video cannot be shown")),
             hand: Some(2),
@@ -720,6 +758,7 @@ mod tests {
                 "name Alice",
                 "mute_badge",
                 "music_badge",
+                "trust_badge Unverified device",
                 "connection_badge Poor",
                 "speaking",
                 "avatar_card",

@@ -27,7 +27,6 @@ pub type Faces = HashMap<UserId, Shown>;
 
 /// The tile's height; the picture, the card and the chrome share it.
 pub const TILE_HEIGHT: f32 = 180.0;
-const ACCENT: Color = crate::look::ACCENT;
 const LIVE: Color = crate::look::LIVE;
 const PILL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 const CARD_BACKDROP: Color = Color::from_rgb(0.075, 0.09, 0.14);
@@ -62,6 +61,8 @@ pub struct TileChrome {
     pub name: String,
     pub muted: bool,
     pub music: bool,
+    /// Why the person or their device needs a look.
+    pub trust: Option<String>,
     pub connection: LinkQuality,
     pub speaking: bool,
     pub avatar: bool,
@@ -123,7 +124,7 @@ impl TileChrome {
         let glow = self.speaking && look.glows();
         container(layers)
             .width(Length::Fill)
-            .style(move |_| edge_style(lit, glow))
+            .style(move |theme| edge_style(theme, lit, glow))
             .boxed()
     }
 
@@ -141,6 +142,9 @@ impl TileChrome {
         }
         if self.music {
             pill = pill.push(text(MUSIC_LABEL).size(crate::look::size::CAPTION).color(MUSIC).boxed());
+        }
+        if let Some(badge) = self.trust.clone() {
+            pill = pill.push(text(badge).size(crate::look::size::CAPTION).color(OFF).boxed());
         }
         let connection = match self.connection {
             LinkQuality::Fine => None,
@@ -199,6 +203,10 @@ impl TileParts for TileChrome {
 
     fn music_badge(&mut self) {
         self.music = true;
+    }
+
+    fn trust_badge(&mut self, badge: &str) {
+        self.trust = Some(badge.to_owned());
     }
 
     fn connection_badge(&mut self, connection: LinkQuality) {
@@ -278,7 +286,7 @@ fn notice_view<'a, M: 'a>(notice: String) -> Element<'a, M> {
         .boxed()
 }
 
-fn edge_style(lit: bool, glow: bool) -> container::Style {
+fn edge_style(theme: &iced::Theme, lit: bool, glow: bool) -> container::Style {
     // A quiet tile keeps a hairline edge, as a card does; a speaker's is the accent.
     let mut style = container::Style {
         border: Border {
@@ -288,16 +296,17 @@ fn edge_style(lit: bool, glow: bool) -> container::Style {
         },
         ..container::Style::default()
     };
+    let accent = crate::look::accent(theme);
     if lit {
         style.border = Border {
-            color: ACCENT,
+            color: accent,
             width: EDGE,
             radius: TILE_RADIUS.into(),
         };
     }
     if glow {
         style.shadow = Shadow {
-            color: Color { a: 0.5, ..ACCENT },
+            color: Color { a: 0.5, ..accent },
             offset: Vector::ZERO,
             blur_radius: GLOW_RADIUS,
         };
@@ -321,6 +330,7 @@ mod tests {
             speaking: false,
             microphone_muted: false,
             music: false,
+            trust: None,
             connection: LinkQuality::Fine,
             unsupported: None,
             hand: None,
@@ -414,7 +424,8 @@ mod tests {
 
     #[test]
     fn the_edge_lights_by_look_and_the_glow_only_for_glow() {
-        let style = |look: SpeakingLook| edge_style(look.lights_edge(), look.glows());
+        let theme = crate::look::theme();
+        let style = |look: SpeakingLook| edge_style(&theme, look.lights_edge(), look.glows());
         assert!(style(SpeakingLook::Glow).shadow.blur_radius > 0.0);
         assert!(style(SpeakingLook::Glow).border.width > 0.0);
         assert!(style(SpeakingLook::Edge).border.width > 0.0);
@@ -422,7 +433,7 @@ mod tests {
         // Off, the tile keeps only its hairline edge.
         let quiet = style(SpeakingLook::Off);
         assert!((quiet.border.width - 1.0).abs() < f32::EPSILON);
-        assert_ne!(quiet.border.color, ACCENT);
+        assert_ne!(quiet.border.color, crate::look::accent(&theme));
         assert_eq!(quiet.shadow, Shadow::default());
     }
 }

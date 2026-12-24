@@ -11,10 +11,12 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
 
+use futures_channel::mpsc::unbounded;
 use photon_api::session::Password;
 use photon_api::session::PasswordSignIn;
 use photon_api::session::SsoSignIn;
 use photon_core::authorities::AuthoritySettings;
+use photon_core::client_port::AccountInfo;
 use photon_core::client_port::ClientPortError;
 use photon_core::client_port::RealPort;
 use photon_core::client_port::RealPortConfig;
@@ -96,6 +98,13 @@ fn dead_proxy() -> String {
     format!("http://{}", listener.local_addr().expect("address"))
 }
 
+/// Ask for a QR code that a phone signs this device in with.
+async fn with_phone(port: &RealPort, homeserver: String) -> Result<AccountInfo, ClientPortError> {
+    let (steps, _shown) = unbounded();
+    let (_typed, digits) = unbounded();
+    port.sign_in_with_phone(homeserver, steps, digits).await
+}
+
 async fn heard(server: &MockServer) -> usize {
     server.received_requests().await.expect("requests").len()
 }
@@ -152,6 +161,11 @@ async fn an_unusable_choice_sends_nothing() {
         })
         .await;
     assert!(matches!(sso, Err(ClientPortError::Proxy { .. })), "{sso:?}");
+    let phone = with_phone(&port, server.uri()).await;
+    assert!(
+        matches!(phone, Err(ClientPortError::Proxy { .. })),
+        "{phone:?}"
+    );
     let found = port.find_server(server.uri()).await;
     assert!(
         matches!(found, Err(ClientPortError::Proxy { .. })),
@@ -182,6 +196,10 @@ async fn a_dead_proxy_is_named_and_the_homeserver_hears_nothing() {
         .await
         .expect_err("nothing answers at the proxy");
     assert!(sso.to_string().contains(&address), "{sso}");
+    let phone = with_phone(&port, server.uri())
+        .await
+        .expect_err("nothing answers at the proxy");
+    assert!(phone.to_string().contains(&address), "{phone}");
     let found = port
         .find_server(server.uri())
         .await
@@ -211,6 +229,10 @@ async fn a_homeserver_of_the_users_own_authority_is_reached_once_that_is_trusted
         .await
         .expect_err("not trusted yet");
     assert!(error.to_string().contains(said), "{error}");
+    let error = with_phone(&port, address.clone())
+        .await
+        .expect_err("not trusted yet");
+    assert!(error.to_string().contains(said), "{error}");
     assert_eq!(heard(&server).await, 0);
 
     storage
@@ -219,6 +241,9 @@ async fn a_homeserver_of_the_users_own_authority_is_reached_once_that_is_trusted
     AuthoritySettings::beside(settings)
         .trust_file("/ca.crt")
         .expect("trusted");
+    // This one keeps no QR codes, which it can only say once it is reached.
+    let _ = with_phone(&port, address.clone()).await;
+    assert!(heard(&server).await > 0, "the QR code went another way");
     port.sign_in_password(alice(&address))
         .await
         .expect("sign in");

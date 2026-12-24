@@ -10,6 +10,7 @@ pub(super) fn everything() -> FoundServer {
         password: true,
         sso: true,
         sign_up: true,
+        phone: true,
     }
 }
 
@@ -19,6 +20,19 @@ impl FakeClient {
     pub fn with_server(self, server: FoundServer) -> Self {
         self.state().server = server;
         self
+    }
+
+    /// Have somebody signed in to the homeserver at `address` before.
+    #[must_use]
+    pub fn with_last_homeserver(self, address: &str) -> Self {
+        self.state().last_homeserver = Some(address.to_owned());
+        self
+    }
+
+    /// The homeserver somebody last signed in to.
+    #[must_use]
+    pub fn last_homeserver(&self) -> Option<String> {
+        self.state().last_homeserver.clone()
     }
 
     /// Find the homeserver of `server`.

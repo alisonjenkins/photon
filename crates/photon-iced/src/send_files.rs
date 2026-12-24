@@ -3,7 +3,7 @@
 //!
 //! It lists each file with its size and a way to leave it out, and takes a caption, which goes
 //! with the first. Send reads and sends them one after another, in the order shown, so only one
-//! is in memory at a time. When one cannot be sent, it and the ones after it stay on the card.
+//! is in memory at a time. Large pictures can be made smaller on the way. When one cannot be sent, it and the ones after it stay on the card.
 
 use std::path::PathBuf;
 
@@ -19,14 +19,17 @@ use iced::widget::scrollable;
 use iced::widget::text;
 use iced::widget::text_input;
 use iced::window;
+use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::media::format_size;
+use photon_api::smaller::may_shrink;
 use photon_native::files::ChosenFile;
 use photon_native::files::FoundFile;
 
 use crate::attach::Found;
 use crate::focusable_button::focusable_button;
+use crate::focusable_controls::focusable_checkbox;
 use crate::look;
 use crate::shell::Message;
 
@@ -38,6 +41,8 @@ pub const SEND_FILES: &str = "Send";
 pub const CANCEL_FILES: &str = "Cancel";
 /// The button that leaves one file out.
 pub const LEAVE_OUT: &str = "Remove";
+/// The choice to send large pictures with fewer pixels.
+pub const MAKE_SMALLER: &str = "Make large pictures smaller";
 /// What the card says when another room was opened under it.
 pub const ROOM_CHANGED: &str = "Another room is open now, so the files were not sent.";
 
@@ -65,8 +70,16 @@ pub enum SendFilesMsg {
     Remove(usize),
     /// Send them.
     Send,
+    /// The file read is a picture, now as small as it gets.
+    Shrunk(ChosenFile),
+    /// Make large pictures smaller, or send them as they are.
+    Smaller(bool),
     /// The next file was sent, or not.
-    Sent(Result<(), String>),
+    Sent {
+        /// The message it answered, so that reply ends only when it was sent.
+        reply: Option<(DraftId, EventId)>,
+        result: Result<(), String>,
+    },
 }
 
 /// Where the files go: the room, and the thread open in it.
@@ -85,6 +98,8 @@ pub struct SendFilesArea {
     /// Why some files are not here, or were not sent.
     problems: Vec<String>,
     sending: bool,
+    /// Large pictures are made smaller. Kept for the next files.
+    smaller: bool,
 }
 
 /// The file dropped on a window, as a message.
@@ -123,7 +138,21 @@ impl SendFilesArea {
     }
 
     pub fn close(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            smaller: self.smaller,
+            ..Self::default()
+        };
+    }
+
+    pub const fn make_smaller(&mut self, smaller: bool) {
+        self.smaller = smaller;
+    }
+
+    /// Whether `file` is to be made smaller before it goes.
+    #[must_use]
+    pub fn shrinks(&self, file: &ChosenFile) -> bool {
+        let bytes = u64::try_from(file.bytes.len()).unwrap_or(u64::MAX);
+        self.smaller && may_shrink(&file.filename, bytes)
     }
 
     pub fn write_caption(&mut self, caption: String) {
@@ -215,6 +244,12 @@ impl SendFilesArea {
         } else if self.files.is_empty() {
             lines = lines.push(cancel.boxed());
         } else {
+            let shrinks = |file: &FoundFile| may_shrink(&file.filename, file.bytes);
+            if self.files.iter().any(shrinks) {
+                lines = lines.push(focusable_checkbox(MAKE_SMALLER, self.smaller, |on| {
+                    Message::SendFiles(SendFilesMsg::Smaller(on))
+                }));
+            }
             let send = Message::SendFiles(SendFilesMsg::Send);
             lines = lines
                 .push(
