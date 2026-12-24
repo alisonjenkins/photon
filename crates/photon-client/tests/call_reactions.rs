@@ -60,6 +60,18 @@ fn membership(sender: &str, event_id: &str) -> Value {
     })
 }
 
+/// `user` being joined to the room itself.
+fn in_room(user: &str) -> Raw<AnySyncStateEvent> {
+    raw(&json!({
+        "type": "m.room.member",
+        "state_key": user,
+        "sender": user,
+        "event_id": format!("$join-{user}"),
+        "origin_server_ts": 1,
+        "content": {"membership": "join"},
+    }))
+}
+
 fn hand(sender: &str, on: &str) -> Value {
     json!({
         "type": "m.reaction",
@@ -93,6 +105,8 @@ async fn heard(events: &[Value]) -> Vec<CallReaction> {
     let client = server.client_builder().build().await;
     let mut watch = CallReactionWatch::start(&client);
     let mut room = JoinedRoomBuilder::new(room_id!("!call:example.org"))
+        .add_state_event(in_room(ANA))
+        .add_state_event(in_room(BOB))
         .add_state_event(raw::<AnySyncStateEvent>(&membership(ANA, "$ana")))
         .add_state_event(raw::<AnySyncStateEvent>(&membership(BOB, "$bob")));
     for event in events {
@@ -170,7 +184,9 @@ async fn someone_who_leaves_is_gone_from_the_memberships() {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
     let mut watch = CallReactionWatch::start(&client);
-    let room = || JoinedRoomBuilder::new(room_id!("!call:example.org"));
+    let room = || JoinedRoomBuilder::new(room_id!("!call:example.org"))
+        .add_state_event(in_room(ANA))
+        .add_state_event(in_room(BOB));
     let mut last = || {
         std::iter::from_fn(|| watch.try_next())
             .last()
@@ -281,6 +297,8 @@ async fn the_hands_already_up_are_those_their_owners_raised() {
     let server = homeserver::password_homeserver("syt_hands", "HANDSDEV").await;
     let session = alice(&server, &dir.path().join("store")).await;
     let room = JoinedRoomBuilder::new(room_id!("!call:example.org"))
+        .add_state_event(in_room(ANA))
+        .add_state_event(in_room(BOB))
         .add_state_event(raw::<AnySyncStateEvent>(&membership(ANA, "$ana")))
         .add_state_event(raw::<AnySyncStateEvent>(&membership(BOB, "$bob")));
     server.sync_room(&session.client, room).await;

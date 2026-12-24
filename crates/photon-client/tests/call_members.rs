@@ -37,6 +37,22 @@ fn member(event_type: &str, device: &str) -> Value {
     )
 }
 
+/// `user`'s membership of the room itself, set by `sender`.
+fn in_room(user: &str, sender: &str, membership: &str) -> Value {
+    json!({
+        "type": "m.room.member",
+        "state_key": user,
+        "sender": sender,
+        "event_id": format!("$room-{user}-{membership}"),
+        "origin_server_ts": 1_700_000_000_000_u64,
+        "content": {"membership": membership},
+    })
+}
+
+fn alice_joined() -> Value {
+    in_room("@alice:example.org", "@alice:example.org", "join")
+}
+
 fn as_state(event: &Value) -> Raw<AnySyncStateEvent> {
     Raw::from_json(serde_json::value::to_raw_value(event).unwrap())
 }
@@ -52,7 +68,8 @@ async fn a_joiner_in_the_timeline_wakes_the_watch_and_is_in_the_store() {
     server
         .sync_room(
             &client,
-            JoinedRoomBuilder::new(room_id!("!call:example.org")),
+            JoinedRoomBuilder::new(room_id!("!call:example.org"))
+                .add_state_event(as_state(&alice_joined())),
         )
         .await;
     let watch = CallMemberWatch::start(&client, ROOM);
@@ -103,6 +120,7 @@ async fn every_membership_type_is_read_and_other_state_wakes_nothing() {
         .sync_room(
             &client,
             JoinedRoomBuilder::new(room_id!("!call:example.org")).add_state_bulk([
+                as_state(&alice_joined()),
                 as_state(&member("org.matrix.msc3401.call.member", "DEVA")),
                 as_state(&member("m.call.member", "DEVB")),
                 as_state(&member("org.matrix.msc4143.rtc.member", "DEVC")),
@@ -142,9 +160,10 @@ async fn a_membership_in_another_room_wakes_nothing() {
     server
         .sync_room(
             &client,
-            JoinedRoomBuilder::new(room_id!("!other:example.org")).add_state_event(as_state(
-                &member("org.matrix.msc3401.call.member", "ALICEDEV"),
-            )),
+            JoinedRoomBuilder::new(room_id!("!other:example.org")).add_state_bulk([
+                as_state(&alice_joined()),
+                as_state(&member("org.matrix.msc3401.call.member", "ALICEDEV")),
+            ]),
         )
         .await;
 
@@ -161,4 +180,94 @@ async fn a_bad_room_id_is_an_error_not_a_panic() {
     let watch = CallMemberWatch::start(&client, "not a room id");
     assert!(watch.events().await.is_err());
     assert!(!watch.changed().await, "a watch on nothing waits forever");
+}
+
+/// How a member of the call can be gone from the room while their call membership stands.
+async fn after_room_membership(membership: &str) -> (bool, Vec<Value>) {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id!("!call:example.org")).add_state_bulk([
+                as_state(&alice_joined()),
+                as_state(&member("org.matrix.msc3401.call.member", "ALICEDEV")),
+            ]),
+        )
+        .await;
+    let watch = CallMemberWatch::start(&client, ROOM);
+    assert_eq!(watch.events().await.unwrap().len(), 1);
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id!("!call:example.org")).add_timeline_event(as_timeline(
+                &in_room("@alice:example.org", "@moderator:example.org", membership),
+            )),
+        )
+        .await;
+    let woke = tokio::time::timeout(WAKE_WITHIN, watch.changed()).await;
+    (woke == Ok(true), watch.events().await.unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn someone_no_longer_in_the_room_is_not_in_its_call() {
+    for membership in ["leave", "ban"] {
+        let (woke, events) = after_room_membership(membership).await;
+        assert!(woke, "{membership} did not wake the watch");
+        assert!(events.is_empty(), "{membership}: {events:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_member_the_store_does_not_know_is_asked_for() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    server
+        .mock_get_members()
+        .ok(vec![Raw::from_json(
+            serde_json::value::to_raw_value(&alice_in_full()).unwrap(),
+        )])
+        .expect(1)
+        .mount()
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id!("!call:example.org")).add_state_event(as_state(
+                &member("org.matrix.msc3401.call.member", "ALICEDEV"),
+            )),
+        )
+        .await;
+    let watch = CallMemberWatch::start(&client, ROOM);
+    assert_eq!(watch.events().await.unwrap().len(), 1);
+    // Asked once: the store then has the whole list.
+    assert_eq!(watch.events().await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_member_nobody_can_vouch_for_is_left_out() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    server
+        .mock_get_members()
+        .ok(Vec::new())
+        .mount()
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id!("!call:example.org")).add_state_event(as_state(
+                &member("org.matrix.msc3401.call.member", "ALICEDEV"),
+            )),
+        )
+        .await;
+    let watch = CallMemberWatch::start(&client, ROOM);
+    assert!(watch.events().await.unwrap().is_empty());
+}
+
+fn alice_in_full() -> Value {
+    let mut event = alice_joined();
+    event["room_id"] = json!(ROOM);
+    event
 }
