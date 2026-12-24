@@ -611,6 +611,7 @@ impl GuiHarness for Iced {
             | UserAction::OpenSwitcher
             | UserAction::PickSpace
             | UserAction::FilterRooms
+            | UserAction::SortRooms
             | UserAction::PushToTalk
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
@@ -632,6 +633,7 @@ impl GuiHarness for Iced {
             | UserAction::AttachFile
             | UserAction::PastePicture
             | UserAction::SaveFile
+            | UserAction::ShowSavedFile
             | UserAction::ViewPicture
             | UserAction::CopyPermalink
             | UserAction::OpenLink

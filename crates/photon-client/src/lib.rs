@@ -118,7 +118,7 @@ pub use invites::{InviteError, accept_invite, decline_invite};
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};
-pub use media::{Media, MediaError, MediaSize, fetch_media};
+pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
