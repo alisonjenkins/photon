@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
 use crate::room_access::RoomAccess;
+use crate::room_notify::RoomAlerts;
 use crate::room_notify::RoomNotify;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
@@ -56,6 +57,8 @@ pub struct RoomInfoVm {
     pub notify_saving: bool,
     /// The last choice could not be saved.
     pub notify_failed: bool,
+    /// How this device tells about its messages.
+    pub alerts: RoomAlerts,
 }
 
 impl RoomInfoVm {
@@ -124,6 +127,7 @@ mod tests {
             notify: None,
             notify_saving: false,
             notify_failed: false,
+            alerts: RoomAlerts::default(),
         }
     }
 

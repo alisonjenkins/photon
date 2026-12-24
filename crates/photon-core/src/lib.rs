@@ -68,6 +68,7 @@ pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod report;
+mod room_alerts;
 mod room_filter;
 mod room_info;
 pub mod room_label;

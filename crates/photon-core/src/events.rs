@@ -11,6 +11,7 @@ use photon_api::timeline::NotificationVm;
 use photon_platform::do_not_disturb::DoNotDisturb;
 
 use crate::request_ui_wake;
+use crate::room_alerts::{self, AlertsByRoom};
 use crate::runtime::{KeyClock, shared_clock, unix_now_ms};
 use crate::settings::SettingsService;
 use crate::settings::sections::notifications::{NotificationPrefs, OwnCall};
@@ -79,6 +80,7 @@ impl fmt::Debug for Events {
 impl Events {
     /// Events gated by the values in `settings`, timed by the platform's clock.
     pub fn new(settings: Arc<SettingsService>) -> Self {
+        settings.keep::<AlertsByRoom>();
         Self {
             sink: Mutex::new(None),
             streamer: Streamer::new(Arc::clone(&settings)),
@@ -97,6 +99,7 @@ impl Events {
 
     /// Gate by the values in `settings` from now on.
     pub fn use_settings(&self, settings: Arc<SettingsService>) {
+        settings.keep::<AlertsByRoom>();
         self.gates().settings = Arc::clone(&settings);
         self.snoozer().use_settings(Arc::clone(&settings));
         self.streamer.use_settings(settings);
@@ -143,7 +146,7 @@ impl Events {
     /// in a call like the one they are in. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
-        let (wanted, quiet, in_call, at_rest) = {
+        let (wanted, quiet, in_call, at_rest, pops_up) = {
             let gates = self.gates();
             let prefs = gates
                 .settings
@@ -154,6 +157,7 @@ impl Events {
                 gates.quiet,
                 prefs.silence.holds(gates.call),
                 gates.in_quiet_hours(),
+                room_alerts::pops_up(&gates.settings, &notice),
             )
         };
         if quiet {
@@ -166,11 +170,19 @@ impl Events {
             tracing::debug!("notice held back; quiet hours or snoozed");
         } else if self.snoozer().holds(&notice) {
             tracing::debug!("notice held back; its room is snoozed");
+        } else if !pops_up {
+            tracing::debug!("notice held back; its room does not pop up");
         } else if wanted {
             self.push(Event::Notify(notice));
         } else {
             tracing::debug!("notice held back; desktop notifications are off");
         }
+    }
+
+    /// Whether `notice` makes a sound: as its room's choice says, and not while that is snoozed.
+    pub fn is_heard(&self, notice: &NotificationVm) -> bool {
+        let settings = Arc::clone(&self.gates().settings);
+        room_alerts::sounds(&settings, notice) && !self.snoozer().holds(notice)
     }
 
     /// Push `sound` at the volume set, unless the user switched it off or it was pushed
