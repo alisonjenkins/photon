@@ -4,9 +4,9 @@
 //! encodes them in a codec the call allows, on hardware when the probe found it. The audio is
 //! Opus, which every call takes, so it still goes to the transport as it is.
 //!
-//! Decoding goes through the platform's [`VideoDecoderFactory`], the seam the spec 010 decoder
-//! sandbox wraps, so this path is sandboxed wherever remote shares are. The pump runs on its
-//! own thread: a software decode of a 1080p picture would stall an async executor.
+//! Decoding goes through the platform's [`VideoDecoderFactory`], which in the app is the spec
+//! 010 decoder sandbox. The pump runs on its own thread: a software decode of a 1080p picture
+//! would stall an async executor.
 
 use std::sync::{Arc, Mutex, PoisonError};
 

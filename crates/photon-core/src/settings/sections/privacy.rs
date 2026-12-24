@@ -10,6 +10,8 @@ use photon_api::settings::Row;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::invite_block::InviteBlock;
+use crate::invite_block::Offer;
 use crate::settings::Applied;
 use crate::settings::Setting;
 use crate::settings::SettingsPage;
@@ -30,10 +32,17 @@ pub fn surface_of(action: &str) -> Option<Surface> {
     (action == OPEN_IGNORED).then_some(Surface::IgnoredPeople)
 }
 
-/// The row of ignored people, for a GUI that has their card.
+/// The switch that refuses every invite.
+pub const BLOCK_INVITES: &str = "block-invites";
+
+const BLOCKS: &str = "Your homeserver refuses every new invite, on all your devices. The person who invites you is told.";
+
+/// The switch that refuses invites, as `invites` stands, and the row of ignored people, for a
+/// GUI that has their card.
 #[must_use]
-pub fn ignored_rows() -> Vec<Row> {
+pub fn more_rows(invites: &InviteBlock) -> Vec<Row> {
     vec![
+        block_invites(invites),
         Row::note("ignored", "Ignored people")
             .hint("You see none of their messages or invites. Ignore someone from their profile.")
             .action(OPEN_IGNORED, "Manage…"),
@@ -82,5 +91,19 @@ impl SettingsPage for PrivacyPrefs {
             ("read_receipts", Edit::Toggle(on)) => Applied::of(&mut self.read_receipts, *on),
             _ => Applied::NotMine,
         }
+    }
+}
+
+fn block_invites(invites: &InviteBlock) -> Row {
+    let label = "Block invites";
+    let row = match invites.offer {
+        Offer::Unknown => Row::value(BLOCK_INVITES, label, "Not known yet"),
+        Offer::Missing => Row::value(BLOCK_INVITES, label, "Not offered by your homeserver"),
+        Offer::Now(on) => Row::toggle(BLOCK_INVITES, label, on),
+    };
+    match (&invites.failure, invites.busy) {
+        (Some(failure), _) => row.hint(failure.to_string()),
+        (None, true) => row.hint("Asking the server…"),
+        (None, false) => row.hint(BLOCKS),
     }
 }
