@@ -251,12 +251,22 @@ impl EncryptionArea {
         .width(Fit.max(520));
         // While a new key shows, writing it down is the only thing to do.
         let status = self.vm.status.as_ref().filter(|_| self.new_key.is_none());
-        match status {
-            Some(status) => panel
-                .push(keys.view(status.recovery == RecoveryStatus::Enabled))
-                .boxed(),
-            None => panel.boxed(),
-        }
+        let panel = match status {
+            Some(status) => panel.push(keys.view(status.recovery == RecoveryStatus::Enabled)),
+            None => panel,
+        };
+        panel.extend(self.reset_opener()).boxed()
+    }
+
+    /// The way out for someone who cannot restore: only then is it any use.
+    fn reset_opener(&self) -> Option<Element<'_, Message>> {
+        let stuck = self
+            .vm
+            .status
+            .as_ref()
+            .is_some_and(|status| status.recovery == RecoveryStatus::Incomplete);
+        (stuck && self.new_key.is_none() && self.vm.recovery.busy.is_none())
+            .then(crate::identity_reset::opener)
     }
 
     fn verification(&self) -> Element<'_, Message> {
