@@ -298,6 +298,7 @@ impl MessagesPort for RealPort {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -313,7 +314,7 @@ impl MessagesPort for RealPort {
                 room_id: room_id.clone(),
             })?;
             sender
-                .redact(&event_id)
+                .redact(&event_id, reason.as_deref())
                 .await
                 .map_err(|error| map_timeline("Deleting a message", &room_id, &error))
         })

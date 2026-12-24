@@ -44,6 +44,9 @@ pub enum WorkerCommand {
         key_index: u8,
         key: KeyBytes,
     },
+    ForgetKeys {
+        participant: String,
+    },
 }
 
 impl WorkerCommand {
@@ -56,6 +59,7 @@ impl WorkerCommand {
                 key_index,
                 key,
             } => codec.set_key(participant, *key_index, key.as_slice()),
+            Self::ForgetKeys { participant } => codec.forget_keys(participant),
         }
     }
 }
@@ -157,6 +161,10 @@ mod wire {
                     set(&obj, "keyIndex", &JsValue::from(u64::from(*key_index)));
                     set(&obj, "key", &Uint8Array::from(key.as_slice()).into());
                 }
+                Self::ForgetKeys { participant } => {
+                    set(&obj, "type", &"forget_keys".into());
+                    set(&obj, "participant", &participant.into());
+                }
             }
             obj.into()
         }
@@ -186,6 +194,9 @@ mod wire {
                         key,
                     })
                 }
+                "forget_keys" => Ok(Self::ForgetKeys {
+                    participant: get_string(value, "participant")?,
+                }),
                 _ => Err(Malformed("type")),
             }
         }
