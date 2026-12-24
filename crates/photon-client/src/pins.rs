@@ -22,6 +22,7 @@ use crate::Sender;
 use crate::SignedIn;
 use crate::origin::is_encrypted;
 use crate::origin::sent_as;
+use crate::valid_edit::is_valid_edit;
 
 /// How many pinned messages are read, newest pins first. Anyone with the power can pin any
 /// number, and each one not known here is a request.
