@@ -53,6 +53,7 @@ pub mod polls;
 pub mod pins;
 pub mod profiles;
 pub mod report;
+pub mod ring_in;
 pub mod ringing;
 pub mod room_access;
 pub mod room_info;
@@ -75,6 +76,7 @@ pub mod style;
 pub mod sync;
 pub mod timeline;
 pub mod vault;
+pub mod verification_ended;
 pub mod voice;
 pub mod watch_calm;
 

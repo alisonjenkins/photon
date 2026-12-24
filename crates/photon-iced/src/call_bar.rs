@@ -520,6 +520,12 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
+    } else if call.microphone_silent {
+        tip(
+            control(Icon::Mic, "No sound", toggle, Style::End),
+            "Your microphone gives only silence. It may be switched off, or the wrong one: \
+             pick another under Devices.",
+        )
     } else if let Some(voice) = talk {
         let words = format!(
             "Hold {} to talk. Press to mute.",
@@ -646,7 +652,7 @@ pub(crate) enum Style {
     On,
     /// Something the user turned off, such as a muted microphone: tinted, so it shows.
     Off,
-    /// Ends the call.
+    /// Ends the call, or needs seeing to at once: red.
     End,
 }
 
