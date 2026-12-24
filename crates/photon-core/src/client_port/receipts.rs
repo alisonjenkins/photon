@@ -13,9 +13,14 @@ use super::*;
 /// Part of [`ClientPort`].
 pub trait ReceiptsPort {
     /// Send a read receipt for the latest event in the open room `room_id`. Its unread counts
-    /// clear through [`Self::poll_room_list`] once the homeserver has it.
-    fn mark_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop(room_id);
+    /// clear through [`Self::poll_room_list`] once the homeserver has it. A `private` one tells
+    /// nobody else.
+    fn mark_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, private);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Marking a room read",
@@ -25,7 +30,11 @@ pub trait ReceiptsPort {
 }
 
 impl<T: ReceiptsPort + ?Sized> ReceiptsPort for std::sync::Arc<T> {
-    fn mark_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).mark_read(room_id)
+    fn mark_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_read(room_id, private)
     }
 }

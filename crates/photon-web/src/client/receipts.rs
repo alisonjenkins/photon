@@ -9,7 +9,11 @@ use super::*;
 use photon_core::client_port::ReceiptsPort;
 
 impl ReceiptsPort for WebClientPort {
-    fn mark_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        self.forward("Marking a room read", move |port| port.mark_read(room_id))
+    fn mark_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking a room read", move |port| port.mark_read(room_id, private))
     }
 }
