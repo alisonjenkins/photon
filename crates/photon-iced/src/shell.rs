@@ -235,6 +235,8 @@ pub enum Message {
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
+    /// The chat's last call did not take place; call the other person now, for the same.
+    CallBack(CallKind),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
@@ -541,6 +543,8 @@ pub struct Shell<C> {
     joined: Option<Call<Joined>>,
     /// The room whose ringing call the user picked while another call was still in the way.
     answering: Option<(RoomId, CallKind)>,
+    /// The user's own picture behind the panels; `None` for the night sky.
+    background: Option<iced::widget::image::Handle>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
     /// The passphrase prompt in front of the restore.
@@ -685,6 +689,7 @@ impl<C: PhotonCore> Shell<C> {
             core,
             gui: IcedFrontend::new::<C>(),
             session,
+            background: None,
             shown: Shown::default(),
             sign_out: SignOutWait::default(),
             gate: GateArea::default(),
@@ -770,6 +775,7 @@ impl<C: PhotonCore> Shell<C> {
         let done = match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
+            Message::CallBack(kind) => self.call_back(kind),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
@@ -984,12 +990,15 @@ impl<C: PhotonCore> Shell<C> {
         let was_open = self.gui.settings_area().is_open();
         self.edit_setting(message);
         let opened = !was_open && self.gui.settings_area().is_open();
-        let index = if opened {
-            self.search_index(C::read_search_index)
+        let read = if opened {
+            Task::batch([
+                self.search_index(C::read_search_index),
+                self.read_invite_block(),
+            ])
         } else {
             Task::none()
         };
-        Task::batch([index, self.take_events()])
+        Task::batch([read, self.take_events()])
     }
 
     fn timeline_acted(
@@ -1135,6 +1144,13 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::PlaySound(sound) => {
+                let Some(call) = &self.joined else {
+                    tracing::debug!(?sound, "sound ignored: no call is up");
+                    return Task::none();
+                };
+                self.core.play_to_call(call, sound);
+            }
             CallBarMsg::PushToTalk(on) => {
                 self.gui.call_area().close_bar_menu();
                 return self.set_push_to_talk(on);
@@ -1144,6 +1160,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
+            | CallBarMsg::TogglePauseShare
             | CallBarMsg::ToggleFollowTab
             | CallBarMsg::ToggleObsShare => {}
         }
@@ -1172,6 +1189,13 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.start_screen_share(call);
                 }
             }
+            CallBarMsg::TogglePauseShare => {
+                let paused = vm
+                    .local_share
+                    .as_ref()
+                    .is_some_and(|share| share.flow == photon_api::share::ShareFlow::Paused);
+                self.core.set_share_paused(call, !paused);
+            }
             CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
             CallBarMsg::ToggleFollowTab => {
                 let on = vm
@@ -1194,6 +1218,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::React(_)
+            | CallBarMsg::PlaySound(_)
             | CallBarMsg::Profile(_)
             | CallBarMsg::PushToTalk(_)
             | CallBarMsg::Start(_) => {}
@@ -1328,6 +1353,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.ask_sign_out();
                     self.refresh();
                 }
+                Event::BlockInvites(block) => tasks.push(self.block_invites(block)),
                 Event::OpenServerPage(what) => tasks.push(self.find_server_page(what)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
@@ -1691,6 +1717,7 @@ impl<C: PhotonCore> Shell<C> {
             // frames or drops them.
             None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
+            Some(TimelineRequest::Pictures) => return self.load_pictures(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
                     return Task::none();
@@ -1860,6 +1887,7 @@ impl<C: PhotonCore> Shell<C> {
             self.index_messages(),
             self.read_kept_drafts(),
             self.read_ignored(),
+            self.read_invite_block(),
             self.wait_status_end(),
         ])
     }
@@ -2139,13 +2167,19 @@ impl<C: PhotonCore> Shell<C> {
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
-            return on_sky(lines.push(self.gate.view()).boxed());
+            return self.over_background(lines.push(self.gate.view()).boxed());
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
             lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
         }
-        on_sky(lines.boxed())
+        self.over_background(lines.boxed())
+    }
+
+    /// `content` over the night sky, or the user's own picture.
+    fn over_background<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
+        let behind = crate::backdrop::behind(self.background.as_ref());
+        iced::widget::stack![behind, content].boxed()
     }
 
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
@@ -2209,10 +2243,6 @@ impl<C: PhotonCore> Shell<C> {
     }
 }
 
-/// `content` over the night sky.
-fn on_sky(content: Element<'_, Message>) -> Element<'_, Message> {
-    iced::widget::stack![crate::backdrop::sky(), content].boxed()
-}
 
 /// A gate step's result as a message.
 fn stepped(slot: VaultSlot) -> Message {

@@ -306,6 +306,13 @@ impl RoomInfoArea {
                 add: None,
             };
             lines.push(picker.view(INVITE_FIELD, sends, pictures));
+            lines.extend(panel.invite_note().map(|note| {
+                text(note)
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_2)
+                    .width(Fill)
+                    .boxed()
+            }));
             lines.extend(
                 panel
                     .invite
