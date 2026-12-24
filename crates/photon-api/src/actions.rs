@@ -63,6 +63,10 @@ user_actions! {
     NextUnreadRoom,
     /// Step to the previous room with unread messages.
     PreviousUnreadRoom,
+    /// Go back to the room that was open before.
+    RoomBack,
+    /// Go forward again, to the room that going back left.
+    RoomForward,
     /// Open the quick room switcher.
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
@@ -120,6 +124,10 @@ user_actions! {
     PickEmoji,
     /// Pick a person from the mention list.
     PickMention,
+    /// Put a correction over a misspelled word.
+    FixSpelling,
+    /// Never mark a word as misspelled again.
+    LearnWord,
     /// Send the draft.
     Send,
     /// Try to send a message again after its send failed.
@@ -191,6 +199,8 @@ user_actions! {
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
+    /// Play a sound into the call for everyone to hear.
+    PlayCallSound,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
@@ -207,6 +217,8 @@ user_actions! {
     ToggleObsShare,
     /// Step to the next share audio source.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    PauseShare,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
     /// Show or fold the chat in a call.
@@ -226,8 +238,16 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Save a message for later, or take it off the list.
+    SaveMessage,
+    /// List the messages saved for later.
+    ListSaved,
+    /// Save a chat to a file.
+    ExportChat,
     /// See what an edited message said before.
     SeeEdits,
+    /// Open or close the list of the open room's files, or read more of it.
+    ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
     /// Change the open room's name, topic or picture.
@@ -236,6 +256,8 @@ user_actions! {
     ChangeAddresses,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
+    /// Make a space, which groups rooms.
+    CreateSpace,
     /// Invite someone to the open room.
     InvitePerson,
     /// Let in or refuse someone who asked to join the open room.
@@ -257,6 +279,8 @@ user_actions! {
     AcceptSession,
     /// Change the name of one of the account's sessions.
     RenameSession,
+    /// Sign another device in with a QR code that this window shows.
+    LinkDevice,
     /// Sign another of the account's sessions out, after the list asks.
     EndSession,
     /// Open the homeserver's own page for the password and email, or to close the account.
