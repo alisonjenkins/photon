@@ -175,7 +175,7 @@ fn table_block<'a>(shown: &Table, spoilers: Spoilers<'_>) -> Element<'a, Message
             false,
             spoilers,
         ))
-        .max_width(WIDEST_COLUMN)
+        .width(iced::Fit.max(WIDEST_COLUMN))
         .boxed()
     };
     let columns = shown.rows.first().map_or(0, |row| row.len());
