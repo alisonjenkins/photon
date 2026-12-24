@@ -93,6 +93,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::edits::EditsArea;
 use crate::source::SourceArea;
+use crate::space_folders::SpaceFoldersArea;
 use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
@@ -169,6 +170,7 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    pub(crate) space_folders: SpaceFoldersArea,
     /// What can be done about a misspelled word; part of the composer, as `mentions` is.
     pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
@@ -234,6 +236,7 @@ impl IcedFrontend {
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
+            space_folders: SpaceFoldersArea::default(),
             spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
             thread_list: ThreadListArea::default(),
@@ -315,6 +318,16 @@ impl IcedFrontend {
         .filter(|(_, built)| !built)
         .map(|(area, _)| area)
         .collect()
+    }
+
+    /// What the small call window shows.
+    #[must_use]
+    pub fn call_window(&self) -> Element<'_, Message> {
+        self.call.small_view(
+            &self.call_faces(),
+            self.voice.shown(),
+            self.keymap.keymap(),
+        )
     }
 
     /// Every built area, from the latest view-models it was shown.
@@ -483,6 +496,9 @@ impl IcedFrontend {
         if let Some(card) = self.source.card() {
             return Some(card);
         }
+        if let Some(card) = self.space_folders.card(self.rail.items(), self.rail.folders()) {
+            return Some(card);
+        }
         if let Some(card) = self.join.card(&self.pictures) {
             return Some(card);
         }
@@ -514,6 +530,9 @@ impl IcedFrontend {
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys, &self.key_check));
+        }
+        if let Some(card) = self.room_info.card(&self.pictures) {
+            return Some(card);
         }
         if let Some(card) = self.link_device.card() {
             return Some(card);
@@ -877,6 +896,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::FindServer => control("sign_in.find_server"),
         UserAction::SignInPassword => control("sign_in.password"),
         UserAction::SignInSso => control("sign_in.sso"),
+        UserAction::SignInWithPhone => control("sign_in.phone"),
         UserAction::CancelSignIn => control("sign_in.cancel"),
         UserAction::OpenRoom => control("room_list.row"),
         UserAction::NextRoom => WayIn::Shortcut(KeyAction::NextRoom),
@@ -887,6 +907,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RoomForward => WayIn::Shortcut(KeyAction::RoomForward),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
+        // The button at the rail's foot, then the card it opens.
+        UserAction::ArrangeSpaces => control("rail.folders"),
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
@@ -936,6 +958,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickMention => control("composer.mention"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
         UserAction::AttachFile => control("composer.attach"),
+        UserAction::TakeScreenshot => control("composer.screenshot"),
         // Copy above a block of code.
         UserAction::CopyCode => control("timeline.copy_code"),
         // The spoiler itself, or Show spoiler in the message's action menu.
@@ -1068,6 +1091,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SaveMessage => control("timeline.save_for_later"),
         UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
+        // Under a message that will not decrypt.
+        UserAction::AskForKey => control("timeline.ask_for_key"),
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),
@@ -1195,6 +1220,7 @@ mod tests {
             (UserAction::PickMention, control("composer.mention")),
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
+            (UserAction::TakeScreenshot, control("composer.screenshot")),
             (UserAction::SaveFile, control("timeline.save_file")),
             (UserAction::ViewPicture, control("timeline.picture")),
             (

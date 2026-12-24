@@ -21,6 +21,10 @@ use photon_platform::ui_wake;
 /// switching to another workspace and straight back does not interrupt the picture.
 pub const HIDDEN_AFTER: Duration = Duration::from_secs(2);
 
+/// How many pictures the main window leaves undrawn before the size a tile has in the small
+/// call window is the one that counts.
+const ASIDE_AFTER: u8 = 30;
+
 /// How each tile stands; cheap to clone, every clone is the same record. The renderer writes
 /// what it draws and the shell what arrives.
 #[derive(Debug, Clone, Default)]
@@ -41,6 +45,8 @@ struct Tile {
     hidden: bool,
     /// The size it was last drawn at, in physical pixels; `None` before the first time.
     drawn: Option<(u32, u32)>,
+    /// How many pictures arrived since it was last drawn outside the small call window.
+    aside: u8,
 }
 
 impl TileSights {
@@ -53,24 +59,44 @@ impl TileSights {
         let mut record = self.lock();
         if let Some(tile) = record.tiles.iter_mut().find(|tile| &tile.target == target) {
             tile.waiting_since.get_or_insert(now);
+            tile.aside = tile.aside.saturating_add(1);
         } else {
             record.tiles.push(Tile {
                 target: target.clone(),
                 waiting_since: Some(now),
                 hidden: false,
                 drawn: None,
+                aside: 0,
             });
         }
     }
 
     /// `target`'s picture was drawn `width` by `height` physical pixels large.
     pub fn drawn(&self, target: &FrameTarget, width: u32, height: u32) {
+        self.draw(target, |tile| {
+            tile.drawn = Some((width, height));
+            tile.aside = 0;
+        });
+    }
+
+    /// `target`'s picture was drawn `width` by `height` in the small call window. That shows
+    /// it is seen; its size counts only while no other window draws it, or a camera drawn
+    /// large in the main window would be sent as small as it is here.
+    pub fn drawn_aside(&self, target: &FrameTarget, width: u32, height: u32) {
+        self.draw(target, |tile| {
+            if tile.drawn.is_none() || tile.aside >= ASIDE_AFTER {
+                tile.drawn = Some((width, height));
+            }
+        });
+    }
+
+    fn draw(&self, target: &FrameTarget, size: impl FnOnce(&mut Tile)) {
         let mut record = self.lock();
         let Some(tile) = record.tiles.iter_mut().find(|tile| &tile.target == target) else {
             return;
         };
         tile.waiting_since = None;
-        tile.drawn = Some((width, height));
+        size(tile);
         let back = std::mem::take(&mut tile.hidden);
         drop(record);
         if back {
@@ -178,6 +204,30 @@ mod tests {
             sights.changed(start + HIDDEN_AFTER * 9),
             Some(vec![(tile("@a:x"), DRAWN)])
         );
+    }
+
+    #[test]
+    fn the_small_window_keeps_a_tile_seen_and_its_size_counts_once_it_is_alone() {
+        let sights = TileSights::default();
+        let start = Instant::now();
+        let user = tile("@a:x");
+        sights.arrived(&user, start);
+        sights.drawn(&user, 640, 360);
+        sights.drawn_aside(&user, 320, 180);
+        assert_eq!(sights.changed(start), Some(vec![(user.clone(), DRAWN)]));
+
+        for _ in 1..ASIDE_AFTER {
+            sights.arrived(&user, start);
+            sights.drawn_aside(&user, 320, 180);
+        }
+        assert_eq!(sights.changed(start + HIDDEN_AFTER), None);
+        sights.arrived(&user, start);
+        sights.drawn_aside(&user, 320, 180);
+        let small = TileSight::Drawn { width: 320, height: 180 };
+        assert_eq!(sights.changed(start), Some(vec![(user.clone(), small)]));
+
+        sights.drawn(&user, 640, 360);
+        assert_eq!(sights.changed(start), Some(vec![(user, DRAWN)]));
     }
 
     #[test]

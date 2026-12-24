@@ -44,7 +44,9 @@ user_actions! {
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
     SignInSso,
-    /// Stop a single sign-on that waits on the browser.
+    /// Sign in with a QR code that a phone scans.
+    SignInWithPhone,
+    /// Stop a sign-in that waits on the browser or a phone.
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
@@ -71,6 +73,8 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Put spaces in folders on the rail.
+    ArrangeSpaces,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
@@ -162,6 +166,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Take a picture of the screen, or a part of it, into the draft.
+    TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
     /// Show a saved file in its folder.
@@ -262,6 +268,8 @@ user_actions! {
     ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
+    /// Ask again for the key of a message that will not decrypt.
+    AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.
