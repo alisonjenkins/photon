@@ -71,6 +71,8 @@ user_actions! {
     FilterRooms,
     /// Order the room list by newest message or by name.
     SortRooms,
+    /// Hide the bar of spaces, or show it again.
+    HideSpaces,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.

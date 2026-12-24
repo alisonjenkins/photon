@@ -101,6 +101,8 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::own_picture::OwnPictureMsg;
+use crate::picture_menu::PictureCopies;
+use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
@@ -166,6 +168,7 @@ mod members;
 mod moderation;
 mod own_picture;
 mod people;
+mod picture_menu;
 mod pictures;
 mod pins;
 mod polls;
@@ -328,6 +331,8 @@ pub enum Message {
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
+    /// Something on the menu of a picture, or a picture on its way to the clipboard.
+    PictureMenu(PictureMenuMsg),
     /// Something about pinned messages.
     Pins(PinsMsg),
     /// Something about polls.
@@ -549,6 +554,8 @@ pub struct Shell<C> {
     outside: asked::Outside,
     /// Where pasted pictures and chosen files come from.
     attachments: Attachments,
+    /// Puts pictures on the clipboard.
+    picture_copies: PictureCopies,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -672,6 +679,7 @@ impl<C: PhotonCore> Shell<C> {
             open_link: Arc::new(photon_native::links::open_external),
             outside: asked::Outside::default(),
             attachments: Attachments::default(),
+            picture_copies: PictureCopies::default(),
         };
         shell.offer_quick_reactions();
         shell.refresh();
@@ -763,7 +771,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
             Message::Explore(message) => self.explore(message),
-            Message::Files(message) => self.files(message),
+            Message::Files(message) => self.save_from_menu(message),
             Message::FindServer(message) => self.find_server(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
@@ -790,6 +798,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
+            Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
@@ -1012,6 +1021,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_app_lock());
+        tasks.push(self.go_on_copying());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_call_end());
@@ -1366,6 +1376,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.dismiss_room_filter();
         } else if self.gui.room_list.menu().is_some() {
             return self.dismiss_room_menu();
+        } else if self.gui.timeline_area().picture_menu.is_some() {
+            self.gui.timeline_area().picture_menu = None;
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
@@ -1691,7 +1703,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::PlaceLine) => return self.place_line(),
-            Some(TimelineRequest::JumpToLine) => return receipts::jump_to_line(),
+            Some(TimelineRequest::JumpToLine) => {
+                return receipts::jump_to_line(self.gui.timeline_area().scroll_id());
+            }
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();

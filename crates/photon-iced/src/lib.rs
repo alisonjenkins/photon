@@ -14,6 +14,7 @@ pub mod call_reactions;
 pub mod cards;
 pub mod commands;
 pub mod composer;
+pub mod composer_hint;
 pub mod device_check;
 pub mod device_picker;
 pub mod diagnostics;
@@ -56,6 +57,7 @@ pub mod near_rows;
 pub mod own_picture;
 pub mod panels;
 pub mod people;
+pub mod picture_menu;
 pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
