@@ -135,6 +135,7 @@ pub enum Operation {
     SetupRecovery,
     ChangeRecoveryKey,
     ExportRoomKeys,
+    CheckRecoveryKey,
     ImportRoomKeys,
     ResetIdentity,
     RenewRecovery,
@@ -254,6 +255,7 @@ struct State {
     password: Option<(String, String)>,
     oauth_user: String,
     /// The homeserver every server's name leads to.
+    last_homeserver: Option<String>,
     server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
@@ -280,6 +282,8 @@ struct State {
     sync_restarts: u32,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
+    /// The bytes of each file and room picture sent, oldest first.
+    uploads: Vec<Vec<u8>>,
     /// The rooms whose last read receipt was private.
     read_in_private: HashSet<String>,
     failures: HashMap<Operation, Failure>,
@@ -409,6 +413,7 @@ impl FakeClient {
             state: Arc::new(Mutex::new(State {
                 password: None,
                 oauth_user: "@oauth:example.org".to_owned(),
+                last_homeserver: None,
                 server: find_server::everything(),
                 session: None,
                 saved: None,
@@ -433,6 +438,7 @@ impl FakeClient {
                 status_change: None,
                 sync_restarts: 0,
                 receipts: HashMap::new(),
+                uploads: Vec::new(),
                 read_in_private: HashSet::new(),
                 failures: HashMap::new(),
                 next_local: 0,
@@ -1448,6 +1454,7 @@ impl FakeClient {
             levels,
             rooms,
             topics,
+            uploads,
             ..
         } = &mut *state;
         let room = rooms
@@ -1464,7 +1471,8 @@ impl FakeClient {
             RoomEdit::Topic(topic) => {
                 topics.insert(room_id.to_owned(), topic);
             }
-            RoomEdit::Picture(_) => {
+            RoomEdit::Picture(bytes) => {
+                uploads.push(bytes);
                 let url = "mxc://fake.invalid/room-picture".into();
                 room.avatar = Some(Media::new(MediaSource::Plain(url), None));
             }
@@ -1990,6 +1998,15 @@ impl FakeClient {
         self.mark(Operation::TagRoom, room_id, |marks| marks.tag = tag)
     }
 
+    /// Archive `room_id`, or bring it back.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_room_archived(&self, room_id: &str, archived: bool) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.archived = archived)
+    }
+
     fn mark(
         &self,
         operation: Operation,
@@ -2015,6 +2032,12 @@ impl FakeClient {
     #[must_use]
     pub fn last_receipt_was_private(&self, room_id: &str) -> bool {
         self.state().read_in_private.contains(room_id)
+    }
+
+    /// The bytes of each file and room picture sent, oldest first.
+    #[must_use]
+    pub fn uploads(&self) -> Vec<Vec<u8>> {
+        self.state().uploads.clone()
     }
 
     /// How many read receipts [`Self::mark_read`] has sent for `room_id`.
@@ -2301,7 +2324,9 @@ impl FakeClient {
         in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)
+        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)?;
+        self.state().uploads.push(bytes.to_vec());
+        Ok(())
     }
 
     /// Append the file `filename` from the signed-in user to the thread at `root`, already
@@ -2319,7 +2344,9 @@ impl FakeClient {
         caption: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, Some(root), None)
+        self.append_own(room_id, Operation::SendFile, content, Some(root), None)?;
+        self.state().uploads.push(bytes.to_vec());
+        Ok(())
     }
 
     /// What a sent file shows as: a picture when the name says it is one, a file card
@@ -3144,6 +3171,19 @@ impl FakeClient {
         state.recovery_passphrase = passphrase.map(str::to_owned);
         drop(state);
         Ok(key)
+    }
+
+    /// Whether `key` is the recovery key or its passphrase.
+    ///
+    /// # Errors
+    /// [`FakeError`] when scripted, or nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn check_recovery_key(&self, key: &str) -> Result<bool, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::CheckRecoveryKey)?;
+        Self::signed_in(&state, Operation::CheckRecoveryKey)?;
+        Ok(state.recovery_key.as_deref() == Some(key)
+            || state.recovery_passphrase.as_deref() == Some(key))
     }
 
     /// Write a stand-in for the room keys to `path`. It does not hold the passphrase. The

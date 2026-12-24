@@ -42,7 +42,7 @@ impl Wanted {
     }
 
     /// What the user knows the server by.
-    fn name(&self) -> Arc<str> {
+    pub fn name(&self) -> Arc<str> {
         let name = self.server.trim_start_matches("https://");
         Arc::from(name.trim_end_matches('/'))
     }

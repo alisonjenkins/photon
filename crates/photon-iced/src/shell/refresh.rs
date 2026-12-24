@@ -26,6 +26,7 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::frontend::VoiceView;
 use photon_api::rooms::RoomOpenState;
+use photon_api::session::SessionState;
 use photon_api::settings::Appearance;
 
 use super::Held;
@@ -54,6 +55,7 @@ pub(super) struct Shown {
     identity_reset: Seen,
     ignored: Seen,
     join: Seen,
+    key_check: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
     keys: Seen,
@@ -147,6 +149,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_muted();
         self.show_join();
         self.show_keymap();
+        self.show_key_check();
         self.show_keys();
         self.show_leave();
         self.show_link_device();
@@ -396,6 +399,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_key_check(&mut self) {
+        let check = self.core.key_check();
+        let version = check.version();
+        if self.shown.key_check.moved(version) {
+            self.gui.key_check.show(*check.snapshot());
+            tracing::debug!(version, "showed the check of the recovery key");
+        }
+    }
+
     fn show_muted(&mut self) {
         let muted = self.core.muted_people();
         let version = muted.version();
@@ -631,7 +643,15 @@ impl<C: PhotonCore> Shell<C> {
         let session = self.core.session();
         let version = session.version();
         if self.shown.session.moved(version) {
-            self.gui.sign_in().show_session(&session.snapshot());
+            let session = session.snapshot();
+            self.gui.sign_in().show_session(&session);
+            let form = matches!(
+                session.state,
+                SessionState::SignedOut | SessionState::Failed(_)
+            );
+            if form && let Some(server) = self.core.last_server() {
+                self.gui.sign_in_area().offer_server(&server);
+            }
             tracing::debug!(version, "showed session");
         }
     }
