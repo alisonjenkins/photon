@@ -110,7 +110,8 @@ fn cell<'a>(
     frames: &'a VideoFrames,
     faces: &Faces,
 ) -> Element<'a, Message> {
-    let tile = tile_vm(&slot, &call.participants, stage.reactions());
+    let trust = stage.trust_of(slot.user());
+    let tile = tile_vm(&slot, &call.participants, stage.reactions(), trust);
     let face = faces.get(slot.user()).cloned();
     responsive(move |size| {
         let picture = match &slot {
