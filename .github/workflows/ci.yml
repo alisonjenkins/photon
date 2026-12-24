@@ -57,14 +57,16 @@ jobs:
           sudo docker image prune --all --force >/dev/null
           df -h /
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: cachix/install-nix-action@v32
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # One cache per leg: they build different targets.
           key: ${{ matrix.check }}
@@ -91,11 +93,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # A prebuilt binary from GitHub releases. cargo-deny-action builds a Docker
       # image from Docker Hub's rust image on every run, and Docker Hub refuses
       # GitHub's shared runner IPs at times (401/429), failing every PR at once.
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
         with:
           tool: cargo-deny
       - run: cargo deny --locked check

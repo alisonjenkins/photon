@@ -44,11 +44,13 @@ jobs:
          (github.event.action != 'labeled' || github.event.label.name == 'queue:ready'))))
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Builds through the host's nix-daemon (mounted socket + RO store), so the
       # dev shell comes from the warm host store instead of a fresh install.
-      - uses: alisonjenkins/setup-host-nix@v1.0.1
+      - uses: alisonjenkins/setup-host-nix@229c2c3295d76efdf7a374a4f3d6797246fe57e9 # v1.0.1
         with:
           # Four, so the slow checks (smoke and the two view-contract halves) start at once.
           max-jobs: 4
