@@ -342,6 +342,7 @@ fn assemble(
     // once converted rather than copying it on the way in.
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
+    let quality = Arc::clone(&choices.quality);
     let pipeline = match MediaPipeline::start_following(
         Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
@@ -358,7 +359,7 @@ fn assemble(
     let video_sink = pipeline.video_sink();
     let screen_sink = pipeline.screen_sink();
     let screen_audio_sink: AudioFrameSink = pipeline.screen_audio_sink();
-    let screen_backends = screen::backends(&id);
+    let screen_backends = screen::backends(&id, quality);
     let mut controls = CallControls::new(
         Traced::new(CallAudio::from_env(), id.clone()),
         Traced::new(CallCamera::from_env(), id.clone()),

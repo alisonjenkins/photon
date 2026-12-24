@@ -116,9 +116,11 @@ fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> Plat
     let screen: Box<dyn ScreenCaptureBackend> = if photon_native::wayland_session() {
         // The capture is told what a share is sent at, so a monitor far larger than that is
         // shrunk as it is read instead of converted whole and scaled afterwards.
-        let (width, height) = photon_core::call::video_quality::SCREEN_MAX_SIZE;
+        let size = photon_core::call::video_quality::VideoQuality::Standard
+            .screen()
+            .max_size;
         Box::new(Traced::new(
-            WaylandScreenBackend::with_max_useful_size(width, height),
+            WaylandScreenBackend::with_max_useful_size(move || size),
             id.clone(),
         ))
     } else {
