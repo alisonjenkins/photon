@@ -8,6 +8,7 @@
 use iced::time::Instant;
 use photon_api::Frontend;
 use photon_api::PhotonCore;
+use photon_api::RoomId;
 use photon_api::encryption::direct_person;
 use photon_api::frontend::CallView;
 use photon_api::frontend::CameraEffectsView;
@@ -42,9 +43,11 @@ pub(super) struct Shown {
     call_reactions: Seen,
     camera_effects: Seen,
     device_check: Seen,
+    drafted_rooms: Seen,
     edits: Seen,
     encryption: Seen,
     explore: Seen,
+    export: Seen,
     find_server: Seen,
     forward: Seen,
     identity_reset: Seen,
@@ -61,9 +64,12 @@ pub(super) struct Shown {
     muted: Seen,
     my_presence: Seen,
     nav: Seen,
+    new_sessions: Seen,
+    outgoing: Seen,
     people: Seen,
     pins: Seen,
     profile: Seen,
+    removed: Seen,
     report: Seen,
     ringing: Seen,
     room_info: Seen,
@@ -78,6 +84,7 @@ pub(super) struct Shown {
     settings: Seen,
     sign_out: Seen,
     source: Seen,
+    status_end: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -124,8 +131,10 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_prefs();
         self.show_camera_effects();
         self.show_device_check();
+        self.show_drafted_rooms();
         self.show_encryption();
         self.show_explore();
+        self.show_export();
         self.show_find_server();
         self.show_forward();
         self.show_identity_reset();
@@ -142,9 +151,11 @@ impl<C: PhotonCore> Shell<C> {
         self.show_moderation();
         self.show_my_presence();
         self.show_nav();
+        self.show_new_sessions();
         self.show_people();
         self.show_pins();
         self.show_profile();
+        self.show_removed();
         self.show_call_reactions();
         self.show_ring_in();
         self.show_ringing();
@@ -176,6 +187,10 @@ impl<C: PhotonCore> Shell<C> {
             return;
         }
         self.gui.timeline_area().show_compact(appearance.compact);
+        self.gui
+            .timeline_area()
+            .hidden_pictures
+            .set_all(appearance.hide_pictures);
         self.gui
             .timeline_area()
             .show_name_colours(appearance.name_colours);
@@ -243,6 +258,13 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_drafted_rooms(&mut self) {
+        let drafted = self.core.drafted_rooms();
+        if self.shown.drafted_rooms.moved(drafted.version()) {
+            self.gui.room_list.show_drafted(drafted.snapshot());
+        }
+    }
+
     fn show_encryption(&mut self) {
         let encryption = self.core.encryption();
         let version = encryption.version();
@@ -251,6 +273,13 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_export(&mut self) {
+        let card = self.core.exporting();
+        if self.shown.export.moved(card.version()) {
+            self.gui.export.show(card.snapshot().as_ref().as_ref());
         }
     }
 
@@ -410,6 +439,10 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.my_presence.moved(mine.version()) {
             self.gui.profile.show_my_presence(&mine.snapshot());
         }
+        let end = self.core.status_end();
+        if self.shown.status_end.moved(end.version()) {
+            self.gui.profile.show_status_end(&end.snapshot());
+        }
     }
 
     fn show_search(&mut self) {
@@ -475,6 +508,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.ringing().show_ringing(&ringing.snapshot());
             tracing::debug!(version, "showed ringing calls");
         }
+        let outgoing = self.core.outgoing_call();
+        let version = outgoing.version();
+        if self.shown.outgoing.moved(version) {
+            let call = outgoing.snapshot();
+            self.gui.ringing().show_outgoing(call.as_ref().as_ref());
+            tracing::debug!(version, "showed the call this user started");
+        }
     }
 
     fn show_room_info(&mut self) {
@@ -493,6 +533,21 @@ impl<C: PhotonCore> Shell<C> {
                 .room_list
                 .show_marking(marking.snapshot().as_ref().clone());
         }
+    }
+
+    /// The rooms the user was removed from. The core closed one that was open.
+    fn show_removed(&mut self) {
+        let removed = self.core.removed();
+        if !self.shown.removed.moved(removed.version()) {
+            return;
+        }
+        let notices = removed.snapshot();
+        let gone = |open: &RoomId| notices.iter().any(|notice| notice.room == *open);
+        if self.gui.open_room.as_ref().is_some_and(gone) {
+            self.gui.open_room = None;
+            self.gui.composer.close();
+        }
+        self.gui.room_list.show_removed(notices.as_ref().clone());
     }
 
     fn show_room_menu(&mut self) {
@@ -532,6 +587,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.session.moved(version) {
             self.gui.sign_in().show_session(&session.snapshot());
             tracing::debug!(version, "showed session");
+        }
+    }
+
+    fn show_new_sessions(&mut self) {
+        let sessions = self.core.new_sessions();
+        let version = sessions.version();
+        if self.shown.new_sessions.moved(version) {
+            self.gui.new_sessions = std::sync::Arc::clone(&sessions.snapshot());
+            tracing::debug!(version, "showed the new sessions");
         }
     }
 
