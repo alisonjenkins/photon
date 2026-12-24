@@ -328,7 +328,7 @@ impl CallArea {
             column![
                 row![
                     text(crate::call_reactions::beside_status(
-                        status_line(&self.call.status),
+                        with_length(status_line(&self.call.status), self.call.minutes),
                         self.reactions(),
                     ))
                         .size(crate::look::size::SMALL)
@@ -351,6 +351,19 @@ impl CallArea {
             .view(&self.call.participants, &self.frames, &self.windows, faces)
             .map(Message::Stage);
         area.push(stage.boxed()).boxed()
+    }
+}
+
+/// `line`, and after it how long the call has run once that is a minute.
+#[must_use]
+pub fn with_length(line: String, minutes: Option<u64>) -> String {
+    let Some(minutes) = minutes.filter(|minutes| *minutes > 0) else {
+        return line;
+    };
+    let rest = minutes.checked_rem(60).unwrap_or_default();
+    match minutes.checked_div(60).unwrap_or_default() {
+        0 => format!("{line} {rest} min"),
+        hours => format!("{line} {hours} h {rest} min"),
     }
 }
 

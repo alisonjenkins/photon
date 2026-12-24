@@ -267,6 +267,8 @@ pub struct CallVm {
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
+    /// Whole minutes since the first person joined the call; `None` until it is up here.
+    pub minutes: Option<u64>,
 }
 
 impl CallVm {

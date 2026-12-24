@@ -54,4 +54,6 @@ pub struct CallDetail {
     pub unsupported: UnsupportedNotices,
     /// The other homeservers' media servers the call should be on and is not.
     pub missing_sfus: Vec<MissingSfu>,
+    /// Whole minutes the call has run; `None` until it is up.
+    pub minutes: Option<u64>,
 }
