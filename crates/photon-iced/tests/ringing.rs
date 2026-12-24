@@ -51,6 +51,7 @@ fn bob_calls_with(shell: &mut Shell<FakeCore>, port: &FakePort, intent: CallInte
         },
         ring: true,
         direct: true,
+        by_name: false,
         intent,
         rings_for: Duration::from_mins(10),
     }));

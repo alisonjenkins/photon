@@ -75,6 +75,7 @@ pub mod room_step;
 pub mod room_switcher;
 mod call_reactions;
 mod call_trust;
+mod ring_in;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -163,6 +164,7 @@ pub struct Core<P> {
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     outgoing: Arc<call::outgoing::OutgoingCall>,
     call_trust: Arc<call_trust::CallTrustShared>,
+    ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
@@ -286,6 +288,7 @@ impl<P> Core<P> {
             call_reactions: Arc::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             call_trust: Arc::default(),
+            ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
@@ -408,6 +411,7 @@ impl<P> Core<P> {
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
         self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
+        self.ring_in.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);

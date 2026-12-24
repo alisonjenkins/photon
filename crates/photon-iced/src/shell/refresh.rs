@@ -144,6 +144,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_profile();
         self.show_call_reactions();
         self.show_call_trust();
+        self.show_ring_in();
         self.show_ringing();
         self.show_room_info();
         self.show_room_menu();

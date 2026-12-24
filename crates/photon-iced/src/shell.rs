@@ -165,6 +165,7 @@ mod refresh;
 mod report;
 mod call_reactions;
 mod call_trust;
+mod ring_in;
 mod ringing;
 mod room_filter;
 mod room_info;
@@ -327,6 +328,8 @@ pub enum Message {
     Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Ring this person into the call.
+    RingPerson(UserId),
     /// Something about which rooms the list shows.
     RoomFilter(FilterMsg),
     /// Something about the open room's panel.
@@ -762,6 +765,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ReceiptDue => self.mark_read(),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RingPerson(user) => self.ring_person(user),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),

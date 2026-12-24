@@ -169,6 +169,8 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Ring one more person into the call.
+    RingPerson,
     /// Raise a hand in the call, or lower it.
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.

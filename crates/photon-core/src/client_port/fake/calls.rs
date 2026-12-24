@@ -154,6 +154,8 @@ pub struct FakeCalls {
     trust_changed: bool,
     /// How often devices were looked up.
     trust_looks: usize,
+    /// The room, the person and the kind of call of each who was rung in, oldest first.
+    rung: Vec<(String, String, CallIntent)>,
 }
 
 fn lock(calls: &Mutex<FakeCalls>) -> MutexGuard<'_, FakeCalls> {
@@ -234,7 +236,13 @@ impl FakePort {
         lock(&self.calls).trust_looks
     }
 
-    /// Refuse hands and emoji from now on, or take them again.
+    /// The room, the person and the kind of call of each who was rung in, oldest first.
+    #[must_use]
+    pub fn rung_people(&self) -> Vec<(String, String, CallIntent)> {
+        lock(&self.calls).rung.clone()
+    }
+
+    /// Refuse hands, emoji and ringing someone in from now on, or take them again.
     pub fn refuse_call_reactions(&self, refuse: bool) {
         lock(&self.calls).refuse_reactions = refuse;
     }
@@ -334,6 +342,22 @@ impl CallsPort for FakePort {
             })
             .collect();
         Box::pin(std::future::ready(Ok(answers)))
+    }
+
+    fn ring_person(
+        &self,
+        room_id: String,
+        user_id: String,
+        intent: CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("ring_person");
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            calls.rung.push((room_id, user_id, intent));
+        }
+        drop(calls);
+        Box::pin(std::future::ready(refusal(refused, "Ringing someone")))
     }
 
     fn raised_hands(
