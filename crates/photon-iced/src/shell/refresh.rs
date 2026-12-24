@@ -648,6 +648,8 @@ impl<C: PhotonCore> Shell<C> {
         let version = settings.version();
         if self.shown.settings.moved(version) {
             self.gui.settings().show_settings(&settings.snapshot());
+            // The skin tone may have changed.
+            self.offer_quick_reactions();
             tracing::debug!(version, "showed settings");
         }
     }
