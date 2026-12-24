@@ -42,6 +42,7 @@ const SCREEN_MAX_SIZE: (u32, u32) = (1920, 1080);
 const LOW_BANDWIDTH_CAMERA: SendLimits = SendLimits {
     max_size: (320, 180),
     bitrate_kbps: 150,
+    framerate: FRAMERATE,
 };
 
 impl VideoQuality {

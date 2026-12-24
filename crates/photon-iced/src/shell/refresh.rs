@@ -477,6 +477,9 @@ impl<C: PhotonCore> Shell<C> {
         let trust = self.core.call_trust();
         if self.shown.call_trust.moved(trust.version()) {
             self.gui.call().show_call_trust(&trust.snapshot());
+        }
+    }
+
     fn show_recording(&mut self) {
         let recording = self.core.recording();
         let version = recording.version();
