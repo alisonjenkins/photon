@@ -29,6 +29,7 @@ use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
+use crate::tile_order::{Step, TileOrder};
 use crate::video::VideoFrames;
 use crate::windows::Windows;
 
@@ -48,7 +49,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    const fn user(&self) -> &UserId {
+    pub const fn user(&self) -> &UserId {
         match self {
             Self::Video(target) => &target.user,
             Self::Person(user) => user,
@@ -64,6 +65,8 @@ pub enum StageMsg {
     Focus(Slot),
     /// Show this tile large beside the one picked, or no longer.
     AlsoLarge(Slot),
+    /// Swap this tile with the one before or after it.
+    Move(Slot, Step),
     /// Open this person's menu, or close it when it is open.
     ToggleMenu(UserId),
     /// The volume slider moved to this percent.
@@ -119,6 +122,7 @@ pub struct Stage {
     pinned: Option<Slot>,
     /// Shown large beside `pinned`, in the order they were picked.
     also_large: Vec<Slot>,
+    order: TileOrder,
     menu: Option<UserId>,
     hidden: Hidden,
     levels: HashMap<UserId, Level>,
@@ -152,6 +156,10 @@ impl Stage {
                 } else {
                     self.also_large.push(slot);
                 }
+                None
+            }
+            StageMsg::Move(slot, step) => {
+                self.order.step(&slot, step);
                 None
             }
             StageMsg::ToggleMenu(user) => {
@@ -301,7 +309,7 @@ impl Stage {
         self.hidden = hidden;
     }
 
-    /// The cells to draw: those of [`slots`] without the ones the user hid.
+    /// The cells to draw, in the user's order: those of [`slots`] without the ones they hid.
     ///
     /// People without video stay until another person sends some, so the user's own camera or
     /// screen never hides the person they talk to. Their own camera stays while it is all there
@@ -322,6 +330,7 @@ impl Stage {
         if self.hidden.without_video && slots.iter().any(|slot| video(slot) && theirs(slot)) {
             slots.retain(video);
         }
+        self.order.arrange(&mut slots);
         slots
     }
 
@@ -738,7 +747,9 @@ impl Stage {
                 .style(look::ghost);
             card = card.push(window.boxed());
         }
-        let card = card.extend(self.beside_button(slot));
+        let card = card
+            .extend(self.beside_button(slot))
+            .extend(self.order.buttons(slot));
         let card = opaque(
             container(card)
                 .padding([6, 10])
