@@ -11,6 +11,7 @@ use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font}
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
+use photon_api::kept_drafts::DraftedRooms;
 use photon_api::keymap::KeymapVm;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
@@ -72,6 +73,8 @@ pub struct RoomListArea {
     removed: Vec<RemovedVm>,
     /// The menu of the filter is open.
     picking_filter: bool,
+    /// The rooms with something written and not sent.
+    drafted: Arc<DraftedRooms>,
     /// How marking every listed room read goes.
     marking: MarkAllReadVm,
     /// The shortcuts in force, for the tips of the buttons that have one.
@@ -115,6 +118,7 @@ impl RoomListArea {
             menu: None,
             removed: Vec::new(),
             picking_filter: false,
+            drafted: Arc::default(),
             marking: MarkAllReadVm::default(),
             keys: KeymapVm::default(),
             text,
@@ -140,6 +144,17 @@ impl RoomListArea {
     #[must_use]
     pub const fn is_picking_filter(&self) -> bool {
         self.picking_filter
+    }
+
+    /// Mark the rooms that hold a draft.
+    pub fn show_drafted(&mut self, drafted: Arc<DraftedRooms>) {
+        self.drafted = drafted;
+    }
+
+    /// Whether `room`'s row says that a draft waits there. The open room's does not: its
+    /// message box shows the draft itself.
+    fn says_draft(&self, room: &RoomId) -> bool {
+        self.drafted.contains(room) && !matches!(&self.state.open, RoomOpenState::Open { room: open } if open == room)
     }
 
     /// Show the rooms the user was removed from.
@@ -290,6 +305,7 @@ impl RoomListArea {
                 let row = self.visible.get(at);
                 if let Some(row) = row.and_then(|&(index, _)| self.rows.get(index)) {
                     row.draw(&mut pieces);
+                    pieces.drafted = self.says_draft(&row.id);
                 }
                 pieces.view(pictures, self.menu.as_ref(), self.open_room())
             };
@@ -334,6 +350,8 @@ struct RowPieces {
     call: Vec<CallPerson>,
     missed_call: bool,
     tag: RoomTag,
+    /// Something is written there and not sent.
+    drafted: bool,
 }
 
 impl RoomRowParts for RowPieces {
@@ -371,6 +389,9 @@ impl RoomRowParts for RowPieces {
 
 /// The diameter of the dot that marks a call going on in a room.
 const LIVE_DOT: f32 = 7.0;
+
+/// The word on a room with something written and not sent.
+pub const DRAFT: &str = "Draft";
 
 /// The size of the star that marks a favourite.
 const STAR: f32 = 12.0;
@@ -422,12 +443,10 @@ impl RowPieces {
             );
         }
         if self.missed_call {
-            line = line.push(
-                text("Missed call")
-                    .size(look::size::CAPTION)
-                    .color(look::DANGER)
-                    .boxed(),
-            );
+            line = line.push(word("Missed call", look::DANGER));
+        }
+        if self.drafted {
+            line = line.push(word(DRAFT, look::TEXT_3));
         }
         if self.tag == RoomTag::Favourite {
             line = line.push(icons::icon(Icon::Star, STAR, look::TEXT_3).boxed());
@@ -488,6 +507,11 @@ impl RowPieces {
         .spacing(2)
         .boxed()
     }
+}
+
+/// A small word at the end of a row.
+fn word<'a>(says: &'static str, color: Color) -> Element<'a, Message> {
+    text(says).size(look::size::CAPTION).color(color).boxed()
 }
 
 /// The picture `key` at avatar size, if the window holds it.

@@ -21,6 +21,7 @@ use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 
 use crate::attach::Chosen;
+use crate::export::ExportArea;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
 use crate::look;
@@ -373,7 +374,7 @@ impl RoomInfoArea {
         }
         lines = lines.extend(crate::join_requests::lines(panel, pictures));
         lines = lines.extend(self.invite_lines(panel, pictures));
-        // Nobody writes in a space, so nothing in it notifies.
+        // Nobody writes in a space, so nothing in it notifies and there is no chat to export.
         if !self.space {
             lines = lines.extend(notify_lines(panel));
         }
@@ -382,7 +383,10 @@ impl RoomInfoArea {
         } else {
             ("Room info", "Close room info", "Leave room")
         };
-        lines = lines.push(LeaveArea::opener(leave, panel.room.clone()));
+        // Beside each other, so that leaving stays in view in a low window.
+        let export = (!self.space).then(|| ExportArea::opener(panel.room.clone()));
+        let leave = LeaveArea::opener(leave, panel.room.clone());
+        lines = lines.push(row![].extend(export).push(leave).spacing(8).boxed());
         Some(side::page(
             title.to_owned(),
             close,
