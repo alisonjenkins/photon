@@ -1723,8 +1723,37 @@ fn count_decoded_audio(
     }
 }
 
-/// Decode one inbound subscriber Opus packet and play it at `gain` times its level, moved to
-/// `place` between the speakers by the track's `panner`. Returns the updated decoded-frame counter.
+/// How loud one track plays here, and where between the speakers.
+struct Heard<'a> {
+    gain: f32,
+    panner: &'a mut Panner,
+    place: f32,
+}
+
+impl<'a> Heard<'a> {
+    /// What `router` says of the track `mid`, whose panner is in `panners`.
+    fn of(
+        mid: &str,
+        router: &RemoteVideoRouter,
+        panners: &'a mut HashMap<String, Panner>,
+    ) -> Self {
+        Self {
+            gain: router.audio_gain(mid),
+            panner: panners.entry(mid.to_owned()).or_default(),
+            place: router.voice_place(mid),
+        }
+    }
+
+    fn apply(self, frame: &mut photon_types::AudioFrame) {
+        apply_gain(&mut frame.data, self.gain);
+        if frame.channels == 2 {
+            self.panner.apply(&mut frame.data, self.place);
+        }
+    }
+}
+
+/// Decode one inbound subscriber Opus packet and play it as `heard` says. Returns the updated
+/// decoded-frame counter.
 ///
 /// A packet at gain 0 is still decoded, so the track's decoder state stays in step and it
 /// resumes cleanly when the gain comes back up.
@@ -1740,8 +1769,7 @@ fn decode_and_play_subscriber_audio(
     opus_data: &photon_types::PlaintextMedia,
     opus_decoders: &mut HashMap<String, photon_codec::OpusDecoder>,
     player: Option<&photon_media::audio_playback::AudioSink>,
-    gain: f32,
-    (panner, place): (&mut Panner, f32),
+    heard: Heard<'_>,
     mut decoded_audio_count: u64,
 ) -> u64 {
     // Opus decoder creation with fixed, known-valid parameters (48kHz, stereo) cannot
@@ -1788,10 +1816,7 @@ fn decode_and_play_subscriber_audio(
                 // Keyed by `mid` so the mixer plays this track's consecutive frames
                 // sequentially while summing it with other participants' tracks sharing
                 // the same output stream -- see `AudioSink::play`.
-                apply_gain(&mut frame.data, gain);
-                if frame.channels == 2 {
-                    panner.apply(&mut frame.data, place);
-                }
+                heard.apply(&mut frame);
                 p.play(mid, frame);
             }
         }
@@ -1998,11 +2023,7 @@ fn process_transport_events(
                     &opus_data,
                     &mut decoders.opus,
                     player.sink(),
-                    video_router.audio_gain(&mid),
-                    (
-                        decoders.panners.entry(mid.clone()).or_default(),
-                        video_router.voice_place(&mid),
-                    ),
+                    Heard::of(&mid, video_router, &mut decoders.panners),
                     decoded_audio_count,
                 );
                 let decoded = decoded_audio_count > before;
