@@ -889,6 +889,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Copy on the bar that shows while messages are being picked.
         UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
+        UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
@@ -943,6 +944,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Each opens a form under the key backup, whose last button does it.
         UserAction::ChangeRecoveryKey => control("keys.change"),
         UserAction::ExportRoomKeys => control("keys.export"),
+        UserAction::ImportRoomKeys => control("keys.import"),
         UserAction::ResetIdentity => control("identity_reset.confirm"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.

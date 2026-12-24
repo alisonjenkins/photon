@@ -75,6 +75,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ReportMessage => Ok("report_message"),
         UserAction::MarkAllRead | UserAction::MarkRoomRead => Ok("mark_room_read"),
         UserAction::MarkRoomUnread => Ok("mark_room_unread"),
+        UserAction::CopyRoomLink => Ok("room_permalink"),
         UserAction::TagRoom => Ok("set_room_tag"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
@@ -115,6 +116,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
+        UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
@@ -361,6 +363,7 @@ mod tests {
                 UserAction::MarkAllRead,
                 UserAction::MarkRoomRead,
                 UserAction::MarkRoomUnread,
+                UserAction::CopyRoomLink,
                 UserAction::TagRoom,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
@@ -402,6 +405,7 @@ mod tests {
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
                 UserAction::ExportRoomKeys,
+                UserAction::ImportRoomKeys,
                 UserAction::ResetIdentity
             ]
         );

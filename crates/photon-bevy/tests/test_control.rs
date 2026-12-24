@@ -699,7 +699,7 @@ fn state_reports_encryption_and_verification_as_names() {
     let client = fake();
     client.set_encryption_status(EncryptionStatus {
         recovery: RecoveryStatus::Incomplete,
-        backup: BackupStatus::Enabled { version: None },
+        backup: BackupStatus::Enabled { saved: Some(12_345), left: Some(0) },
         older_history: OlderHistory::NeedsKey,
     });
     client.set_verification_state(VerificationState::Waiting);
