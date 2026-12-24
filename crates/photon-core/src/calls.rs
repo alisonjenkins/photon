@@ -14,7 +14,7 @@ use photon_api::calls::{
 };
 use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
-    ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
+    ObsEndpointVm, RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
 use photon_api::sounds::{BoardSound, SoundId};
 use photon_api::{Observable, RoomId, UserId, Volume};
@@ -764,6 +764,11 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
         audio_can_change: controls.screen_audio_choices.len() > 1,
+        flow: if controls.screen_paused {
+            ShareFlow::Paused
+        } else {
+            ShareFlow::Running
+        },
     })
 }
 
@@ -1129,6 +1134,7 @@ mod tests {
                 follow_active_tab: true,
                 transcoded: false,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }
@@ -1148,6 +1154,7 @@ mod tests {
                 follow_active_tab: false,
                 transcoded: true,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }

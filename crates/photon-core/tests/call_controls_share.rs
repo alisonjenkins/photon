@@ -22,7 +22,7 @@ use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
 use photon_platform::{AudioScope, MaybeSend};
 use photon_core::call::controls::{
-    CallControls, ControlsStatus, MediaTap, ShareChange, ShareControl, ShareState, error_chain,
+    CallControlRequest, CallControls, ControlsStatus, MediaTap, ShareChange, ShareControl, ShareState, error_chain,
 };
 use photon_core::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_core::call::state::ReconnectPolicy;
@@ -110,6 +110,7 @@ struct Share {
     gone: ShareChange,
     stream_ready: bool,
     follow: bool,
+    live: bool,
     stops: usize,
 }
 
@@ -120,6 +121,7 @@ impl Default for Share {
             gone: ShareChange::Unchanged,
             stream_ready: false,
             follow: false,
+            live: false,
             stops: 0,
         }
     }
@@ -132,7 +134,9 @@ struct ShareError;
 impl ShareState for Share {
     type Error = ShareError;
 
-    fn fill_status(&self, _status: &mut ControlsStatus) {}
+    fn fill_status(&self, status: &mut ControlsStatus) {
+        status.screen_live = self.live;
+    }
 
     fn set_error(&mut self, _error: Option<String>) {}
 
@@ -395,4 +399,42 @@ async fn begin_captures_only_the_tracks_the_session_publishes() {
         !controls.status().microphone_live,
         "a microphone the session never published is not captured"
     );
+}
+
+/// A pause holds the share's tracks back at the session's writer and nothing else, and ends
+/// with the share, so the next one runs from the start.
+#[tokio::test]
+async fn a_pause_holds_the_share_back_until_it_is_lifted_or_the_share_ends() {
+    let mut controls = controls();
+    let mut session = session(vec![TrackKind::Microphone]);
+    session.join(NOW).await.unwrap();
+    let pause = |on| CallControlRequest::SetSharePaused(on);
+
+    controls.apply(&mut session, pause(true), NOW).await.unwrap();
+    assert!(!controls.status().screen_paused, "nothing is shared yet");
+
+    controls.share_mut().live = true;
+    controls.apply(&mut session, pause(true), NOW).await.unwrap();
+    assert!(controls.status().screen_paused);
+    let writer = session.media_writer().unwrap();
+    assert!(writer.paused(TrackKind::Screen));
+    assert!(writer.paused(TrackKind::ScreenAudio));
+    assert!(!writer.paused(TrackKind::Microphone));
+    assert!(!writer.paused(TrackKind::Camera));
+    assert!(
+        Arc::ptr_eq(&writer, &session.media_writer().unwrap()),
+        "one transport is one writer, or the pipeline would take each call for a new one"
+    );
+
+    controls.apply(&mut session, pause(false), NOW).await.unwrap();
+    assert!(!controls.status().screen_paused);
+    assert!(!writer.paused(TrackKind::Screen));
+
+    controls.apply(&mut session, pause(true), NOW).await.unwrap();
+    controls
+        .apply(&mut session, CallControlRequest::StopScreenShare, NOW)
+        .await
+        .unwrap();
+    assert!(!controls.status().screen_paused);
+    assert!(!writer.paused(TrackKind::Screen), "the next share runs");
 }

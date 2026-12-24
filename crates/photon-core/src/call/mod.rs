@@ -19,6 +19,7 @@ pub mod presence_feed;
 pub mod pump;
 pub mod remote;
 pub mod session;
+pub mod share_pause;
 pub mod sights;
 pub mod state;
 pub mod status;

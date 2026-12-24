@@ -120,6 +120,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickEmoji
         | UserAction::PickSpace
         | UserAction::FilterRooms
+        | UserAction::PauseShare
         | UserAction::PlayCallSound
         | UserAction::PushToTalk
         | UserAction::CopyCode

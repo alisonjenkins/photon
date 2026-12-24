@@ -191,6 +191,8 @@ user_actions! {
     ToggleObsShare,
     /// Step to the next share audio source.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    PauseShare,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
     /// Show or fold the chat in a call.
