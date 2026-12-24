@@ -67,6 +67,7 @@ use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::readers;
+use crate::voice_messages::VoiceMessagesArea;
 use crate::pins::PinsArea;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
@@ -270,6 +271,8 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The voice message that plays, if any.
+    pub voice: VoiceMessagesArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -769,6 +772,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            voice: &self.voice,
             say,
             compact: self.compact,
         };
@@ -943,12 +947,16 @@ let look = Look {
             }
             _ => None,
         };
+        let voice = match &row.attachment {
+            Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
+            _ => None,
+        };
         let bar = acts && self.bar_open(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
-        if acts && !bar && picture.is_none() && !look.compact {
+        if acts && !bar && picture.is_none() && voice.is_none() && !look.compact {
             return placed;
         }
-        placed.with((acts, bar, picture, look.compact))
+        placed.with((acts, bar, picture, voice, look.compact))
     }
 
     /// One row, lit when it mentions this account.
@@ -1483,6 +1491,7 @@ pub fn link_label(href: &str) -> String {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    voice: &'a VoiceMessagesArea,
     say: Words,
     compact: bool,
 }
@@ -1723,10 +1732,23 @@ impl RowParts for RowLines<'_> {
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
         | Attachment::Sticker { name, key, .. }
+        | Attachment::Voice { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
+        }
+        if let Attachment::Voice {
+            length, loudness, ..
+        } = attachment
+            && self.look.voice.can_play
+        {
+            self.push(self.look.voice.view(key, *length, loudness));
+            return;
+        }
+        if let Attachment::Voice { .. } = attachment {
+            self.push(text(name.to_string()).size(12).boxed());
+            return;
         }
         if let Attachment::File { caption, .. } = attachment {
             self.push(text(name.to_string()).size(12).boxed());
@@ -2474,6 +2496,7 @@ pub(crate) mod tests {
                 compact: false,
                 pictures,
                 pins: &area.pins,
+                voice: &area.voice,
                 say,
             };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
@@ -2551,7 +2574,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact };
+            let look = Look { pictures: &pictures, pins: &area.pins, voice: &area.voice, say, compact: area.compact };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

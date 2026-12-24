@@ -49,4 +49,5 @@ mod source;
 mod streamer;
 mod strings;
 mod voice;
+mod voice_messages;
 

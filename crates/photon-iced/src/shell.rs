@@ -80,6 +80,7 @@ use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::explore::ExploreMsg;
 use crate::image_viewer::ViewerMsg;
+use crate::voice_messages::VoiceMessageMsg;
 use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
 use crate::identity_reset::IdentityResetMsg;
@@ -186,6 +187,7 @@ mod typed;
 mod unsent;
 mod visibility;
 mod voice;
+mod voice_messages;
 mod watch;
 mod woken;
 mod zoom;
@@ -401,6 +403,7 @@ pub enum Message {
     Typed(TypedMsg),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
+    VoiceMessage(VoiceMessageMsg),
     /// Something in the watch party around a watched screen.
     Watch(WatchMsg),
     /// A window is gone, closed by us or by the window system.
@@ -806,6 +809,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
             Message::Viewer(message) => self.viewer(message),
+            Message::VoiceMessage(message) => self.voice_message(message),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),

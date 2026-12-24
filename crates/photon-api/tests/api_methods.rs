@@ -306,6 +306,10 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VoiceApi", "push_to_talk", User(&[PushToTalk])),
     ("VoiceApi", "set_mic_test", User(&[EditSetting])),
     ("VoiceApi", "voice", Gui(SHOWN)),
+    ("VoiceMessagesApi", "pause_voice", User(&[PlayVoice])),
+    ("VoiceMessagesApi", "play_voice", User(&[PlayVoice])),
+    ("VoiceMessagesApi", "plays_voice_messages", Gui(SHOWN)),
+    ("VoiceMessagesApi", "voice_playing", Gui(SHOWN)),
 ];
 
 /// Actions a GUI answers with no call to the core.

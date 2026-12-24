@@ -272,6 +272,7 @@ impl TimelineShared {
             ItemBody::Event(event) => match &event.content {
                 ItemContent::Image { media, .. }
                 | ItemContent::Sticker { media, .. }
+                | ItemContent::Voice { media, .. }
                 | ItemContent::File { media, .. }
                     if media.key() == key =>
                 {
@@ -721,6 +722,9 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let unread = room.map_or(0, |room| self.rooms.unread_in(room));
         // A thread belongs to the room it was opened in.
         self.close_thread();
+        if self.timeline.vm().snapshot().room.as_ref().map(RoomId::as_str) != room {
+            self.media.voice.stop();
+        }
         self.timeline.show_room(room, unread);
         self.sync_powers();
     }

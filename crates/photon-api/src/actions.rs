@@ -144,6 +144,8 @@ user_actions! {
     PastePicture,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Play a voice message, pause it, or move to another place in it.
+    PlayVoice,
     /// Show a saved file in its folder.
     ShowSavedFile,
     /// View a picture full size.

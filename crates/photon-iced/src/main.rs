@@ -162,7 +162,8 @@ fn test_account(_: &Launch) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Save files to the desktop's Downloads folder, and open them with its default app.
+/// Save files to the desktop's Downloads folder, open them with its default app, and play
+/// voice messages.
 #[cfg_attr(
     not(any(feature = "fake", feature = "test-account")),
     allow(dead_code, reason = "a build with no back-end saves nothing")
@@ -173,6 +174,11 @@ fn use_downloads<P>(core: &photon_core::Core<P>) {
         Arc::new(photon_native::files::open_with_desktop),
     );
     core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
+    // Voice messages play only where their decoder can be confined; elsewhere they are files.
+    #[cfg(target_os = "linux")]
+    core.use_voice_player(Arc::new(
+        photon_native::voice_player::SandboxedVoicePlayer::default(),
+    ));
 }
 
 /// Builds the first shell, and the task it starts with, from the signed-out session.

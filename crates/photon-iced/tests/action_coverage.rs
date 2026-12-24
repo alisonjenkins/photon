@@ -47,6 +47,7 @@ use photon_iced::search::SearchMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::voice_messages::VoiceMessageMsg;
 
 const USER: &str = "@alice:example.org";
 const PASSWORD: &str = "test password";
@@ -355,7 +356,7 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
-            UserAction::PinMessage | UserAction::ToggleRoomInfo => {
+            UserAction::PinMessage | UserAction::PlayVoice | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
@@ -548,6 +549,10 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::PlayVoice => {
+                let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
+                self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
+            }
             UserAction::ViewSource => {
                 let open = SourceMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Source(open))?;
@@ -693,6 +698,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "VotePoll",
         "EndPoll",
         "CreatePoll",
+        "PlayVoice",
         "ShowMessage",
         "LoadNewer",
         "ShowLatest",

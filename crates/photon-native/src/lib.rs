@@ -57,6 +57,8 @@ pub mod upstream;
 #[cfg(target_os = "linux")]
 pub mod voice;
 #[cfg(target_os = "linux")]
+pub mod voice_player;
+#[cfg(target_os = "linux")]
 pub mod wire;
 
 /// Whether the desktop session is Wayland, from the two variables session managers set.

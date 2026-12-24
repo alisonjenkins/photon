@@ -99,6 +99,7 @@ pub mod vault_gate;
 pub mod video;
 pub mod visibility;
 pub mod voice;
+pub mod voice_messages;
 pub mod watch;
 pub mod windows;
 

@@ -24,6 +24,7 @@ use crate::moving::MovingLimits;
 use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
 use crate::saved_file::{OpenFile, saving_line, write_new};
+use crate::voice_messages::VoiceMessages;
 use crate::{Core, request_ui_wake};
 
 /// The side of the square kept for an avatar: twice the largest circle one is drawn in.
@@ -59,6 +60,7 @@ struct Files {
 /// What the media area keeps: the pictures a GUI holds and where files are saved.
 pub struct MediaShared {
     downloads: Arc<Downloads>,
+    pub(crate) voice: Arc<VoiceMessages>,
     held: Mutex<Held>,
     files: Mutex<Files>,
 }
@@ -73,6 +75,7 @@ impl Default for MediaShared {
     fn default() -> Self {
         Self {
             downloads: Arc::default(),
+            voice: Arc::default(),
             held: Mutex::default(),
             files: Mutex::new(Files {
                 dir: None,
@@ -205,7 +208,7 @@ impl<P> Core<P> {
 
     /// The media behind `key`: the open room's own, with its thumbnail and decryption, or
     /// else plain media, which is what avatars are.
-    fn media_of(&self, key: &MediaKey) -> Media {
+    pub(crate) fn media_of(&self, key: &MediaKey) -> Media {
         self.timeline
             .media_for(key.as_str())
             .unwrap_or_else(|| Media::plain(key.as_str()))

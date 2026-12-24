@@ -391,6 +391,7 @@ mod tests {
             let name = match attachment {
                 Attachment::Image { name, .. }
                 | Attachment::Sticker { name, .. }
+                | Attachment::Voice { name, .. }
                 | Attachment::File { name, .. } => name,
             };
             self.0.push(format!("attachment {name}"));
