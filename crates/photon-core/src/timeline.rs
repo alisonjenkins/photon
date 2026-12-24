@@ -223,7 +223,7 @@ impl TimelineShared {
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
-        crate::call_story::tell(&mut rows, &state.items, state.direct);
+        crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new.
         let (new_messages_line, new_messages) = if state.around.is_some() {
             (None, 0)
@@ -872,13 +872,17 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         _session: &Session<SignedIn>,
         event: &EventId,
         _cap: &CanRedact,
+        reason: &str,
     ) -> BoxFuture<Result<(), TimelineError>> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
-        let deleted = self
-            .port
-            .delete_message(showing.room.clone(), event.to_string());
+        let reason = reason.trim();
+        let deleted = self.port.delete_message(
+            showing.room.clone(),
+            event.to_string(),
+            (!reason.is_empty()).then(|| reason.to_owned()),
+        );
         Box::pin(
             async move {
                 deleted.await.map_err(|error| {

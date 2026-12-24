@@ -26,6 +26,7 @@ mod devices;
 mod diff;
 mod dm;
 mod edit_room;
+mod edits;
 mod error;
 mod event_near;
 #[cfg(feature = "fake")]
@@ -51,11 +52,17 @@ mod notified;
 mod people;
 mod permalink;
 mod polls;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "so far only the message search asks, which the browser has not")
+)]
+mod origin;
 mod pins;
 mod presence;
 mod profile;
 mod public_rooms;
 pub mod recovery;
+mod room_access;
 mod room_info;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod room_keys;
@@ -64,8 +71,10 @@ mod room_notify;
 mod rooms;
 mod search;
 mod send_queue;
+mod server_page;
 mod session;
 mod session_watch;
+mod slow_join;
 mod source;
 mod space_rooms;
 mod timeline;
@@ -73,6 +82,7 @@ mod to_device;
 mod typing;
 mod unsent;
 mod unsigned_devices;
+mod valid_edit;
 pub mod verification;
 
 pub use account_notify::{
@@ -89,7 +99,7 @@ pub use call_reactions::{
 };
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
-    decline_call,
+    decline_call, ring_person, RINGS_FOR,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
@@ -101,6 +111,7 @@ pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
+pub use edits::MessageVersion;
 pub use find_server::{FindServerError, FoundServer, find_server};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
@@ -116,9 +127,11 @@ pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
-pub use media::{Media, MediaError, MediaSize, fetch_media};
+pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
-pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
+pub use join::{
+    FoundRoom, JoinError, JoinRequests, RoomEntry, ask_to_join, join_room, look_up_room, take_back_request,
+};
 pub use mentions::{
     MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
@@ -127,7 +140,7 @@ pub use moderation::{
 };
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
-pub use permalink::{PermalinkError, event_permalink};
+pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;
@@ -162,6 +175,9 @@ pub use search::{
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
 pub use source::MessageSource;
+pub use server_page::ServerPageError;
+pub use server_page::ServerPageFor;
+pub use server_page::server_page;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
@@ -178,6 +194,7 @@ pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
 pub use unsent::SendFailure;
 pub use unsigned_devices::UnsignedDevices;
+pub use photon_api::verification_ended::CancelReason;
 pub use verification::{
     IncomingRequests, StateStream, VerificationHandle, VerificationState, direct_target,
 };

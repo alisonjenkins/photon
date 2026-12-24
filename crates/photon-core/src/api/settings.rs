@@ -24,6 +24,7 @@ use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
 
+use crate::snooze::Snoozer;
 use crate::sounds::own::OwnSounds;
 
 impl<P> SettingsApi for Core<P> {
@@ -35,12 +36,19 @@ impl<P> SettingsApi for Core<P> {
     fn settings_opened(&self) {
         self.speakers.look_up();
         self.startup.show(&self.settings);
+        // A snooze may have ended since.
+        self.events.snoozer().show();
+    }
+
+    fn stays_when_closed(&self) -> bool {
+        self.tray.is_visible()
     }
 
     fn show_telemetry(&self, endpoint: Option<&str>) {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each page")]
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]
     #[allow(clippy::too_many_lines, reason = "one step for each page that acts")]
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
@@ -76,6 +84,13 @@ impl<P> SettingsApi for Core<P> {
             && let Some(surface) = account_page::surface_of(action)
         {
             self.events.push(Event::Open(surface));
+            return Ok(());
+        }
+        if page == account_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(what) = account_page::server_page_of(action)
+        {
+            self.events.push(Event::OpenServerPage(what));
             return Ok(());
         }
         if page == privacy_page::PAGE.id
@@ -120,6 +135,9 @@ impl<P> SettingsApi for Core<P> {
                 self.events.push(Event::Copy(text));
             }
             return Ok(());
+        }
+        if page == notifications_page::PAGE.id && Snoozer::takes(row) {
+            return self.events.snoozer().edit(row, &edit);
         }
         if page == notifications_page::PAGE.id && crate::account_notify::takes(row) {
             return self.account_notify.edit(row, &edit);

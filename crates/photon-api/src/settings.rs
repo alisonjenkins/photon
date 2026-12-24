@@ -225,12 +225,16 @@ pub trait SettingsApi: Sized {
     /// How the window looks, as chosen on the appearance page, for a GUI to apply itself.
     fn appearance(&self) -> &Observable<Appearance>;
 
+    /// Whether the app goes on when its window closes, because the user can bring it back from
+    /// the tray ([`Event::ShowWindow`](crate::events::Event::ShowWindow)). Ask as it closes.
+    fn stays_when_closed(&self) -> bool;
+
     /// Show on the telemetry page that this run sends telemetry to `endpoint`, or, for
     /// `None`, how to turn sending on (with [`TELEMETRY_ENDPOINT_VARIABLE`]).
     fn show_telemetry(&self, endpoint: Option<&str>);
 }
 
-/// How the window looks.
+/// How the window looks, and what its Enter key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Appearance {
     /// The size of text, and of everything laid out around it, in percent of the usual.
@@ -238,6 +242,8 @@ pub struct Appearance {
     /// Messages take as little room as they can: no pictures of people, and the name on the
     /// message's own line.
     pub compact: bool,
+    /// Enter sends the message being written. Otherwise it adds a line, and Ctrl+Enter sends.
+    pub enter_sends: bool,
 }
 
 impl Default for Appearance {
@@ -245,6 +251,7 @@ impl Default for Appearance {
         Self {
             text_size: 100,
             compact: false,
+            enter_sends: true,
         }
     }
 }

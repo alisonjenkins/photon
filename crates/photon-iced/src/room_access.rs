@@ -1,0 +1,231 @@
+//! Who may join the room and who may read it, in the room panel.
+//!
+//! Each is one line. For an account that may change it, the line is a button that opens the
+//! choices under it. A choice that lets strangers in is asked about once more.
+
+use iced::Element;
+use iced::Fill;
+use iced::Widget as _;
+use iced::widget::Column;
+use iced::widget::row;
+use iced::widget::text;
+use photon_api::edit_room::RoomEdit;
+use photon_api::room_access::RoomAccess;
+use photon_api::room_access::WhoJoins;
+use photon_api::room_info::RoomInfoVm;
+
+use crate::focusable_button::focusable_button;
+use crate::look;
+use crate::room_info::RoomInfoMsg;
+use crate::shell::Message;
+
+/// One of the two lists of choices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessList {
+    Joins,
+    Reads,
+}
+
+/// Something about who may join and read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccessMsg {
+    /// Open this list, or close it.
+    Toggle(AccessList),
+    /// Choose this.
+    Pick(RoomEdit),
+    /// Go on with the choice that was asked about.
+    Confirm,
+    /// Leave it as it was.
+    Cancel,
+}
+
+/// The two lists, of which one at most is open.
+#[derive(Debug, Default)]
+pub struct AccessArea {
+    open: Option<AccessList>,
+    /// The choice being asked about.
+    asked: Option<RoomEdit>,
+}
+
+impl AccessArea {
+    /// Take `message`; the change to save now, if it decides one.
+    pub fn update(&mut self, message: AccessMsg) -> Option<RoomEdit> {
+        match message {
+            AccessMsg::Toggle(list) => {
+                self.asked = None;
+                self.open = (self.open != Some(list)).then_some(list);
+                None
+            }
+            AccessMsg::Pick(edit) if edit.warning().is_some() => {
+                self.asked = Some(edit);
+                None
+            }
+            AccessMsg::Pick(edit) => {
+                *self = Self::default();
+                Some(edit)
+            }
+            AccessMsg::Confirm => std::mem::take(self).asked,
+            AccessMsg::Cancel => {
+                self.asked = None;
+                None
+            }
+        }
+    }
+
+    /// Both lines, and the open list; nothing until the room is read.
+    #[must_use]
+    pub fn view<'a>(&'a self, panel: &'a RoomInfoVm) -> Vec<Element<'a, Message>> {
+        let Some(access) = panel.access else {
+            return Vec::new();
+        };
+        let mut lines = self.list(
+            AccessList::Joins,
+            format!("Who can join: {}", access.joins.label()),
+            panel.may.joins,
+            || joins(access),
+        );
+        let reads = access.reads.map_or("Not known", |reads| reads.label());
+        lines.extend(self.list(
+            AccessList::Reads,
+            format!("Who can read messages: {reads}"),
+            panel.may.reads,
+            || {
+                let choices = access.read_choices(panel.encrypted).map(|who| {
+                    let now = access.reads == Some(who);
+                    (who.label(), RoomEdit::Reads(who), now)
+                });
+                (
+                    choices.collect(),
+                    Some("A change applies to messages sent from now on."),
+                )
+            },
+        ));
+        lines
+    }
+
+    /// `line` as words, or as the button that opens the choices for an account that may choose.
+    fn list(
+        &self,
+        list: AccessList,
+        line: String,
+        may: bool,
+        choices: impl FnOnce() -> (Vec<Choice>, Option<&'static str>),
+    ) -> Vec<Element<'_, Message>> {
+        if !may {
+            return vec![small(line)];
+        }
+        let opener = focusable_button(
+            text(line).size(look::size::SMALL),
+            send(AccessMsg::Toggle(list)),
+        )
+        .style(look::secondary)
+        .boxed();
+        let mut lines = vec![opener];
+        if self.open != Some(list) {
+            return lines;
+        }
+        let (choices, note) = choices();
+        let rows = choices.into_iter().map(|(label, edit, now)| {
+            let chosen = self.asked.as_ref().map_or(now, |asked| *asked == edit);
+            focusable_button(
+                text(label).size(look::size::BODY),
+                send(AccessMsg::Pick(edit)),
+            )
+            .width(Fill)
+            .padding([5, 10])
+            .style(if chosen {
+                look::selected_row
+            } else {
+                look::plain_row
+            })
+            .boxed()
+        });
+        lines.push(Column::with_children(rows).spacing(2).boxed());
+        lines.extend(note.map(small));
+        if let Some(warning) = self.asked.as_ref().and_then(RoomEdit::warning) {
+            let go = match list {
+                AccessList::Joins => "Let anyone join",
+                AccessList::Reads => "Let anyone read",
+            };
+            lines.push(small(warning));
+            lines.push(
+                row![
+                    focusable_button(text(go), send(AccessMsg::Confirm))
+                        .style(look::danger),
+                    focusable_button(text("Keep as it is"), send(AccessMsg::Cancel))
+                        .style(look::ghost),
+                ]
+                .spacing(8)
+                .boxed(),
+            );
+        }
+        lines
+    }
+}
+
+/// A choice's words, the change it makes, and whether the room is like that now.
+type Choice = (&'static str, RoomEdit, bool);
+
+fn joins(access: RoomAccess) -> (Vec<Choice>, Option<&'static str>) {
+    let choices = access.join_choices().map(|choice| {
+        let now = access.joins == WhoJoins::Chosen(choice);
+        (choice.label(), RoomEdit::Joins(choice), now)
+    });
+    let note = access
+        .joins
+        .names_spaces()
+        .then_some("Choosing one of these forgets which spaces are let in.");
+    (choices.collect(), note)
+}
+
+const fn send(message: AccessMsg) -> Message {
+    Message::RoomInfo(RoomInfoMsg::Access(message))
+}
+
+fn small<'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    text(words).size(look::size::SMALL).width(Fill).boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::room_access::JoinChoice;
+    use photon_api::room_access::WhoReads;
+
+    use super::*;
+
+    #[test]
+    fn a_choice_that_lets_strangers_in_is_saved_only_once_confirmed() {
+        let mut area = AccessArea::default();
+        let anyone = RoomEdit::Joins(JoinChoice::Anyone);
+        area.update(AccessMsg::Toggle(AccessList::Joins));
+        assert_eq!(area.update(AccessMsg::Pick(anyone.clone())), None);
+        assert_eq!(area.update(AccessMsg::Cancel), None);
+        assert_eq!(
+            area.update(AccessMsg::Confirm),
+            None,
+            "saved after being called off"
+        );
+        area.update(AccessMsg::Pick(anyone.clone()));
+        assert_eq!(area.update(AccessMsg::Confirm), Some(anyone));
+        assert_eq!(area.open, None);
+    }
+
+    #[test]
+    fn any_other_choice_is_saved_at_once_and_closes_the_list() {
+        let mut area = AccessArea::default();
+        let members = RoomEdit::Reads(WhoReads::Members);
+        area.update(AccessMsg::Toggle(AccessList::Reads));
+        assert_eq!(area.update(AccessMsg::Pick(members.clone())), Some(members));
+        assert_eq!(area.open, None);
+    }
+
+    #[test]
+    fn opening_the_other_list_drops_the_question() {
+        let mut area = AccessArea::default();
+        area.update(AccessMsg::Toggle(AccessList::Joins));
+        area.update(AccessMsg::Pick(RoomEdit::Joins(JoinChoice::Anyone)));
+        area.update(AccessMsg::Toggle(AccessList::Reads));
+        assert_eq!(area.open, Some(AccessList::Reads));
+        assert_eq!(area.update(AccessMsg::Confirm), None);
+    }
+}

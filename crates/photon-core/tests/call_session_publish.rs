@@ -116,6 +116,10 @@ impl MediaSession for SpySession {
         self.inner.set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         self.inner.stats()
     }
@@ -146,6 +150,10 @@ impl MediaSession for SpySession {
 
     fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         self.inner.set_share_audio_heard(user_id, heard);
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        self.inner.set_deafened(deafened);
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
