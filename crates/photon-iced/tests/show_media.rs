@@ -145,6 +145,7 @@ fn a_sticker_is_covered_like_a_picture() {
     let mut item = cat(BOB);
     if let ItemBody::Event(event) = &mut item.body {
         event.content = ItemContent::Sticker {
+            moves: true,
             body: "Waving cat".to_owned(),
             media: Media::plain(CAT),
         };
