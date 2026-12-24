@@ -36,6 +36,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             avatar: row.avatar.clone(),
             encrypted: None,
             access: None,
+            rules: Arc::default(),
             people: None,
             direct: row.kind == RoomKind::Direct,
             loading: true,

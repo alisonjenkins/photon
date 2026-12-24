@@ -68,9 +68,11 @@ impl<C: PhotonCore> Shell<C> {
             }
             RoomInfoMsg::Access(message) => {
                 let edit = self.gui.room_info.access_mut().update(message);
-                edit.map_or_else(Task::none, |edit| {
-                    self.save_room(vec![edit], |_| RoomInfoMsg::PanelSaved)
-                })
+                self.save_picked(edit)
+            }
+            RoomInfoMsg::Rules(message) => {
+                let edit = self.gui.room_info.rules_mut().update(message);
+                self.save_picked(edit)
             }
             RoomInfoMsg::Invite => {
                 self.core.forget_people();
@@ -158,6 +160,13 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         save.map_or_else(Task::none, |save| {
             Task::perform(save, |_| Message::RoomInfo(RoomInfoMsg::NotifySaved))
+        })
+    }
+
+    /// Save what was picked in one of the panel's lists, if anything was.
+    fn save_picked(&mut self, edit: Option<RoomEdit>) -> Task<Message> {
+        edit.map_or_else(Task::none, |edit| {
+            self.save_room(vec![edit], |_| RoomInfoMsg::PanelSaved)
         })
     }
 

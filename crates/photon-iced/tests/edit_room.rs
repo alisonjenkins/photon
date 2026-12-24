@@ -176,3 +176,25 @@ fn another_rooms_panel_does_not_ask_about_the_last_ones_choice() {
     }
     assert!(shows(&shell, INVITE_ONLY) && !shows(&shell, JOIN_WARNING));
 }
+
+#[test]
+fn what_a_role_may_do_is_chosen_from_the_panel() {
+    let (mut shell, _) = in_general(true, b"");
+    assert!(!shows(&shell, "Invite people: Everyone"));
+    click(&mut shell, "What each role may do");
+    click(&mut shell, "Invite people: Everyone");
+    click(&mut shell, "Moderators and admins");
+    follow(&mut shell);
+    assert!(shows(&shell, "Invite people: Moderators and admins"));
+    assert!(!shows(&shell, "Admins"), "the choices stayed open");
+    click(&mut shell, "What each role may do");
+    assert!(!shows(&shell, "Invite people: Moderators and admins"));
+}
+
+#[test]
+fn what_a_role_may_do_is_only_read_without_the_power() {
+    let (mut shell, _) = in_general(false, b"");
+    click(&mut shell, "What each role may do");
+    click(&mut shell, "Invite people: Everyone");
+    assert!(!shows(&shell, "Moderators and admins"));
+}

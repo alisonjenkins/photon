@@ -51,6 +51,7 @@ pub mod room_access;
 pub mod room_info;
 pub mod room_menu;
 pub mod room_notify;
+pub mod room_rules;
 pub mod rooms;
 pub mod search;
 pub mod session;

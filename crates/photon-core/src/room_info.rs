@@ -17,7 +17,9 @@ use photon_api::room_notify::NotifyMode;
 use photon_client::RoomDetails;
 
 use crate::client_port::ClientPortError;
+use crate::moderation::level_of;
 use crate::request_ui_wake;
+use crate::room_rules::rules;
 
 /// The open room panel.
 #[derive(Debug)]
@@ -148,7 +150,7 @@ impl RoomInfoShared {
 
     /// Start saving `edits` to the open panel's room: the panel's generation, the room, and
     /// the edits that change something, trimmed. `None` when they are not to be sent.
-    pub fn start_save(&self, edits: Vec<RoomEdit>) -> Option<(u64, RoomId, Vec<RoomEdit>)> {
+    pub fn start_save(&self, edits: Vec<RoomEdit>) -> Option<(u64, RoomId, Vec<photon_client::RoomEdit>)> {
         let mut state = self.state();
         let generation = state.generation;
         let open = state.open.as_mut()?;
@@ -158,6 +160,12 @@ impl RoomInfoShared {
         }
         let refused = edits.iter().find_map(|edit| match edit {
             edit if !open.vm.may.allows(edit) => Some(RoomEditFailure::NotAllowed),
+            RoomEdit::Needs(action, role) => {
+                let given = open.vm.rules.iter().any(|rule| {
+                    rule.action == *action && rule.choices.contains(role)
+                });
+                (!given).then_some(RoomEditFailure::NotAllowed)
+            }
             RoomEdit::Picture(bytes) if photon_client::picture_type(bytes).is_none() => {
                 Some(RoomEditFailure::NotAPicture)
             }
@@ -166,6 +174,7 @@ impl RoomInfoShared {
         let edits = edits
             .into_iter()
             .filter_map(|edit| changed(edit, read))
+            .map(|edit| port_edit(edit, read.levels.everyone))
             .collect();
         open.vm.save_failure = refused;
         open.vm.saving = refused.is_none();
@@ -323,6 +332,26 @@ fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
         RoomEdit::Reads(who) => {
             (read.access.reads != Some(who)).then_some(RoomEdit::Reads(who))
         }
+        RoomEdit::Needs(action, role) => {
+            let level = level_of(role, read.levels.everyone);
+            let now = read.levels.needed.contains(&(action, level));
+            (!now).then_some(RoomEdit::Needs(action, role))
+        }
+    }
+}
+
+/// `edit` as the client takes it, in a room that gives `everyone` that power level.
+fn port_edit(edit: RoomEdit, everyone: i64) -> photon_client::RoomEdit {
+    match edit {
+        RoomEdit::Name(name) => photon_client::RoomEdit::Name(name),
+        RoomEdit::Topic(topic) => photon_client::RoomEdit::Topic(topic),
+        RoomEdit::Picture(bytes) => photon_client::RoomEdit::Picture(bytes),
+        RoomEdit::NoPicture => photon_client::RoomEdit::NoPicture,
+        RoomEdit::Joins(choice) => photon_client::RoomEdit::Joins(choice),
+        RoomEdit::Reads(who) => photon_client::RoomEdit::Reads(who),
+        RoomEdit::Needs(action, role) => {
+            photon_client::RoomEdit::Needs(action, level_of(role, everyone))
+        }
     }
 }
 
@@ -332,6 +361,7 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.avatar = details.avatar.as_ref().map(|media| Arc::from(media.key()));
     vm.encrypted = details.encrypted;
     vm.access = Some(details.access);
+    vm.rules = rules(&details.levels, details.may.rules);
     vm.people = Some(details.people);
     vm.direct = details.direct;
     vm.may_invite = details.may_invite;
@@ -345,5 +375,6 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
         picture: details.may.picture,
         joins: details.may.joins,
         reads: details.may.reads,
+        rules: details.may.rules,
     };
 }

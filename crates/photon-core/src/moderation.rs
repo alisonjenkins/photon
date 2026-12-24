@@ -248,7 +248,8 @@ impl ModerationShared {
     }
 }
 
-const fn level_of(role: RoomRole, default: i64) -> i64 {
+/// The power level of `role` in a room that gives everyone `default`.
+pub const fn level_of(role: RoomRole, default: i64) -> i64 {
     match role {
         RoomRole::Admin => ADMIN,
         RoomRole::Moderator => MODERATOR,

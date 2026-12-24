@@ -64,6 +64,7 @@ pub mod ringing;
 pub mod room_filter;
 pub mod room_access;
 pub mod room_info;
+pub mod room_rules;
 pub mod room_list;
 pub mod room_menu;
 pub mod search;

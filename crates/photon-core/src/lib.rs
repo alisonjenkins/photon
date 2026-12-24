@@ -64,6 +64,7 @@ pub mod recent_emoji;
 pub mod replies;
 mod room_filter;
 mod room_info;
+mod room_rules;
 pub mod room_label;
 mod room_menu;
 pub mod room_panel;
