@@ -57,7 +57,7 @@ impl ScheduledPort for RealPort {
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Sending a message at its time",
-                    source: Box::new(error),
+                    source: cause(&error),
                 })
         })
     }

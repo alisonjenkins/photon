@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_core::client_port::OutgoingText;
 use photon_core::client_port::ScheduledPort;
 
 impl ScheduledPort for WebClientPort {

@@ -84,13 +84,8 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn open_send_later(&mut self) -> Task<Message> {
-        let writes = self
-            .gui
-            .composer_area()
-            .draft()
-            .cloned()
-            .filter(|_| self.gui.composer_area().can_wait())
-            .is_some();
+        let composer = self.gui.composer_area();
+        let writes = composer.draft().is_some() && composer.can_wait();
         let choices = if writes {
             self.core.send_choices()
         } else {

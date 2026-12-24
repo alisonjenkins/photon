@@ -54,6 +54,9 @@ struct Entry {
     kept: Kept,
 }
 
+/// What waits, as it is written down; `None` when nothing does.
+pub struct Written(pub Option<String>);
+
 #[derive(Default)]
 struct State {
     /// Goes up when the account signs out, so that work begun before is known.
@@ -204,7 +207,7 @@ impl ScheduledShared {
     }
 
     /// What to write down for `session`; `None` when that account has signed out.
-    pub fn written(&self, session: u64) -> Option<Option<String>> {
+    pub fn written(&self, session: u64) -> Option<Written> {
         let state = self.state();
         if state.session != session || !state.ready {
             return None;
@@ -212,12 +215,12 @@ impl ScheduledShared {
         let kept: Vec<Kept> = state.entries.iter().map(|entry| entry.kept.clone()).collect();
         drop(state);
         if kept.is_empty() {
-            return Some(None);
+            return Some(Written(None));
         }
         serde_json::to_string(&kept)
             .inspect_err(|_| tracing::warn!("the messages to send later could not be written"))
             .ok()
-            .map(Some)
+            .map(|text| Written(Some(text)))
     }
 
     /// When the next message goes.

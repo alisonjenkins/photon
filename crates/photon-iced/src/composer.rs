@@ -515,21 +515,22 @@ impl ComposerArea {
             );
         }
         if let Some(waiting) = &self.waiting {
-            let see = Message::SendLater(SendLaterMsg::Open);
-            lines = lines.push(
-                row![
-                    text(waiting.clone())
-                        .size(look::size::SMALL)
-                        .color(look::TEXT_2),
-                    focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
-                ]
-                .spacing(8)
-                .align_y(iced::Center)
-                .boxed(),
-            );
+            lines = lines.push(waiting_line(waiting));
         }
         lines.boxed()
     }
+}
+
+/// What waits to be sent later, and the way to it.
+fn waiting_line(waiting: &str) -> Element<'_, Message> {
+    let see = Message::SendLater(SendLaterMsg::Open);
+    row![
+        text(waiting).size(look::size::SMALL).color(look::TEXT_2),
+        focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .boxed()
 }
 
 /// What waits to be sent before the text: its preview, its name, and what to do with it.

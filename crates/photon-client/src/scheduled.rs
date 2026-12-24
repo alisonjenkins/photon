@@ -134,7 +134,7 @@ pub async fn send_to_room(signed_in: &SignedIn, message: RoomText) -> Result<(),
 async fn queue(room: &Room, message: RoomText) -> Result<(), SendToRoomError> {
     let content = styled_content(&message.body, &message.mentions, message.style);
     let answers = match (message.thread_root, message.in_reply_to) {
-        (Some(root), _) => Some((root, EnforceThread::Threaded(ReplyWithinThread::No))),
+        (Some(thread), _) => Some((thread, EnforceThread::Threaded(ReplyWithinThread::No))),
         (None, Some(event)) => Some((event, EnforceThread::MaybeThreaded)),
         (None, None) => None,
     };
@@ -155,7 +155,11 @@ async fn queue(room: &Room, message: RoomText) -> Result<(), SendToRoomError> {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-#[allow(clippy::expect_used, reason = "a test that cannot be set up should stop")]
+#[allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "a test that cannot be set up should stop, and JSON gives null for what is missing"
+)]
 mod tests {
     use std::time::Duration;
 

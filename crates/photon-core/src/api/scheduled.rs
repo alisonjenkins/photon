@@ -30,6 +30,7 @@ use crate::mentions::room_of;
 use crate::replies::ReplyStore;
 use crate::runtime::sleep;
 use crate::scheduled::ScheduledShared;
+use crate::scheduled::Written;
 use crate::scheduled::times;
 use crate::timeline::outgoing_text;
 
@@ -37,14 +38,14 @@ use crate::timeline::outgoing_text;
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
 /// The longest wait at once. A computer that slept does not count that time as waited, so the
 /// clock is looked at again this often.
-const LONGEST_WAIT: Duration = Duration::from_secs(60);
+const LONGEST_WAIT: Duration = Duration::from_mins(1);
 /// The shortest wait, as no timer can wait for nothing.
 const SHORTEST_WAIT: Duration = Duration::from_millis(50);
 
 /// Write down what waits. `false` when that failed; an account that signed out needs nothing.
-async fn write_down<P: ScheduledPort>(shared: &ScheduledShared, port: &P, session: u64) -> bool {
+async fn write_down<P: ScheduledPort + Sync>(shared: &ScheduledShared, port: &P, session: u64) -> bool {
     let writing = shared.writing.lock().await;
-    let Some(kept) = shared.written(session) else {
+    let Some(Written(kept)) = shared.written(session) else {
         return true;
     };
     let limit = std::pin::pin!(sleep(WRITE_LIMIT));
@@ -64,7 +65,7 @@ async fn write_down<P: ScheduledPort>(shared: &ScheduledShared, port: &P, sessio
 }
 
 /// Send message `id` now, if it is still there.
-async fn send<P: ScheduledPort>(
+async fn send<P: ScheduledPort + Sync>(
     shared: &ScheduledShared,
     port: &P,
     session: u64,

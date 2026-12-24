@@ -162,9 +162,7 @@ mod tests {
         let sunday = NOW.saturating_add(day);
         assert_eq!(offered(sunday).len(), 2, "Monday is tomorrow");
         let monday = choices(sunday.saturating_add(day), &Clock::new(london(), false));
-        let SendAt::At(next) = monday.last().expect("a choice").at else {
-            unreachable!("a time")
-        };
+        let next = resolve(&monday.last().expect("a choice").at, NOW, &london()).expect("a time");
         assert_eq!(when(next, &Clock::new(london(), false)), "Monday 6 April 2026 at 09:00");
     }
 }

@@ -712,6 +712,7 @@ impl<P> Core<P> {
 }
 
 /// `message` for `room`, as the client takes it.
+#[must_use]
 pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
     OutgoingText {
         room_id: room,

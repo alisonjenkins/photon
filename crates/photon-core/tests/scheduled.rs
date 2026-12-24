@@ -1,6 +1,6 @@
 //! Messages to send later, over the fake client.
 #![cfg(feature = "fake")]
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::indexing_slicing)]
 
 mod support;
 
@@ -109,7 +109,7 @@ fn a_message_goes_when_its_time_comes_and_not_before() {
 
     block_on(core.send_due(&session));
     assert!(sent(&core).is_empty());
-    assert_eq!(core.next_scheduled(), Some(Duration::from_secs(60)));
+    assert_eq!(core.next_scheduled(), Some(Duration::from_mins(1)));
     pass(10);
     assert!(core.next_scheduled() < Some(Duration::from_secs(1)));
     block_on(core.send_due(&session));
