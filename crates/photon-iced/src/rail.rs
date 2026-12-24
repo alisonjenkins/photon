@@ -37,6 +37,12 @@ impl RailArea {
         self.nav = nav;
     }
 
+    /// Whether the user hid the rail.
+    #[must_use]
+    pub fn is_hidden(&self) -> bool {
+        self.nav.rail_hidden
+    }
+
     /// Each space's picture, at avatar size.
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {

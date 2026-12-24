@@ -1,4 +1,5 @@
-//! The room list's filter, order and folded sections, kept between launches.
+//! The room list's filter, order and folded sections, and whether the spaces rail is hidden, kept
+//! between launches.
 
 use std::collections::BTreeSet;
 
@@ -46,6 +47,7 @@ struct RoomListChoice {
     filter: SavedFilter,
     sort: SavedSort,
     folded: BTreeSet<SavedSection>,
+    spaces_hidden: bool,
 }
 
 impl Setting for RoomListChoice {
@@ -77,6 +79,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
         filter,
         sort,
         folded: kept.folded.into_iter().map(section).collect(),
+        rail_hidden: kept.spaces_hidden,
     }
 }
 
@@ -111,6 +114,11 @@ impl<P> Core<P> {
             RoomSection::LowPriority => SavedSection::LowPriority,
         };
         self.keep_choice(|kept| kept.folded = folded.iter().map(section).collect());
+    }
+
+    /// Keep whether the rail is `hidden` for the next launch.
+    pub(crate) fn keep_rail_hidden(&self, hidden: bool) {
+        self.keep_choice(|kept| kept.spaces_hidden = hidden);
     }
 
     fn keep_choice(&self, change: impl FnOnce(&mut RoomListChoice)) {

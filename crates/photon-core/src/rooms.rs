@@ -45,6 +45,8 @@ pub struct Arrangement {
     pub sort: RoomSort,
     /// The sections whose rooms are folded away.
     pub folded: BTreeSet<RoomSection>,
+    /// The user hid the rail, so the list shows every chat.
+    pub rail_hidden: bool,
 }
 
 #[derive(Debug, Default)]
@@ -154,7 +156,7 @@ impl RoomsShared {
     pub fn show_rail_entry(&self, entry: RailEntry) {
         let mut state = self.lock();
         let rows = self.list.snapshot();
-        if navigation::on_rail(&rows, &entry) && state.shown != entry {
+        if !state.how.rail_hidden && navigation::on_rail(&rows, &entry) && state.shown != entry {
             state.shown = entry;
             self.publish_nav(&rows, &mut state);
         }
@@ -166,9 +168,20 @@ impl RoomsShared {
         let mut state = self.lock();
         let rows = self.list.snapshot();
         let next = navigation::moved(&rows, &state.shown, down);
-        if state.shown != next {
+        if !state.how.rail_hidden && state.shown != next {
             state.shown = next;
             self.publish_nav(&rows, &mut state);
+        }
+        drop(state);
+    }
+
+    /// Hide the rail and list every chat, or show the rail again on Home.
+    pub fn hide_rail(&self, hidden: bool) {
+        let mut state = self.lock();
+        if state.how.rail_hidden != hidden {
+            state.how.rail_hidden = hidden;
+            state.shown = RailEntry::Home;
+            self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
     }
@@ -272,14 +285,13 @@ impl RoomsShared {
                 && before.shown == state.shown
                 && before.visible.contains(open)
         });
-        let nav = navigation::nav_of(
-            rows,
-            &mut state.shown,
-            &state.how,
-            navigation::open_room(&state.vm.open),
-            kept,
-            state.vm.loaded,
-        );
+        let open = navigation::open_room(&state.vm.open);
+        let loaded = state.vm.loaded;
+        let nav = if state.how.rail_hidden {
+            navigation::nav_without_rail(rows, &state.how, open, kept, loaded)
+        } else {
+            navigation::nav_of(rows, &mut state.shown, &state.how, open, kept, loaded)
+        };
         if *before != nav {
             self.nav.publish(nav);
         }

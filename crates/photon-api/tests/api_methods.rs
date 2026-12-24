@@ -171,6 +171,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ModerationApi", "open_moderation", User(&[OpenProfile])),
     ("NavigationApi", "filter_rooms", User(&[FilterRooms])),
     ("NavigationApi", "fold_section", User(&[FoldSection])),
+    ("NavigationApi", "hide_rail", User(&[HideSpaces])),
     ("NavigationApi", "move_rail", User(&[PickSpace])),
     ("NavigationApi", "navigation", Gui(SHOWN)),
     ("NavigationApi", "show_rail_entry", User(&[PickSpace])),

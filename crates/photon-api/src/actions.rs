@@ -73,6 +73,8 @@ user_actions! {
     SortRooms,
     /// Fold a section of the room list away under its heading, or show it again.
     FoldSection,
+    /// Hide the bar of spaces, or show it again.
+    HideSpaces,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
