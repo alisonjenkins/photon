@@ -261,6 +261,10 @@ pub const LOADING_PICTURE: &str = "Loading the picture…";
 pub const LOADING_THREAD: &str = "Loading the thread…";
 
 /// The timeline as the iced GUI draws it.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the view, each read on its own"
+)]
 #[derive(Debug, Default)]
 pub struct TimelineArea {
     timeline: TimelineVm,
@@ -525,6 +529,28 @@ impl TimelineArea {
         }
     }
 
+    /// Ask on a card whether to delete `event`, or delete it at once while Shift is held.
+    fn ask_delete(
+        &mut self,
+        event: EventId,
+        preview: Arc<str>,
+        cap: CanRedact,
+    ) -> Option<TimelineRequest> {
+        self.pinned = None;
+        self.menu = None;
+        let reason = String::new();
+        if self.shift {
+            return Some(TimelineRequest::Delete { event, cap, reason });
+        }
+        self.deleting = Some(PendingDelete {
+            event,
+            preview,
+            cap,
+            reason,
+        });
+        None
+    }
+
     /// Act on a timeline message that changes only what is drawn. One for another area or the
     /// core is handed back.
     pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
@@ -551,20 +577,7 @@ impl TimelineArea {
                 event,
                 preview,
                 cap,
-            } => {
-                self.pinned = None;
-                self.menu = None;
-                if self.shift {
-                    let reason = String::new();
-                    return Some(TimelineRequest::Delete { event, cap, reason });
-                }
-                self.deleting = Some(PendingDelete {
-                    event,
-                    preview,
-                    cap,
-                    reason: String::new(),
-                });
-            }
+            } => return self.ask_delete(event, preview, cap),
             TimelineMsg::ConfirmDelete => {
                 let PendingDelete {
                     event, cap, reason, ..
