@@ -1015,6 +1015,7 @@ mod tests {
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,
+                    deafened: false,
                     music: false,
                     connection: photon_api::calls::LinkQuality::Fine,
                 })

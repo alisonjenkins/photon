@@ -98,6 +98,7 @@ fn the_call_lists_who_is_in_it() {
             user: UserId::new("@bob:example.org"),
             speaking: true,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: photon_api::calls::LinkQuality::Fine,
         }]),

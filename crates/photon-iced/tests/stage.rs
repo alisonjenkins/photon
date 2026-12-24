@@ -23,6 +23,7 @@ fn area(names: &[&str]) -> CallArea {
                 user: UserId::new(format!("@{name}:example.org")),
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })
@@ -164,6 +165,7 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
         user: alice(),
         speaking: false,
         microphone_muted: true,
+        deafened: false,
         music: false,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -172,11 +174,26 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
 }
 
 #[test]
+fn a_deafened_person_wears_that_badge_in_place_of_muted() {
+    let deafened = call_with(ParticipantRow {
+        user: alice(),
+        speaking: false,
+        microphone_muted: true,
+        deafened: true,
+        music: false,
+        connection: photon_api::calls::LinkQuality::Fine,
+    });
+    assert!(shows(&deafened, "Deafened"));
+    assert!(!shows(&deafened, "Muted"));
+}
+
+#[test]
 fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
     let music = call_with(ParticipantRow {
         user: alice(),
         speaking: false,
         microphone_muted: false,
+        deafened: false,
         music: true,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -190,6 +207,7 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         user: alice(),
         speaking: true,
         microphone_muted: false,
+        deafened: false,
         music: false,
         connection: photon_api::calls::LinkQuality::Fine,
     });

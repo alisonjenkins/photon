@@ -19,7 +19,7 @@ use photon_core::call::owner::CallBuilder;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::session::{CallSession, MembershipPort};
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
-use photon_matrixrtc::share_watch;
+use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage};
 use photon_platform::call_media::{CallMediaBackend, ParticipantId};
 use photon_platform::share_audio::AudioScope;
@@ -37,7 +37,7 @@ fn peer() -> ParticipantId {
 /// What the harness sent about watched shares, leaving out the call's keys.
 fn words(harness: &FakeCallHarness) -> Vec<ToDeviceMessage> {
     let mut sent = harness.sent();
-    sent.retain(|message| message.event_type == share_watch::event_type());
+    sent.retain(|message| message.event_type == PeerWord::Watching.event_type());
     sent
 }
 
@@ -50,10 +50,10 @@ fn watch(call: &Call, watched: bool) {
 
 fn says(from: &ParticipantId, watching: bool) -> ReceivedToDevice {
     ReceivedToDevice {
-        event_type: share_watch::event_type(),
+        event_type: PeerWord::Watching.event_type(),
         user_id: from.user_id.clone(),
         device_id: from.device_id.clone(),
-        content: share_watch::content(ROOM, watching),
+        content: PeerWord::Watching.content(ROOM, watching),
     }
 }
 
@@ -74,7 +74,7 @@ fn a_sharer_is_told_when_their_share_is_watched_and_when_it_no_longer_is() {
     assert!(words.iter().all(|word| word.user_id == PEER && word.device_id == "PEERDEVICE"));
     let said: Vec<_> = words
         .iter()
-        .map(|word| share_watch::is_watching(&word.content))
+        .map(|word| PeerWord::Watching.holds(&word.content))
         .collect();
     assert_eq!(said, [Some(true), Some(false)]);
 }

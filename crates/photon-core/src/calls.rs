@@ -775,6 +775,11 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
             user: UserId::new(device.user_id.as_str()),
             speaking: detail.speaking.user_is_speaking(&device.user_id),
             microphone_muted: detail.mic_muted.user_is_muted(&device.user_id),
+            deafened: if detail.members.own.as_ref() == Some(device) {
+                detail.controls.deafened
+            } else {
+                detail.deafened.contains(&device.user_id)
+            },
             music: detail.music.contains(&device.user_id),
             connection: detail.weak_links.of_user(&device.user_id),
         });
@@ -958,6 +963,7 @@ mod tests {
             user: UserId::new(user),
             speaking,
             microphone_muted,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         };

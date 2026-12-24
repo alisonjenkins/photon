@@ -41,6 +41,7 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
             user: alice(),
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: photon_api::calls::LinkQuality::Fine,
         }]

@@ -53,6 +53,9 @@ pub struct CallDetail {
     /// Who watches this device's own share, by their own word: user ids, sorted. Empty
     /// while nothing is shared.
     pub share_watchers: Vec<String>,
+    /// Which of the others hear nobody, on every device they are in the call with: user ids,
+    /// sorted, by their own word.
+    pub deafened: Vec<String>,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
     /// The other homeservers' media servers the call should be on and is not.

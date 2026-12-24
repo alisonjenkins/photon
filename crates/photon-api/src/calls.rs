@@ -131,10 +131,16 @@ pub enum CallStatus {
 
 /// One other person's device in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent fact about one person"
+)]
 pub struct ParticipantRow {
     pub user: UserId,
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// They hear nobody, by their client's own word; only Photon says so.
+    pub deafened: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
     /// How their connection to the call holds up; this user's own on their row.

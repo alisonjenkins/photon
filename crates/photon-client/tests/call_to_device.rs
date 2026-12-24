@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use photon_client::{CallAccount, CallKeyInbox, ClientToDevice};
 use photon_matrixrtc::keys::EVENT_TYPE;
-use photon_matrixrtc::share_watch;
+use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::to_device::{ToDeviceMessage, ToDevicePort};
 use futures_util::StreamExt as _;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -136,8 +136,8 @@ async fn word_of_a_watched_share_arrives_encrypted_and_in_the_clear_is_dropped()
         .await;
     let mut feed = CallKeyInbox::start(&bob).feed(ROOM);
     let watching = ToDeviceMessage {
-        content: share_watch::content(ROOM, true),
-        ..message("@bob:example.org", "B0B0B0B0B", &share_watch::event_type())
+        content: PeerWord::Watching.content(ROOM, true),
+        ..message("@bob:example.org", "B0B0B0B0B", &PeerWord::Watching.event_type())
     };
     let in_the_clear = json!({
         "sender": "@mallory:example.org",
@@ -158,9 +158,9 @@ async fn word_of_a_watched_share_arrives_encrypted_and_in_the_clear_is_dropped()
         .await;
 
     let received = feed.events.next().await.expect("an event");
-    assert_eq!(received.event_type, share_watch::event_type());
+    assert_eq!(received.event_type, PeerWord::Watching.event_type());
     assert_eq!(received.user_id, "@alice:example.org");
-    assert_eq!(share_watch::is_watching(&received.content), Some(true));
+    assert_eq!(PeerWord::Watching.holds(&received.content), Some(true));
 }
 
 #[tokio::test]

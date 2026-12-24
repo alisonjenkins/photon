@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
-use photon_matrixrtc::share_watch;
+use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage, ToDevicePort};
 use photon_platform::call_media::{
     CallMediaBackend, MissingSfu, ParticipantId, SessionError, SfuAddress, TrackKind, TransportStats,
@@ -47,7 +47,7 @@ use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
 use super::session::{CallSession, CallSessionError, MembershipPort};
-use super::share_watchers::{self, ShareWatchers, ToldSharers};
+use super::peer_words::{self, Said, Told};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
 use super::status::{CallDetail, CallStatus};
 use super::tiles::tracks_of;
@@ -111,7 +111,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
     let keep_alive = std::mem::replace(&mut parts.keep_alive, Box::pin(std::future::pending()));
     let (tell, told) = unbounded();
     let telling =
-        share_watchers::send_all(Arc::clone(&parts.keys.port), Arc::clone(&parts.keys.clock), told);
+        peer_words::send_all(Arc::clone(&parts.keys.port), Arc::clone(&parts.keys.clock), told);
     let beside = Box::pin(join(keep_alive, telling));
     let call = Box::pin(drive_call(parts, room_id, requests, status, tell));
     if let Either::Right((_, call)) = select(call, beside).await {
@@ -155,8 +155,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     // The others sending music, as their memberships last said.
     let music = Mutex::new(Vec::<String>::new());
     // Whose shares this device watches, as they were told, and who watches its own.
-    let mut told_sharers = ToldSharers::default();
-    let watchers = Mutex::new(ShareWatchers::default());
+    let mut told_sharers = Told::new(PeerWord::Watching);
+    let watchers = Mutex::new(Said::new(PeerWord::Watching));
+    // Whom this device told that it is deafened, and who said so of themselves.
+    let mut told_deafened = Told::new(PeerWord::Deafened);
+    let deafened = Mutex::new(Said::new(PeerWord::Deafened));
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -170,8 +173,12 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             if !controls.screen_live {
                 watchers.clear();
             }
-            watchers.users()
+            watchers.on_any_device(&members.others)
         };
+        let deafened = deafened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .on_every_device(&members.others);
         status.publish_detail(CallDetail {
             call: CallStatus {
                 room_id: Some(room_id.clone()),
@@ -191,6 +198,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             ),
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
             share_watchers,
+            deafened,
             unsupported: unsupported
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -224,10 +232,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         let connected = matches!(session.state(), CallState::Connected);
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
         if connected {
-            for message in told_sharers.update(&room_id, &watched_sharers(&session, &own), &known) {
+            let hidden_from: &[_] = if session.deafened() { &known } else { &[] };
+            let sharers = watched_sharers(&session, &own);
+            let words = told_sharers.update(&room_id, &sharers, &known);
+            for message in words.into_iter().chain(told_deafened.update(&room_id, hidden_from, &known)) {
                 // The receiver lives as long as this call.
                 let _ = tell.unbounded_send(message);
             }
+        } else {
+            told_sharers.tell_again();
+            told_deafened.tell_again();
         }
         let request = if let Some(retry_at) = waiting_until {
             if let Some(request) = wait_back_off(&mut requests, &keys, retry_at).await {
@@ -252,6 +266,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         &joined,
                         &now_joined,
                     );
+                    let anew = came_back(&joined, &now_joined);
+                    for participant in &anew {
+                        told_sharers.forget(participant);
+                        told_deafened.forget(participant);
+                    }
                     joined = now_joined;
                     *music.lock().unwrap_or_else(PoisonError::into_inner) = joined
                         .iter()
@@ -262,10 +281,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .retain_present(&now_in_call);
-                    watchers
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .retain_present(&now_in_call);
+                    for said in [&watchers, &deafened] {
+                        said.lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .read(&now_in_call, &anew);
+                    }
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&joined));
                     // Media before keys: the key sends are one homeserver request per device,
@@ -283,18 +303,22 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     keys.participants_changed(&before, &known).await;
                     continue;
                 }
-                Heard::Key(Some(event)) if event.event_type == share_watch::event_type() => {
-                    let changed = watchers
+                Heard::Key(Some(event)) => {
+                    let said = match PeerWord::of(&event.event_type) {
+                        Some(PeerWord::Watching) => &watchers,
+                        Some(PeerWord::Deafened) => &deafened,
+                        None => {
+                            keys.received(&session, &event);
+                            continue;
+                        }
+                    };
+                    let changed = said
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .heard(&event, &known);
+                        .heard(&event);
                     if changed {
                         report(&session, &controls);
                     }
-                    continue;
-                }
-                Heard::Key(Some(event)) => {
-                    keys.received(&session, &event);
                     continue;
                 }
                 Heard::Key(None) => {
@@ -704,6 +728,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         music: Vec::new(),
         remote: RemoteMedia::default(),
         share_watchers: Vec::new(),
+        deafened: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
     }
@@ -745,6 +770,18 @@ where
         own: Some(own.clone()),
         others,
     }
+}
+
+/// Those of `now` who left and joined again since `before`: they remember nothing they were told.
+fn came_back(before: &[Joined], now: &[Joined]) -> Vec<ParticipantId> {
+    now.iter()
+        .filter(|member| {
+            before
+                .iter()
+                .any(|old| old.participant == member.participant && old.epoch != member.epoch)
+        })
+        .map(|member| member.participant.clone())
+        .collect()
 }
 
 /// Where each member publishes, for those whose membership says.
@@ -996,6 +1033,7 @@ pub async fn fail_until_left(
         music: Vec::new(),
         remote: RemoteMedia::default(),
         share_watchers: Vec::new(),
+        deafened: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
     });
@@ -1018,6 +1056,7 @@ pub async fn fail_until_left(
         music: Vec::new(),
         remote: RemoteMedia::default(),
         share_watchers: Vec::new(),
+        deafened: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
     });

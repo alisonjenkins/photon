@@ -108,6 +108,7 @@ fn a_tile_wears_the_hand_with_its_place_and_the_emoji() {
             user: UserId::new(BOB),
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: photon_api::calls::LinkQuality::Fine,
         }]
