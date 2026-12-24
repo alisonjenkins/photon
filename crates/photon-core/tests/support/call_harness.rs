@@ -13,6 +13,7 @@ use tokio::time::Instant;
 
 use photon_core::CallShared;
 use photon_core::call::controls::CallControlRequest;
+use photon_core::call::owner::CallBuilder;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::state::CallState;
 use photon_core::call::status::CallDetail;
@@ -46,6 +47,11 @@ pub struct Call {
 impl Call {
     /// Joins `ROOM` over `harness` and waits until the call is connected.
     pub fn connected(harness: &FakeCallHarness) -> Self {
+        Self::built_by(Arc::new(harness.clone()))
+    }
+
+    /// Joins `ROOM` over the call `builder` makes and waits until it is connected.
+    pub fn built_by(builder: Arc<dyn CallBuilder>) -> Self {
         // One thread and a paused clock: timers fire in order when the call has nothing else
         // to do, so a wait of seconds takes no real time and a test is deterministic.
         let runtime = Rc::new(
@@ -59,7 +65,7 @@ impl Call {
         let shared = Arc::new(CallShared::new());
         let handle = runtime.handle().clone();
         shared.wire(
-            Arc::new(harness.clone()),
+            builder,
             Arc::new(move |task| {
                 handle.spawn(task);
             }),
