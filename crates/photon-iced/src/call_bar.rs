@@ -384,20 +384,7 @@ pub fn view<'a>(
             crate::share_sound::card(call, menu),
         ));
     }
-    if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
-        let style = if stream { Style::On } else { Style::Quiet };
-        let button = control(
-            Icon::Radio,
-            obs_label(call),
-            CallBarMsg::ToggleObsShare,
-            style,
-        );
-        // Where to point OBS shows on hover, not as a line of its own over the bar.
-        controls = controls.push(match &call.obs_endpoint {
-            Some(endpoint) if call.local_share.is_none() => tip(button, obs_line(endpoint)),
-            _ => button,
-        });
-    }
+    controls = controls.extend(obs_share(call, stream));
     controls = controls.extend(call.local_share.iter().flat_map(share_controls));
     controls = controls
         .push(crate::call_reactions::hand(reactions))
@@ -458,6 +445,22 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
         look::secondary,
     );
     Some(tip(button, "Go to the room this call is in"))
+}
+
+/// The control that shares from OBS, once that is set up and unless a screen is shared.
+fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
+    let endpoint = call.obs_endpoint.as_ref()?;
+    if !stream && call.local_share.is_some() {
+        return None;
+    }
+    let style = if stream { Style::On } else { Style::Quiet };
+    let button = control(Icon::Radio, obs_label(call), CallBarMsg::ToggleObsShare, style);
+    // Where to point OBS shows on hover, not as a line of its own over the bar.
+    Some(if call.local_share.is_none() {
+        tip(button, obs_line(endpoint))
+    } else {
+        button
+    })
 }
 
 /// The controls of a live share: pausing it, its audio, when there is a choice, and following
