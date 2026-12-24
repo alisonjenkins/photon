@@ -10,6 +10,7 @@ use photon_api::encryption::{
     EncryptionApi, EncryptionFailure, EncryptionVm, RecoveryBusy, RecoveryKey, VerificationCommand,
     VerificationSession, VerificationState, VerifyWith,
 };
+use photon_api::new_sessions::new_sessions_words;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
 
@@ -197,6 +198,12 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
         if let Some(status) = self.port.poll_encryption_status() {
             tracing::info!(?status, "encryption status changed");
             self.encryption.update(|vm| vm.status = Some(status));
+        }
+        while let Some(devices) = self.port.poll_new_devices() {
+            let untold = self.new_sessions.found(devices);
+            if let Some(words) = new_sessions_words(&untold) {
+                self.events.notify_new_session(words);
+            }
         }
         while let Some(update) = self.port.poll_changed_identities() {
             self.encryption.identities(update);

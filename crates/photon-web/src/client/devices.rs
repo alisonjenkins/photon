@@ -7,6 +7,7 @@
 
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::NewDevice;
 use photon_core::client_port::DevicesPort;
 use photon_core::client_port::Password;
 
@@ -15,6 +16,19 @@ use super::*;
 impl DevicesPort for WebClientPort {
     fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
         self.forward("Listing your sessions", |port| port.account_devices())
+    }
+
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        self.next(|inbox| &inbox.new_devices)
+    }
+
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        let posted = self
+            .actor
+            .post(move |port| async move { port.accept_new_devices(device_ids) });
+        if !posted {
+            tracing::warn!("the client has stopped; new sessions not accepted");
+        }
     }
 
     fn rename_device(

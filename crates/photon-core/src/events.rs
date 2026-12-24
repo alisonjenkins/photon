@@ -130,6 +130,21 @@ impl Events {
     /// in a call like the one they are in. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
+        if self.wants_notices() {
+            self.push(Event::Notify(notice));
+        }
+    }
+
+    /// Say `words` about a new sign-in to the account, unless notices are held back as for
+    /// [`Self::notify`].
+    pub fn notify_new_session(&self, words: String) {
+        if self.wants_notices() {
+            self.push(Event::NewSession(words));
+        }
+    }
+
+    /// Whether a notice goes out now.
+    fn wants_notices(&self) -> bool {
         let (wanted, quiet, in_call, at_rest) = {
             let gates = self.gates();
             let prefs = gates
@@ -152,10 +167,11 @@ impl Events {
         } else if at_rest {
             tracing::debug!("notice held back; quiet hours");
         } else if wanted {
-            self.push(Event::Notify(notice));
+            return true;
         } else {
             tracing::debug!("notice held back; desktop notifications are off");
         }
+        false
     }
 
     /// Push `sound` at the volume set, unless the user switched it off or it was pushed
@@ -268,6 +284,7 @@ const fn kind_of(event: &Event) -> &'static str {
     match event {
         Event::SignInFailed(_) => "sign_in_failed",
         Event::Notify(_) => "notify",
+        Event::NewSession(_) => "new_session",
         Event::PlaySound { .. } => "play_sound",
         Event::Toast(_) => "toast",
         Event::Open(_) => "open",

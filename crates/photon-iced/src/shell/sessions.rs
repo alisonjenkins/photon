@@ -18,6 +18,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn sessions(&mut self, message: SessionsMsg) -> Task<Message> {
         let task = match message {
             SessionsMsg::Open => self.read_sessions(),
+            SessionsMsg::Accept(shown) => self.accept_sessions(&shown),
             SessionsMsg::Changed => Task::none(),
             SessionsMsg::Close => {
                 self.core.close_sessions();
@@ -84,6 +85,13 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(self.core.open_sessions(session), |()| {
             Message::Sessions(SessionsMsg::Changed)
         })
+    }
+
+    fn accept_sessions(&self, shown: &[DeviceId]) -> Task<Message> {
+        if let Held::SignedIn(session) = &self.session {
+            self.core.accept_sessions(session, shown);
+        }
+        Task::none()
     }
 
     fn rename_session(&mut self) -> Task<Message> {

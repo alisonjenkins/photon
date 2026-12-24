@@ -380,6 +380,11 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::OpenProfile(bob));
                 support::click(shell, "Remove from room");
             }
+            UserAction::AcceptSession => {
+                self.port.client().sign_in_elsewhere("NEW", Some("Phone"));
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::CoreChanged);
+            }
             UserAction::RenameSession | UserAction::EndSession | UserAction::VerifySession => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::Sessions(SessionsMsg::Open));
@@ -528,6 +533,7 @@ impl GuiHarness for Iced {
             UserAction::ModeratePerson => self.click("Remove")?,
             UserAction::IgnorePerson => self.click("Ignore")?,
             UserAction::ManageSessions => self.send(Message::Sessions(SessionsMsg::Open))?,
+            UserAction::AcceptSession => self.click(photon_iced::new_sessions::MINE)?,
             UserAction::RenameSession => {
                 let shell = self.shell()?;
                 support::click(shell, "Rename");
@@ -673,6 +679,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ModeratePerson",
         "IgnorePerson",
         "ManageSessions",
+        "AcceptSession",
         "RenameSession",
         "EndSession",
         "VerifySession",

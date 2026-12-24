@@ -25,6 +25,9 @@ use photon_api::timeline::NotificationVm;
 pub use photon_native::notify::{Notice, Notifier, OnClick, Pressed};
 pub use photon_native::sounds::SoundPlayer;
 
+/// Stands where a room's id does in a notice about a new sign-in. No room has such an id.
+const NEW_SESSION: &str = "new-session";
+
 /// A notice the user pressed something on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clicked {
@@ -92,6 +95,28 @@ impl Alerts {
                 NotificationKind::Mention | NotificationKind::Messages(_)
             ),
         });
+    }
+
+    /// Show `words` about a new sign-in to the account, or log that there is no notifier.
+    pub fn notify_new_session(&self, words: String) {
+        let Some(notifier) = &self.notifier else {
+            tracing::debug!("no notifier; notice of a new sign-in dropped");
+            return;
+        };
+        notifier.show(Notice {
+            room_id: NEW_SESSION.to_owned(),
+            title: "New sign-in".to_owned(),
+            body: words,
+            can_mark_read: false,
+        });
+    }
+
+    /// Whether a notice about a new sign-in was clicked since the last call.
+    pub fn take_new_session_clicked(&self) -> bool {
+        let mut clicks = self.clicks.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = clicks.len();
+        clicks.retain(|(room, _)| room != NEW_SESSION);
+        clicks.len() != before
     }
 
     /// Play `sound`, or log it when there is no player.

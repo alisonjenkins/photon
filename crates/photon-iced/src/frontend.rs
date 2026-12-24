@@ -140,6 +140,8 @@ pub struct IcedFrontend {
     pub(crate) search: SearchArea,
     pub(crate) send_files: SendFilesArea,
     pub(crate) sessions: SessionsArea,
+    /// The sign-ins to the account that the user has not said are theirs.
+    pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
@@ -192,6 +194,7 @@ impl IcedFrontend {
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
             sessions: SessionsArea::default(),
+            new_sessions: std::sync::Arc::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
@@ -285,7 +288,11 @@ impl IcedFrontend {
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
         let base = layout::arrange(Areas {
-            banner: self.banner.view(),
+            banner: column![
+                self.banner.view(),
+                crate::new_sessions::line(&self.new_sessions),
+            ]
+            .boxed(),
             sign_in: self.sign_in.view(),
             rail: self.rail.view(&self.pictures),
             rooms: self.room_list.view(&self.pictures),
@@ -879,6 +886,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         ),
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
+        // On the line at the top of the window about a new sign-in.
+        UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         UserAction::EndSession => control("sessions.sign_out"),
         UserAction::VerifySession => control("sessions.verify"),

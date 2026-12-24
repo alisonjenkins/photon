@@ -7,6 +7,7 @@
 
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::NewDevice;
 use photon_client::account_devices;
 use photon_client::rename_device;
 use photon_client::sign_out_device;
@@ -27,6 +28,16 @@ impl DevicesPort for RealPort {
                     source: cause(&error),
                 })
         })
+    }
+
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        self.inner.live().as_mut()?.new_devices.try_latest()
+    }
+
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        if let Some(live) = self.inner.live().as_ref() {
+            live.new_devices.accept(device_ids);
+        }
     }
 
     fn rename_device(

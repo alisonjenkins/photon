@@ -95,6 +95,8 @@ struct Live {
     sync_status: photon_client::SyncStatusReceiver,
     /// Recovery and key backup changes, as the SDK reports them.
     encryption: photon_client::StatusWatch,
+    /// Sessions that signed in to the account since this one did.
+    new_devices: photon_client::NewDevicesWatch,
     rooms: Option<RoomListUpdates>,
     timeline: Option<OpenTimeline>,
     thread: Option<OpenThread>,
@@ -207,6 +209,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         sync,
         sync_status,
         encryption,
+        new_devices,
         rooms,
         timeline,
         thread,
@@ -226,6 +229,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         watch,
         sync_status,
         encryption,
+        new_devices,
         rooms,
         timeline,
         thread,
@@ -349,6 +353,8 @@ impl Inner {
         let incoming = verification::incoming_requests(&signed_in.client, &signed_in.session_id);
         let encryption =
             photon_client::StatusWatch::start(&signed_in.client, &signed_in.session_id);
+        let new_devices =
+            photon_client::NewDevicesWatch::start(&signed_in.client, &signed_in.session_id);
         // An open still running for an earlier session must not install into this one.
         self.room_opens.cancel();
         self.thread_opens.cancel();
@@ -358,6 +364,7 @@ impl Inner {
             sync: Arc::new(sync),
             sync_status,
             encryption,
+            new_devices,
             rooms: None,
             verification: None,
             incoming,

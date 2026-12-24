@@ -21,6 +21,8 @@ pub enum Event {
     SignInFailed(SessionFailure),
     /// A room the user is not reading has something new, and the user wants to be told.
     Notify(NotificationVm),
+    /// Someone signed in to the account, and the user wants to be told: this line says who.
+    NewSession(String),
     /// Play `sound` at `volume` percent (0 to 100) of its loudness as made. The core pushed it
     /// only because the user's sound settings and the repeat gap allow it, so a frontend plays
     /// it as given.

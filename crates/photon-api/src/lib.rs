@@ -39,6 +39,7 @@ pub mod media;
 pub mod members;
 pub mod moderation;
 pub mod navigation;
+pub mod new_sessions;
 pub mod observable;
 pub mod parity;
 pub mod parts;

@@ -45,6 +45,7 @@ mod mention_names;
 mod join;
 mod mentions;
 mod moderation;
+mod new_devices;
 mod notified;
 mod people;
 mod permalink;
@@ -122,6 +123,8 @@ pub use mentions::{
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
 };
+pub use new_devices::NewDevice;
+pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};

@@ -239,6 +239,7 @@ struct State {
     topics: HashMap<String, String>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
+    new_devices: devices::NewDevices,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
     /// What was chosen for a room's notifications; every room's default is all messages.
@@ -366,6 +367,7 @@ impl FakeClient {
                 presence: None,
                 busy_presence: true,
                 devices: Vec::new(),
+                new_devices: devices::NewDevices::default(),
                 device_sign_out: devices::SignOutBy::default(),
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
