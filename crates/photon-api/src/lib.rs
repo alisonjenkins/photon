@@ -13,6 +13,7 @@ pub mod capabilities;
 pub mod chat_log;
 pub mod close_room;
 pub mod commands;
+pub mod connection;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;

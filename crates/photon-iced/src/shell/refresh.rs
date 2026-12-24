@@ -44,6 +44,7 @@ pub(super) struct Shown {
     call_prefs: Seen,
     call_reactions: Seen,
     camera_effects: Seen,
+    connection: Seen,
     device_check: Seen,
     drafted_rooms: Seen,
     edits: Seen,
@@ -138,6 +139,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_frames();
         self.show_call_prefs();
         self.show_camera_effects();
+        self.show_connection();
         self.show_device_check();
         self.show_drafted_rooms();
         self.show_encryption();
@@ -212,6 +214,17 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    /// Read the connection of whoever's card is open on the stage, and show it there.
+    fn show_connection(&mut self) {
+        self.core.watch_connection(self.gui.call().open_card());
+        let connection = self.core.connection();
+        if self.shown.connection.moved(connection.version()) {
+            self.gui
+                .call()
+                .show_connection(connection.snapshot().as_ref().as_ref());
         }
     }
 
