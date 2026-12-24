@@ -73,9 +73,7 @@ impl FakeClient {
         state.recovery_passphrase = None;
         state.status = EncryptionStatus {
             recovery: RecoveryStatus::Enabled,
-            backup: BackupStatus::Enabled {
-                version: Some("2".to_owned()),
-            },
+            backup: BackupStatus::Enabled { saved: Some(1), left: Some(0) },
             older_history: OlderHistory::Available,
         };
         drop(state);

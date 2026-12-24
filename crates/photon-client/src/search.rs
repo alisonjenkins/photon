@@ -8,6 +8,7 @@
 //! The index knows a message's words, sender and time. The other filters, such as "has a
 //! file", are checked on the message itself, newest first.
 
+use crate::Decryption;
 use crate::Sender;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -81,6 +82,8 @@ pub struct SearchHit {
     pub sent_ms: u64,
     /// What it says now, with its edits: the text, the caption or the file's name.
     pub text: String,
+    /// How it was sent, or the edit whose words these are.
+    pub decryption: Decryption,
     /// The hit is this reaction to the message, by `sender` at `sent_ms`.
     pub reaction: Option<String>,
 }

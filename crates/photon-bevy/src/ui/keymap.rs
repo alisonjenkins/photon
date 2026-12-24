@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn every_default_label_is_pinned() {
         use Shortcut as S;
-        let expected: [(Shortcut, &str, &str); 25] = [
+        let expected: [(Shortcut, &str, &str); 28] = [
             (S::QuickSwitcher, "Ctrl+K", "\u{2318}K"),
             (S::PreviousRoom, "Alt+\u{2191}", "\u{2325}\u{2191}"),
             (S::NextRoom, "Alt+\u{2193}", "\u{2325}\u{2193}"),
@@ -307,12 +307,15 @@ mod tests {
                 "Alt+Shift+\u{2193}",
                 "\u{2325}\u{21e7}\u{2193}",
             ),
+            (S::RoomBack, "Alt+\u{2190}", "\u{2325}\u{2190}"),
+            (S::RoomForward, "Alt+\u{2192}", "\u{2325}\u{2192}"),
             (S::ShortcutsHelp, "Ctrl+/", "\u{2318}/"),
             (S::OpenSettings, "Ctrl+,", "\u{2318},"),
             (S::StartChat, "Ctrl+Shift+K", "\u{21e7}\u{2318}K"),
             (S::CreateRoom, "Ctrl+Shift+N", "\u{21e7}\u{2318}N"),
             (S::Upload, "Ctrl+Shift+U", "\u{21e7}\u{2318}U"),
             (S::ToggleMicrophone, "Ctrl+Shift+M", "\u{21e7}\u{2318}M"),
+            (S::ToggleDeafen, "Ctrl+Shift+D", "\u{21e7}\u{2318}D"),
             (S::ToggleCamera, "Ctrl+Shift+O", "\u{21e7}\u{2318}O"),
             (S::ToggleScreenShare, "Ctrl+Shift+E", "\u{21e7}\u{2318}E"),
             (

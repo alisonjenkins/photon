@@ -328,3 +328,23 @@ fn a_friend_is_found_by_name_and_a_click_starts_the_chat() {
     click(&mut shell, "Start chat");
     assert!(!shows(&shell, "Robin"), "the last search is still shown");
 }
+
+#[test]
+fn several_people_added_are_chatted_with_together() {
+    let mut shell = signed_in();
+    click(&mut shell, "Start chat");
+    for person in [FRIEND, "@pal:example.org"] {
+        dialog(&mut shell, DialogMsg::User(person.to_owned()));
+        click(&mut shell, photon_iced::people::ADD);
+        assert!(shows(&shell, &format!("{person} ×")), "{person} is not added");
+    }
+    assert_eq!(shell.gui().dialogs().user_id(), Some(""));
+    click(&mut shell, "Start");
+    assert!(!shows(&shell, "Start a chat"), "the card stays open");
+    let rooms = shell.core().room_list().snapshot();
+    let names: Vec<&str> = rooms.iter().map(|row| row.name.as_ref()).collect();
+    assert!(
+        names.contains(&"@friend:example.org, @pal:example.org"),
+        "{names:?}"
+    );
+}

@@ -24,6 +24,7 @@ use crate::device_check::CallStart;
 use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
+use crate::settings::sections::ring_speaker::KeptRingSpeaker;
 use crate::speakers::SpeakerChoice;
 
 /// The page's place in the list.
@@ -48,6 +49,8 @@ pub const MICROPHONE_ON: &str = "microphone_on";
 pub const CAMERA_ON: &str = "camera_on";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
+const OWN_CAMERA: &str = "show-own-camera";
+const WITHOUT_VIDEO: &str = "show-without-video";
 const CAMERA_QUALITY: &str = "camera-quality";
 const SHARE_QUALITY: &str = "share-quality";
 
@@ -112,6 +115,27 @@ impl Default for VideoPrefs {
 
 impl Setting for VideoPrefs {
     const KEY: &'static str = "video_prefs";
+}
+
+/// Which tiles a call shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptTiles {
+    own_camera: bool,
+    without_video: bool,
+}
+
+impl Default for KeptTiles {
+    fn default() -> Self {
+        Self {
+            own_camera: true,
+            without_video: true,
+        }
+    }
+}
+
+impl Setting for KeptTiles {
+    const KEY: &'static str = "call_tiles";
 }
 
 /// The picked speaker; empty for the system default. Its name is kept so that it can be
@@ -316,14 +340,10 @@ fn speaker_row(speakers: &SpeakerChoice) -> Option<Row> {
     if speakers.listed.is_empty() {
         return None;
     }
-    let selected = speakers.chosen.as_ref().and_then(|chosen| {
-        let at = speakers.listed.iter().position(|listed| listed.id == *chosen)?;
-        at.checked_add(1)
-    });
     let options = std::iter::once("System default")
         .chain(speakers.listed.iter().map(|speaker| &*speaker.label));
     Some(
-        Row::choice(SPEAKER, "Speaker", options, selected.unwrap_or_default())
+        Row::choice(SPEAKER, "Speaker", options, speakers.selected())
             .hint("Calls and sounds play through it."),
     )
 }
@@ -360,6 +380,17 @@ pub fn rows(prefs: CallPrefs, held: bool, speakers: &SpeakerChoice) -> Vec<Row> 
             selected,
         )
         .hint("How a call tile shows that its person is talking."),
+        Row::toggle(OWN_CAMERA, "Show my own camera", prefs.show_own_camera)
+            .hint("Others see you either way."),
+        Row::toggle(
+            WITHOUT_VIDEO,
+            "Show people without video",
+            prefs.show_without_video,
+        )
+        .hint(
+            "When off, they are hidden while someone else has a camera or a screen on. You \
+             still hear them.",
+        ),
         devices,
     ];
     rows.extend(speaker_row(speakers));
@@ -385,6 +416,8 @@ pub struct CallsPage {
     prefs: Observable<CallPrefs>,
     /// What the speaker row shows.
     speakers: Mutex<SpeakerChoice>,
+    /// What the row for ringing shows.
+    pub(super) ring_speakers: Mutex<SpeakerChoice>,
     /// Whether the check before a call is there to switch.
     offers_check: AtomicBool,
     /// Keeps the screen on through a call.
@@ -405,6 +438,7 @@ impl CallsPage {
             settings: Mutex::new(settings),
             held: Mutex::new(false),
             speakers: Mutex::default(),
+            ring_speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
             awake: KeepAwake::default(),
             even_loudness: Mutex::default(),
@@ -440,10 +474,11 @@ impl CallsPage {
         speakers.clone()
     }
 
-    /// Show these speakers in the speaker row.
-    pub(crate) fn show_speakers(&self, speakers: SpeakerChoice) {
+    /// Show these speakers in the speaker row, and `ringing` in the one for incoming calls.
+    pub(crate) fn show_speakers(&self, speakers: SpeakerChoice, ringing: SpeakerChoice) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         *self.speakers.lock().unwrap_or_else(PoisonError::into_inner) = speakers;
+        *self.ring_speakers.lock().unwrap_or_else(PoisonError::into_inner) = ringing;
         self.show(*held);
         drop(held);
     }
@@ -631,6 +666,14 @@ impl CallsPage {
                 }),
                 None => return Err(unknown_row(row)),
             },
+            (OWN_CAMERA, Edit::Toggle(on)) => settings.set(&KeptTiles {
+                own_camera: *on,
+                ..settings.value::<KeptTiles>().unwrap_or_default()
+            }),
+            (WITHOUT_VIDEO, Edit::Toggle(on)) => settings.set(&KeptTiles {
+                without_video: *on,
+                ..settings.value::<KeptTiles>().unwrap_or_default()
+            }),
             (GPU_JPEG, Edit::Toggle(on)) if cfg!(target_os = "linux") => {
                 settings.set(&VideoPrefs {
                     gpu_jpeg_decode: *on,
@@ -689,6 +732,7 @@ impl CallsPage {
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let prefs = prefs_in(&settings);
         let mut rows = rows(prefs, held, &self.speakers());
+        self.add_ring_row(&mut rows);
         if SENDS_VIDEO_ITSELF {
             let kept = settings.value::<KeptQuality>().unwrap_or_default();
             self.quality.set(kept.camera, kept.share);
@@ -727,9 +771,11 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptDevices>();
     settings.keep::<KeptLoudness>();
     settings.keep::<KeptOn>();
+    settings.keep::<KeptRingSpeaker>();
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
+    settings.keep::<KeptTiles>();
     settings.keep::<VideoPrefs>();
     settings.keep::<KeptQuality>();
 }
@@ -737,10 +783,13 @@ fn keep(settings: &SettingsService) {
 /// The choices kept in `settings`.
 fn prefs_in(settings: &SettingsService) -> CallPrefs {
     let look = settings.value::<CallLook>().unwrap_or_default();
+    let tiles = settings.value::<KeptTiles>().unwrap_or_default();
     let video = settings.value::<VideoPrefs>().unwrap_or_default();
     CallPrefs {
         speaking: look.speaking.into(),
         gpu_jpeg_decode: video.gpu_jpeg_decode,
+        show_own_camera: tiles.own_camera,
+        show_without_video: tiles.without_video,
     }
 }
 

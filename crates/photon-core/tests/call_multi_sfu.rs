@@ -256,6 +256,13 @@ impl MediaSession for Session {
         self.at(|sfu| sfu.active.clone())
     }
 
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        self.at(|sfu| {
+            let camera = |who: &ParticipantId| (who.clone(), TrackKind::Camera);
+            sfu.active.iter().map(camera).collect()
+        })
+    }
+
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         self.at(|sfu| {
             let poor = |who: &ParticipantId| (who.clone(), LinkQuality::Poor);
@@ -281,6 +288,10 @@ impl MediaSession for Session {
 
     fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         self.at(|sfu| sfu.changes.push(format!("heard {user_id} {heard}")));
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        self.at(|sfu| sfu.changes.push(format!("deafened {deafened}")));
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
@@ -647,6 +658,7 @@ async fn how_people_play_reaches_every_server_now_and_later() {
     call.set_volume("@u:x", 0.5);
     call.set_share_volume("@u:x", 0.25);
     call.set_share_audio_heard("@u:x", true);
+    call.set_deafened(true);
     call.set_camera_views(vec![(who("@u:x"), CameraView::Hidden)]);
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
@@ -656,6 +668,7 @@ async fn how_people_play_reaches_every_server_now_and_later() {
         assert_eq!(
             changes,
             [
+                "deafened true",
                 "heard @u:x true",
                 "share @u:x 0.25",
                 "view @u:x Hidden",
@@ -692,6 +705,12 @@ async fn a_server_is_believed_about_its_own_people_only() {
     assert_eq!(call.screen_sharers(), believed);
     let weak: Vec<ParticipantId> = call.weak_links().into_iter().map(|(who, _)| who).collect();
     assert_eq!(weak, believed);
+    let locked: Vec<ParticipantId> = call
+        .locked_media()
+        .into_iter()
+        .map(|(who, _)| who)
+        .collect();
+    assert_eq!(locked, believed);
     assert_eq!(call.camera_senders(), Some(believed.clone()));
     assert_eq!(call.microphone_senders(), Some(believed));
     assert_eq!(
