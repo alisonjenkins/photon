@@ -22,6 +22,7 @@ use photon_api::pins::PinnedVm;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
+use crate::trust;
 
 /// The menu line that pins a message.
 pub const PIN: &str = "Pin";
@@ -118,6 +119,9 @@ impl PinsArea {
             .width(Fill)
             .clip(true);
         let title = text(title).size(look::size::SMALL).color(look::ACCENT);
+        let title = row![title.boxed()]
+            .spacing(8)
+            .extend(pin.trust.map(trust::mark));
         let open = focusable_button(
             column![title, words].spacing(2),
             Message::Pins(PinsMsg::Show(pin.event.clone())),
@@ -159,6 +163,7 @@ mod tests {
                     event: EventId::new(*event),
                     sender: None,
                     text: Arc::from(*event),
+                    trust: None,
                 })
                 .collect(),
             may_pin: false,
