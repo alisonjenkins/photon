@@ -127,7 +127,10 @@ impl<P: MessagesPort> Core<P> {
             .into_iter()
             .map(|event| {
                 let room = confirmed.room.to_string();
-                (self.port.delete_message(room, event.to_string()), event)
+                (
+                    self.port.delete_message(room, event.to_string(), None),
+                    event,
+                )
             })
             .collect();
         let shared = Arc::clone(&self.moderation);
