@@ -158,7 +158,7 @@ impl<C: PhotonCore> Shell<C> {
         let answered = self.core.answer_request(session, person, answer);
         self.refresh();
         answered.map_or_else(Task::none, |answered| {
-            Task::perform(answered, |()| Message::RoomInfo(RoomInfoMsg::PictureSaved))
+            Task::perform(answered, |()| Message::RoomInfo(RoomInfoMsg::PanelSaved))
         })
     }
 
