@@ -160,11 +160,11 @@ pub async fn rename_device(
     Ok(())
 }
 
-/// Sign the session `device_id` out, with the account's `password` once the homeserver has
-/// asked for it.
+/// Sign the sessions `device_ids` out, with the account's `password` once the homeserver has
+/// asked for it. It signs out all of them or none.
 ///
 /// An account that signed in on the homeserver's web page manages its sessions
-/// there, so for one of those this only says where.
+/// there, so for those this only says where.
 ///
 /// # Errors
 /// [`DevicesError::SignOut`] when the homeserver refuses or cannot be reached.
@@ -176,25 +176,26 @@ pub async fn rename_device(
     )
 )]
 #[tracing::instrument(name = "devices.sign_out", skip_all, fields(session_id = %signed_in.session_id))]
-pub async fn sign_out_device(
+pub async fn sign_out_devices(
     signed_in: &SignedIn,
-    device_id: &str,
+    device_ids: &[String],
     password: Option<&str>,
 ) -> Result<DeviceSignOut, DevicesError> {
-    let device = OwnedDeviceId::from(device_id);
+    let devices: Vec<_> = device_ids
+        .iter()
+        .map(|id| OwnedDeviceId::from(id.as_str()))
+        .collect();
     if signed_in.session.meta.auth_kind == AuthKind::Oidc {
-        return Ok(account_page(signed_in, &device)
+        return Ok(account_page(signed_in, &devices)
             .await
             .map_or(DeviceSignOut::NotOffered, DeviceSignOut::OnWebsite));
     }
-    let devices = [device];
-    let [device] = &devices;
     let Err(refused) = signed_in.client.delete_devices(&devices, None).await else {
         return Ok(DeviceSignOut::Done);
     };
     let Some(wanted) = refused.as_uiaa_response() else {
         // A homeserver can take passwords and still keep its sessions on a web page.
-        return account_page(signed_in, device)
+        return account_page(signed_in, &devices)
             .await
             .map(DeviceSignOut::OnWebsite)
             .ok_or(DevicesError::SignOut(refused));
@@ -214,7 +215,7 @@ pub async fn sign_out_device(
     let proof = uiaa::AuthData::Password(proof);
     match signed_in.client.delete_devices(&devices, Some(proof)).await {
         Ok(_) => {
-            tracing::info!("another session signed out");
+            tracing::info!(sessions = devices.len(), "other sessions signed out");
             Ok(DeviceSignOut::Done)
         }
         // Asked for the same proof again: this one did not do.
@@ -231,7 +232,8 @@ fn takes_password(wanted: &uiaa::UiaaInfo) -> bool {
         .any(|flow| *flow.stages == [uiaa::AuthType::Password])
 }
 
-/// The homeserver's own page for signing `device` out, if it has one.
+/// The homeserver's own page for signing `devices` out, if it has one: the page about one of
+/// them, or the list for several.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -239,8 +241,11 @@ fn takes_password(wanted: &uiaa::UiaaInfo) -> bool {
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-async fn account_page(signed_in: &SignedIn, device: &DeviceId) -> Option<String> {
-    let action = AccountManagementActionData::DeviceDelete(DeviceDeleteData::new(device));
+async fn account_page(signed_in: &SignedIn, devices: &[OwnedDeviceId]) -> Option<String> {
+    let action = match devices {
+        [device] => AccountManagementActionData::DeviceDelete(DeviceDeleteData::new(device)),
+        _ => AccountManagementActionData::DevicesList,
+    };
     server_page::account_page(signed_in, action)
         .await
         .inspect_err(|error| {
