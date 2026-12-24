@@ -1,10 +1,11 @@
 //! Looking after the account's keys (parity row A3): change the recovery key, and export the
-//! room keys to a file another client can read.
+//! room keys to a file another client can read, or import such a file.
 //!
 //! Neither secret enters the view-model. A new recovery key comes back from
 //! [`KeysApi::change_recovery_key`] and the caller shows it once.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::encryption::RecoveryKey;
@@ -16,6 +17,7 @@ use crate::session::{BoxFuture, Session, SignedIn};
 pub enum KeysBusy {
     ChangingRecoveryKey,
     Exporting,
+    Importing,
 }
 
 impl fmt::Display for KeysBusy {
@@ -23,6 +25,7 @@ impl fmt::Display for KeysBusy {
         f.write_str(match self {
             Self::ChangingRecoveryKey => "Changing your recovery key…",
             Self::Exporting => "Exporting your room keys…",
+            Self::Importing => "Importing room keys…",
         })
     }
 }
@@ -43,13 +46,23 @@ pub enum KeysNotice {
     /// This build has no folder to put a file in.
     NoFolder,
     ExportFailed,
+    /// A file with `total` keys was read, of which this session lacked `new`.
+    Imported {
+        new: usize,
+        total: usize,
+    },
+    /// The file to import needs its passphrase.
+    FilePassphraseMissing,
+    NotAnExport,
+    WrongPassphrase,
+    ImportFailed,
 }
 
 impl KeysNotice {
     /// Whether it says that something went wrong.
     #[must_use]
     pub const fn is_failure(&self) -> bool {
-        !matches!(self, Self::Exported { .. })
+        !matches!(self, Self::Exported { .. } | Self::Imported { .. })
     }
 }
 
@@ -59,6 +72,20 @@ impl fmt::Display for KeysNotice {
             Self::Exported { name } => {
                 return write!(f, "Saved {name} to Downloads. Keep its passphrase safe.");
             }
+            Self::Imported { total: 0, .. } => "That file holds no room keys.",
+            Self::Imported { new: 0, .. } => {
+                "This session already had every key in that file."
+            }
+            Self::Imported { new, total } => {
+                return write!(
+                    f,
+                    "Imported {new} of {total} room keys. The messages they open appear soon."
+                );
+            }
+            Self::FilePassphraseMissing => "Type the passphrase the file was saved with.",
+            Self::NotAnExport => "That file is not an export of room keys.",
+            Self::WrongPassphrase => "That passphrase does not open the file.",
+            Self::ImportFailed => "The room keys could not be imported. The log has details.",
             Self::ChangeFailed => "The recovery key could not be changed. The log has details.",
             Self::NoRecovery => {
                 "This session has no recovery key to change. Set up or restore the key backup first."
@@ -102,6 +129,16 @@ pub trait KeysApi: Sized {
         again: &RecoveryKey,
     ) -> Option<BoxFuture<()>>;
 
+    /// Read the room keys in `file`, which another Matrix client may have written, with the
+    /// passphrase it was saved with. `None` when something else runs, or the passphrase is
+    /// empty, which the notice then says.
+    fn import_room_keys(
+        &self,
+        session: &Session<SignedIn>,
+        file: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> Option<BoxFuture<()>>;
+
     /// The user has read the notice.
     fn clear_keys_notice(&self);
 }
@@ -118,5 +155,14 @@ mod tests {
         assert!(!saved.is_failure());
         assert!(saved.to_string().contains("photon-room-keys.txt"));
         assert!(KeysNotice::ExportFailed.is_failure());
+    }
+
+    #[test]
+    fn an_import_says_how_many_keys_were_new() {
+        let said = |new, total| KeysNotice::Imported { new, total }.to_string();
+        assert!(said(3, 12).starts_with("Imported 3 of 12 room keys."));
+        assert!(said(0, 12).contains("already had"));
+        assert!(said(0, 0).contains("no room keys"));
+        assert!(!KeysNotice::Imported { new: 0, total: 0 }.is_failure());
     }
 }
