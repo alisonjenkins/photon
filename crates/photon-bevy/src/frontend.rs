@@ -383,6 +383,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VotePoll
             | UserAction::EndPoll
             | UserAction::CreatePoll
+            | UserAction::TakeScreenshot
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ShowPastCalls
