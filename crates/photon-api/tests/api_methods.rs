@@ -82,6 +82,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("EmojiApi", "emoji", Gui(SHOWN)),
     ("EmojiApi", "emoji_used", User(&[React])),
     ("EmojiApi", "finish_emoji", User(&[EditDraft])),
+    ("EmojiApi", "quick_reactions", Gui(SHOWN)),
     ("EmojiApi", "suggest_emoji", User(&[PickEmoji])),
     ("EncryptionApi", "accept_identity", User(&[AcceptIdentity])),
     ("EncryptionApi", "encryption", Gui(SHOWN)),

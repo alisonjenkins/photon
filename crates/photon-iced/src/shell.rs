@@ -647,6 +647,7 @@ impl<C: PhotonCore> Shell<C> {
             outside: asked::Outside::default(),
             attachments: Attachments::default(),
         };
+        shell.offer_quick_reactions();
         shell.refresh();
         shell
     }
@@ -1645,12 +1646,15 @@ impl<C: PhotonCore> Shell<C> {
         };
         self.notice = None;
         tracing::info!(%event, "toggling a reaction");
-        Task::perform(self.core.react(session, &event, &key), |result| {
+        let reacted = Task::perform(self.core.react(session, &event, &key), |result| {
             Message::TimelineActed {
                 failed: "Reacting to the message failed. The log has details.",
                 result,
             }
-        })
+        });
+        self.core.emoji_used(&key);
+        self.offer_quick_reactions();
+        reacted
     }
 
     /// Hand a stage message to the call area, and play any volume it chose.
