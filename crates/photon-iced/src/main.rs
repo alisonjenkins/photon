@@ -26,6 +26,11 @@ static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new
 static DIAGNOSTICS: std::sync::OnceLock<Diagnostics> = std::sync::OnceLock::new();
 
 fn main() -> ExitCode {
+    // First of all: started as the child that decodes a call's media, this is nothing else.
+    #[cfg(target_os = "linux")]
+    if let Some(ended) = photon_native::run_as_decoder_child() {
+        return ended;
+    }
     // Before any thread starts: each new one may otherwise open a heap of its own.
     let few_arenas = photon_native::allocator::cap_arenas();
     // Kept for the whole run: dropping it flushes and stops the telemetry export.

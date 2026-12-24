@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::RoomId;
 use crate::encryption::RecoveryKey;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -56,6 +57,8 @@ pub enum KeysNotice {
     NotAnExport,
     WrongPassphrase,
     ImportFailed,
+    /// This session has no key of the room to export.
+    NothingToExport,
 }
 
 impl KeysNotice {
@@ -93,6 +96,7 @@ impl fmt::Display for KeysNotice {
             Self::PassphraseMissing => "Choose a passphrase to protect the file.",
             Self::PassphrasesDiffer => "The two passphrases are not the same.",
             Self::NoFolder => "This version of Photon cannot save files.",
+            Self::NothingToExport => "This session has no keys of that room, so nothing was saved.",
             Self::ExportFailed => "The room keys could not be exported. The log has details.",
         })
     }
@@ -119,14 +123,15 @@ pub trait KeysApi: Sized {
         passphrase: Option<RecoveryKey>,
     ) -> Option<BoxFuture<Option<RecoveryKey>>>;
 
-    /// Save the keys of every message this session can read to the Downloads folder, behind
-    /// `passphrase`, typed a second time as `again`. `None` when something else runs, or the
+    /// Save the keys of every message this session can read, or only of those in `room`, to the
+    /// Downloads folder, behind `passphrase`, typed a second time as `again`. `None` when something else runs, or the
     /// passphrases will not do, which the notice then says.
     fn export_room_keys(
         &self,
         session: &Session<SignedIn>,
         passphrase: RecoveryKey,
         again: &RecoveryKey,
+        room: Option<&RoomId>,
     ) -> Option<BoxFuture<()>>;
 
     /// Read the room keys in `file`, which another Matrix client may have written, with the
