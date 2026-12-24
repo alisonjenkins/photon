@@ -12,6 +12,7 @@ use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Reacted;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -19,6 +20,16 @@ use photon_client::RoomTag;
 
 use super::*;
 use crate::client_port::RoomsPort;
+
+impl FakePort {
+    /// Deliver `reacted` with the next poll, as sync does when someone reacts.
+    pub fn deliver_reacted(&self, reacted: Reacted) {
+        self.reacted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reacted);
+    }
+}
 
 impl RoomsPort for FakePort {
     fn room_members(
@@ -267,6 +278,13 @@ impl RoomsPort for FakePort {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         self.client.notified_message(room_id, mention)
+    }
+
+    fn poll_reacted(&self) -> Option<Reacted> {
+        self.reacted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
     }
 
     fn event_near(

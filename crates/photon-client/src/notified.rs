@@ -14,7 +14,7 @@ use matrix_sdk::sync::Notification;
 use serde_json::Value;
 
 /// The types of event that a room shows as a message.
-const MESSAGE_TYPES: [&str; 5] = [
+pub const MESSAGE_TYPES: [&str; 5] = [
     "m.poll.start",
     "m.room.encrypted",
     "m.room.message",

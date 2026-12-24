@@ -14,6 +14,7 @@ pub const PAGE: PageInfo = PageInfo {
     order: 40,
 };
 
+const REACTIONS: &str = "reactions";
 const SILENCE: &str = "silence";
 
 /// When pop-ups are held back by a call.
@@ -64,6 +65,8 @@ pub struct NotificationPrefs {
     pub desktop: bool,
     /// The time of day when they are held back, with the sounds that ask for attention.
     pub quiet_hours: QuietHours,
+    /// Show one, too, when someone reacts to a message of the user's.
+    pub reactions: bool,
     /// When a call holds them back.
     pub silence: Silence,
 }
@@ -73,6 +76,7 @@ impl Default for NotificationPrefs {
         Self {
             desktop: true,
             quiet_hours: QuietHours::default(),
+            reactions: false,
             silence: Silence::default(),
         }
     }
@@ -92,6 +96,7 @@ impl SettingsPage for NotificationPrefs {
     fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
         match (row, edit) {
             ("desktop", Edit::Toggle(on)) => Applied::of(&mut self.desktop, *on),
+            (REACTIONS, Edit::Toggle(on)) => Applied::of(&mut self.reactions, *on),
             (SILENCE, Edit::Choose(index)) => Silence::ALL
                 .get(*index)
                 .map_or(Applied::NotMine, |(silence, _)| {
@@ -110,6 +115,8 @@ pub fn rows(prefs: NotificationPrefs) -> Vec<Row> {
             "New messages, mentions and invites in rooms you are not reading. Your homeserver's \
              push rules decide which messages count.",
         ),
+        Row::toggle(REACTIONS, "Reactions to my messages", prefs.reactions)
+            .hint("Not in rooms you have muted. Your other devices do not follow this."),
         Row::choice(
             SILENCE,
             "Hold notifications back",

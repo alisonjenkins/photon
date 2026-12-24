@@ -53,6 +53,7 @@ mod pins;
 mod presence;
 mod profile;
 mod public_rooms;
+mod reacted;
 pub mod recovery;
 mod room_info;
 #[cfg(not(target_arch = "wasm32"))]
@@ -125,6 +126,7 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use reacted::{Reacted, ReactedWatch};
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;

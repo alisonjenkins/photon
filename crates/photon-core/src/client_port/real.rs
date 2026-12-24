@@ -107,6 +107,8 @@ struct Live {
     call_alerts: photon_client::CallAlerts,
     /// Hands and emoji in any room's call, from the first sync on.
     call_reactions: photon_client::CallReactionWatch,
+    /// Reactions to this account's messages, from the first sync on.
+    reacted: photon_client::ReactedWatch,
     /// The newest message each room notified about, from the first sync on.
     notified: photon_client::Notified,
     /// Older messages are being read into the search index.
@@ -216,6 +218,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_keys: _,
         call_alerts,
         call_reactions,
+        reacted,
         notified: _,
         #[cfg(not(target_arch = "wasm32"))]
         indexing,
@@ -234,6 +237,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_alerts,
         call_reactions,
+        reacted,
     ));
     #[cfg(not(target_arch = "wasm32"))]
     drop(indexing);
@@ -335,6 +339,7 @@ impl Inner {
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
+        let reacted = photon_client::ReactedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
@@ -367,6 +372,7 @@ impl Inner {
             call_keys,
             call_alerts,
             call_reactions,
+            reacted,
             notified,
             #[cfg(not(target_arch = "wasm32"))]
             indexing: None,
