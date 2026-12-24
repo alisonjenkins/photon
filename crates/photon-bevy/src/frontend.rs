@@ -404,6 +404,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
+            | UserAction::SetCallTopic
             | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson

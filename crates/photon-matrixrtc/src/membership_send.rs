@@ -9,6 +9,7 @@
 
 use crate::http::{HttpError, HttpPort, HttpRequest, Method};
 use crate::namespace::music_field;
+use crate::topic::{CallTopic, topic_field};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 
@@ -26,6 +27,8 @@ pub struct JoinParams<'a> {
     /// `m.call.intent`, e.g. `video`.
     pub intent: &'a str,
     pub expires_ms: u64,
+    /// What this device says the call is about; left out when it says nothing.
+    pub topic: Option<&'a CallTopic>,
     /// The device is sending music (spec 020): written as [`music_field`], left out when
     /// false so the content stays as other clients send it.
     pub music: bool,
@@ -66,6 +69,11 @@ pub fn join_content(p: &JoinParams<'_>) -> Value {
             "livekit_alias": p.livekit_alias,
         }],
     });
+    if let Some(topic) = p.topic
+        && let Some(fields) = content.as_object_mut()
+    {
+        fields.insert(topic_field(), topic.to_value());
+    }
     if p.music
         && let Some(fields) = content.as_object_mut()
     {

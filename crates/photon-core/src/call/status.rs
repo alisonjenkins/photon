@@ -49,6 +49,8 @@ pub struct CallDetail {
     /// Who is sending music (spec 020), as their membership says; this user as the Voice
     /// page says.
     pub music: Vec<String>,
+    /// What the call is about, as its people say.
+    pub topic: Option<String>,
     pub remote: RemoteMedia,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,

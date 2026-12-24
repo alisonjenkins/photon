@@ -18,6 +18,7 @@ use photon_api::frontend::CallView;
 use photon_api::ringing::OutgoingCallVm;
 
 use crate::call_bar::BarMenu;
+use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
@@ -38,6 +39,7 @@ pub struct CallArea {
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
     stage: Stage,
+    topic: TopicField,
     windows: Windows,
 }
 
@@ -47,6 +49,7 @@ impl CallView for CallArea {
         if call.status == CallStatus::Idle {
             self.stage.reset();
             self.bar_menu = None;
+            self.topic = TopicField::default();
         }
         self.stage.show_notices(&call.unsupported);
         self.stage.show_volumes(&call.volumes);
@@ -72,6 +75,11 @@ impl CallReactionsView for CallArea {
 }
 
 impl CallArea {
+    /// Apply `message` to the topic's field; what to say the call is about, if that was asked.
+    pub fn write_topic(&mut self, message: CallTopicMsg) -> Option<String> {
+        self.topic.update(message, self.call.topic.as_deref())
+    }
+
     /// The hands and emoji of the call, as the core last showed them.
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
@@ -359,7 +367,9 @@ impl CallArea {
                         .color(color),
                     connector
                 ]
+                .extend(self.topic.view(&self.call))
                 .spacing(4)
+                .align_y(iced::Center)
             ]
             .spacing(6);
         let area = self.missing.iter().fold(area, |area, notice| {

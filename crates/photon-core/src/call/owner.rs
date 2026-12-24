@@ -176,6 +176,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 &own,
                 status.voice().voice().music(),
             ),
+            topic: status.topic().shown(),
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
             unsupported: unsupported
                 .lock()
@@ -188,6 +189,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 .minutes(unix_now_ms()),
         });
     };
+    status.topic().reset();
     status.publish_detail(joining(&room_id));
 
     join_and_begin(&mut session, &mut controls, &keys, &room_id).await;
@@ -237,6 +239,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         &now_joined,
                     );
                     joined = now_joined;
+                    status.topic().heard(&joined, &own, unix_now_ms());
                     *music.lock().unwrap_or_else(PoisonError::into_inner) = joined
                         .iter()
                         .filter(|join| join.music)
@@ -276,6 +279,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 Heard::Tick => {
                     tick_media(&session, &controls, &mut keys, &mut diagnostics);
                     keys.retry_unsent().await;
+                    status.topic().tick(unix_now_ms());
                     session.renew_membership(keys.now()).await;
                     let mut changed = speakers_changed(&session, &mut speaking);
                     changed |= weak_links.follow(&session);
@@ -319,6 +323,12 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             report(&session, &controls);
             return;
         };
+        if let CallControlRequest::SetTopic(text) = &request {
+            // The next tick sends the membership again with it.
+            status.topic().set(text, unix_now_ms());
+            report(&session, &controls);
+            continue;
+        }
         if request == CallControlRequest::NetworkChanged {
             tracing::info!(state = session.state().name(), "the network changed");
             if let Err(error) = session.network_changed(keys.now()).await {
@@ -684,6 +694,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        topic: None,
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
@@ -976,6 +987,7 @@ pub async fn fail_until_left(
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        topic: None,
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
@@ -998,6 +1010,7 @@ pub async fn fail_until_left(
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        topic: None,
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),

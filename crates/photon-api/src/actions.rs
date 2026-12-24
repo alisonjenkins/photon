@@ -207,6 +207,8 @@ user_actions! {
     ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
+    /// Say what the call is about.
+    SetCallTopic,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Open the device picker.
