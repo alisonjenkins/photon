@@ -177,6 +177,10 @@ impl LeaveApi for Subject {
         self.0.confirm_leave(s)
     }
 
+    fn hand_over(&self, s: &Session<SignedIn>, user: &UserId) -> Option<BoxFuture<()>> {
+        self.0.hand_over(s, user)
+    }
+
     fn keep_room(&self) {
         self.0.keep_room();
     }

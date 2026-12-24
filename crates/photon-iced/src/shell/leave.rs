@@ -16,10 +16,9 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn leave(&mut self, message: LeaveMsg) -> Task<Message> {
         let task = match message {
             LeaveMsg::Ask(room) => self.ask_leave(room),
-            LeaveMsg::Checked => Task::none(),
+            LeaveMsg::Checked | LeaveMsg::HandedOver => Task::none(),
             LeaveMsg::Confirm => self.confirm_leave(),
             LeaveMsg::HandOver(user) => self.hand_over(&user),
-            LeaveMsg::HandedOver => Task::none(),
             LeaveMsg::Keep => {
                 self.core.keep_room();
                 Task::none()

@@ -53,6 +53,8 @@ pub struct Heir {
 
 /// The open leave card.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// `in_call` is about the room and the others are requests under way, each on its own.
+#[allow(clippy::struct_excessive_bools)]
 pub struct LeaveVm {
     pub room: RoomId,
     pub name: Arc<str>,
