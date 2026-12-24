@@ -49,6 +49,10 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
+use crate::long_message::SHOW_ALL;
+use crate::long_message::SHOW_LESS;
+use crate::long_message::long_message;
+use crate::long_message::may_be_long;
 use crate::report::ReportMsg;
 use crate::look;
 use crate::edits::EditsMsg;
@@ -67,6 +71,8 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::picture_menu;
+use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
 use crate::pins::PinsArea;
 use crate::polls;
@@ -155,6 +161,8 @@ pub enum TimelineMsg {
     LinePlaced(bool),
     /// The pill: bring the "New messages" line into view.
     JumpToNew,
+    /// Show all of the long message in the row with this id, or fold it again.
+    ToggleLong(Arc<str>),
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
     /// A link in a message was pressed: open it in Photon or outside.
@@ -221,6 +229,8 @@ pub enum TimelineRequest {
     OpenLink { href: Arc<str> },
     /// Put a permalink to `event` in `room` on the clipboard, from the core.
     CopyPermalink { room: RoomId, event: EventId },
+    /// Bring the row that changed its height into view.
+    Land,
     /// Put `text` on the clipboard.
     CopyText { text: Arc<str> },
     /// Send a message whose send failed again, in the core.
@@ -290,12 +300,16 @@ pub struct TimelineArea {
     shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The row whose picture has its menu open.
+    pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
     /// The messages picked to copy together.
     pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
+    /// The long messages shown whole, by their row's id.
+    open_long: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
     open_spoilers: HashSet<(Arc<str>, u32)>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
@@ -309,6 +323,7 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
+    names: Names,
     /// The shortcuts in force, for the tips of the buttons that have one.
     keys: KeymapVm,
     /// Counts the timelines shown, so each one still near its top asks for older history.
@@ -398,6 +413,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            self.picture_menu = None;
             let _ = self.selection.stop();
         }
         self.timeline.clone_from(timeline);
@@ -483,6 +499,11 @@ impl TimelineArea {
         let gap = if self.compact { 0 } else { 6 };
         self.thread_lines
             .place(&self.thread.rows, &[], &self.open_folds, gap, |_| false);
+    }
+
+    /// Draw each name in its person's colour from now on, or all in the colour of the words.
+    pub const fn show_name_colours(&mut self, on: bool) {
+        self.names = if on { Names::Coloured } else { Names::Plain };
     }
 
     /// Draw messages compactly from now on, or with their pictures and name lines.
@@ -642,6 +663,9 @@ impl TimelineArea {
                 }
                 self.place_lines();
             }
+            TimelineMsg::ToggleLong(row) => {
+                return self.toggle_long(row);
+            }
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
                 self.menu = None;
@@ -671,6 +695,26 @@ impl TimelineArea {
             }
         }
         None
+    }
+
+    /// Show all of the long message in `row`, or fold it again.
+    fn toggle_long(&mut self, row: Arc<str>) -> Option<TimelineRequest> {
+        let in_thread = self.thread_root().is_some();
+        let rows = if in_thread {
+            &self.thread.rows
+        } else {
+            &self.timeline.rows
+        };
+        let event = rows
+            .iter()
+            .find(|shown| shown.id == row)
+            .and_then(|row| row.event_id.clone());
+        if !self.open_long.remove(&row) {
+            self.open_long.insert(row);
+        }
+        // The timeline holds on to its foot, which would leave the end of the message in view.
+        self.landing.read_from(in_thread, event?);
+        Some(TimelineRequest::Land)
     }
 
     /// Whether the open room has a "New messages" line, so where it is drawn matters.
@@ -835,6 +879,7 @@ let look = Look {
             pins: &self.pins,
             say,
             compact: self.compact,
+            names: self.names,
             shift: self.shift,
         };
         if self.thread_root().is_some() {
@@ -996,7 +1041,7 @@ let look = Look {
     }
 
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
-    /// action bar, and its picture's state.
+    /// action bar, its picture's state, and whether it is a long message shown whole.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
             Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
@@ -1010,12 +1055,13 @@ let look = Look {
             _ => None,
         };
         let bar = acts && self.bar_open(&row.id);
+        let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
         let picking = acts && self.selection.is_on();
-        if acts && !bar && picture.is_none() && !look.compact && !picking {
+        if acts && !bar && !long && picture.is_none() && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture, look.compact, picking))
+        placed.with((acts, bar, picture, long, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -1031,6 +1077,7 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
+            picture_menu: self.picture_menu.as_ref(),
             quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
             kind: RowKind::Message,
@@ -1038,9 +1085,11 @@ let look = Look {
             sender: None,
             body: None,
             file: None,
+            copy: None,
             avatar: None,
             look,
             links: Vec::new(),
+            open_long: self.open_long.contains(&message.id),
             open_spoilers: &self.open_spoilers,
             closed_spoiler: None,
             day_line: None,
@@ -1414,6 +1463,24 @@ fn bare(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// How people's names are coloured.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Names {
+    /// Each person's name has their own colour.
+    #[default]
+    Coloured,
+    /// Every name is the colour of the words.
+    Plain,
+}
+
+/// The colour of `sender`'s name when names are coloured as `names` says.
+fn name_colour(sender: &UserId, names: Names) -> iced::Color {
+    match names {
+        Names::Coloured => lighter(look::color(photon_api::style::avatar_color(sender.as_str()))),
+        Names::Plain => look::TEXT,
+    }
+}
+
 /// A sender's avatar colour lifted towards white, so the name reads on the dark card.
 fn lighter(colour: iced::Color) -> iced::Color {
     colour.mix(look::TEXT, 0.35)
@@ -1558,6 +1625,7 @@ struct Look<'a> {
     pins: &'a PinsArea,
     say: Words,
     compact: bool,
+    names: Names,
     /// Shift is held, so Delete does not ask first.
     shift: bool,
 }
@@ -1574,6 +1642,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
+    /// The row whose picture has its menu open.
+    picture_menu: Option<&'a Arc<str>>,
     /// The reactions the bar offers.
     quick: QuickReactions,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
@@ -1591,6 +1661,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// What copies that file, when it is a picture.
+    copy: Option<Message>,
     /// Who has read up to the message, at the name line's end.
     readers: Option<Element<'a, Message>>,
     /// The sender's picture, which the header draws.
@@ -1598,6 +1670,8 @@ struct RowLines<'a> {
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
+    /// The person asked to see all of the row's long message.
+    open_long: bool,
     /// The spoilers the person opened, in every row.
     open_spoilers: &'a HashSet<(Arc<str>, u32)>,
     /// The row's first spoiler still closed, kept only while the bar shows; the bar opens it.
@@ -1638,11 +1712,11 @@ impl RowParts for RowLines<'_> {
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
         let compact = self.look.compact;
         self.face = (!compact).then(|| sender_avatar(sender, sender_id, picture));
-        let name_colour = look::color(photon_api::style::avatar_color(sender_id.as_str()));
+        let name_colour = name_colour(sender_id, self.look.names);
         let name = text(sender.to_owned())
             .size(look::size::BODY)
             .font(mention_font())
-            .color(lighter(name_colour));
+            .color(name_colour);
         let name = if compact {
             // A long name takes more lines, not the room of what is said.
             container(name).width(iced::Fit.max(COMPACT_NAME))
@@ -1740,7 +1814,8 @@ impl RowParts for RowLines<'_> {
         // A message's words can be selected with the mouse, across messages too, and copied
         // with Ctrl+C (Cmd+C on macOS): iced's own text selection (spec 017 R2).
         if mentions.is_empty() && links.is_empty() {
-            self.push(
+            self.push_words(
+                body,
                 text(body.to_owned())
                     .size(look::size::MESSAGE)
                     .color(look::TEXT)
@@ -1762,7 +1837,8 @@ impl RowParts for RowLines<'_> {
                 }
             })
             .collect();
-        self.push(
+        self.push_words(
+            body,
             rich_text(spans)
                 .size(look::size::MESSAGE)
                 .color(look::TEXT)
@@ -1792,7 +1868,7 @@ impl RowParts for RowLines<'_> {
             self.closed_spoiler = formatted::next_closed(formatted, open);
         }
         let spoilers = formatted::Spoilers { row, open: &open };
-        self.push(formatted::view(formatted, spoilers));
+        self.push_words(body, formatted::view(formatted, spoilers));
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
@@ -1802,6 +1878,8 @@ impl RowParts for RowLines<'_> {
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
+            self.copy = (!matches!(attachment, Attachment::File { .. }))
+                .then(|| picture_menu::copy(&media, name));
         }
         if let Attachment::File { caption, .. } = attachment {
             self.push(text(name.to_string()).size(12).boxed());
@@ -1846,10 +1924,15 @@ impl RowParts for RowLines<'_> {
                 .padding([4, 8])
                 .style(look::raised);
             self.push(
-                tooltip(picture, says)
-                    .position(tooltip::Position::Bottom)
-                    .gap(4)
-                    .boxed(),
+                picture_menu::under(
+                    tooltip(picture, says)
+                        .position(tooltip::Position::Bottom)
+                        .gap(4)
+                        .boxed(),
+                    self.id,
+                    (&media, name),
+                    self.picture_menu == Some(self.id),
+                ),
             );
             return;
         }
@@ -1857,14 +1940,20 @@ impl RowParts for RowLines<'_> {
             key: Arc::clone(key),
             name: Arc::clone(name),
         });
-        self.push(
-            focusable_button(
-                column![picture, text(format!("{mark}{name}")).size(12)],
-                open,
-            )
-                .style(look::ghost)
-                .boxed(),
-        );
+        let by_key = PictureMenuMsg::OpenByKey(Arc::clone(self.id));
+        let button = focusable_button(
+            column![picture, text(format!("{mark}{name}")).size(12)],
+            open,
+        )
+        .on_menu(Message::PictureMenu(by_key))
+        .style(look::ghost)
+        .boxed();
+        self.push(picture_menu::under(
+            button,
+            self.id,
+            (&media, name),
+            self.picture_menu == Some(self.id),
+        ));
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -2002,6 +2091,22 @@ impl<'a> RowLines<'a> {
         self.lines.push(line.into());
     }
 
+    /// Add a message's `words`, which say `body`, folded when they are very long.
+    fn push_words(&mut self, body: &str, words: Element<'a, Message>) {
+        if !may_be_long(body) {
+            return self.push(words);
+        }
+        let label = if self.open_long { SHOW_LESS } else { SHOW_ALL };
+        let toggle = TimelineMsg::ToggleLong(Arc::clone(self.id));
+        let toggle = focusable_button(
+            text(label).size(look::size::SMALL),
+            Message::Timeline(toggle),
+        )
+        .style(look::ghost)
+        .boxed();
+        self.push(long_message(words, toggle, self.open_long));
+    }
+
     /// The actions past the bar's, as a menu card under its "⋯": edit, copy link, the
     /// message's next spoiler and links, delete, and save or open its file.
     fn menu(&mut self, event: &EventId, actions: &RowActions<'_>) -> Element<'a, Message> {
@@ -2049,6 +2154,9 @@ impl<'a> RowLines<'a> {
             ));
         }
         if let Some((key, name)) = self.file.take() {
+            if let Some(copy) = self.copy.take() {
+                menu = menu.push(menu_line(picture_menu::COPY, copy));
+            }
             for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
                 menu = menu.push(menu_line(
                     (self.look.say)(label),
@@ -2652,6 +2760,7 @@ pub(crate) mod tests {
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
                 compact: false,
+                names: Names::Coloured,
                 shift: false,
                 pictures,
                 pins: &area.pins,
@@ -2730,7 +2839,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift };
+            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
@@ -2943,6 +3052,14 @@ pub(crate) mod tests {
         assert!((words.y - name.y).abs() < 4.0, "{words:?} is not level with {name:?}");
         area.show_compact(false);
         assert!((height(&area) - roomy).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn plain_names_are_all_the_colour_of_the_words() {
+        let [ada, bob] = ["@ada:example.org", "@bob:example.org"].map(UserId::new);
+        assert_ne!(name_colour(&ada, Names::Coloured), name_colour(&bob, Names::Coloured));
+        assert_eq!(name_colour(&ada, Names::Plain), look::TEXT);
+        assert_eq!(name_colour(&bob, Names::Plain), look::TEXT);
     }
 
     #[test]

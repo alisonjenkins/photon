@@ -15,10 +15,12 @@ pub mod camera_effect;
 pub mod capture;
 pub mod codec;
 pub mod devices;
+pub mod dictionaries;
 pub mod do_not_disturb;
 pub mod encoded_share;
 #[cfg(feature = "fake")]
 pub mod fake;
+pub mod games;
 pub mod idle;
 pub mod local_actor;
 pub mod loudness;

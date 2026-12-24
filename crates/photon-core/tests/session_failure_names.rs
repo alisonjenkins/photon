@@ -9,6 +9,7 @@ use photon_platform::BoxFuture;
 use photon_api::session::{Password, PasswordSignIn, SessionApi, SessionFailure, SsoSignIn};
 use photon_core::Core;
 use photon_core::client_port::{AccountInfo, ClientPortError, SessionPort};
+use photon_client::SignInRefusal;
 use support::block_on;
 
 /// A port whose every sign-in is refused with the error the test names.
@@ -142,4 +143,78 @@ fn a_closed_sign_in_window_reads_as_cancelled() {
         refused_as(|| ClientPortError::SsoCancelled),
         SessionFailure::Cancelled
     );
+}
+
+#[test]
+fn a_homeserver_that_names_its_reason_is_quoted_on_it() {
+    let homeserver = || "example.org".to_owned();
+    let wait = Some(std::time::Duration::from_mins(5));
+    let named: [(fn() -> ClientPortError, SessionFailure); 9] = [
+        (
+            || refusal(SignInRefusal::AccountClosed),
+            SessionFailure::AccountClosed,
+        ),
+        (
+            || refusal(SignInRefusal::AccountLocked),
+            SessionFailure::AccountLocked {
+                homeserver: homeserver(),
+            },
+        ),
+        (
+            || refusal(SignInRefusal::Declined),
+            SessionFailure::Cancelled,
+        ),
+        (
+            || refusal(SignInRefusal::NoConnection),
+            SessionFailure::NoConnection {
+                homeserver: homeserver(),
+            },
+        ),
+        (
+            || refusal(SignInRefusal::PasswordNotOffered),
+            SessionFailure::PasswordNotOffered {
+                homeserver: homeserver(),
+            },
+        ),
+        (
+            || refusal(SignInRefusal::ServerTrouble),
+            SessionFailure::ServerTrouble {
+                homeserver: homeserver(),
+            },
+        ),
+        (
+            || refusal(SignInRefusal::Slow),
+            SessionFailure::Slow {
+                homeserver: homeserver(),
+            },
+        ),
+        (
+            || refusal(SignInRefusal::SsoNotOffered),
+            SessionFailure::SsoNotOffered {
+                homeserver: homeserver(),
+            },
+        ),
+        (
+            || {
+                refusal(SignInRefusal::TooManyAttempts {
+                    wait: Some(std::time::Duration::from_mins(5)),
+                })
+            },
+            SessionFailure::TooManyAttempts {
+                homeserver: homeserver(),
+                wait,
+            },
+        ),
+    ];
+    for (error, failure) in named {
+        assert_eq!(refused_as(error), failure);
+    }
+}
+
+fn refusal(refusal: SignInRefusal) -> ClientPortError {
+    ClientPortError::SignInRefused {
+        homeserver: "example.org".to_owned(),
+        refusal,
+        source: "the server said so".into(),
+    }
 }

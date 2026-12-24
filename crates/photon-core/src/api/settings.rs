@@ -7,6 +7,7 @@ use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::notifications as notifications_page;
 use crate::settings::sections::privacy as privacy_page;
+use crate::settings::sections::ring_speaker;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::startup as startup_page;
@@ -22,6 +23,7 @@ use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
+use photon_api::sounds::SoundId;
 
 use crate::snooze::Snoozer;
 use crate::sounds::own::OwnSounds;
@@ -34,6 +36,7 @@ impl<P> SettingsApi for Core<P> {
     #[tracing::instrument(name = "settings.opened", skip_all)]
     fn settings_opened(&self) {
         self.speakers.look_up();
+        self.spelling.show();
         self.startup.show(&self.settings);
         // A snooze may have ended since.
         self.events.snoozer().show();
@@ -110,6 +113,13 @@ impl<P> SettingsApi for Core<P> {
         if page == calls_page::PAGE.id && row == calls_page::SPEAKER {
             return self.speakers.edit(&edit);
         }
+        if page == calls_page::PAGE.id && row == ring_speaker::RING_SPEAKER {
+            if edit == Edit::Action(ring_speaker::RING_ACTION) {
+                self.events.play_sample(SoundId::Ring);
+                return Ok(());
+            }
+            return self.speakers.edit_ringing(&edit);
+        }
         if page == calls_page::PAGE.id {
             if let Some(surface) = self.calls_page.edit(row, &edit)? {
                 self.events.push(Event::Open(surface));
@@ -119,8 +129,14 @@ impl<P> SettingsApi for Core<P> {
         if page == camera_page::PAGE.id {
             return self.camera_page.edit(row, &edit);
         }
+        if page == crate::spelling::PAGE.id {
+            return self.spelling.edit(row, &edit);
+        }
         if page == startup_page::PAGE.id {
             return self.startup.edit(row, &edit, &self.settings);
+        }
+        if page == crate::playing::PAGE.id {
+            return self.playing.edit(row, &edit);
         }
         if page == voice_page::PAGE.id {
             return self.voice_page.edit(row, &edit);
