@@ -3,6 +3,7 @@
 
 mod support;
 
+use photon_iced::emoji_picker::react_with;
 use photon_iced::emoji_picker::{EmojiPickerMsg, PICKER_TITLE};
 use photon_iced::shell::{Message, Shell};
 use photon_iced::timeline::{ACTIONS_LABEL, MORE_REACTIONS};
@@ -50,6 +51,30 @@ fn a_searched_pick_reacts_with_it_and_is_recent_next_time() {
 }
 
 #[test]
+fn an_emoji_used_once_is_a_quick_reaction_from_then_on() {
+    let mut shell = opened_on_bobs_message();
+    open_picker(&mut shell);
+    assert!(!shows(&shell, "🚀 1"));
+    send(
+        &mut shell,
+        Message::EmojiPicker(EmojiPickerMsg::Query("rocket".to_owned())),
+    );
+    click(&mut shell, "🚀");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "🚀 1"), "the pick did not become a reaction");
+
+    // The action bar offers it now, where the usual party popper was, and a press takes the
+    // reaction back.
+    if !shows(&shell, MORE_REACTIONS) {
+        click(&mut shell, ACTIONS_LABEL);
+    }
+    assert!(!shows(&shell, "🎉"), "the least used one kept its place");
+    click(&mut shell, "🚀");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "🚀 1"), "the bar's rocket did not react");
+}
+
+#[test]
 fn escape_closes_the_picker_without_reacting() {
     let mut shell = opened_on_bobs_message();
 
@@ -60,4 +85,24 @@ fn escape_closes_the_picker_without_reacting() {
     );
 
     assert!(!shows(&shell, PICKER_TITLE), "the picker stayed open");
+}
+
+#[test]
+fn a_search_reacts_as_the_text_it_is() {
+    let mut shell = opened_on_bobs_message();
+    open_picker(&mut shell);
+    let query = |text: &str| Message::EmojiPicker(EmojiPickerMsg::Query(text.to_owned()));
+    send(&mut shell, query(" sounds  good "));
+    // Enter reacts with an emoji only.
+    send(&mut shell, Message::EmojiPicker(EmojiPickerMsg::Submit));
+    assert!(shows(&shell, PICKER_TITLE), "a search with no match reacted");
+    click(&mut shell, &react_with("sounds good"));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "sounds good 1"), "the text is not a reaction");
+
+    open_picker(&mut shell);
+    assert!(!shows(&shell, "Recently used"), "a text is among the emoji");
+    let long = "long ".repeat(9);
+    send(&mut shell, query(&long));
+    assert!(!shows(&shell, &react_with(long.trim())), "a long text is offered");
 }

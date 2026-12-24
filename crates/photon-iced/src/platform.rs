@@ -26,6 +26,8 @@ use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
 use photon_core::settings::SettingsService;
 use photon_native::obs::Obs;
+use photon_core::background::BackgroundFiles;
+use photon_native::background::NativeBackgroundFiles;
 use photon_native::own_sounds::NativeSoundFiles;
 use photon_native::wire::{Options, WireError, Wired};
 
@@ -143,7 +145,11 @@ fn assemble(
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),
     );
+    let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
+    core.use_background_files(&background_files);
+    core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
     core.use_sound_files(Arc::new(sound_files));
+    core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
@@ -151,6 +157,11 @@ fn assemble(
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
+    // Mute and deafen from a key the desktop binds, while another window has the keyboard.
+    let keyed_core = Arc::clone(&core);
+    executor.spawn(photon_native::outside_keys::serve(Arc::new(move |key| {
+        keyed_core.calls().press(key)
+    })));
     core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let even_loudness = EvenLoudness::default();
     core.use_even_loudness(even_loudness.clone());
@@ -162,9 +173,20 @@ fn assemble(
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
     if let Some(login) = photon_native::start_at_login::Autostart::new() {
         core.use_start_at_login(Arc::new(login));
     }
+    if let Some(games) = photon_native::games::SteamGames::new() {
+        let spawner = executor.spawner();
+        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
+    }
+    core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
+    let spawner = executor.spawner();
+    core.use_music(
+        Arc::new(photon_native::music::DesktopMusic::new()),
+        Arc::new(move |task| spawner.spawn(task)),
+    );
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);

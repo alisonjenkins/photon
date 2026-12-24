@@ -75,6 +75,7 @@ fn hit(room_id: &str, event: &EventItem, query: &SearchQuery) -> Option<SearchHi
             sender: event.sender.clone(),
             sent_ms: event.timestamp_ms,
             text: text.clone(),
+            decryption: event.decryption.clone(),
             reaction: None,
         })
     })?
@@ -110,6 +111,7 @@ fn reactions(room_id: &str, event: &EventItem, query: &SearchQuery) -> Vec<Searc
 fn mentions_any(event: &EventItem, users: &[String]) -> bool {
     event.mentions.iter().any(|mention| match &mention.target {
         MentionTarget::User(user) => users.contains(user),
+        MentionTarget::RoomLink(_) => false,
         MentionTarget::Room => true,
     })
 }

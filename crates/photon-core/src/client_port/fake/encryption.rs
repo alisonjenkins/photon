@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::client_port::ImportedKeys;
 use crate::client_port::{EncryptionPort, IdentitiesUpdate};
 
 impl EncryptionPort for FakePort {
@@ -195,18 +196,61 @@ impl EncryptionPort for FakePort {
         })
     }
 
+    fn check_recovery_key(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        self.log_request("check_recovery_key");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .check_recovery_key(key.expose())
+                .await
+                .map_err(|error| map_error("Checking the recovery key", error))
+        })
+    }
+
     fn export_room_keys(
         &self,
         path: PathBuf,
         passphrase: RecoveryKey,
-    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        room: Option<photon_api::RoomId>,
+    ) -> BoxFuture<'static, Result<usize, ClientPortError>> {
         self.log_request("export_room_keys");
         let client = self.client.clone();
         Box::pin(async move {
             client
-                .export_room_keys(&path, passphrase.expose())
+                .export_room_keys(
+                    &path,
+                    passphrase.expose(),
+                    room.as_ref().map(photon_api::RoomId::as_str),
+                )
                 .await
                 .map_err(|error| map_error("Exporting the room keys", error))
+        })
+    }
+
+    /// Any file but one that starts as an export does is refused, and any passphrase but
+    /// "wrong" opens it.
+    fn import_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<ImportedKeys, ClientPortError>> {
+        self.log_request("import_room_keys");
+        let client = self.client.clone();
+        Box::pin(async move {
+            let file = std::fs::read_to_string(path).unwrap_or_default();
+            if !file.starts_with("-----BEGIN MEGOLM SESSION DATA-----") {
+                return Err(ClientPortError::NotAKeyExport);
+            }
+            if passphrase.expose() == "wrong" {
+                return Err(ClientPortError::WrongExportPassphrase);
+            }
+            client
+                .import_room_keys()
+                .map(|(new, total)| ImportedKeys { new, total })
+                .map_err(|error| map_error("Importing room keys", error))
         })
     }
 }

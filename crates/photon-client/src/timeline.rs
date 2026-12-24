@@ -10,6 +10,7 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
@@ -30,6 +31,7 @@ use matrix_sdk_ui::timeline::{
 };
 use tokio::sync::mpsc;
 
+use crate::delete::Edits;
 use crate::media::Media;
 use crate::rooms::{TaskGuard, spawn_guarded};
 use crate::unsent::{self, SendFailure, send_failure};
@@ -509,6 +511,8 @@ pub enum UtdReason {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendState {
     Sending,
+    /// A file on its way to the homeserver, with how much of it has gone, from 0 to 99.
+    Uploading { percent: u8 },
     Sent,
     Failed { reason: SendFailure },
 }
@@ -517,7 +521,10 @@ pub enum SendState {
 #[must_use]
 pub fn map_send_state(state: &EventSendState) -> SendState {
     match state {
-        EventSendState::NotSentYet { .. } => SendState::Sending,
+        EventSendState::NotSentYet { progress } => progress
+            .as_ref()
+            .and_then(|media| uploaded(media.progress.current, media.progress.total))
+            .map_or(SendState::Sending, |percent| SendState::Uploading { percent }),
         EventSendState::SendingFailed {
             error,
             is_recoverable,
@@ -526,6 +533,39 @@ pub fn map_send_state(state: &EventSendState) -> SendState {
         },
         EventSendState::Sent { .. } => SendState::Sent,
     }
+}
+
+/// How much of a file has gone, in percent. `None` when nothing is known yet and once all of it
+/// has gone: the message itself is still to be sent then.
+fn uploaded(current: usize, total: usize) -> Option<u8> {
+    let percent = current.saturating_mul(100).checked_div(total)?;
+    u8::try_from(percent).ok().filter(|percent| *percent < 100)
+}
+
+/// Leaves out the updates of a file on its way that change nothing the user can see. The SDK
+/// sends one for every 8 KB.
+#[derive(Default)]
+struct UploadSteps {
+    last: Option<TimelineItem>,
+}
+
+impl UploadSteps {
+    fn is_news(&mut self, diff: &ListDiff<TimelineItem>) -> bool {
+        let step = match diff {
+            ListDiff::Set { value, .. } if is_uploading(value) => Some(value),
+            _ => None,
+        };
+        let news = step.is_none() || self.last.as_ref() != step;
+        if news {
+            self.last = step.cloned();
+        }
+        news
+    }
+}
+
+fn is_uploading(item: &TimelineItem) -> bool {
+    matches!(&item.body, ItemBody::Event(event)
+        if matches!(event.send_state, Some(SendState::Uploading { .. })))
 }
 
 /// Map the SDK's shield state to a trust level.
@@ -613,7 +653,7 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
     crate::mentions::shown_body(body, formatted).into_owned()
 }
 
-fn map_message(msgtype: &MessageType) -> ItemContent {
+pub fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
             body: shown_text(&text.body, text.formatted.as_ref()),
@@ -685,7 +725,7 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
 }
 
 /// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
-fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+pub fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
     ItemContent::Sticker {
         body: sticker.body.clone(),
         media: Media::new(sticker.source.clone().into(), None),
@@ -1371,7 +1411,8 @@ impl TimelineSender {
         style: crate::MessageStyle,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
-        let content = crate::mentions::styled_content(body, mentions, style);
+        let mentions = crate::mentions::routed(&self.timeline.room().client(), mentions).await;
+        let content = crate::mentions::styled_content(body, &mentions, style);
         let sent = if let Some(event_id) = in_reply_to {
             let event_id =
                 EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
@@ -1425,18 +1466,28 @@ impl TimelineSender {
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it
-    /// is one, a file card otherwise, with `caption` under it. It shows up at once as a local echo like
+    /// is one, a file card otherwise, with `caption` under it, as an answer to the event
+    /// `in_reply_to` if one is given. It shows up at once as a local echo like
     /// [`Self::send_text`] while the upload runs.
     ///
     /// # Errors
-    /// Returns [`TimelineError::SendFile`] when the file cannot even be queued.
+    /// Returns [`TimelineError::SendFile`] when the file cannot even be queued, and
+    /// [`TimelineError::InvalidEventId`] when `in_reply_to` is not an event id.
     #[tracing::instrument(name = "timeline.send_file", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, bytes = bytes.len()))]
     pub async fn send_file(
         &self,
         filename: &str,
         bytes: Vec<u8>,
         caption: Option<&str>,
+        in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
+        let in_reply_to = in_reply_to
+            .map(EventId::parse)
+            .transpose()
+            .map_err(|source| TimelineError::InvalidEventId {
+                event_id: in_reply_to.unwrap_or_default().to_owned(),
+                source,
+            })?;
         let mime_type = crate::content_type(filename)
             .parse()
             .unwrap_or(mime::APPLICATION_OCTET_STREAM);
@@ -1446,6 +1497,7 @@ impl TimelineSender {
         };
         let config = AttachmentConfig {
             caption: caption.map(TextMessageEventContent::plain),
+            in_reply_to,
             ..AttachmentConfig::default()
         };
         self.timeline
@@ -1478,6 +1530,19 @@ impl TimelineSender {
     #[tracing::instrument(name = "timeline.delete_unsent", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
     pub async fn delete_unsent(&self, transaction_id: &str) -> Result<(), TimelineError> {
         unsent::delete(self.timeline.room(), transaction_id).await
+    }
+
+    /// Every version of the message `event_id`, newest first, asked of the homeserver.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Edits`] when they
+    /// cannot be fetched.
+    #[tracing::instrument(name = "timeline.edits", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn edits(
+        &self,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, TimelineError> {
+        crate::edits::message_edits(self.timeline.room(), event_id).await
     }
 
     /// The JSON of the message `event_id`, as it came: see [`crate::MessageSource`].
@@ -1569,7 +1634,7 @@ impl TimelineSender {
     /// Replaces the text of a message this account sent. The timeline shows the new text, marked
     /// edited, once the edit is sent.
     ///
-    /// People the message mentions stay mentioned while their name still stands in the new text;
+    /// People the message mentions, and rooms it links to, stay mentioned while their name still stands in the new text;
     /// the others are dropped. The edit notifies nobody the message already mentioned.
     ///
     /// # Errors
@@ -1615,13 +1680,14 @@ impl TimelineSender {
             .map(|mentions| mentions.user_ids.iter().cloned().collect())
             .unwrap_or_default();
         let room = message.mentions().is_some_and(|mentions| mentions.room);
-        let links = text
+        let formatted = text
             .formatted
             .as_ref()
-            .map(|formatted| crate::mentions::user_links(&formatted.body))
-            .unwrap_or_default();
+            .map_or("", |formatted| formatted.body.as_str());
+        let links = crate::mentions::user_links(formatted);
         let links = mention_names::shown_links(self.timeline.room(), body, links).await;
-        crate::mentions::kept_mentions(body, links, &mentioned, room)
+        let kept = crate::mentions::kept_mentions(body, links, &mentioned, room);
+        crate::mentions::with_kept_rooms(body, formatted, kept)
     }
 
     /// Send the message `event_id` on to the room `to`, as it reads now: see
@@ -1660,20 +1726,34 @@ impl TimelineSender {
             })
     }
 
-    /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
+    /// Deletes (redacts) a message, for `reason` if there is one, which everyone in the room
+    /// can read, and with it the edits its sender made to it. The timeline shows it as deleted
+    /// once the server has it.
     ///
     /// # Errors
     /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Redact`] when the
     /// event is not in the timeline or the server refuses, such as for someone else's message
-    /// without the power to delete it.
+    /// without the power to delete it; [`TimelineError::EditsLeft`] when the message is
+    /// deleted and what it was edited to may still be on the server.
     #[tracing::instrument(name = "timeline.redact", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
-    pub async fn redact(&self, event_id: &str) -> Result<(), TimelineError> {
+    pub async fn redact(
+        &self,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let parsed = EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
             event_id: event_id.to_owned(),
             source,
         })?;
+        let room = self.timeline.room();
+        let message = self.timeline.item_by_event_id(&parsed).await;
+        // Asked for first: a homeserver may not say what belongs to a deleted event.
+        let edits = match &message {
+            Some(message) => Some(Edits::of(room, &parsed, message.sender()).await),
+            None => None,
+        };
         self.timeline
-            .redact(&TimelineEventItemId::EventId(parsed), None)
+            .redact(&TimelineEventItemId::EventId(parsed), reason)
             .await
             .map_err(|source| TimelineError::Redact {
                 room_id: self.room_id.clone(),
@@ -1681,7 +1761,39 @@ impl TimelineSender {
                 source,
             })?;
         tracing::debug!("message deleted");
-        Ok(())
+        let Some(edits) = edits else {
+            return Ok(());
+        };
+        let edited = message.is_some_and(|message| {
+            let message = message.content().as_message();
+            message.is_some_and(matrix_sdk_ui::timeline::Message::is_edited)
+        });
+        // Not every homeserver can list them, and most messages have none.
+        let known = edits.all || (edits.is_empty() && !edited);
+        if edits.delete(room, reason).await && known {
+            Ok(())
+        } else {
+            Err(TimelineError::EditsLeft {
+                room_id: self.room_id.clone(),
+                event_id: event_id.to_owned(),
+            })
+        }
+    }
+
+    /// Marks the thread this timeline shows read up to its newest reply, with a receipt for the
+    /// thread alone. Resolves `false` when it was read already.
+    ///
+    /// # Errors
+    /// [`TimelineError::MarkRead`] when the request fails.
+    #[tracing::instrument(name = "timeline.mark_thread_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn mark_thread_read(&self) -> Result<bool, TimelineError> {
+        self.timeline
+            .mark_as_read(ReceiptType::Read)
+            .await
+            .map_err(|source| TimelineError::MarkRead {
+                room_id: self.room_id.clone(),
+                source,
+            })
     }
 
     /// Marks the latest event in the room read: a public read receipt, which clears its
@@ -1856,6 +1968,7 @@ async fn forward_timeline(
     let stream = stream.fuse();
     futures_util::pin_mut!(members, stream);
     let mut asked = key_backfill::AskedSessions::default();
+    let mut uploads = UploadSteps::default();
     request_missing_keys(&items, &mut asked, &keys);
     let mut diffs = vec![ListDiff::Reset {
         values: items
@@ -1878,12 +1991,16 @@ async fn forward_timeline(
                         return;
                     };
                     request_missing_keys(batch.iter().flat_map(inserted_items), &mut asked, &keys);
-                    break batch
+                    let news: Vec<_> = batch
                         .into_iter()
                         .map(|diff| {
                             ListDiff::from(diff.map(|item| map_timeline_item(&item, &own_user_id)))
                         })
+                        .filter(|diff| uploads.is_news(diff))
                         .collect();
+                    if !news.is_empty() {
+                        break news;
+                    }
                 }
                 () = members => {
                     let updates = namer.members_fetched().await;

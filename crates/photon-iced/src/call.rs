@@ -13,14 +13,17 @@ use iced::window;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
+use photon_api::connection::ConnectionVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
+use photon_api::ids::UserId;
+use photon_api::ringing::OutgoingCallVm;
 
 use crate::call_bar::BarMenu;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
-use crate::stage::{Slot, Stage, StageMsg, VolumeChange, slots};
+use crate::stage::{Hidden, Slot, Stage, StageMsg, VolumeChange};
 use crate::tile::GpuConnector;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::fallback_name;
@@ -47,6 +50,7 @@ impl CallView for CallArea {
             self.stage.reset();
             self.bar_menu = None;
         }
+        self.stage.show_notices(&call.unsupported);
         self.stage.show_volumes(&call.volumes);
         self.stage.set_own_camera(call.own_camera.clone());
     }
@@ -103,6 +107,17 @@ impl CallArea {
         self.stage.update(message)
     }
 
+    /// Whose card is open on the stage.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.stage.open_card()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.stage.show_connection(connection);
+    }
+
     /// Whether a call is held (joining, in it, reconnecting, failed or leaving), so the
     /// window makes room for the stage.
     #[must_use]
@@ -113,7 +128,7 @@ impl CallArea {
     /// Whether a screen share fills the stage as a watch party.
     #[must_use]
     pub fn watching(&self) -> bool {
-        let slots = slots(
+        let slots = self.stage.slots(
             &self.call.participants,
             self.frames.pictures().map(|(target, _)| target),
         );
@@ -133,8 +148,8 @@ impl CallArea {
         &self.windows
     }
 
-    /// Opens a window of its own for the watched screen `target`. Nothing happens when it is
-    /// not a screen with a picture, or already has a window.
+    /// Opens a window of its own for the watched screen or camera `target`. Nothing happens
+    /// when it has no picture, or already has a window.
     pub fn pop_out(&mut self, target: &FrameTarget) -> Task<Message> {
         let Some((width, height)) = self
             .frames
@@ -143,11 +158,11 @@ impl CallArea {
         else {
             return Task::none();
         };
-        if target.track != VideoTrack::Screen || self.windows.is_popped(target) {
+        if self.windows.is_popped(target) {
             return Task::none();
         }
         let leave_fullscreen = self.leave_main_fullscreen_on(target);
-        let (width, height) = open_size(width, height);
+        let (width, height) = open_size(target.track, width, height);
         let (id, open) = window::open(window::Settings {
             size: Size::new(width, height),
             // A close request is the shell's to answer, so it can put the screen back.
@@ -156,7 +171,7 @@ impl CallArea {
         });
         self.windows.pop_out(target.clone(), id);
         self.stage.unpin(&Slot::Video(target.clone()));
-        tracing::info!(user = %target.user, "screen share popped out into its own window");
+        tracing::info!(user = %target.user, track = ?target.track, "popped out into its own window");
         Task::batch([open.map(|_| Message::Done), leave_fullscreen])
     }
 
@@ -182,16 +197,22 @@ impl CallArea {
         self.windows.set_main(id);
     }
 
+    /// The main window is gone, though the app goes on.
+    pub fn clear_main_window(&mut self) {
+        self.windows.clear_main();
+    }
+
     /// Takes `target`'s window full screen, or out of it: the pop-out's own, or else the main
-    /// window, which then shows nothing but the screen.
+    /// window, which then shows nothing but the screen. A camera fills only its own window.
     pub fn fullscreen(&mut self, target: &FrameTarget) -> Task<Message> {
-        if target.track != VideoTrack::Screen || self.frames.picture(target).is_none() {
+        let fills = target.track == VideoTrack::Screen || self.windows.is_popped(target);
+        if !fills || self.frames.picture(target).is_none() {
             return Task::none();
         }
         let Some((id, on)) = self.windows.toggle_fullscreen(target, Instant::now()) else {
             return Task::none();
         };
-        tracing::info!(user = %target.user, on, "screen share full screen");
+        tracing::info!(user = %target.user, on, "full screen");
         let mode = if on {
             window::Mode::Fullscreen
         } else {
@@ -231,7 +252,7 @@ impl CallArea {
     }
 
     fn zoomable_screen(&self) -> Option<FrameTarget> {
-        let slots = slots(
+        let slots = self.stage.slots(
             &self.call.participants,
             self.frames.pictures().map(|(target, _)| target),
         );
@@ -241,7 +262,7 @@ impl CallArea {
     /// Closes `target`'s window, which puts the screen back on the stage.
     pub fn put_back(&mut self, target: &FrameTarget) -> Task<Message> {
         self.windows.put_back(target).map_or_else(Task::none, |id| {
-            tracing::info!(user = %target.user, "screen share put back");
+            tracing::info!(user = %target.user, track = ?target.track, "put back on the stage");
             window::close(id)
         })
     }
@@ -297,12 +318,17 @@ impl CallArea {
             .iter()
             .any(|person| person.user == target.user);
         let name = theirs.then(|| fallback_name(&target.user));
-        Some(window_title(name.as_deref()))
+        Some(window_title(target.track, name.as_deref()))
     }
 
-    /// Take the user's call settings: how a speaking person's tile shows it.
+    /// Take the user's call settings: how a speaking person's tile shows it, and which tiles
+    /// show.
     pub const fn show_prefs(&mut self, prefs: &CallPrefs) {
         self.stage.set_look(prefs.speaking);
+        self.stage.set_hidden(Hidden {
+            own_camera: !prefs.show_own_camera,
+            without_video: !prefs.show_without_video,
+        });
     }
 
     /// The call as the core last published it.
@@ -314,20 +340,36 @@ impl CallArea {
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
+        self.view_waiting(faces, None)
+    }
+
+    /// [`view`](Self::view), its line saying how the `outgoing` call stands while the user
+    /// waits alone in a call they started.
+    #[must_use]
+    pub fn view_waiting(&self, faces: &Faces, outgoing: Option<&OutgoingCallVm>) -> Element<'_, Message> {
         // One pixel, drawn first: it hands iced's device to the GPU slot before any call video
         // arrives, so the first GPU frame is not refused for lack of a device.
         let connector = shader(GpuConnector::new(self.frames.gpu().clone()))
             .width(Length::Fixed(1.0))
             .height(Length::Fixed(1.0));
+        let waiting = outgoing.filter(|_| matches!(self.call.status, CallStatus::Connected));
+        let (line, color) = waiting.map_or_else(
+            || {
+                let status = status_line(&self.call.status);
+                let line = with_length(status, self.call.minutes);
+                (line, crate::look::TEXT_3)
+            },
+            |call| (call.line(), crate::look::TEXT),
+        );
         let area =
             column![
                 row![
                     text(crate::call_reactions::beside_status(
-                        status_line(&self.call.status),
+                        line,
                         self.reactions(),
                     ))
                         .size(crate::look::size::SMALL)
-                        .color(crate::look::TEXT_3),
+                        .color(color),
                     connector
                 ]
                 .spacing(4)
@@ -346,6 +388,19 @@ impl CallArea {
             .view(&self.call.participants, &self.frames, &self.windows, faces)
             .map(Message::Stage);
         area.push(stage.boxed()).boxed()
+    }
+}
+
+/// `line`, and after it how long the call has run once that is a minute.
+#[must_use]
+pub fn with_length(line: String, minutes: Option<u64>) -> String {
+    let Some(minutes) = minutes.filter(|minutes| *minutes > 0) else {
+        return line;
+    };
+    let rest = minutes.checked_rem(60).unwrap_or_default();
+    match minutes.checked_div(60).unwrap_or_default() {
+        0 => format!("{line} {rest} min"),
+        hours => format!("{line} {hours} h {rest} min"),
     }
 }
 

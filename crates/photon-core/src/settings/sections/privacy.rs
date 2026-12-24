@@ -10,6 +10,8 @@ use photon_api::settings::Row;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::invite_block::InviteBlock;
+use crate::invite_block::Offer;
 use crate::settings::Applied;
 use crate::settings::Setting;
 use crate::settings::SettingsPage;
@@ -30,10 +32,17 @@ pub fn surface_of(action: &str) -> Option<Surface> {
     (action == OPEN_IGNORED).then_some(Surface::IgnoredPeople)
 }
 
-/// The row of ignored people, for a GUI that has their card.
+/// The switch that refuses every invite.
+pub const BLOCK_INVITES: &str = "block-invites";
+
+const BLOCKS: &str = "Your homeserver refuses every new invite, on all your devices. The person who invites you is told.";
+
+/// The switch that refuses invites, as `invites` stands, and the row of ignored people, for a
+/// GUI that has their card.
 #[must_use]
-pub fn ignored_rows() -> Vec<Row> {
+pub fn more_rows(invites: &InviteBlock) -> Vec<Row> {
     vec![
+        block_invites(invites),
         Row::note("ignored", "Ignored people")
             .hint("You see none of their messages or invites. Ignore someone from their profile.")
             .action(OPEN_IGNORED, "Manage…"),
@@ -41,17 +50,24 @@ pub fn ignored_rows() -> Vec<Row> {
 }
 
 /// What the privacy page keeps.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a choice of its own on the page"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrivacyPrefs {
     /// Other people see how far this account has read.
     pub read_receipts: bool,
+    /// Photos and videos go without the place, time and device they were made with.
+    pub strip_photo_details: bool,
 }
 
 impl Default for PrivacyPrefs {
     fn default() -> Self {
         Self {
             read_receipts: true,
+            strip_photo_details: true,
         }
     }
 }
@@ -74,13 +90,42 @@ impl SettingsPage for PrivacyPrefs {
                 "When off, only your homeserver knows, so your own devices still agree on what \
                  is unread. You still see what others have read.",
             ),
+            Row::toggle(
+                "strip_photo_details",
+                "Remove location from photos and videos",
+                self.strip_photo_details,
+            )
+            .hint(
+                "Phones save where and when a photo was taken, and with what. Photon takes that \
+                 out before sending, and the picture looks the same. A video also loses its \
+                 subtitles, as some cameras write the place there. Works on JPEG, PNG, WebP, \
+                 HEIC, AVIF, MP4 and MOV files. Any other kind goes as it is, such as TIFF, \
+                 camera RAW, GIF, WebM and MKV.",
+            ),
         ]
     }
 
     fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
         match (row, edit) {
             ("read_receipts", Edit::Toggle(on)) => Applied::of(&mut self.read_receipts, *on),
+            ("strip_photo_details", Edit::Toggle(on)) => {
+                Applied::of(&mut self.strip_photo_details, *on)
+            }
             _ => Applied::NotMine,
         }
+    }
+}
+
+fn block_invites(invites: &InviteBlock) -> Row {
+    let label = "Block invites";
+    let row = match invites.offer {
+        Offer::Unknown => Row::value(BLOCK_INVITES, label, "Not known yet"),
+        Offer::Missing => Row::value(BLOCK_INVITES, label, "Not offered by your homeserver"),
+        Offer::Now(on) => Row::toggle(BLOCK_INVITES, label, on),
+    };
+    match (&invites.failure, invites.busy) {
+        (Some(failure), _) => row.hint(failure.to_string()),
+        (None, true) => row.hint("Asking the server…"),
+        (None, false) => row.hint(BLOCKS),
     }
 }

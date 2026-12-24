@@ -93,6 +93,10 @@ pub trait LinksApi: Sized {
         room: &RoomId,
         event: &EventId,
     ) -> BoxFuture<Result<Arc<str>, PermalinkFailed>>;
+
+    /// A `matrix.to` permalink to `room`, by its address when it has one, for others to open or
+    /// join the room in any Matrix client. The GUI puts it on the clipboard.
+    fn copy_room_link(&self, room: &RoomId) -> BoxFuture<Result<Arc<str>, PermalinkFailed>>;
 }
 
 #[cfg(test)]

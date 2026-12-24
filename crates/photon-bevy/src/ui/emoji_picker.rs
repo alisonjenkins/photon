@@ -512,6 +512,7 @@ mod tests {
             results.extend(std::iter::repeat_n(cell("🙂", section), len));
         }
         EmojiVm {
+            text: None,
             results: results.into(),
             runs: runs.into(),
         }
@@ -519,6 +520,7 @@ mod tests {
 
     fn matched() -> EmojiVm {
         EmojiVm {
+            text: None,
             results: [cell("🚀", Section::Travel)].into(),
             runs: [EmojiRun {
                 section: Section::Matches,

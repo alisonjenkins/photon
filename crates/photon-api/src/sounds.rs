@@ -19,6 +19,8 @@ pub enum SoundId {
     Mute,
     /// The own microphone was unmuted in a call.
     Unmute,
+    /// The person the user calls is being rung. Repeated while they are.
+    Ringback,
     /// Someone mentioned the user.
     Mention,
     /// Someone calls the user. Repeated while the call rings.
@@ -29,13 +31,14 @@ pub enum SoundId {
 
 impl SoundId {
     /// Every built-in sound, in a fixed order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: &[Self] = &[
         Self::CallJoin,
         Self::CallLeave,
         Self::CallDropped,
         Self::ShareEnded,
         Self::Mute,
         Self::Unmute,
+        Self::Ringback,
         Self::Mention,
         Self::Ring,
         Self::Board(BoardSound::TaDa),

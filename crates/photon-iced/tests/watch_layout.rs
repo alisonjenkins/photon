@@ -5,6 +5,7 @@ use iced::Widget as _;
 use iced::widget::text;
 use iced::{Element, Size};
 use iced_test::simulator;
+use photon_api::keymap::KeymapVm;
 use photon_iced::layout::{Areas, arrange};
 use photon_iced::panels::{PanelMsg, PanelsArea};
 use photon_iced::shell::Message;
@@ -19,7 +20,7 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
         let areas = Areas {
             banner: label(""),
             sign_in: None,
-            rail: label("the spaces rail"),
+            rail: Some(label("the spaces rail")),
             rooms: label("the room list"),
             timeline: label("the chat"),
             composer: label("the composer"),
@@ -27,6 +28,7 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
             stage: label("the shared screen"),
             settings: label(""),
             chat_button: Some(label("Show chat")),
+            keys: &KeymapVm::default(),
             placed,
         };
         simulator(arrange(areas)).find(words).is_ok()
