@@ -378,6 +378,9 @@ impl RowParts for Mirror<'_> {
         self.row.edited = true;
     }
 
+    /// Left to the desktop client; the VR GUI calls from the call bar.
+    fn call_back(&mut self, _call: core::CallBack) {}
+
     fn actions(&mut self, actions: RowActions<'_>) {
         self.row.event_id = actions.event_id.map(ToString::to_string);
         self.row.editable = actions.edit.is_some();

@@ -33,6 +33,7 @@ use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
+use photon_api::timeline::CallBack;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
@@ -1783,6 +1784,17 @@ impl RowParts for RowLines<'_> {
             who_reacted(pill.boxed(), chip)
         });
         self.push(row(chips).spacing(4).boxed());
+    }
+
+    fn call_back(&mut self, call: CallBack) {
+        let button = focusable_button(
+            text(call.label()).size(look::size::SMALL),
+            Message::CallBack(call.kind),
+        )
+        .padding([2, 8])
+        .style(look::secondary)
+        .boxed();
+        self.push(button);
     }
 
     fn thread(&mut self, link: &ThreadLink) {

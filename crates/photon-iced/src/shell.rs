@@ -201,6 +201,8 @@ pub enum Message {
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
+    /// The chat's last call did not take place; call the other person now, for the same.
+    CallBack(CallKind),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
@@ -685,6 +687,7 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
+            Message::CallBack(kind) => self.call_back(kind),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),

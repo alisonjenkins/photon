@@ -17,6 +17,7 @@ use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
 use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
+use crate::timeline::CallBack;
 use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
@@ -71,6 +72,8 @@ pub trait RowParts {
     fn status(&mut self, status: &SendStatus);
     /// The sender changed the text after sending it.
     fn edited(&mut self);
+    /// The call on this line did not take place: offer to call now.
+    fn call_back(&mut self, call: CallBack);
     fn actions(&mut self, actions: RowActions<'_>);
 }
 
@@ -140,6 +143,9 @@ impl TimelineRow {
         }
         if *edited {
             parts.edited();
+        }
+        if let Some(call) = acts.call_back {
+            parts.call_back(call);
         }
         parts.actions(RowActions {
             event_id: event_id.as_ref(),
@@ -321,6 +327,7 @@ mod tests {
 
     use super::*;
     use crate::drafts::MentionTarget;
+    use crate::ringing::CallKind;
 
     /// Records each call by name.
     #[derive(Default)]
@@ -396,6 +403,9 @@ mod tests {
         }
         fn edited(&mut self) {
             self.0.push("edited".to_owned());
+        }
+        fn call_back(&mut self, call: CallBack) {
+            self.0.push(format!("call back {:?}: {}", call.kind, call.label()));
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
@@ -479,7 +489,13 @@ mod tests {
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
-            acts: MessageActs { forward: true },
+            acts: MessageActs {
+                forward: true,
+                call_back: Some(CallBack {
+                    kind: CallKind::Voice,
+                    again: false,
+                }),
+            },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
                 caption: None,
@@ -516,6 +532,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending",
                 "edited",
+                "call back Voice: Call back",
                 "actions event=true edit=true redact=true forward=true",
             ]
         );

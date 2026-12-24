@@ -52,6 +52,18 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([opened, joined])
     }
 
+    /// Call the other person of the open chat after a call that did not take place. A call
+    /// this window is in ends first, as when another is answered.
+    pub(super) fn call_back(&mut self, kind: CallKind) -> Task<Message> {
+        if self.joined.is_none() && self.idle.is_some() {
+            return self.join_call(Some(kind));
+        }
+        self.gui
+            .open_room_id()
+            .cloned()
+            .map_or_else(Task::none, |room| self.answer_call(room, kind))
+    }
+
     /// Answer the call the user picked while another was still in the way.
     pub(super) fn answer_waiting(&mut self) -> Task<Message> {
         self.answering
