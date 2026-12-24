@@ -10,6 +10,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
@@ -109,6 +110,16 @@ impl RoomsPort for WebClientPort {
         user_id: String,
     ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        self.forward("Reading the chat", move |port| {
+            port.chat_history(room_id, from)
+        })
     }
 
     fn pins(
@@ -405,6 +416,18 @@ impl ProfilesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         self.forward("Changing who you ignore", move |port| {
             port.set_ignored(user_id, ignored)
+        })
+    }
+
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        self.forward("Reading who may invite you", move |port| {
+            port.invites_blocked()
+        })
+    }
+
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing who may invite you", move |port| {
+            port.block_invites(block)
         })
     }
 }
