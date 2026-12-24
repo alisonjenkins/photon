@@ -387,6 +387,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::PushToTalk
