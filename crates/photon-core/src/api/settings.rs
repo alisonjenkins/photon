@@ -42,6 +42,7 @@ impl<P> SettingsApi for Core<P> {
     }
 
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]
+    #[allow(clippy::too_many_lines, reason = "one step for each page that acts")]
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
         if page == sounds_page::PAGE.id
             && row == sounds_page::TEST_ROW
