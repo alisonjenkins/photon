@@ -48,6 +48,7 @@ fn suite<C: MediaSubject>() -> Contract<C> {
         .check("without_a_folder_nothing_is_saved", no_folder)
         .check("a_failed_download_writes_nothing", failed_download)
         .check("only_harmless_kinds_open", only_harmless_open)
+        .check("a_saved_file_is_shown_in_its_folder", shown_in_folder)
 }
 
 const KEY: &str = "mxc://example.org/picture";
@@ -231,6 +232,24 @@ fn failed_download<C: MediaSubject>(subject: &C) -> Result<(), String> {
         .map_err(|error| error.to_string())?
         .count();
     expect_eq("files written", &left, &0)
+}
+
+fn shown_in_folder<C: MediaSubject>(subject: &C) -> Result<(), String> {
+    let opened = Opened::default();
+    let dir = subject.use_downloads(Arc::clone(&opened));
+    subject.serve(KEY, b"x".to_vec());
+    // A kind that is not opened can still be shown.
+    let script =
+        save(subject, KEY, "run.sh")?.map_err(|error| format!("not saved: {error}"))?;
+    subject
+        .show_saved(&script)
+        .map_err(|error| format!("not shown: {error}"))?;
+    let shown = opened
+        .lock()
+        .map_err(|error| error.to_string())?
+        .last()
+        .cloned();
+    expect_eq("shown", &shown, &Some(dir))
 }
 
 fn only_harmless_open<C: MediaSubject>(subject: &C) -> Result<(), String> {

@@ -196,6 +196,8 @@ pub enum MediaFailed {
     WontOpen { saved: Arc<str> },
     /// Saved, and the desktop could not open it.
     NotOpened { saved: Arc<str>, cause: Arc<str> },
+    /// Saved, and the desktop could not show its folder.
+    NotShown { saved: Arc<str>, cause: Arc<str> },
 }
 
 impl MediaFailed {
@@ -228,6 +230,10 @@ impl fmt::Display for MediaFailed {
                     "Saved {saved} to Downloads, but couldn't open it: {cause}"
                 )
             }
+            Self::NotShown { saved, cause } => write!(
+                f,
+                "{saved} is in Downloads, but the folder couldn't be opened: {cause}"
+            ),
         }
     }
 }
@@ -289,6 +295,13 @@ pub trait MediaApi: Sized {
     /// # Errors
     /// [`MediaFailed::WontOpen`] or [`MediaFailed::NotOpened`].
     fn open_saved(&self, file: &SavedFile) -> Result<(), MediaFailed>;
+
+    /// Show a saved file in its folder, in the desktop's file manager. Any kind can be shown:
+    /// showing a file does not run it.
+    ///
+    /// # Errors
+    /// [`MediaFailed::NotShown`].
+    fn show_saved(&self, file: &SavedFile) -> Result<(), MediaFailed>;
 }
 
 #[cfg(test)]
