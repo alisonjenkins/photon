@@ -92,12 +92,17 @@ impl<P: CallsPort> CallApi for Core<P> {
             });
         }
         let answers = self.ringing.answered(&room);
+        self.cut_off.joining();
+        self.ringing.offer_cut_off(None);
+        let cut_off = Arc::clone(&self.cut_off);
+        let user = session.user().user_id.clone();
         let (start, released) = self.device_check.finish(&room, kind);
         let intent = match start.kind {
             CallKind::Voice => CallIntent::Audio,
             CallKind::Video => CallIntent::Video,
         };
         self.calls.start_with(start);
+        self.calls.starts_in(self.rooms.is_direct(room.as_str()));
         let shared = Arc::clone(&self.calls);
         // An answered call, or one with someone else in it, is theirs: the others were told.
         let me = &session.user().user_id;
@@ -113,6 +118,7 @@ impl<P: CallsPort> CallApi for Core<P> {
                 released.await;
                 match Arc::clone(&shared).join(room.as_str().to_owned()).await {
                     Ok(()) => {
+                        cut_off.joined(&user, &room, kind);
                         if let Some(announced) = announced {
                             shared.spawn(announce(announced, &room));
                         }
@@ -132,6 +138,7 @@ impl<P: CallsPort> CallApi for Core<P> {
     }
 
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>> {
+        self.cut_off.forget();
         let left = self.calls.leave();
         Box::pin(
             async move {
