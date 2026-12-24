@@ -103,9 +103,11 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
+        UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::RenameSession => Ok("rename_device"),
         UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
@@ -113,6 +115,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
+        | UserAction::ToggleDeafen
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -124,10 +127,10 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::SortRooms
         | UserAction::PushToTalk
         | UserAction::CopyCode
+        | UserAction::CopyMessages
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
         | UserAction::ShowShortcuts
-        | UserAction::ToggleDeafen
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -385,9 +388,11 @@ mod tests {
                 UserAction::InvitePerson,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
+                UserAction::MutePerson,
                 UserAction::ManageSessions,
                 UserAction::RenameSession,
                 UserAction::EndSession,
+                UserAction::OpenServerPage,
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
