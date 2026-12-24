@@ -35,6 +35,8 @@ const PARSES: &str = "turns text into an id or a decision; asks for nothing";
 
 /// Every method, by trait. Sorted, so lanes adding calls do not collide.
 const METHODS: &[(&str, &str, By)] = &[
+    ("AccountNotifyApi", "mute_person", User(&[MutePerson])),
+    ("AccountNotifyApi", "muted_people", Gui(SHOWN)),
     ("AccountNotifyApi", "poll_account_notify", Gui(LOOP)),
     ("CallApi", "call", Gui(SHOWN)),
     ("CallApi", "choose_device", User(&[PickDevice])),
@@ -56,6 +58,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CallReactionsApi", "react_in_call", User(&[ReactInCall])),
     ("CameraEffectsApi", "camera_effects", Gui(SHOWN)),
     ("CameraEffectsApi", "edit_camera_effect", User(&[EditSetting])),
+    ("ChatLogApi", "chat_log", User(&[CopyMessages])),
     ("CommandsApi", "read_command", User(&[Send])),
     ("CommandsApi", "suggest_commands", User(&[PickCommand])),
     ("DeviceCheckApi", "choose_checked_device", User(&[CheckDevices])),
@@ -211,6 +214,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ),
     ("RoomMenuApi", "read_room_menu", Gui(SHOWN)),
     ("RoomMenuApi", "room_menu", Gui(SHOWN)),
+    ("RoomMenuApi", "snooze_room", User(&[SetRoomNotify])),
     ("RoomMenuApi", "tag_room", User(&[TagRoom])),
     ("RoomNotifyApi", "set_room_notify", User(&[SetRoomNotify])),
     ("RoomsApi", "answer_invite", User(&[AcceptInvite, DeclineInvite])),
@@ -236,6 +240,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SearchApi", "search", Gui(SHOWN)),
     ("SearchApi", "search_in", User(&[SearchMessages])),
     ("SearchApi", "type_search", User(&[SearchMessages])),
+    ("ServerPageApi", "server_page", User(&[OpenServerPage])),
     ("SessionApi", "ask_sign_out", User(&[SignOut])),
     ("SessionApi", "cancel_sign_in", User(&[CancelSignIn])),
     ("SessionApi", "confirm_sign_out", User(&[SignOut])),
