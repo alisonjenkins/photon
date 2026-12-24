@@ -147,6 +147,8 @@ pub struct NavVm {
     pub filter: RoomFilter,
     /// How it orders them.
     pub sort: RoomSort,
+    /// The favourites from elsewhere are on Home and in every space's list too.
+    pub favourites_everywhere: bool,
     /// The rooms the list shows under `shown` and `filter`, in the order of `sort`. Spaces are never
     /// listed. A filter on Home looks through every chat, those in a space and People too. The
     /// open room stays when reading it takes it out of the filter, until another is opened.
@@ -170,6 +172,7 @@ impl Default for NavVm {
             title: Arc::from(""),
             filter: RoomFilter::All,
             sort: RoomSort::Newest,
+            favourites_everywhere: false,
             visible: Arc::from([]),
             sections: Arc::from([]),
             unread: false,
@@ -234,6 +237,11 @@ pub trait NavigationApi: Sized {
 
     /// Order the list by `sort`. Kept between launches.
     fn sort_rooms(&self, sort: RoomSort);
+
+    /// Whether every favourite is on Home and in each space's list, wherever it belongs, so
+    /// they stay in reach. A list with a filter on keeps to its own rooms. Kept between
+    /// launches.
+    fn show_favourites_everywhere(&self, everywhere: bool);
 
     /// Fold the rooms of `section` away under its heading, or show them again. Kept between
     /// launches.
