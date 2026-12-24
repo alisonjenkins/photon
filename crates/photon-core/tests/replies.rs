@@ -5,7 +5,7 @@
 
 mod support;
 
-use photon_api::drafts::{DraftEdit, DraftsApi};
+use photon_api::drafts::{DraftAttachment, DraftEdit, DraftsApi};
 use photon_api::timeline::TimelineApi;
 use photon_api::{DraftId, EventId, RoomId};
 use photon_core::FakeCore;
@@ -123,6 +123,32 @@ fn the_reply_goes_out_with_the_drafts_message() {
 
     assert_eq!(message.in_reply_to, Some(EventId::new("$a")));
     assert_eq!(message.body, "yes please");
+}
+
+#[test]
+fn a_file_with_no_text_answers_the_message_itself() {
+    let core = open_room();
+    let draft = composer(ROOM);
+    let _ = core.attach(
+        &draft,
+        DraftAttachment {
+            filename: "notes.txt".into(),
+            bytes: b"hello".as_slice().into(),
+            preview: None,
+        },
+    );
+    let _ = core.reply_to(&draft, &EventId::new("$a"));
+    let answers = || {
+        let out = core.outgoing(&draft).expect("there is a file to send");
+        (
+            out.file.and_then(|file| file.in_reply_to),
+            out.message.and_then(|message| message.in_reply_to),
+        )
+    };
+
+    assert_eq!(answers(), (Some(EventId::new("$a")), None));
+    type_into(&core, &draft, "here they are");
+    assert_eq!(answers(), (None, Some(EventId::new("$a"))));
 }
 
 #[test]

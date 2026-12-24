@@ -147,16 +147,20 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
 
     fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft> {
         let draft = self.drafts.get(id);
-        let message = drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text))
-            .map(|message| {
-                let mut message = commands::written(message);
-                message.in_reply_to = self.replies.get(id).map(|reply| reply.event);
-                message
-            });
-        let file = draft
+        let mut message =
+            drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text))
+                .map(commands::written);
+        let mut file = draft
             .attachment
             .as_ref()
             .map(|attachment| drafts::outgoing_file(id, attachment));
+        let answered = self.replies.get(id).map(|reply| reply.event);
+        // The text answers the message; a file with no text does so itself.
+        if let Some(message) = &mut message {
+            message.in_reply_to = answered;
+        } else if let Some(file) = &mut file {
+            file.in_reply_to = answered;
+        }
         (file.is_some() || message.is_some()).then_some(OutgoingDraft { file, message })
     }
 
