@@ -59,6 +59,7 @@ use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
+use crate::spelling::SpellingApi;
 use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
@@ -98,6 +99,7 @@ pub trait PhotonCore:
     + SoundsApi
     + EditsApi
     + SourceApi
+    + SpellingApi
     + StatusEndApi
     + StreamerApi
     + StringsApi
@@ -164,6 +166,7 @@ impl<T> PhotonCore for T where
         + SoundsApi
         + EditsApi
         + SourceApi
+        + SpellingApi
         + StatusEndApi
         + StreamerApi
         + StringsApi

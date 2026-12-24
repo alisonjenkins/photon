@@ -369,6 +369,8 @@ impl Frontend for BevyFrontend {
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::MarkAllRead
+            | UserAction::FixSpelling
+            | UserAction::LearnWord
             | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread

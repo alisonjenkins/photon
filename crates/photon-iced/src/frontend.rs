@@ -89,6 +89,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::edits::EditsArea;
 use crate::source::SourceArea;
+use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
@@ -158,6 +159,8 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    /// What can be done about a misspelled word; part of the composer, as `mentions` is.
+    pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -216,6 +219,7 @@ impl IcedFrontend {
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
+            spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
@@ -330,6 +334,11 @@ impl IcedFrontend {
                     self.mentions
                         .view()
                         .map(|list| list.map(Message::Mention).boxed()),
+                )
+                .extend(
+                    self.spelling
+                        .view(self.composer.draft())
+                        .map(|list| list.map(Message::Spelling).boxed()),
                 )
                 .boxed(),
             composer: column![
@@ -622,6 +631,7 @@ impl IcedFrontend {
         self.commands.is_open(self.composer.draft())
             || self.emoji_suggestions.is_open(self.composer.draft())
             || self.mentions.is_open()
+            || self.spelling.is_open(self.composer.draft())
     }
 
     /// The device picker, for its own messages.
@@ -878,6 +888,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A row of the list that opens above the composer on a typed `:name`.
         UserAction::PickCommand => control("composer.command"),
         UserAction::PickEmoji => control("composer.emoji"),
+        // A row of the list a right-click or the Menu key opens on a misspelled word.
+        UserAction::FixSpelling | UserAction::LearnWord => control("composer.spelling"),
         // A row of the @mention list that opens above the composer on `@`.
         UserAction::PickMention => control("composer.mention"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
