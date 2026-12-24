@@ -640,6 +640,10 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         key: FrameKey,
     ) -> Result<(), SessionError>;
 
+    /// Drop every frame key of `participant`, who is not in the call any more: nothing sent
+    /// under them is heard or shown from then on.
+    fn forget_frame_keys(&self, participant: &ParticipantId);
+
     /// A snapshot of the counters.
     fn stats(&self) -> TransportStats;
 
@@ -764,6 +768,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
         key: FrameKey,
     ) -> Result<(), SessionError> {
         (**self).set_frame_key(participant, index, key)
+    }
+
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        (**self).forget_frame_keys(participant);
     }
 
     fn stats(&self) -> TransportStats {
@@ -911,6 +919,7 @@ mod publish_spec_tests {
         fn set_frame_key(&self, _: ParticipantId, _: u8, _: FrameKey) -> Result<(), SessionError> {
             Ok(())
         }
+        fn forget_frame_keys(&self, _: &ParticipantId) {}
         fn stats(&self) -> TransportStats {
             TransportStats::default()
         }
