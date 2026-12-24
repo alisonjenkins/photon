@@ -20,8 +20,11 @@ impl<P: ProfilesPort> IgnoreApi for Core<P> {
     }
 
     fn read_ignored(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
-        // Here and not with the core's other pages: its button needs a GUI that has the card.
-        self.settings.show(privacy_page::page(&self.invite_block.shown()));
+        // Here and not with the page's own rows: its button needs a GUI that has the card.
+        self.settings.show_more(
+            privacy_page::PAGE.id,
+            privacy_page::more_rows(&self.invite_block.shown()),
+        );
         let generation = self.ignore.reading();
         let read = self.port.ignored_people();
         let shared = Arc::clone(&self.ignore);

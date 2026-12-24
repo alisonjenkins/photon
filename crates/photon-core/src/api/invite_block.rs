@@ -24,7 +24,10 @@ impl<P: ProfilesPort> InviteBlockApi for Core<P> {
                     generation,
                     answer.map_err(|error| failure_of(&error, "Reading who may invite you")),
                 );
-                settings.show(privacy_page::page(&shared.shown()));
+                settings.show_more(
+                    privacy_page::PAGE.id,
+                    privacy_page::more_rows(&shared.shown()),
+                );
             }
             .instrument(tracing::info_span!("invite_block.read")),
         )
@@ -32,8 +35,10 @@ impl<P: ProfilesPort> InviteBlockApi for Core<P> {
 
     fn block_invites(&self, _: &Session<SignedIn>, block: bool) -> Option<BoxFuture<()>> {
         let generation = self.invite_block.changing(block)?;
-        self.settings
-            .show(privacy_page::page(&self.invite_block.shown()));
+        self.settings.show_more(
+            privacy_page::PAGE.id,
+            privacy_page::more_rows(&self.invite_block.shown()),
+        );
         let change = self.port.block_invites(block);
         let shared = Arc::clone(&self.invite_block);
         let settings = Arc::clone(&self.settings);
@@ -44,7 +49,10 @@ impl<P: ProfilesPort> InviteBlockApi for Core<P> {
                     .err()
                     .map(|error| failure_of(&error, "Changing who may invite you"));
                 shared.changed(generation, block, failure);
-                settings.show(privacy_page::page(&shared.shown()));
+                settings.show_more(
+                    privacy_page::PAGE.id,
+                    privacy_page::more_rows(&shared.shown()),
+                );
             }
             .instrument(tracing::info_span!("invite_block.set", block)),
         ))

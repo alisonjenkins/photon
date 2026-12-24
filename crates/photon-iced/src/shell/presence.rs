@@ -1,7 +1,8 @@
-//! One's own presence: picking it from one's own card.
+//! One's own presence, picked from one's own card, and waiting for someone else's.
 
 use iced::Task;
 use photon_api::PhotonCore;
+use photon_api::UserId;
 use photon_api::profiles::PresenceChoice;
 
 use super::Held;
@@ -20,5 +21,19 @@ impl<C: PhotonCore> Shell<C> {
         let send = self.core.set_presence(session, choice);
         self.refresh();
         Task::perform(send, |()| Message::CoreChanged)
+    }
+
+    /// Wait for `user` to come online, or stop. The core says so with a notice; the task only
+    /// keeps the wait going.
+    pub(super) fn tell_when_online(&mut self, user: UserId, on: bool) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("wait ignored: nobody is signed in");
+            return Task::none();
+        };
+        let wait = self.core.tell_when_online(session, user, on);
+        self.refresh();
+        wait.map_or_else(Task::none, |wait| {
+            Task::perform(wait, |()| Message::CoreChanged)
+        })
     }
 }
