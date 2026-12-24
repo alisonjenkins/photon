@@ -100,6 +100,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ViewSource => Ok("message_source"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
@@ -108,8 +109,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::IgnorePerson => Ok("set_ignored"),
         UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
+        UserAction::AcceptSession => Ok("accept_new_devices"),
         UserAction::RenameSession => Ok("rename_device"),
-        UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::EndSession => Ok("sign_out_devices"),
         UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
@@ -120,6 +122,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
+        | UserAction::ToggleDeafen
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -129,6 +132,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickSpace
         | UserAction::FilterRooms
         | UserAction::SortRooms
+        | UserAction::HideSpaces
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::CopyMessages
@@ -390,6 +394,7 @@ mod tests {
                 UserAction::ReactInCall,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
+                UserAction::SeeEdits,
                 UserAction::ViewSource,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
@@ -398,6 +403,7 @@ mod tests {
                 UserAction::IgnorePerson,
                 UserAction::MutePerson,
                 UserAction::ManageSessions,
+                UserAction::AcceptSession,
                 UserAction::RenameSession,
                 UserAction::EndSession,
                 UserAction::OpenServerPage,

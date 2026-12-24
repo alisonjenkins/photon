@@ -75,6 +75,7 @@ pub enum Operation {
     PaginateBack,
     SendMessage,
     SendFile,
+    Edits,
     Source,
     RetrySend,
     DeleteUnsent,
@@ -282,6 +283,7 @@ struct State {
     access: HashMap<String, RoomAccess>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
+    new_devices: devices::NewDevices,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
     /// The homeserver's account page, if it has one.
@@ -423,6 +425,7 @@ impl FakeClient {
                 presence: None,
                 busy_presence: true,
                 devices: Vec::new(),
+                new_devices: devices::NewDevices::default(),
                 device_sign_out: devices::SignOutBy::default(),
                 server_page: None,
                 directory: Vec::new(),
@@ -1889,6 +1892,26 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Every version of the message `event_id` of `room_id`, newest first: what it says now, and
+    /// a made-up first version.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn message_edits(
+        &self,
+        _room_id: &str,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, FakeError> {
+        Self::check(&mut self.state(), Operation::Edits)?;
+        Ok([(120_000, "now"), (60_000, "first")]
+            .map(|(timestamp_ms, said)| crate::MessageVersion {
+                timestamp_ms,
+                body: Some(format!("{event_id} {said}")),
+            })
+            .into())
     }
 
     /// Report the message `event_id` of `room_id`; [`Self::reports`] hands it back.

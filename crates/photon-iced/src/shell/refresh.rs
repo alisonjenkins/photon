@@ -42,6 +42,7 @@ pub(super) struct Shown {
     call_reactions: Seen,
     camera_effects: Seen,
     device_check: Seen,
+    edits: Seen,
     encryption: Seen,
     explore: Seen,
     find_server: Seen,
@@ -61,6 +62,7 @@ pub(super) struct Shown {
     muted: Seen,
     my_presence: Seen,
     nav: Seen,
+    new_sessions: Seen,
     people: Seen,
     pins: Seen,
     profile: Seen,
@@ -143,6 +145,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_moderation();
         self.show_my_presence();
         self.show_nav();
+        self.show_new_sessions();
         self.show_people();
         self.show_pins();
         self.show_profile();
@@ -157,6 +160,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sessions();
         self.show_settings();
         self.show_sign_out();
+        self.show_edits();
         self.show_source();
         self.show_streamer();
         self.show_switcher();
@@ -176,6 +180,9 @@ impl<C: PhotonCore> Shell<C> {
             return;
         }
         self.gui.timeline_area().show_compact(appearance.compact);
+        self.gui
+            .timeline_area()
+            .show_name_colours(appearance.name_colours);
         self.gui.composer_area().enter_sends(appearance.enter_sends);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
@@ -275,6 +282,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.forward.moved(version) {
             self.gui.forward.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the forward card");
+        }
+    }
+
+    fn show_edits(&mut self) {
+        let card = self.core.edits();
+        let version = card.version();
+        if self.shown.edits.moved(version) {
+            self.gui.edits.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed a message's edits");
         }
     }
 
@@ -529,6 +545,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.session.moved(version) {
             self.gui.sign_in().show_session(&session.snapshot());
             tracing::debug!(version, "showed session");
+        }
+    }
+
+    fn show_new_sessions(&mut self) {
+        let sessions = self.core.new_sessions();
+        let version = sessions.version();
+        if self.shown.new_sessions.moved(version) {
+            self.gui.new_sessions = std::sync::Arc::clone(&sessions.snapshot());
+            tracing::debug!(version, "showed the new sessions");
         }
     }
 
