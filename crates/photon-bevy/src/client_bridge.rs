@@ -887,6 +887,7 @@ fn handle_send_file(
                 bytes: request.bytes,
                 caption: None,
                 thread_root,
+                in_reply_to: None,
             },
         );
         sending.0 = Some(bridge.request(send));
