@@ -18,6 +18,8 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 mod devices;
 pub use devices::SignOutBy;
+mod identity_reset;
+pub use identity_reset::ResetBy;
 mod search;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -71,6 +73,7 @@ pub enum Operation {
     React,
     Edit,
     Redact,
+    Report,
     FetchMedia,
     MarkRead,
     Typing,
@@ -88,6 +91,8 @@ pub enum Operation {
     SetupRecovery,
     ChangeRecoveryKey,
     ExportRoomKeys,
+    ResetIdentity,
+    RenewRecovery,
     Verify,
     RestartSync,
     Members,
@@ -170,6 +175,14 @@ pub enum FakeError {
     UnknownMedia { key: String },
 }
 
+/// A message reported with [`FakeClient::report`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeReport {
+    pub room_id: String,
+    pub event_id: String,
+    pub reason: Option<String>,
+}
+
 /// The signed-in account, as the UI sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeSession {
@@ -191,6 +204,7 @@ struct State {
     saved: Option<FakeSession>,
     rooms: Vec<RoomSummary>,
     timelines: HashMap<String, Vec<TimelineItem>>,
+    reports: Vec<FakeReport>,
     /// Items older than each room's timeline, oldest first, that paging back reveals.
     history: HashMap<String, Vec<TimelineItem>>,
     status: EncryptionStatus,
@@ -207,6 +221,8 @@ struct State {
     sync_restarts: u32,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
+    /// The rooms whose last read receipt was private.
+    read_in_private: HashSet<String>,
     failures: HashMap<Operation, Failure>,
     next_local: u64,
     /// Why the next own message is queued but not sent.
@@ -236,6 +252,8 @@ struct State {
     no_invites: Vec<String>,
     /// The newest reply each thread was read up to, by its room and its root.
     threads_read: HashMap<(String, String), String>,
+    /// How the homeserver has an identity reset proven.
+    identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
     pinned: HashMap<String, Vec<String>>,
     /// Each room's topic, by room id.
@@ -322,6 +340,7 @@ impl FakeClient {
                 saved: None,
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
+                reports: Vec::new(),
                 history: HashMap::new(),
                 status: EncryptionStatus {
                     recovery: RecoveryStatus::Unknown,
@@ -338,6 +357,7 @@ impl FakeClient {
                 status_change: None,
                 sync_restarts: 0,
                 receipts: HashMap::new(),
+                read_in_private: HashSet::new(),
                 failures: HashMap::new(),
                 next_local: 0,
                 next_unsent: None,
@@ -348,6 +368,7 @@ impl FakeClient {
                 unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
@@ -1657,7 +1678,7 @@ impl FakeClient {
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn mark_read(&self, room_id: &str) -> Result<(), FakeError> {
+    pub async fn mark_read(&self, room_id: &str, private: bool) -> Result<(), FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::MarkRead)?;
         Self::signed_in(&state, Operation::MarkRead)?;
@@ -1670,6 +1691,11 @@ impl FakeClient {
             })?;
         room.unread = UnreadCounts::default();
         room.marks.unread = false;
+        if private {
+            state.read_in_private.insert(room_id.to_owned());
+        } else {
+            state.read_in_private.remove(room_id);
+        }
         let sent = state.receipts.entry(room_id.to_owned()).or_default();
         *sent = sent.saturating_add(1);
         Ok(())
@@ -1712,6 +1738,12 @@ impl FakeClient {
         change(&mut room.marks);
         drop(state);
         Ok(())
+    }
+
+    /// Whether the last receipt [`Self::mark_read`] sent was private.
+    #[must_use]
+    pub fn last_receipt_was_private(&self, room_id: &str) -> bool {
+        self.state().read_in_private.contains(room_id)
     }
 
     /// How many read receipts [`Self::mark_read`] has sent for `room_id`.
@@ -1848,6 +1880,34 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Report the message `event_id` of `room_id`; [`Self::reports`] hands it back.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`]; [`FakeError::NotSignedIn`] without a session.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn report(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Report)?;
+        Self::signed_in(&state, Operation::Report)?;
+        state.reports.push(FakeReport {
+            room_id: room_id.to_owned(),
+            event_id: event_id.to_owned(),
+            reason: reason.map(str::to_owned),
+        });
+        Ok(())
+    }
+
+    /// Test helper: every message reported, oldest first.
+    #[must_use]
+    pub fn reports(&self) -> Vec<FakeReport> {
+        self.state().reports.clone()
     }
 
     /// A stand-in for the source of the message `event_id` of `room_id`: only its id.
@@ -2046,6 +2106,7 @@ impl FakeClient {
                 edited: false,
                 highlighted: false,
                 formatted: None,
+                readers: Vec::new(),
                 mentions: Vec::new(),
             })),
         };
