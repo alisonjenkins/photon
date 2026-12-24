@@ -72,6 +72,10 @@ impl UnreadBadge {
 
 /// One row of the room list, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a separate fact about the room"
+)]
 pub struct RoomRow {
     pub id: RoomId,
     pub name: Arc<str>,
