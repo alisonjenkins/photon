@@ -36,6 +36,7 @@ mod pins;
 mod polls;
 mod profiles;
 mod report;
+mod ring_in;
 mod ringing;
 mod room_info;
 mod room_menu;

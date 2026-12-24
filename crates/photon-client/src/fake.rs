@@ -105,6 +105,7 @@ pub enum Operation {
     SetupRecovery,
     ChangeRecoveryKey,
     ExportRoomKeys,
+    ImportRoomKeys,
     ResetIdentity,
     RenewRecovery,
     Verify,
@@ -2801,7 +2802,8 @@ impl FakeClient {
         state.status = EncryptionStatus {
             recovery: RecoveryStatus::Enabled,
             backup: BackupStatus::Enabled {
-                version: Some("1".to_owned()),
+                saved: Some(1),
+                left: Some(0),
             },
             older_history: OlderHistory::Available,
         };
@@ -2844,6 +2846,21 @@ impl FakeClient {
                 message: error.to_string(),
             }
         })
+    }
+}
+
+impl FakeClient {
+    /// Read an export [`Self::export_room_keys`] wrote, and count its keys: the new ones, and
+    /// all of them. It has one, which is always new.
+    ///
+    /// # Errors
+    /// The failure a test asked for, or that nobody is signed in.
+    pub fn import_room_keys(&self) -> Result<(usize, usize), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ImportRoomKeys)?;
+        Self::signed_in(&state, Operation::ImportRoomKeys)?;
+        drop(state);
+        Ok((1, 1))
     }
 }
 

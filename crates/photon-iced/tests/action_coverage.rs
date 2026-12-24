@@ -200,6 +200,7 @@ impl Iced {
                 },
                 ring: true,
                 direct: true,
+                by_name: false,
                 intent: CallIntent::Audio,
                 rings_for: Duration::from_mins(10),
             }));
@@ -284,6 +285,7 @@ impl GuiHarness for Iced {
             | UserAction::ManageSessions
             | UserAction::OpenServerPage
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::SearchMessages
             | UserAction::ShowMentions => {
@@ -434,7 +436,9 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::Sessions(SessionsMsg::Open));
             }
-            UserAction::ChangeRecoveryKey | UserAction::ExportRoomKeys => {
+            UserAction::ChangeRecoveryKey
+            | UserAction::ExportRoomKeys
+            | UserAction::ImportRoomKeys => {
                 let status = photon_client::EncryptionStatus {
                     recovery: photon_client::RecoveryStatus::Enabled,
                     backup: photon_client::BackupStatus::Disabled,
@@ -525,6 +529,7 @@ impl GuiHarness for Iced {
             UserAction::MarkRoomUnread => {
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
             }
+            UserAction::CopyRoomLink => self.pick_in_room_menu(photon_iced::room_menu::COPY_LINK)?,
             UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
@@ -621,6 +626,17 @@ impl GuiHarness for Iced {
                 support::click(shell, photon_iced::keys::ASK_CHANGE);
                 support::click(shell, photon_iced::keys::CHANGE);
             }
+            UserAction::ImportRoomKeys => {
+                let file = self.downloads.path().join("keys.txt");
+                std::fs::write(&file, "-----BEGIN MEGOLM SESSION DATA-----\n")
+                    .map_err(|error| error.to_string())?;
+                let shell = self.shell()?;
+                support::send(shell, Message::Keys(KeysMsg::ImportChosen(Ok(vec![file]))));
+                let typed = photon_api::encryption::RecoveryKey::new("pass".to_owned());
+                let typed = photon_iced::shell::Handoff::new(typed);
+                support::send(shell, Message::Keys(KeysMsg::Passphrase(typed)));
+                support::click(shell, photon_iced::keys::IMPORT);
+            }
             UserAction::ExportRoomKeys => {
                 let shell = self.shell()?;
                 support::click(shell, photon_iced::keys::ASK_EXPORT);
@@ -693,6 +709,8 @@ impl GuiHarness for Iced {
             | UserAction::ToggleMemberList
             | UserAction::SetPresence
             | UserAction::TellWhenOnline
+            // It runs for as long as they ring.
+            | UserAction::RingPerson
             | UserAction::StartVerification
             | UserAction::AnswerVerification
             | UserAction::SetUpRecovery
@@ -726,6 +744,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "MarkAllRead",
         "MarkRoomRead",
         "MarkRoomUnread",
+        "CopyRoomLink",
         "TagRoom",
         "FindPeople",
         "BrowseRooms",
@@ -766,6 +785,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "AcceptIdentity",
         "ChangeRecoveryKey",
         "ExportRoomKeys",
+        "ImportRoomKeys",
         "ResetIdentity",
     ];
     assert_eq!(covered, expected);

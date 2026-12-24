@@ -525,6 +525,7 @@ const fn recovery_name(status: RecoveryStatus) -> &'static str {
 const fn backup_name(status: &BackupStatus) -> &'static str {
     match status {
         BackupStatus::Disabled => "disabled",
+        BackupStatus::Locked { .. } => "locked",
         BackupStatus::Enabled { .. } => "enabled",
         BackupStatus::Restoring { .. } => "restoring",
     }
