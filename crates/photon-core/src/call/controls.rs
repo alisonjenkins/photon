@@ -27,6 +27,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use super::indicator::ShareIndicator;
+use crate::voice::SilentMic;
 use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
@@ -84,6 +85,8 @@ pub enum CallControlRequest {
 pub struct ControlsStatus {
     /// Microphone is capturing and published.
     pub microphone_live: bool,
+    /// The live microphone has given only silence since it opened; see [`SilentMic`].
+    pub microphone_silent: bool,
     pub camera_live: bool,
     /// Why the camera last failed to start or change, until it next starts or is turned off.
     pub camera_failure: Option<CameraFailure>,
@@ -312,6 +315,7 @@ pub struct CallControls<A, C, X> {
     audio_sink: AudioFrameSink,
     video_sink: VideoFrameSink,
     microphone: Source,
+    silent_mic: SilentMic,
     camera_source: Source,
     camera_failure: Option<CameraFailure>,
     camera_failures: u32,
@@ -344,12 +348,14 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         video_sink: VideoFrameSink,
         share: X,
     ) -> Self {
+        let silent_mic = SilentMic::default();
         Self {
             audio,
             camera,
-            audio_sink,
+            audio_sink: silent_mic.listening(audio_sink),
             video_sink,
             microphone: Source::default(),
+            silent_mic,
             camera_source: Source::default(),
             camera_failure: None,
             camera_failures: 0,
@@ -413,6 +419,8 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         let mut status = ControlsStatus {
             microphone_live: self.microphone.live(),
+            microphone_silent: self.microphone.live()
+                && self.silent_mic.is_silent(self.microphone.device.as_ref()),
             camera_live: self.camera_source.live(),
             camera_failure: self.camera_failure.clone(),
             microphone_device: self.microphone.device.clone(),
@@ -487,6 +495,15 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         X: ShareState,
     {
         self.share.follow_audio(now).await
+    }
+
+    /// Looks whether the live microphone gives only silence; run on the call's 1 s tick. With
+    /// something `upstream` that processes it the silence may be a noise gate's, so nothing is
+    /// said then. Returns whether [`ControlsStatus::microphone_silent`] changed.
+    pub fn check_microphone(&mut self, upstream: bool, now: Duration) -> bool {
+        let live = self.microphone.live() && !upstream;
+        let device = live.then(|| self.microphone.device.clone());
+        self.silent_mic.look(device, now)
     }
 
     /// Ends the share the user started. Nothing to do when none is live.
