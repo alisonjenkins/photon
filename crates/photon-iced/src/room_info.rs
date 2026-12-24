@@ -16,6 +16,8 @@ use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
 use photon_api::join_requests::Answer;
+use photon_api::navigation::RailEntry;
+use photon_api::navigation::RailItem;
 use photon_api::people::PeopleVm;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::AlertSound;
@@ -132,6 +134,8 @@ pub struct RoomInfoArea {
     alerts: bool,
     /// Why no picture was chosen.
     choose_failure: Option<String>,
+    /// The spaces the room is in, and the entry the room list shows.
+    spaces: (Vec<RailItem>, RailEntry),
     /// The lists of who may join and read.
     access: AccessArea,
     /// The list of what each role may do.
@@ -156,6 +160,11 @@ impl RoomInfoArea {
     /// Show the choices for this device, or put them away.
     pub const fn toggle_alerts(&mut self) {
         self.alerts = !self.alerts;
+    }
+
+    /// Take the spaces the panel's room is in, and the entry the room list shows.
+    pub fn show_spaces(&mut self, spaces: Vec<RailItem>, shown: RailEntry) {
+        self.spaces = (spaces, shown);
     }
 
     /// The name and topic are being changed.
@@ -369,6 +378,7 @@ impl RoomInfoArea {
             );
         }
         lines = lines.extend(crate::join_requests::lines(panel, pictures));
+        lines = lines.extend(space_lines(&self.spaces.0, &self.spaces.1));
         lines = lines.extend(self.invite_lines(panel, pictures));
         lines = lines.extend(notify_lines(panel));
         lines = lines.extend(alert_lines(panel, self.alerts));
@@ -394,6 +404,34 @@ fn small(label: &'static str, message: RoomInfoMsg) -> Element<'static, Message>
     focusable_button(text(label).size(look::size::SMALL), send(message))
         .style(look::ghost)
         .boxed()
+}
+
+/// The spaces the room is in. Pressing one shows its rooms in the room list.
+fn space_lines<'a>(spaces: &'a [RailItem], shown: &RailEntry) -> Option<Element<'a, Message>> {
+    if spaces.is_empty() {
+        return None;
+    }
+    let rows = spaces.iter().map(|space| {
+        focusable_button(
+            text(space.title.to_string()).size(look::size::BODY),
+            Message::ShowRailEntry(space.entry.clone()),
+        )
+        .width(Fill)
+        .padding([5, 10])
+        .style(if space.entry == *shown {
+            look::selected_row
+        } else {
+            look::plain_row
+        })
+        .boxed()
+    });
+    let label = if spaces.len() == 1 { "Space" } else { "Spaces" };
+    let heading = text(label).size(look::size::SMALL).width(Fill).boxed();
+    Some(
+        Column::with_children(std::iter::once(heading).chain(rows))
+            .spacing(2)
+            .boxed(),
+    )
 }
 
 /// Which messages notify, once the room is read.
