@@ -363,6 +363,7 @@ mod tests {
                 UserAction::VotePoll,
                 UserAction::EndPoll,
                 UserAction::CreatePoll,
+                UserAction::ReadFile,
                 UserAction::ShowMessage,
                 UserAction::LoadNewer,
                 UserAction::ShowLatest,
