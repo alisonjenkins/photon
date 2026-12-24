@@ -91,6 +91,7 @@ pub mod test_account;
 pub mod tile;
 pub mod tile_chrome;
 pub mod timeline;
+mod transfers;
 pub mod trust;
 pub mod typed;
 pub mod unsent;
