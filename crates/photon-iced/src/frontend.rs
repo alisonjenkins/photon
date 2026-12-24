@@ -66,6 +66,7 @@ use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
+use crate::past_calls::PastCallsArea;
 use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -144,6 +145,8 @@ pub struct IcedFrontend {
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
     pub(crate) panels: PanelsArea,
+    /// The card of past calls.
+    pub(crate) past_calls: PastCallsArea,
     /// The pictures the timeline and the viewer show.
     pub(crate) pictures: Pictures,
     pub(crate) polls: PollsArea,
@@ -196,6 +199,7 @@ impl IcedFrontend {
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
             export: ExportArea::default(),
+            past_calls: PastCallsArea::default(),
             forward: ForwardArea::default(),
             identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
@@ -500,6 +504,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.explore.card(&self.pictures) {
+            return Some(card);
+        }
+        if let Some(card) = self.past_calls.card() {
             return Some(card);
         }
         if let Some(card) = self.timeline.saved.card() {
@@ -975,6 +982,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
+        // The Calls line under it.
+        UserAction::ShowPastCalls => control("rooms.past_calls"),
         // Copy link in the message's action bar.
         // Copy on the bar that shows while messages are being picked.
         UserAction::CopyMessages => control("timeline.copy_messages"),

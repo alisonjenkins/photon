@@ -38,10 +38,14 @@ fn event(event_type: &str, sender: &str, content: &Value) -> Raw<AnySyncTimeline
 }
 
 fn ring() -> Value {
+    call_sent(now_ms(), "ring")
+}
+
+fn call_sent(at: u64, kind: &str) -> Value {
     json!({
-        "sender_ts": now_ms(),
+        "sender_ts": at,
         "lifetime": 30_000,
-        "notification_type": "ring",
+        "notification_type": kind,
         "m.call.intent": "video",
         "m.mentions": {"room": true, "user_ids": []},
         "m.relates_to": {"rel_type": "m.reference", "event_id": "$member"},
@@ -75,6 +79,27 @@ async fn a_ring_from_someone_else_is_an_alert_under_either_name() {
         assert!(call.rings_for > Duration::from_secs(20), "{call:?}");
         assert!(call.rings_for <= Duration::from_secs(30), "{call:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ring_that_comes_too_late_is_a_call_of_the_past() {
+    let hour_ago = now_ms() - 3_600_000;
+    let late = |kind: &str| {
+        let event = json!({
+            "type": "org.matrix.msc4075.rtc.notification",
+            "sender": "@ana:example.org",
+            "event_id": "$late",
+            "origin_server_ts": hour_ago,
+            "content": call_sent(hour_ago, kind),
+        });
+        Raw::from_json(serde_json::value::to_raw_value(&event).unwrap())
+    };
+    let alerts = alerts_of(vec![late("ring")]).await;
+    let [CallAlert::Past { call, sent_ms }] = alerts.as_slice() else {
+        panic!("{alerts:?}");
+    };
+    assert_eq!((call.room_id.as_str(), *sent_ms), (ROOM, hour_ago));
+    assert!(alerts_of(vec![late("notification")]).await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
