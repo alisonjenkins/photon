@@ -56,7 +56,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Keep the drafts as they are. While a sent message is being edited the field holds that
     /// message, which is not a draft: what was kept before stays.
-    fn keep_drafts(&mut self) -> Task<Message> {
+    pub(super) fn keep_drafts(&mut self) -> Task<Message> {
         if self.gui.composer_area().editing().is_some() {
             return Task::none();
         }

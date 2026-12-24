@@ -509,6 +509,12 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
         true
     }
 
+    /// Whether the user paused `track`: no new picture may go out on it. The last one may be
+    /// sent again. Never blocks.
+    fn paused(&self, _track: TrackKind) -> bool {
+        false
+    }
+
     /// Tell the transport the size `track`'s encoder now produces, so what it announces to
     /// the far end matches what it sends. Called from the encoder's thread before frames of
     /// that size are written, repeatedly and with the same value: implementations must
@@ -671,6 +677,13 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         Vec::new()
     }
 
+    /// The other devices' tracks that arrive and cannot be decrypted now, in no set order. A
+    /// key that is only a moment late, as every join has, is not reported. Empty when the
+    /// transport cannot tell.
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        Vec::new()
+    }
+
     /// The devices whose connection the SFU rates as poor or lost, this one included, in no
     /// set order. Empty when the transport does not report it.
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
@@ -707,6 +720,10 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// Play `user_id`'s screen-share audio at `gain` times its level, apart from their voice:
     /// 0 is silent, 1 as sent. Until set, a share plays at 1 once heard.
     fn set_share_volume(&self, _user_id: &str, _gain: f32) {}
+
+    /// Whether this user hears nobody, whatever the volumes say. Off until turned on. The
+    /// volumes and the watched shares stay as set, and count again once it is off.
+    fn set_deafened(&self, _deafened: bool) {}
 
     /// How much of each remote camera is needed, replacing any said before; a camera not named
     /// is needed in full. A transport that can asks the far end to send no more than that.
@@ -794,6 +811,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
         (**self).active_speakers()
     }
 
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        (**self).locked_media()
+    }
+
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         (**self).weak_links()
     }
@@ -820,6 +841,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         (**self).set_share_volume(user_id, gain);
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        (**self).set_deafened(deafened);
     }
 
     fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {

@@ -63,6 +63,10 @@ pub struct CallPrefs {
     pub speaking: SpeakingLook,
     /// Decode the camera's JPEG pictures on the GPU, where the GUI can.
     pub gpu_jpeg_decode: bool,
+    /// Show this user's own camera among the call's tiles.
+    pub show_own_camera: bool,
+    /// Show people who send no video while another person does.
+    pub show_without_video: bool,
 }
 
 impl Default for CallPrefs {
@@ -70,6 +74,8 @@ impl Default for CallPrefs {
         Self {
             speaking: SpeakingLook::default(),
             gpu_jpeg_decode: true,
+            show_own_camera: true,
+            show_without_video: true,
         }
     }
 }
@@ -146,6 +152,8 @@ pub struct ParticipantRow {
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// Nobody is heard, and the microphone is muted with it.
+    pub deafened: bool,
 }
 
 /// Who is in the call of the room open now, whether or not this device is in it.
@@ -285,24 +293,35 @@ impl CallVm {
         user: &UserId,
         kind: crate::parts::TileKind,
     ) -> Option<Arc<str>> {
-        use crate::parts::TileKind;
-        self.unsupported
-            .iter()
-            .find(|unsupported| {
-                &unsupported.user == user
-                    && match kind {
-                        TileKind::Camera | TileKind::Avatar => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Camera | UnsupportedTrack::Microphone
-                        ),
-                        TileKind::Screen => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
-                        ),
-                    }
-            })
-            .map(|unsupported| Arc::clone(&unsupported.notice))
+        tile_notice(&self.unsupported, user, kind)
     }
+}
+
+/// The first of `notices` that is for the tile of `user` showing `kind`, as
+/// [`CallVm::unsupported_notice`] picks it.
+#[must_use]
+pub fn tile_notice(
+    notices: &[UnsupportedVm],
+    user: &UserId,
+    kind: crate::parts::TileKind,
+) -> Option<Arc<str>> {
+    use crate::parts::TileKind;
+    notices
+        .iter()
+        .find(|unsupported| {
+            &unsupported.user == user
+                && match kind {
+                    TileKind::Camera | TileKind::Avatar => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Camera | UnsupportedTrack::Microphone
+                    ),
+                    TileKind::Screen => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
+                    ),
+                }
+        })
+        .map(|unsupported| Arc::clone(&unsupported.notice))
 }
 
 /// Typestate: no call is running.
@@ -391,6 +410,10 @@ pub trait CallApi: Sized {
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
 
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
+
+    /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
+    /// back as it was. Unmuting the microphone while deafened ends that as well.
+    fn set_deafened(&self, call: &Call<Joined>, deafened: bool);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
 

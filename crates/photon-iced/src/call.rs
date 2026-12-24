@@ -15,12 +15,13 @@ use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
+use photon_api::ringing::OutgoingCallVm;
 
 use crate::call_bar::BarMenu;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
-use crate::stage::{Slot, Stage, StageMsg, VolumeChange, slots};
+use crate::stage::{Hidden, Slot, Stage, StageMsg, VolumeChange};
 use crate::tile::GpuConnector;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::fallback_name;
@@ -47,6 +48,7 @@ impl CallView for CallArea {
             self.stage.reset();
             self.bar_menu = None;
         }
+        self.stage.show_notices(&call.unsupported);
         self.stage.show_volumes(&call.volumes);
         self.stage.set_own_camera(call.own_camera.clone());
     }
@@ -113,7 +115,7 @@ impl CallArea {
     /// Whether a screen share fills the stage as a watch party.
     #[must_use]
     pub fn watching(&self) -> bool {
-        let slots = slots(
+        let slots = self.stage.slots(
             &self.call.participants,
             self.frames.pictures().map(|(target, _)| target),
         );
@@ -182,6 +184,11 @@ impl CallArea {
         self.windows.set_main(id);
     }
 
+    /// The main window is gone, though the app goes on.
+    pub fn clear_main_window(&mut self) {
+        self.windows.clear_main();
+    }
+
     /// Takes `target`'s window full screen, or out of it: the pop-out's own, or else the main
     /// window, which then shows nothing but the screen. A camera fills only its own window.
     pub fn fullscreen(&mut self, target: &FrameTarget) -> Task<Message> {
@@ -232,7 +239,7 @@ impl CallArea {
     }
 
     fn zoomable_screen(&self) -> Option<FrameTarget> {
-        let slots = slots(
+        let slots = self.stage.slots(
             &self.call.participants,
             self.frames.pictures().map(|(target, _)| target),
         );
@@ -301,9 +308,14 @@ impl CallArea {
         Some(window_title(target.track, name.as_deref()))
     }
 
-    /// Take the user's call settings: how a speaking person's tile shows it.
+    /// Take the user's call settings: how a speaking person's tile shows it, and which tiles
+    /// show.
     pub const fn show_prefs(&mut self, prefs: &CallPrefs) {
         self.stage.set_look(prefs.speaking);
+        self.stage.set_hidden(Hidden {
+            own_camera: !prefs.show_own_camera,
+            without_video: !prefs.show_without_video,
+        });
     }
 
     /// The call as the core last published it.
@@ -315,20 +327,36 @@ impl CallArea {
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
+        self.view_waiting(faces, None)
+    }
+
+    /// [`view`](Self::view), its line saying how the `outgoing` call stands while the user
+    /// waits alone in a call they started.
+    #[must_use]
+    pub fn view_waiting(&self, faces: &Faces, outgoing: Option<&OutgoingCallVm>) -> Element<'_, Message> {
         // One pixel, drawn first: it hands iced's device to the GPU slot before any call video
         // arrives, so the first GPU frame is not refused for lack of a device.
         let connector = shader(GpuConnector::new(self.frames.gpu().clone()))
             .width(Length::Fixed(1.0))
             .height(Length::Fixed(1.0));
+        let waiting = outgoing.filter(|_| matches!(self.call.status, CallStatus::Connected));
+        let (line, color) = waiting.map_or_else(
+            || {
+                let status = status_line(&self.call.status);
+                let line = with_length(status, self.call.minutes);
+                (line, crate::look::TEXT_3)
+            },
+            |call| (call.line(), crate::look::TEXT),
+        );
         let area =
             column![
                 row![
                     text(crate::call_reactions::beside_status(
-                        with_length(status_line(&self.call.status), self.call.minutes),
+                        line,
                         self.reactions(),
                     ))
                         .size(crate::look::size::SMALL)
-                        .color(crate::look::TEXT_3),
+                        .color(color),
                     connector
                 ]
                 .spacing(4)

@@ -11,7 +11,9 @@ use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
+use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
+use photon_api::sounds::BoardSound;
 use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
@@ -30,11 +32,14 @@ pub enum CallBarMsg {
     Start(CallKind),
     Leave,
     ToggleMicrophone,
+    ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    TogglePauseShare,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -49,6 +54,8 @@ pub enum CallBarMsg {
     RaiseHand(bool),
     /// Show this emoji on this user's tile for everyone.
     React(CallEmoji),
+    /// Play this sound into the call.
+    PlaySound(BoardSound),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -64,6 +71,8 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// The sounds to play into the call.
+    Soundboard,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -349,6 +358,7 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
+    controls = controls.push(deafen(call, keys));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -381,6 +391,10 @@ pub fn view<'a>(
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
+        .push(crate::soundboard::board(
+            menu == Some(BarMenu::Soundboard),
+            call.mute.microphone_muted,
+        ))
         .push(key_tip(
             icon_button(
                 Icon::Sliders,
@@ -435,7 +449,7 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
     Some(tip(button, "Go to the room this call is in"))
 }
 
-/// The controls of a live share: its audio, when there is a choice, and following the tab.
+/// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
@@ -451,7 +465,12 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    audio.into_iter().chain([follow]).collect()
+    let pause = if share.flow == ShareFlow::Paused {
+        control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
+    } else {
+        control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
+    };
+    std::iter::once(pause).chain(audio).chain([follow]).collect()
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -464,8 +483,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions::react` and `soundboard::board`.
+        (_, BarMenu::Reactions | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -507,6 +526,24 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
         )
     } else {
         tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
+    }
+}
+
+/// The control that silences everybody and the microphone at once, named for its state like
+/// [`mic`]: struck through and tinted while nobody is heard.
+fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleDeafen;
+    let says = |words| keys.with_keys(words, Action::ToggleDeafen);
+    if call.mute.deafened {
+        tip(
+            control(Icon::HeadphonesOff, "Deafened", toggle, Style::Off),
+            says("Hear everyone again"),
+        )
+    } else {
+        tip(
+            control(Icon::Headphones, "Sound", toggle, Style::Quiet),
+            says("Deafen: mute everyone and your microphone"),
+        )
     }
 }
 
@@ -685,6 +722,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            flow: ShareFlow::Running,
         }
     }
 

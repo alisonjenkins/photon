@@ -20,8 +20,10 @@
 mod cameras;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
+use crate::locked_tracks::LockedTracks;
 use photon_platform::FrameSlot;
 use photon_platform::loudness::EvenLoudness;
 use photon_types::{TrackSource, VideoPicture};
@@ -41,6 +43,8 @@ struct Inner {
     tracks: HashMap<String, KnownTrack>,
     /// `mid` -> (participant sid, track sid).
     mids: HashMap<String, (String, String)>,
+    /// The `mid`s whose frames no key opens.
+    locked: Arc<LockedTracks>,
     slots: HashMap<(String, TrackSource), FrameSlot>,
     /// What is needed of each camera, and what the SFU was told of it.
     cameras: cameras::Cameras,
@@ -56,6 +60,8 @@ struct Inner {
     share_volumes: HashMap<String, f32>,
     /// Whether voices are brought to one loudness, as the settings say.
     even_loudness: EvenLoudness,
+    /// Nobody is heard, whatever the volumes say.
+    deafened: bool,
     /// Screen-share track sid -> whether the SFU was last told to send it. The room joins
     /// with `auto_subscribe`, so a track missing here is being sent.
     share_subscribed: HashMap<String, bool>,
@@ -183,6 +189,32 @@ impl RemoteVideoRouter {
         self.sending(TrackSource::ScreenShare)
     }
 
+    /// Read which tracks no key opens from `locked`, the subscriber connection's record.
+    pub fn follow_locked(&self, locked: Arc<LockedTracks>) {
+        self.lock().locked = locked;
+    }
+
+    /// Whose tracks arrive at `now` and cannot be decrypted, sorted. A track whose owner is
+    /// not known yet is left out.
+    #[must_use]
+    pub fn locked_tracks(&self, now: Instant) -> Vec<(String, TrackSource)> {
+        let inner = self.lock();
+        let mut found: Vec<(String, TrackSource)> = inner
+            .locked
+            .at(now)
+            .iter()
+            .filter_map(|mid| {
+                let (participant, track) = inner.mids.get(mid)?;
+                let identity = inner.identities.get(participant)?;
+                let known = inner.tracks.get(track)?;
+                Some((identity.clone(), known.source))
+            })
+            .collect();
+        drop(inner);
+        found.sort_by(|(a, _), (b, _)| a.cmp(b));
+        found
+    }
+
     /// The identities of the participants publishing an unmuted camera, sorted. A camera
     /// turned off, muted or unpublished, is not in the list.
     #[must_use]
@@ -247,6 +279,11 @@ impl RemoteVideoRouter {
                 .is_some_and(|known| known.source == TrackSource::Microphone)
     }
 
+    /// Whether nobody is heard, not even someone not known yet. The volumes stay as set.
+    pub fn set_deafened(&self, deafened: bool) {
+        self.lock().deafened = deafened;
+    }
+
     /// Whether `user_id`'s screen-share audio is heard. It is not until asked for.
     pub fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         let mut inner = self.lock();
@@ -263,6 +300,9 @@ impl RemoteVideoRouter {
     #[must_use]
     pub fn audio_gain(&self, mid: &str) -> f32 {
         let inner = self.lock();
+        if inner.deafened {
+            return 0.0;
+        }
         let Some((participant, track)) = inner.mids.get(mid) else {
             return 1.0;
         };
@@ -457,6 +497,9 @@ fn set_gain(gains: &mut HashMap<String, f32>, user_id: &str, gain: f32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::locked_tracks::LockedTracks;
+    use std::sync::Arc;
+    use std::time::Instant;
     use super::RemoteVideoRouter;
     use photon_types::{TrackSource, VideoFrame};
     use livekit_protocol::{ParticipantInfo, TrackInfo};
@@ -627,6 +670,39 @@ mod tests {
         assert_eq!(seen, vec![(Some("@a:x:A".to_owned()), 2, 1, true)]);
     }
 
+    #[test]
+    fn a_locked_track_names_its_owner_and_what_it_is() {
+        let router = RemoteVideoRouter::default();
+        let locked = Arc::new(LockedTracks::default());
+        router.follow_locked(Arc::clone(&locked));
+        let start = Instant::now();
+        let later = |seconds| {
+            start
+                .checked_add(std::time::Duration::from_secs(seconds))
+                .unwrap_or(start)
+        };
+        for second in 0..=4 {
+            for mid in ["0", "1", "2"] {
+                locked.failed(mid, later(second));
+            }
+        }
+        assert!(router.locked_tracks(later(4)).is_empty(), "nobody owns them yet");
+
+        router.note_mid("0", Some("PA_a|TR_a"));
+        router.note_mid("1", Some("PA_b|TR_b"));
+        router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", camera())]));
+        router.note_participant(&participant("PA_b", "@b:x:B", &[("TR_b", mic())]));
+        assert_eq!(
+            router.locked_tracks(later(4)),
+            [
+                ("@a:x:A".to_owned(), TrackSource::Camera),
+                ("@b:x:B".to_owned(), TrackSource::Microphone),
+            ]
+        );
+        locked.opened("0");
+        assert_eq!(router.locked_tracks(later(4)).len(), 1);
+    }
+
     fn mic() -> i32 {
         i32::from(livekit_protocol::TrackSource::Microphone)
     }
@@ -733,6 +809,21 @@ mod tests {
 
         router.set_share_audio_heard("@a:x", false);
         assert!(router.audio_gain("0").abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn deafened_hears_nobody_and_afterwards_each_at_their_volume() {
+        let router = RemoteVideoRouter::default();
+        router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", mic())]));
+        router.note_mid("0", Some("PA_a|TR_a"));
+        router.set_volume("@a:x", 0.5);
+
+        router.set_deafened(true);
+        assert!(router.audio_gain("0").abs() < f32::EPSILON);
+        assert!(router.audio_gain("unknown yet").abs() < f32::EPSILON);
+
+        router.set_deafened(false);
+        assert!((router.audio_gain("0") - 0.5).abs() < f32::EPSILON);
     }
 
     #[test]

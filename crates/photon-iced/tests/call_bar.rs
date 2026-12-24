@@ -150,6 +150,13 @@ fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     click(&mut shell, "Muted");
     settle_shows(&mut shell, "Mic");
 
+    click(&mut shell, "Sound");
+    settle_shows(&mut shell, "Deafened");
+    assert!(shows(&shell, "Muted"), "the microphone goes with it");
+    click(&mut shell, "Deafened");
+    settle_shows(&mut shell, "Sound");
+    assert!(shows(&shell, "Mic"), "and comes back with it");
+
     click(&mut shell, "Camera off");
     settle_shows(&mut shell, "Camera");
     assert!(!shows(&shell, "Camera off"));
@@ -167,6 +174,8 @@ fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     for wanted in [
         FakeCallCommand::Microphone { muted: true },
         FakeCallCommand::Microphone { muted: false },
+        FakeCallCommand::Deafen { on: true },
+        FakeCallCommand::Deafen { on: false },
         FakeCallCommand::Camera { on: true },
         FakeCallCommand::ShareScreen,
         FakeCallCommand::StopShare,
@@ -235,6 +244,29 @@ fn open_menu(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, id: &
     for message in messages {
         send(shell, message);
     }
+}
+
+#[test]
+fn a_live_share_can_be_paused_and_resumed() {
+    let (mut shell, port) = joined_shell();
+    assert!(!shows(&shell, "Pause share"), "nothing is shared yet");
+    click(&mut shell, "Share screen");
+    settle_shows(&mut shell, "Pause share");
+
+    click(&mut shell, "Pause share");
+    settle_shows(&mut shell, "Your share is paused. The others keep its last picture.");
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::SharePaused(true))
+    );
+    assert!(shows(&shell, "Stop sharing"), "it can end while paused");
+
+    click(&mut shell, "Resume share");
+    settle_shows(&mut shell, "Pause share");
+    assert!(shows(
+        &shell,
+        "You are sharing monitor Fake monitor, with no audio"
+    ));
 }
 
 #[test]

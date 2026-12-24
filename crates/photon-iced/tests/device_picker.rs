@@ -110,6 +110,8 @@ impl SpeakerOutput for FakeSpeakers {
     fn choose(&self, speaker: Option<&str>) {
         self.chosen.lock().expect("lock").push(speaker.map(str::to_owned));
     }
+
+    fn choose_ringing(&self, _speaker: Option<&str>) {}
 }
 
 #[test]
@@ -160,6 +162,8 @@ impl SpeakerOutput for ManySpeakers {
     }
 
     fn choose(&self, _speaker: Option<&str>) {}
+
+    fn choose_ringing(&self, _speaker: Option<&str>) {}
 }
 
 #[test]

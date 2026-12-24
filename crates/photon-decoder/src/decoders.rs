@@ -1,0 +1,189 @@
+//! The sandbox behind the traits the rest of Photon decodes through: [`RemoteDecoders`] for
+//! calls, and the platform's [`VideoDecoderFactory`] for a game stream shared into a call.
+
+use std::sync::Arc;
+
+use photon_codec::pixel_convert::i420_to_rgba;
+use photon_codec::{
+    RemoteAudioDecoder, RemoteDecodeError, RemoteDecoders, RemoteVideoDecoder, VideoCodec,
+};
+use photon_platform::codec as platform;
+use photon_platform::{CodecCaps, CodecImpl, DecoderError, SlotFrame, VideoDecoderFactory};
+use photon_types::{AudioFrame, PlaintextMedia, VideoFrame};
+use thiserror::Error;
+
+use crate::host::{DecoderHost, Output, SandboxError, TrackDecoder};
+use crate::link::DecoderSandbox;
+use crate::wire::{MediaKind, TrackCodec};
+
+const SAMPLE_RATE: u32 = 48_000;
+const CHANNELS: u16 = 2;
+
+/// Decoders that run in confined children, one child for audio and one for video. Clones
+/// share them, and no child runs until something is decoded.
+#[derive(Clone)]
+pub struct SandboxedDecoders {
+    audio: DecoderHost,
+    video: DecoderHost,
+}
+
+impl SandboxedDecoders {
+    /// Children confined by `sandbox`.
+    #[must_use]
+    pub fn new(sandbox: Arc<dyn DecoderSandbox>) -> Self {
+        Self {
+            audio: DecoderHost::new(Arc::clone(&sandbox), MediaKind::Audio),
+            video: DecoderHost::new(sandbox, MediaKind::Video),
+        }
+    }
+
+    /// Children confined the way this operating system allows.
+    ///
+    /// The running executable must call [`crate::run_as_decoder_child`] first in `main`.
+    /// Where Photon has no sandbox yet, every packet is refused.
+    #[must_use]
+    pub fn for_this_system() -> Self {
+        #[cfg(target_os = "linux")]
+        let sandbox = crate::linux::LinuxSandbox::new();
+        #[cfg(not(target_os = "linux"))]
+        let sandbox = NoSandbox;
+        Self::new(Arc::new(sandbox))
+    }
+}
+
+/// A system Photon cannot confine a decoder on yet, so it decodes nothing there.
+#[cfg(not(target_os = "linux"))]
+struct NoSandbox;
+
+#[cfg(not(target_os = "linux"))]
+impl DecoderSandbox for NoSandbox {
+    fn spawn(&self, _: MediaKind) -> Result<crate::link::Started, crate::link::SpawnError> {
+        Err(crate::link::SpawnError::Unsupported)
+    }
+}
+
+/// No confined decoder exists for a codec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("the decoder sandbox has no {} decoder", .0.sdp_name())]
+pub struct NoDecoder(VideoCodec);
+
+const fn track_codec(codec: VideoCodec) -> Result<TrackCodec, NoDecoder> {
+    match codec {
+        VideoCodec::Vp8 => Ok(TrackCodec::Vp8),
+        VideoCodec::H264 => Ok(TrackCodec::H264),
+        VideoCodec::Av1 => Err(NoDecoder(codec)),
+    }
+}
+
+impl RemoteDecoders for SandboxedDecoders {
+    fn video(&self, codec: VideoCodec) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
+        let codec = track_codec(codec).map_err(RemoteDecodeError::new)?;
+        Ok(Box::new(VideoTrack(self.video.track(codec))))
+    }
+
+    fn audio(&self) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
+        Ok(Box::new(AudioTrack(self.audio.track(TrackCodec::Opus))))
+    }
+}
+
+struct VideoTrack(TrackDecoder);
+
+impl RemoteVideoDecoder for VideoTrack {
+    /// Pictures come back as pixels, whatever `on_gpu` says: the child has no GPU yet.
+    fn decode(
+        &mut self,
+        packet: &PlaintextMedia,
+        _on_gpu: bool,
+    ) -> Result<Option<SlotFrame>, RemoteDecodeError> {
+        match self.0.decode(packet.as_bytes()) {
+            Ok(Output::Picture(picture)) => Ok(Some(SlotFrame::Picture(picture.into()))),
+            // The host lets a child answer a video packet with nothing but a picture.
+            Ok(Output::Nothing | Output::Samples(_)) => Ok(None),
+            Err(error) => Err(RemoteDecodeError::new(error)),
+        }
+    }
+}
+
+struct AudioTrack(TrackDecoder);
+
+impl RemoteAudioDecoder for AudioTrack {
+    fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
+        let data = match self.0.decode(packet.as_bytes()) {
+            Ok(Output::Samples(samples)) => samples,
+            Ok(Output::Nothing | Output::Picture(_)) => Vec::new(),
+            Err(error) => return Err(RemoteDecodeError::new(error)),
+        };
+        Ok(AudioFrame {
+            sample_rate: SAMPLE_RATE,
+            channels: CHANNELS,
+            data,
+            timestamp_us: 0,
+        })
+    }
+}
+
+impl VideoDecoderFactory for SandboxedDecoders {
+    fn capabilities(&self) -> CodecCaps {
+        CodecCaps {
+            hardware: Vec::new(),
+            software: vec![platform::VideoCodec::Vp8, platform::VideoCodec::H264],
+        }
+    }
+
+    fn create_decoder(
+        &self,
+        config: platform::DecoderConfig,
+    ) -> Result<Box<dyn platform::VideoDecoder>, DecoderError> {
+        let (codec, name) = match config.codec {
+            platform::VideoCodec::Vp8 => (TrackCodec::Vp8, "vp8"),
+            platform::VideoCodec::H264 => (TrackCodec::H264, "h264"),
+            codec @ (platform::VideoCodec::Vp9 | platform::VideoCodec::Av1) => {
+                return Err(DecoderError::UnsupportedCodec { codec });
+            }
+        };
+        Ok(Box::new(StreamDecoder {
+            track: self.video.track(codec),
+            name,
+        }))
+    }
+}
+
+/// A decoder behind the platform's trait, which wants RGBA.
+struct StreamDecoder {
+    track: TrackDecoder,
+    name: &'static str,
+}
+
+/// The platform's trait promises a picture for every packet.
+#[derive(Debug, Error)]
+enum NoPicture {
+    #[error("the packet completed no picture")]
+    Incomplete,
+    #[error(transparent)]
+    Failed(#[from] SandboxError),
+}
+
+impl StreamDecoder {
+    fn picture(&mut self, frame: &platform::EncodedFrame) -> Result<VideoFrame, NoPicture> {
+        let Output::Picture(picture) = self.track.decode(&frame.data)? else {
+            return Err(NoPicture::Incomplete);
+        };
+        let mut rgba = i420_to_rgba(&picture);
+        rgba.timestamp_us = frame.timestamp_us;
+        Ok(rgba)
+    }
+}
+
+impl platform::VideoDecoder for StreamDecoder {
+    fn implementation(&self) -> CodecImpl {
+        CodecImpl::Software {
+            codec: self.name.to_owned(),
+        }
+    }
+
+    fn decode(&mut self, frame: &platform::EncodedFrame) -> Result<VideoFrame, DecoderError> {
+        self.picture(frame).map_err(|error| DecoderError::Decode {
+            source: Box::new(error),
+        })
+    }
+}

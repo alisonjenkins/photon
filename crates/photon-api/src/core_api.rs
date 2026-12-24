@@ -10,6 +10,7 @@ use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
+use crate::close_room::CloseRoomApi;
 use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -18,12 +19,15 @@ use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
+use crate::export::ExportApi;
 use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
+use crate::invite_block::InviteBlockApi;
 use crate::forward::ForwardApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
+use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
 use crate::kept_drafts::KeptDraftsApi;
 use crate::jump_date::JumpDateApi;
@@ -41,6 +45,7 @@ use crate::people::PeopleApi;
 use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
+use crate::removed::RemovedApi;
 use crate::ring_in::RingInApi;
 use crate::ringing::RingingApi;
 use crate::room_info::RoomInfoApi;
@@ -55,7 +60,10 @@ use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
+use crate::edits::EditsApi;
 use crate::source::SourceApi;
+use crate::spelling::SpellingApi;
+use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
@@ -92,11 +100,15 @@ pub trait PhotonCore:
     + ShareApi
     + SettingsApi
     + SoundsApi
+    + EditsApi
     + SourceApi
+    + SpellingApi
+    + StatusEndApi
     + StreamerApi
     + StringsApi
     + ForwardApi
     + JoinApi
+    + JoinRequestsApi
     + KeymapApi
     + KeysApi
     + MediaApi
@@ -105,6 +117,7 @@ pub trait PhotonCore:
     + PollsApi
     + PinsApi
     + ExploreApi
+    + ExportApi
     + FindServerApi
     + ScheduledApi
     + SearchApi
@@ -113,6 +126,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + IgnoreApi
+    + InviteBlockApi
     + ModerationApi
     + RoomInfoApi
     + MarkAllReadApi
@@ -128,8 +142,10 @@ pub trait PhotonCore:
     + LinksApi
     + EmojiApi
     + SyncApi
+    + CloseRoomApi
     + CommandsApi
     + DeviceCheckApi
+    + RemovedApi
     + RingInApi
     + RingingApi
     + AccountNotifyApi
@@ -154,11 +170,15 @@ impl<T> PhotonCore for T where
         + ShareApi
         + SettingsApi
         + SoundsApi
+        + EditsApi
         + SourceApi
+        + SpellingApi
+        + StatusEndApi
         + StreamerApi
         + StringsApi
         + ForwardApi
         + JoinApi
+        + JoinRequestsApi
         + KeymapApi
         + KeysApi
         + MediaApi
@@ -167,6 +187,7 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PinsApi
         + ExploreApi
+        + ExportApi
         + FindServerApi
         + ScheduledApi
         + SearchApi
@@ -175,6 +196,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + IgnoreApi
+        + InviteBlockApi
         + ModerationApi
         + RoomInfoApi
         + MarkAllReadApi
@@ -190,8 +212,10 @@ impl<T> PhotonCore for T where
         + LinksApi
         + EmojiApi
         + SyncApi
+        + CloseRoomApi
         + CommandsApi
         + DeviceCheckApi
+        + RemovedApi
         + RingInApi
         + RingingApi
         + AccountNotifyApi

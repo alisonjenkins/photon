@@ -10,6 +10,7 @@ use photon_api::EventId;
 use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::jump::JumpFailed;
+use photon_api::timeline::NotificationKind;
 
 use super::Held;
 use super::Message;
@@ -18,7 +19,6 @@ use crate::alerts::Clicked;
 use crate::alerts::Pressed;
 use crate::jump::JumpMsg;
 use crate::timeline::marked_spot;
-use crate::timeline::scroll_id;
 
 /// What the shell says when the message to go to is not there.
 pub const MESSAGE_NOT_FOUND: &str = "That message could not be loaded.";
@@ -78,6 +78,10 @@ impl<C: PhotonCore> Shell<C> {
     /// first, so that a message among its newest shows there with the room still live.
     fn open_notified(&mut self, clicked: &Clicked) -> Task<Message> {
         let room = clicked.room.clone();
+        // The user is not in it any more; the notice over the room list says why.
+        if clicked.kind == NotificationKind::Removed {
+            return Task::none();
+        }
         let event = self.core.notified_message(&room, clicked.kind);
         if self.gui.open_room_id() == Some(&room)
             && let Some(event) = &event
@@ -126,7 +130,9 @@ impl<C: PhotonCore> Shell<C> {
         // `None` while the newest messages are loaded, though the view may be scrolled up.
         let going = self.core.show_latest(session);
         tracing::info!(loading = going.is_some(), "going back to the newest messages");
-        self.gui.timeline_area().going_to_newest();
+        let area = self.gui.timeline_area();
+        area.going_to_newest();
+        let scroll = area.scroll_id();
         self.refresh();
         // The timeline is anchored at its foot, so this holds when the newest rows come in.
         let foot = AbsoluteOffset {
@@ -135,7 +141,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         Task::batch([
             going.map_or_else(Task::none, |going| Task::future(going).discard()),
-            scrollable::scroll_to(scroll_id(), foot, Animation::Instant),
+            scrollable::scroll_to(scroll, foot, Animation::Instant),
         ])
     }
 
