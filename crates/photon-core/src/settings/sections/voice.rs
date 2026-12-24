@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::request_ui_wake;
 use crate::voice::{MicVoice, UpstreamFinding, VoiceControl, in_effect, upstream_note};
+use crate::settings::parse;
+use crate::settings::transfer::Moved;
 use crate::settings::{Setting, SettingsError, SettingsService};
 
 /// The page's place in the list: just after Calls.
@@ -167,6 +169,17 @@ impl Default for SavedVoice {
 
 impl Setting for SavedVoice {
     const KEY: &'static str = "voice";
+}
+
+/// The voice choices travel to another computer, without the names of this one's microphones.
+pub(crate) const fn moved() -> Moved {
+    Moved::cleaned::<SavedVoice>(|bytes| {
+        let voice = SavedVoice {
+            ignore_upstream_on: Vec::new(),
+            ..parse(bytes).ok()?
+        };
+        serde_json::to_value(voice).ok()
+    })
 }
 
 impl From<&VoicePrefs> for SavedVoice {
