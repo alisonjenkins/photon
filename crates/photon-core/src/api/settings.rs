@@ -109,6 +109,10 @@ impl<P> SettingsApi for Core<P> {
         if page == voice_page::PAGE.id {
             return self.voice_page.edit(row, &edit);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if page == crate::settings::sections::network::PAGE.id {
+            return self.network_page.edit(row, &edit);
+        }
         #[cfg(target_os = "linux")]
         if page == crate::settings::sections::obs::PAGE.id {
             if let Some(text) = self.obs_page.edit(row, &edit)? {

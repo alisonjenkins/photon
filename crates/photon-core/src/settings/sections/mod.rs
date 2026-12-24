@@ -5,6 +5,8 @@ pub mod account;
 pub mod appearance;
 pub mod calls;
 pub mod camera;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;

@@ -191,6 +191,8 @@ pub struct Core<P> {
     own_sounds: Arc<sounds::own::OwnSounds>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
+    #[cfg(not(target_arch = "wasm32"))]
+    network_page: Arc<settings::sections::network::NetworkPage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -204,6 +206,19 @@ fn call_devices(
         Arc::new(speakers::Speakers::new(Arc::clone(page), Arc::clone(calls))),
         Arc::new(device_check::DeviceCheck::new(Arc::clone(page), Arc::clone(calls))),
     )
+}
+
+/// Hide the account's details while the person streams their screen.
+fn hide_from_streams(
+    events: &Events,
+    account: &Arc<AccountPage>,
+    sessions: &Arc<sessions::SessionsShared>,
+) {
+    let (account, sessions) = (Arc::clone(account), Arc::clone(sessions));
+    events.streamer().tell(Box::new(move |hidden| {
+        account.hide(hidden);
+        sessions.hide(hidden);
+    }));
 }
 
 impl<P> Core<P> {
@@ -226,6 +241,9 @@ impl<P> Core<P> {
             keymap::platform_style(),
             Arc::clone(&settings),
         ));
+        #[cfg(not(target_arch = "wasm32"))]
+        let network_page =
+            Arc::new(settings::sections::network::NetworkPage::new(Arc::clone(&settings)));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
         let calls = Arc::new(CallShared::with_events(
@@ -299,14 +317,12 @@ impl<P> Core<P> {
             own_sounds,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
+            #[cfg(not(target_arch = "wasm32"))]
+            network_page,
             #[cfg(target_os = "linux")]
             obs_page,
         };
-        let (account, sessions) = (Arc::clone(&core.account), Arc::clone(&core.sessions));
-        core.events.streamer().tell(Box::new(move |hidden| {
-            account.hide(hidden);
-            sessions.hide(hidden);
-        }));
+        hide_from_streams(&core.events, &core.account, &core.sessions);
         (core, Session::signed_out())
     }
 
@@ -338,6 +354,8 @@ impl<P> Core<P> {
         self.keymap.use_settings(Arc::clone(&settings));
         self.own_sounds.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.network_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
@@ -427,6 +445,14 @@ impl<P> Core<P> {
         desktop: Arc<dyn photon_platform::do_not_disturb::DoNotDisturb>,
     ) {
         self.events.use_desktop(desktop);
+    }
+
+    /// The network page. A frontend that offers the choice shows it with
+    /// [`settings::sections::network::NetworkPage::start`].
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub const fn network_page(&self) -> &Arc<settings::sections::network::NetworkPage> {
+        &self.network_page
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

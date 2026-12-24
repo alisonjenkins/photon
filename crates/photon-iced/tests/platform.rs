@@ -127,6 +127,21 @@ fn the_obs_page_reads_its_key_from_the_store_it_is_given() {
 }
 
 #[test]
+fn the_network_page_writes_the_choice_beside_the_other_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let executor = Executor::new().unwrap();
+    let account = open(&dir, &executor).unwrap();
+
+    account
+        .core
+        .edit_setting("network", "mode", Edit::Choose(1))
+        .unwrap();
+
+    let kept = std::fs::read_to_string(dir.path().join("kept/settings-network.json")).unwrap();
+    assert!(kept.contains("direct"), "{kept}");
+}
+
+#[test]
 fn notices_and_sounds_go_to_the_desktop() {
     let dir = tempfile::tempdir().unwrap();
     let executor = Executor::new().unwrap();
