@@ -42,6 +42,11 @@ pub struct CallArea {
 
 impl CallView for CallArea {
     fn show_call(&mut self, call: &CallVm) {
+        if call.second_device && !self.call.second_device {
+            self.bar_menu = Some(BarMenu::SecondDevice);
+        } else if !call.second_device && self.bar_menu == Some(BarMenu::SecondDevice) {
+            self.bar_menu = None;
+        }
         self.call.clone_from(call);
         if call.status == CallStatus::Idle {
             self.stage.reset();

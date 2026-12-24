@@ -21,6 +21,7 @@
 //! Decided overnight, review: a reconnect attempt runs inside one call of the loop, so a leave
 //! pressed during an attempt takes effect when the attempt ends (the connect has its own timeout).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -60,6 +61,9 @@ pub mod fake;
 /// overnight, review: 1 s; the transports expose no push signal, and a poll is one lock and a
 /// counter read.
 const TRANSPORT_POLL: Duration = Duration::from_secs(1);
+/// How long after connecting another device of the user's counts as in the call first. One seen
+/// later joined after this one, and goes silent itself.
+const LOOK_FOR_OWN_DEVICES: Duration = Duration::from_secs(3);
 
 /// Remote tracks the owner subscribes to for each participant it learns of. A screen share is
 /// subscribed to only once the user chooses to watch it (see [`super::remote`]).
@@ -147,6 +151,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let unsupported = Mutex::new(UnsupportedNotices::default());
     // The others sending music, as their memberships last said.
     let music = Mutex::new(Vec::<String>::new());
+    // This device was silenced because its user is in the call on another one as well.
+    let second_device = AtomicBool::new(false);
+    let mut look_for_own_until = None;
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -155,7 +162,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             session.microphone_senders().as_deref(),
             controls.microphone_live,
         );
+        if !controls.deafened {
+            second_device.store(false, Ordering::Relaxed);
+        }
         status.publish_detail(CallDetail {
+            second_device: second_device.load(Ordering::Relaxed),
             call: CallStatus {
                 room_id: Some(room_id.clone()),
                 state: session.state().clone(),
@@ -217,6 +228,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 continue;
             }
         } else if connected {
+            let look_until = *look_for_own_until
+                .get_or_insert_with(|| keys.now().saturating_add(LOOK_FOR_OWN_DEVICES));
             let heard = hear(&mut requests, &participants, &joined, &mut incoming, &keys).await;
             match heard {
                 Heard::Request(request) => request,
@@ -238,6 +251,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .retain_present(&now_in_call);
+                    let beside = now_in_call.iter().any(|other| other.user_id == own.user_id);
+                    if !beside {
+                        second_device.store(false, Ordering::Relaxed);
+                    } else if keys.now() < look_until && !controls.status().deafened {
+                        tracing::info!("silent: the user is in the call on another device");
+                        if let Err(error) = controls.set_deafened(&mut session, true).await {
+                            tracing::warn!(error = %error_chain(&error), "the microphone stays on");
+                        }
+                        second_device.store(true, Ordering::Relaxed);
+                    }
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&joined));
                     // Media before keys: the key sends are one homeserver request per device,
@@ -646,6 +669,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        second_device: false,
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
@@ -937,6 +961,7 @@ pub async fn fail_until_left(
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        second_device: false,
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),
@@ -958,6 +983,7 @@ pub async fn fail_until_left(
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        second_device: false,
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
         missing_sfus: Vec::new(),

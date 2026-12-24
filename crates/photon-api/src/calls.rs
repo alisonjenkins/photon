@@ -250,6 +250,9 @@ pub struct CallVm {
     pub missing_servers: Arc<[MissingServerVm]>,
     /// The tracks of the running call that cannot be shown, oldest first, each once.
     pub unsupported: Arc<[UnsupportedVm]>,
+    /// The user is in this call on another device as well, so this one joined deafened: two in
+    /// one room would echo. `false` once this one is heard again or the other left.
+    pub second_device: bool,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,

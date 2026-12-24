@@ -63,6 +63,8 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// Why this device is silent: it is the user's second one in the call. Opens by itself.
+    SecondDevice,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -324,7 +326,10 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
-    controls = controls.push(deafen(call));
+    controls = controls.push(crate::second_device::over(
+        deafen(call),
+        menu == Some(BarMenu::SecondDevice),
+    ));
     controls = controls.push(with_menu(
         camera_control(call),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -415,8 +420,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions::react` and `second_device::over`.
+        (_, BarMenu::Reactions | BarMenu::SecondDevice) | (false, _) => None,
     }
 }
 

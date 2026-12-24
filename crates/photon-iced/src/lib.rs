@@ -70,6 +70,7 @@ pub mod room_list;
 pub mod room_menu;
 pub mod search;
 pub mod send_files;
+pub mod second_device;
 pub mod sessions;
 pub mod settings;
 pub mod share;

@@ -50,6 +50,8 @@ pub struct CallDetail {
     /// page says.
     pub music: Vec<String>,
     pub remote: RemoteMedia,
+    /// This device joined silent, because its user is in the call on another one, and still is.
+    pub second_device: bool,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
     /// The other homeservers' media servers the call should be on and is not.
