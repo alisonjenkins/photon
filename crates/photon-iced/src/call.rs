@@ -15,6 +15,7 @@ use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
+use photon_api::ringing::OutgoingCallVm;
 
 use crate::call_bar::BarMenu;
 use crate::share_window;
@@ -320,20 +321,36 @@ impl CallArea {
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
+        self.view_waiting(faces, None)
+    }
+
+    /// [`view`](Self::view), its line saying how the `outgoing` call stands while the user
+    /// waits alone in a call they started.
+    #[must_use]
+    pub fn view_waiting(&self, faces: &Faces, outgoing: Option<&OutgoingCallVm>) -> Element<'_, Message> {
         // One pixel, drawn first: it hands iced's device to the GPU slot before any call video
         // arrives, so the first GPU frame is not refused for lack of a device.
         let connector = shader(GpuConnector::new(self.frames.gpu().clone()))
             .width(Length::Fixed(1.0))
             .height(Length::Fixed(1.0));
+        let waiting = outgoing.filter(|_| matches!(self.call.status, CallStatus::Connected));
+        let (line, color) = waiting.map_or_else(
+            || {
+                let status = status_line(&self.call.status);
+                let line = with_length(status, self.call.minutes);
+                (line, crate::look::TEXT_3)
+            },
+            |call| (call.line(), crate::look::TEXT),
+        );
         let area =
             column![
                 row![
                     text(crate::call_reactions::beside_status(
-                        with_length(status_line(&self.call.status), self.call.minutes),
+                        line,
                         self.reactions(),
                     ))
                         .size(crate::look::size::SMALL)
-                        .color(crate::look::TEXT_3),
+                        .color(color),
                     connector
                 ]
                 .spacing(4)
