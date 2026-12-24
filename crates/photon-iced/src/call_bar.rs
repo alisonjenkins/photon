@@ -11,6 +11,7 @@ use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
+use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::sounds::BoardSound;
 use photon_api::voice::{InputProfile, VoiceVm};
@@ -37,6 +38,8 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    TogglePauseShare,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -446,7 +449,7 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
     Some(tip(button, "Go to the room this call is in"))
 }
 
-/// The controls of a live share: its audio, when there is a choice, and following the tab.
+/// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
@@ -462,7 +465,12 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    audio.into_iter().chain([follow]).collect()
+    let pause = if share.flow == ShareFlow::Paused {
+        control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
+    } else {
+        control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
+    };
+    std::iter::once(pause).chain(audio).chain([follow]).collect()
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -714,6 +722,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            flow: ShareFlow::Running,
         }
     }
 

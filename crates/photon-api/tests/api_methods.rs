@@ -299,6 +299,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SettingsApi", "stays_when_closed", Gui(LOOP)),
     ("ShareApi", "next_share_audio", User(&[NextShareAudio])),
     ("ShareApi", "set_follow_active_tab", User(&[FollowActiveTab])),
+    ("ShareApi", "set_share_paused", User(&[PauseShare])),
     ("ShareApi", "start_screen_share", User(&[ToggleScreenShare])),
     ("ShareApi", "start_stream_share", User(&[ToggleObsShare])),
     ("ShareApi", "stop_share", User(&[ToggleScreenShare, ToggleObsShare])),
