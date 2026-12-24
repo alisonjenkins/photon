@@ -3,6 +3,7 @@
 pub mod sections;
 mod service;
 mod store;
+pub mod transfer;
 
 pub use service::{Applied, SettingsPage, SettingsService};
 
