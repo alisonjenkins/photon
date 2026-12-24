@@ -36,7 +36,9 @@ use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
+use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
+use crate::picture_edit;
 use crate::shell::Message;
 use crate::suggestions::suggestion_key;
 
@@ -78,6 +80,8 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// Something about editing the attached picture.
+    EditPicture(PictureEditMsg),
     /// Escape or Remove: drop the shown draft's attachment.
     RemoveAttachment,
 }
@@ -435,26 +439,7 @@ impl ComposerArea {
             );
         }
         if let Some(attachment) = self.attachment() {
-            let remove = Message::Composer(ComposerMsg::RemoveAttachment);
-            let mut pill = Row::<Element<'_, Message>>::new()
-                .spacing(8)
-                .align_y(iced::Center);
-            if let Some(preview) = &attachment.preview {
-                pill = pill.push(
-                    image(handle_of(preview))
-                        .width(preview.width.min(PREVIEW_SHOWN))
-                        .boxed(),
-                );
-            }
-            lines = lines.push(
-                pill.push(text(attachment.label()).size(12).boxed())
-                    .push(
-                        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
-                            .style(look::ghost)
-                            .boxed(),
-                    )
-                    .boxed(),
-            );
+            lines = lines.push(attached(attachment));
         }
         let attach = focusable_button(
             text(ATTACH).size(look::size::SMALL),
@@ -513,6 +498,31 @@ fn editor_style(theme: &iced::Theme, status: text_editor::Status) -> text_editor
         value: field.value,
         selection: field.selection,
     }
+}
+
+/// The attachment that waits above the field, and what can be done with it.
+fn attached(attachment: &DraftAttachment) -> Element<'_, Message> {
+    let remove = Message::Composer(ComposerMsg::RemoveAttachment);
+    let mut pill = Row::<Element<'_, Message>>::new()
+        .spacing(8)
+        .align_y(iced::Center);
+    if let Some(preview) = &attachment.preview {
+        pill = pill.push(
+            image(handle_of(preview))
+                .width(preview.width.min(PREVIEW_SHOWN))
+                .boxed(),
+        );
+    }
+    pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.preview.is_some() {
+        pill = pill.push(picture_edit::edit_button());
+    }
+    pill.push(
+        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
+            .style(look::ghost)
+            .boxed(),
+    )
+    .boxed()
 }
 
 /// The composer's keys, given what they depend on.

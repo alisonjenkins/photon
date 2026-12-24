@@ -52,6 +52,7 @@ pub mod paths;
 mod people;
 mod pins;
 pub mod picture;
+mod picture_edit;
 pub mod polls;
 mod presence;
 pub mod present;

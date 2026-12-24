@@ -30,6 +30,7 @@ mod mark_all_read;
 mod members;
 mod moderation;
 mod people;
+mod picture_edit;
 mod pins;
 mod polls;
 mod profiles;

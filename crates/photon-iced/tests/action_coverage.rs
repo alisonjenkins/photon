@@ -599,6 +599,7 @@ impl GuiHarness for Iced {
             | UserAction::EditDraft
             | UserAction::PickCommand
             | UserAction::PickEmoji
+            | UserAction::EditPicture
             | UserAction::PickMention
             | UserAction::Send
             | UserAction::Reply

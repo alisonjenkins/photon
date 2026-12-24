@@ -47,6 +47,7 @@ pub mod parts;
 pub mod people;
 pub mod readers;
 pub mod polls;
+pub mod picture_edit;
 pub mod pins;
 pub mod profiles;
 pub mod report;

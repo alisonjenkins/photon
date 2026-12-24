@@ -67,6 +67,7 @@ use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
+use crate::picture_edit::PictureEditArea;
 use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
@@ -129,6 +130,7 @@ pub struct IcedFrontend {
     pub(crate) open_room: Option<RoomId>,
     pub(crate) panels: PanelsArea,
     /// The pictures the timeline and the viewer show.
+    pub(crate) picture_edit: PictureEditArea,
     pub(crate) pictures: Pictures,
     pub(crate) polls: PollsArea,
     pub(crate) profile: ProfileArea,
@@ -186,6 +188,7 @@ impl IcedFrontend {
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
+            picture_edit: PictureEditArea::default(),
             polls: PollsArea::default(),
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
@@ -411,6 +414,9 @@ impl IcedFrontend {
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
+        }
+        if let Some(card) = self.picture_edit.card() {
+            return Some(card);
         }
         if let Some(card) = self.send_files.card() {
             return Some(card);
@@ -840,6 +846,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickEmoji => control("composer.emoji"),
         // A row of the @mention list that opens above the composer on `@`.
         UserAction::PickMention => control("composer.mention"),
+        UserAction::EditPicture => control("composer.edit_picture"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
         UserAction::AttachFile => control("composer.attach"),
         // Copy above a block of code.

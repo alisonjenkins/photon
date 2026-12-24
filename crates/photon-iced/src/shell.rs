@@ -98,6 +98,7 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::own_picture::OwnPictureMsg;
+use crate::picture_edit::PictureEditMsg;
 use crate::pins::PinsMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
@@ -155,6 +156,7 @@ mod members;
 mod moderation;
 mod own_picture;
 mod people;
+mod picture_edit;
 mod pictures;
 mod pins;
 mod polls;
@@ -1252,6 +1254,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.device_check(DeviceCheckMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
+        } else if self.gui.picture_edit.is_open() {
+            return self.edit_picture(PictureEditMsg::Cancel);
         } else if self.gui.send_files.is_open() {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
@@ -1384,6 +1388,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::EditPicture(message) => self.edit_picture(message),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
     }

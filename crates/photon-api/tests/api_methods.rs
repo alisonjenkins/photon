@@ -164,6 +164,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("PeopleApi", "find_people", User(&[FindPeople])),
     ("PeopleApi", "forget_people", Gui(CLOSES)),
     ("PeopleApi", "people", Gui(SHOWN)),
+    ("PictureEditApi", "edited_attachment", User(&[EditPicture])),
+    ("PictureEditApi", "edited_picture", User(&[EditPicture])),
     ("PinsApi", "follow_pins", Gui(LOOP)),
     ("PinsApi", "pinned", Gui(SHOWN)),
     ("PinsApi", "set_pinned", User(&[PinMessage])),
