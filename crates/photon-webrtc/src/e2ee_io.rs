@@ -373,8 +373,8 @@ pub(crate) fn decrypt_event_from(
             data,
             contiguous,
         } => {
-            match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders) {
-            match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, diagnostics) {
+            let opened = open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders);
+            match noted(opened, &mid, diagnostics) {
                 Ok(Some(decrypted)) => Some(PcEvent::AudioData {
                     mid,
                     data: decrypted,
@@ -415,8 +415,8 @@ pub(crate) fn decrypt_event_from(
                 }
                 return None;
             };
-            match open_frame(ctx, &data, kind, &mid, senders) {
-            match open_frame(ctx, &data, kind, &mid, diagnostics) {
+            let opened = open_frame(ctx, &data, kind, &mid, senders);
+            match noted(opened, &mid, diagnostics) {
                 Ok(Some(decrypted)) => {
                     track.record_decrypted();
                     Some(PcEvent::VideoData { mid, data: decrypted, codec, contiguous })
@@ -449,16 +449,12 @@ pub(crate) fn decrypt_event_from(
     }
 }
 
-/// Decrypt one frame of `mid`, and remember whether that worked so the app can say when no
-/// frame opens.
-fn open_frame(
-    ctx: &E2eeContext,
-    data: &WireMedia,
-    kind: E2eeMediaKind,
+/// `opened`, after noting whether that frame of `mid` opened, so the app can say when none does.
+fn noted(
+    opened: Result<Option<PlaintextMedia>, E2eeError>,
     mid: &str,
     diagnostics: &PcDiagnostics,
 ) -> Result<Option<PlaintextMedia>, E2eeError> {
-    let opened = ctx.decrypt_frame_from_stream(data, kind, mid);
     if matches!(opened, Ok(Some(_))) {
         diagnostics.locked.opened(mid);
     } else {
