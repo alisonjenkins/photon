@@ -97,6 +97,8 @@ user_actions! {
     CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
+    /// Archive a room until something new is said in it, or bring it back.
+    ArchiveRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
