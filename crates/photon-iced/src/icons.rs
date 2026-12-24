@@ -118,6 +118,7 @@ impl Icon {
         Self::PhoneOff,
         Self::Plus,
         Self::Radio,
+        Self::Record,
         Self::Settings,
         Self::Sliders,
         Self::Smile,
