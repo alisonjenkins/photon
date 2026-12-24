@@ -43,6 +43,7 @@ mod markdown;
 mod media;
 mod mention_names;
 mod join;
+mod join_requests;
 mod mentions;
 mod moderation;
 mod notified;
@@ -115,6 +116,7 @@ pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use forward::forwarded_content;
+pub use join_requests::JoinRequest;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,

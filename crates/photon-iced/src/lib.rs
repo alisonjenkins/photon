@@ -35,6 +35,7 @@ pub mod image_viewer;
 pub mod inert;
 pub mod invite;
 pub mod join;
+mod join_requests;
 pub mod jump;
 pub mod jump_date;
 pub mod launch;

@@ -352,6 +352,19 @@ impl GuiHarness for Iced {
                 let name = RoomInfoMsg::Name("Games".to_owned());
                 support::send(shell, Message::RoomInfo(name));
             }
+            UserAction::AnswerJoinRequest => {
+                let carol = photon_client::JoinRequest {
+                    user_id: "@carol:example.org".to_owned(),
+                    display_name: None,
+                    avatar: None,
+                    reason: None,
+                };
+                self.port.client().set_asking(ROOM, vec![carol]);
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
+            }
             UserAction::InvitePerson => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -521,6 +534,7 @@ impl GuiHarness for Iced {
                 self.send(Message::Source(open))?;
             }
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
+            UserAction::AnswerJoinRequest => support::click(self.shell()?, "Let in"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
                 self.send(Message::RoomInfo(pick))?;
@@ -670,6 +684,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "EditRoom",
         "SetRoomNotify",
         "InvitePerson",
+        "AnswerJoinRequest",
         "ModeratePerson",
         "IgnorePerson",
         "ManageSessions",

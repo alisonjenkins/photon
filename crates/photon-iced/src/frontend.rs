@@ -921,6 +921,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
+        // Let in or Refuse under the person, on the room panel.
+        UserAction::AnswerJoinRequest => control("room_info.answer"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.

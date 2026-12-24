@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
+use crate::join_requests::JoinRequestsVm;
 use crate::room_notify::RoomNotify;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
@@ -46,6 +47,8 @@ pub struct RoomInfoVm {
     pub may_invite: bool,
     /// How the last invite from this panel stands.
     pub invite: InviteState,
+    /// The people who ask to join.
+    pub requests: JoinRequestsVm,
     /// Which messages notify; `None` until the room is read. A choice shows before it is
     /// saved, and goes back if it could not be.
     pub notify: Option<RoomNotify>,
@@ -117,6 +120,7 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,
             notify_failed: false,

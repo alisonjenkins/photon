@@ -114,6 +114,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("JoinApi", "joining", Gui(SHOWN)),
     ("JoinApi", "look_up_room", User(&[JoinRoom, OpenLink])),
     ("JoinApi", "open_join", User(&[JoinRoom])),
+    ("JoinRequestsApi", "answer_request", User(&[AnswerJoinRequest])),
     ("JumpApi", "load_newer", User(&[LoadNewer])),
     ("JumpApi", "notified_message", User(&[ShowMessage])),
     ("JumpApi", "show_latest", User(&[ShowLatest])),

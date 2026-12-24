@@ -39,6 +39,13 @@ pub enum FilesMsg {
     },
 }
 
+/// What to want of the picture at the `mxc://` URI `avatar`, for a disc beside a name.
+#[must_use]
+pub fn avatar_key(avatar: Option<&Arc<str>>) -> Option<Wanted> {
+    let key = MediaKey::new(Arc::clone(avatar?));
+    Some((key, PictureSize::Avatar))
+}
+
 /// One picture as the window draws it.
 #[derive(Debug, Clone)]
 pub enum Shown {

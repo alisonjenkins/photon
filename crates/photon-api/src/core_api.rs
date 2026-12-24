@@ -21,6 +21,7 @@ use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
 use crate::join::JoinApi;
+use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
 use crate::jump_date::JumpDateApi;
 use crate::keymap::KeymapApi;
@@ -87,6 +88,7 @@ pub trait PhotonCore:
     + StringsApi
     + ForwardApi
     + JoinApi
+    + JoinRequestsApi
     + KeymapApi
     + KeysApi
     + MediaApi
@@ -141,6 +143,7 @@ impl<T> PhotonCore for T where
         + StringsApi
         + ForwardApi
         + JoinApi
+        + JoinRequestsApi
         + KeymapApi
         + KeysApi
         + MediaApi

@@ -19,6 +19,7 @@ mod ignore;
 mod invite;
 mod forward;
 mod join;
+mod join_requests;
 mod jump;
 mod jump_date;
 mod keymap;
