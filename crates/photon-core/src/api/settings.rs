@@ -39,11 +39,17 @@ impl<P> SettingsApi for Core<P> {
         self.events.snoozer().show();
     }
 
+    fn stays_when_closed(&self) -> bool {
+        self.tray.is_visible()
+    }
+
     fn show_telemetry(&self, endpoint: Option<&str>) {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each page")]
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]
+    #[allow(clippy::too_many_lines, reason = "one step for each page that acts")]
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
         if page == sounds_page::PAGE.id
             && row == sounds_page::TEST_ROW
@@ -77,6 +83,13 @@ impl<P> SettingsApi for Core<P> {
             && let Some(surface) = account_page::surface_of(action)
         {
             self.events.push(Event::Open(surface));
+            return Ok(());
+        }
+        if page == account_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(what) = account_page::server_page_of(action)
+        {
+            self.events.push(Event::OpenServerPage(what));
             return Ok(());
         }
         if page == privacy_page::PAGE.id
