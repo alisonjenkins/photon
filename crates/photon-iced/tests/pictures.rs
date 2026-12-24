@@ -18,6 +18,9 @@ use photon_iced::image_viewer::{
     CLOSE, FIT, NEXT, PREVIOUS, Step, ViewerMsg, ZOOM_IN, ZOOM_OUT, viewer_key,
 };
 use photon_iced::media::Shown;
+use photon_iced::saved_line::DISMISS;
+use photon_iced::saved_line::OPEN;
+use photon_iced::saved_line::SHOW;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::timeline::{DELETE_TITLE, TimelineMsg};
 use support::keyboard::{self, Keyboard};
@@ -390,6 +393,51 @@ fn the_action_bar_saves_and_opens_a_messages_file() {
 }
 
 #[test]
+fn a_saved_file_can_be_opened_or_shown_in_its_folder_from_the_line_that_says_so() {
+    let mut shell = opened();
+    let (folder, opened) = downloads(&shell);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&shown);
+    shell.core().use_file_shower(Arc::new(move |path| {
+        record.lock().expect("shown lock").push(path.to_owned());
+        Ok(())
+    }));
+    assert!(!shows(&shell, SHOW), "there is nothing to show yet");
+    click(&mut shell, "cat.png");
+    click(&mut shell, "Save");
+    send(&mut shell, Message::Viewer(ViewerMsg::Close));
+
+    let cat = folder.path().join("cat.png");
+    click(&mut shell, SHOW);
+    assert_eq!(*shown.lock().expect("shown lock"), std::slice::from_ref(&cat));
+    assert!(shows(&shell, "Saved cat.png to Downloads."), "the line went away");
+    click(&mut shell, OPEN);
+    assert_eq!(*opened.lock().expect("opened lock"), [cat]);
+    assert!(shows(&shell, "Opened cat.png."), "it does not say it opened");
+    click(&mut shell, DISMISS);
+    assert!(!shows(&shell, "Opened cat.png."), "the line stayed");
+}
+
+#[test]
+fn a_folder_that_does_not_open_says_so_and_a_failed_save_offers_no_file() {
+    let mut shell = opened();
+    let (_folder, _opened) = downloads(&shell);
+    shell
+        .core()
+        .use_file_shower(Arc::new(|_| Err(std::io::Error::other("no file manager"))));
+    click(&mut shell, "cat.png");
+    click(&mut shell, "Save");
+    click(&mut shell, SHOW);
+    let line = "cat.png is in Downloads, but the folder couldn't be opened: no file manager";
+    assert!(shows(&shell, line), "a folder that does not open says nothing");
+    // The dog is not on the server.
+    click(&mut shell, NEXT);
+    click(&mut shell, "Save");
+    assert!(!shows(&shell, SHOW), "a failed save offers the file before it");
+    assert!(shows(&shell, DISMISS), "a failed save cannot be put away");
+}
+
+#[test]
 fn saving_where_there_is_no_downloads_folder_says_so() {
     let mut shell = opened();
     click(&mut shell, "cat.png");
@@ -455,4 +503,30 @@ fn an_animated_picture_plays_only_while_it_is_pointed_at_or_viewed() {
     assert!(plays(&mut shell), "it does not play in the viewer");
     send(&mut shell, Message::Viewer(ViewerMsg::Close));
     assert!(!held(&mut shell), "it plays on after the viewer closed");
+}
+
+#[test]
+fn an_animated_sticker_plays_while_it_is_pointed_at() {
+    const DANCE: &str = "mxc://example.org/dance";
+    let sticker = ItemContent::Sticker {
+        body: "dance".to_owned(),
+        media: photon_client::Media::plain(DANCE),
+        moves: true,
+    };
+    let client = client().with_room(room(GENERAL, "General"), vec![from_bob("s1", sticker)]);
+    client.set_media(DANCE, gif(32, 32));
+    let mut shell = support::shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
+
+    let row: Arc<str> = Arc::from("s1");
+    send(&mut shell, Message::Timeline(TimelineMsg::Hover(Arc::clone(&row))));
+    send(&mut shell, Message::CoreChanged);
+    let playing = shown(&mut shell, DANCE, PictureSize::Moving);
+    assert!(matches!(playing, Some(Shown::Moving { .. })), "{playing:?}");
+    send(&mut shell, Message::Timeline(TimelineMsg::Unhover(row)));
+    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
 }

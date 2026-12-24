@@ -77,6 +77,9 @@ pub struct ProfileCardVm {
     pub status: Option<StatusVm>,
     /// Their presence; `None` until their server answers, or when it will not say.
     pub presence: Option<Presence>,
+    /// Whether the user is waiting to be told that this person came online; `None` when there
+    /// is nothing to wait for, as when they are online or their server will not say.
+    pub tell_when_online: Option<bool>,
     pub about: Option<Arc<str>>,
     /// Plain text such as `she/her`.
     pub pronouns: Option<Arc<str>>,
@@ -106,6 +109,7 @@ impl ProfileCardVm {
             banner: None,
             status: None,
             presence: None,
+            tell_when_online: None,
             about: None,
             pronouns: None,
             time_zone: None,
@@ -451,6 +455,16 @@ pub trait ProfilesApi: Sized {
     /// again once it ends, so the card's presence stays fresh while it is open and nothing
     /// runs once it closes.
     fn presence_refresh(&self) -> Option<BoxFuture<()>>;
+
+    /// Push a notice the next time `user`, whose card is open and offers it, comes online; or,
+    /// with `on` false, no longer. It is said once. The future, when there is one, waits for
+    /// them and must be run by the GUI; it ends when the wait does.
+    fn tell_when_online(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+        on: bool,
+    ) -> Option<BoxFuture<()>>;
 
     /// One's own presence.
     fn my_presence(&self) -> &Observable<MyPresenceVm>;

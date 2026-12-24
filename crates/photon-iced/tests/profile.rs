@@ -198,3 +198,24 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
         "the card does not show the new pronouns"
     );
 }
+
+#[test]
+fn waiting_for_someone_to_come_online_starts_and_stops_on_their_card() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    assert!(shows(&shell, "● Offline"));
+    let ask = |on| Message::TellWhenOnline {
+        user: photon_api::UserId::new("@bob:example.org"),
+        on,
+    };
+
+    // The wait is not run: it lasts until they are online, and a test runs a task to its end.
+    let _wait = shell.update(ask(true));
+    assert!(
+        shows(&shell, "Waiting for them to come online. Stop?"),
+        "the card does not say it waits"
+    );
+
+    send(&mut shell, ask(false));
+    assert!(shows(&shell, "Tell me when they come online"));
+}

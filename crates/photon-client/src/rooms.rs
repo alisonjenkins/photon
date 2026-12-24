@@ -141,6 +141,24 @@ pub struct RoomPowers {
     pub notify_room: bool,
 }
 
+/// The rooms before and after this one, when it was upgraded or came from an upgrade.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoomVersions {
+    /// The id of the room this one says it replaced.
+    pub before: Option<String>,
+    /// The id of the room this one says took its place.
+    pub after: Option<String>,
+}
+
+impl RoomVersions {
+    fn of(room: &Room) -> Self {
+        Self {
+            before: room.predecessor_room().map(|old| old.room_id.to_string()),
+            after: room.successor_room().map(|new| new.room_id.to_string()),
+        }
+    }
+}
+
 /// One row of the room list. The key is `room_id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomSummary {
@@ -160,6 +178,7 @@ pub struct RoomSummary {
     pub powers: RoomPowers,
     /// What the account has set about the room for itself.
     pub marks: RoomMarks,
+    pub versions: RoomVersions,
 }
 
 /// One person in a room's call, as the room's member list knows them.
@@ -193,6 +212,7 @@ impl RoomSummary {
             call_intent: CallIntent::Unspecified,
             powers: RoomPowers::default(),
             marks: RoomMarks::default(),
+            versions: RoomVersions::default(),
         }
     }
 
@@ -238,6 +258,7 @@ impl RoomSummary {
             call_intent: call_intent(&room.active_room_call_consensus_intent()),
             powers: room_powers(room).await,
             marks: RoomMarks::of(room),
+            versions: RoomVersions::of(room),
             ..summary
         }
     }

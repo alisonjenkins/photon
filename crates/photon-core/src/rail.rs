@@ -6,7 +6,8 @@
 //! - Each top-level joined space: every room reachable through its children, subspaces
 //!   flattened in. A subspace has no rail entry of its own.
 //!
-//! Spaces never show as rows: they are not chats.
+//! Spaces never show as rows: they are not chats. A room or space that was replaced by one the
+//! account is in shows nowhere.
 
 use std::collections::HashSet;
 
@@ -22,13 +23,17 @@ use crate::strings;
 
 fn children(room: &RoomRow) -> &[RoomId] {
     match &room.kind {
-        RoomKind::Space { children } => children,
-        RoomKind::Room | RoomKind::Direct => &[],
+        RoomKind::Space { children } if !room.replaced => children,
+        _ => &[],
     }
 }
 
 const fn is_space(room: &RoomRow) -> bool {
     matches!(room.kind, RoomKind::Space { .. })
+}
+
+const fn is_listed_chat(room: &RoomRow) -> bool {
+    !is_space(room) && !room.replaced
 }
 
 /// The rail's entries: People, Home, then the top-level spaces in room-list order. A space
@@ -41,7 +46,11 @@ pub fn rail_entries(rooms: &[RoomRow]) -> Vec<RailEntry> {
         .filter(|room| is_space(room))
         .flat_map(|space| children(space).iter().map(RoomId::as_str))
         .collect();
-    let spaces = || rooms.iter().filter(|room| is_space(room));
+    let spaces = || {
+        rooms
+            .iter()
+            .filter(|room| is_space(room) && !room.replaced)
+    };
     let mut top: Vec<&str> = spaces()
         .map(|space| space.id.as_str())
         .filter(|id| !nested.contains(id))
@@ -86,7 +95,7 @@ fn reachable<'a>(rooms: &'a [RoomRow], space_id: &'a str) -> HashSet<&'a str> {
 /// The rows `entry` shows, in room-list order. Spaces are never rows.
 #[must_use]
 pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
-    let chats = rooms.iter().filter(|room| !is_space(room));
+    let chats = rooms.iter().filter(|room| is_listed_chat(room));
     match entry {
         RailEntry::People => chats.filter(|room| room.kind == RoomKind::Direct).collect(),
         RailEntry::Home => {
@@ -123,7 +132,7 @@ pub fn filtered_rooms<'a>(
 ) -> Vec<&'a RoomRow> {
     let mut rows = match (entry, filter) {
         (RailEntry::Home, filter) if filter != RoomFilter::All => {
-            rooms.iter().filter(|room| !is_space(room)).collect()
+            rooms.iter().filter(|room| is_listed_chat(room)).collect()
         }
         _ => visible_rooms(rooms, entry),
     };
