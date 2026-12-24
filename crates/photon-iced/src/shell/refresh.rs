@@ -61,6 +61,7 @@ pub(super) struct Shown {
     people: Seen,
     pins: Seen,
     profile: Seen,
+    report: Seen,
     ringing: Seen,
     room_info: Seen,
     room_menu: Seen,
@@ -129,6 +130,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_report();
         self.show_mark_all_read();
         self.show_members();
         self.show_mentions();
@@ -292,6 +294,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.keymap.moved(version) {
             self.gui.keymap().show_keymap(&keymap.snapshot());
             tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    fn show_report(&mut self) {
+        let card = self.core.reporting();
+        let version = card.version();
+        if self.shown.report.moved(version) {
+            self.gui.report.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the report card");
         }
     }
 

@@ -61,6 +61,7 @@ use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
@@ -132,6 +133,7 @@ pub struct IcedFrontend {
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
+    pub(crate) report: ReportArea,
     pub(crate) ringing: RingingArea,
     pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
@@ -187,6 +189,7 @@ impl IcedFrontend {
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
+            report: ReportArea::default(),
             ringing: RingingArea::default(),
             room_info: RoomInfoArea::default(),
             room_list: RoomListArea::new(S::text),
@@ -406,6 +409,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.leave.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.report.card() {
             return Some(card);
         }
         if let Some(card) = self.polls.card() {
@@ -797,6 +803,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
+        // Report in the message's action menu, then Send report on the card.
+        UserAction::ReportMessage => control("timeline.report"),
         // The last line of the filter's menu.
         UserAction::MarkAllRead => control("room_list.mark_all_read"),
         // A line of the menu a right click, or the Menu key, opens on a room's row.

@@ -363,6 +363,7 @@ impl Frontend for BevyFrontend {
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::AcceptIdentity
             | UserAction::LeaveRoom
+            | UserAction::ReportMessage
             | UserAction::FilterRooms
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead

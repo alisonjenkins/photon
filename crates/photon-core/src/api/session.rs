@@ -95,6 +95,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.keys.forget();
         self.identity_reset.close();
         self.leave.clear();
+        self.report.close();
         self.moderation.close();
         self.ignore.clear();
         self.people.forget();
@@ -138,6 +139,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.keys.forget();
                 self.identity_reset.close();
                 self.leave.clear();
+                self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
                 self.people.forget();

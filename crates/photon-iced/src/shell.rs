@@ -86,6 +86,7 @@ use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::report::ReportMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
@@ -160,6 +161,7 @@ mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
+mod report;
 mod call_reactions;
 mod ringing;
 mod room_filter;
@@ -315,6 +317,8 @@ pub enum Message {
     Quit,
     /// A failed read receipt may be due to go again.
     ReceiptDue,
+    /// Something about reporting a message.
+    Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
     /// Something about which rooms the list shows.
@@ -748,6 +752,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
+            Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
@@ -1241,6 +1246,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.report.is_open() {
+            return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
         } else if self.gui.forward.is_open() {

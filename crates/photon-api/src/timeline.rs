@@ -566,6 +566,8 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// Report it to whoever runs the homeserver ([`crate::report`]).
+    pub report: bool,
 }
 
 /// One line of the conversation, formatted and ready to draw.

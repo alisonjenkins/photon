@@ -73,6 +73,7 @@ pub enum Operation {
     React,
     Edit,
     Redact,
+    Report,
     FetchMedia,
     MarkRead,
     Typing,
@@ -173,6 +174,14 @@ pub enum FakeError {
     UnknownMedia { key: String },
 }
 
+/// A message reported with [`FakeClient::report`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeReport {
+    pub room_id: String,
+    pub event_id: String,
+    pub reason: Option<String>,
+}
+
 /// The signed-in account, as the UI sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeSession {
@@ -194,6 +203,7 @@ struct State {
     saved: Option<FakeSession>,
     rooms: Vec<RoomSummary>,
     timelines: HashMap<String, Vec<TimelineItem>>,
+    reports: Vec<FakeReport>,
     /// Items older than each room's timeline, oldest first, that paging back reveals.
     history: HashMap<String, Vec<TimelineItem>>,
     status: EncryptionStatus,
@@ -327,6 +337,7 @@ impl FakeClient {
                 saved: None,
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
+                reports: Vec::new(),
                 history: HashMap::new(),
                 status: EncryptionStatus {
                     recovery: RecoveryStatus::Unknown,
@@ -1780,6 +1791,34 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Report the message `event_id` of `room_id`; [`Self::reports`] hands it back.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`]; [`FakeError::NotSignedIn`] without a session.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn report(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Report)?;
+        Self::signed_in(&state, Operation::Report)?;
+        state.reports.push(FakeReport {
+            room_id: room_id.to_owned(),
+            event_id: event_id.to_owned(),
+            reason: reason.map(str::to_owned),
+        });
+        Ok(())
+    }
+
+    /// Test helper: every message reported, oldest first.
+    #[must_use]
+    pub fn reports(&self) -> Vec<FakeReport> {
+        self.state().reports.clone()
     }
 
     /// A stand-in for the source of the message `event_id` of `room_id`: only its id.

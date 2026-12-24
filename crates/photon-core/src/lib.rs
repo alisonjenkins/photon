@@ -64,6 +64,7 @@ pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
+mod report;
 mod room_filter;
 mod room_info;
 pub mod room_label;
@@ -191,6 +192,7 @@ pub struct Core<P> {
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
+    report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -300,6 +302,7 @@ impl<P> Core<P> {
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
+            report: Arc::new(report::ReportShared::new()),
             own_sounds,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,

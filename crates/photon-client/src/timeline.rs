@@ -1637,6 +1637,29 @@ impl TimelineSender {
         crate::forward::forward(&self.timeline, event_id, to).await
     }
 
+    /// Report the message `event_id` to the homeserver, for `reason`.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Report`] when the
+    /// server refuses or cannot be reached.
+    #[tracing::instrument(name = "timeline.report", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn report(&self, event_id: &str, reason: Option<String>) -> Result<(), TimelineError> {
+        let parsed = EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
+            event_id: event_id.to_owned(),
+            source,
+        })?;
+        self.timeline
+            .room()
+            .report_content(parsed, reason)
+            .await
+            .map(|_| ())
+            .map_err(|source| TimelineError::Report {
+                room_id: self.room_id.clone(),
+                event_id: event_id.to_owned(),
+                source,
+            })
+    }
+
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
     ///
     /// # Errors
