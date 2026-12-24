@@ -693,6 +693,7 @@ impl<C: PhotonCore> Shell<C> {
     /// One line per message, in the enum's alphabetical order; a message whose handling
     /// takes more than one call gets a method, which a new feature puts in its own file
     /// under `shell/`.
+    #[allow(clippy::too_many_lines, reason = "a table with one line per message")]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
@@ -1049,9 +1050,15 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleFollowTab
             | CallBarMsg::ToggleObsShare => {}
         }
+        self.call_control(&message);
+        Task::none()
+    }
+
+    /// Do what a press on a control of the running call asks of the core.
+    fn call_control(&self, message: &CallBarMsg) {
         let Some(call) = &self.joined else {
             tracing::debug!(?message, "call control ignored: no call is up");
-            return Task::none();
+            return;
         };
         let vm = self.core.call().snapshot();
         match message {
@@ -1093,7 +1100,6 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::PushToTalk(_)
             | CallBarMsg::Start(_) => {}
         }
-        Task::none()
     }
 
     /// Watch or stop watching a person's share, if this shell is in a call.
