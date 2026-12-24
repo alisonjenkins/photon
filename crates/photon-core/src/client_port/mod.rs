@@ -31,6 +31,7 @@ mod profiles;
 mod receipts;
 mod rooms;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
@@ -45,6 +46,7 @@ pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
 pub use search::IndexState;
 pub use search::SearchPort;
+pub use server_page::ServerPagePort;
 pub use session::SessionPort;
 pub use threads::ThreadsPort;
 pub use typing::TypingPort;
@@ -139,6 +141,9 @@ pub enum VerificationUpdate {
 pub enum ClientPortError {
     #[error("The username or password is wrong.")]
     BadCredentials,
+    /// The homeserver found would be sent the password in the clear.
+    #[error("the homeserver does not encrypt its connections")]
+    HomeserverNotSecure,
     #[error("Could not reach a Matrix server at {homeserver}. Check the address.")]
     Homeserver {
         homeserver: String,
@@ -280,6 +285,7 @@ pub trait ClientPort:
     + TypingPort
     + ProfilesPort
     + ReceiptsPort
+    + ServerPagePort
     + ThreadsPort
     + DevicesPort
     + EncryptionPort
@@ -298,6 +304,7 @@ impl<T> ClientPort for T where
         + TypingPort
         + ProfilesPort
         + ReceiptsPort
+        + ServerPagePort
         + ThreadsPort
         + DevicesPort
         + EncryptionPort

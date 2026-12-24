@@ -38,6 +38,8 @@ macro_rules! user_actions {
 
 user_actions! {
     // Session.
+    /// Say which server the account is on, or a user ID to find it from.
+    FindServer,
     /// Send the sign-in form with a password.
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
@@ -67,6 +69,8 @@ user_actions! {
     PickSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
+    /// Order the room list by newest message or by name.
+    SortRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
@@ -93,6 +97,8 @@ user_actions! {
     Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
+    /// Ask to be let in to a room that takes requests, or take the request back.
+    AskToJoin,
     /// Start a direct chat.
     StartDm,
     /// Accept an invitation.
@@ -140,8 +146,12 @@ user_actions! {
     PastePicture,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Show a saved file in its folder.
+    ShowSavedFile,
     /// View a picture full size.
     ViewPicture,
+    /// Copy several messages as one text.
+    CopyMessages,
     /// Copy a message's permalink.
     CopyPermalink,
     /// Open a link in a message.
@@ -169,6 +179,8 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Ring one more person into the call.
+    RingPerson,
     /// Raise a hand in the call, or lower it.
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
@@ -218,6 +230,8 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Let nothing someone writes notify, or let it again, from their card.
+    MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     /// Ask to be told when a person comes online, from their card.
@@ -229,6 +243,8 @@ user_actions! {
     RenameSession,
     /// Sign another of the account's sessions out, after the list asks.
     EndSession,
+    /// Open the homeserver's own page for the password and email, or to close the account.
+    OpenServerPage,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,

@@ -24,6 +24,16 @@ pub enum Entry {
     Unknown,
 }
 
+/// Whether this account can ask to be let in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Requests {
+    /// The room takes none, or this account has no need to ask.
+    Closed,
+    Open,
+    /// This account asked, and nobody has answered.
+    Sent,
+}
+
 /// A room as its server shows it to someone outside.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomPreview {
@@ -38,6 +48,7 @@ pub struct RoomPreview {
     /// A space, not a room to talk in.
     pub space: bool,
     pub entry: Entry,
+    pub requests: Requests,
     /// This account is already in it.
     pub joined: bool,
 }
@@ -55,6 +66,8 @@ pub enum JoinFailure {
     /// The homeserver could not be asked.
     LookupFailed,
     JoinFailed,
+    AskFailed,
+    TakeBackFailed,
 }
 
 impl fmt::Display for JoinFailure {
@@ -71,6 +84,8 @@ impl fmt::Display for JoinFailure {
                 "The room could not be looked up. You can still try to join it."
             }
             Self::JoinFailed => "The room could not be joined. The log has details.",
+            Self::AskFailed => "Your request could not be sent. The log has details.",
+            Self::TakeBackFailed => "Your request could not be taken back. The log has details.",
         })
     }
 }
@@ -85,6 +100,8 @@ pub struct JoinVm {
     pub room: Option<RoomPreview>,
     /// The join is with the homeserver.
     pub joining: bool,
+    /// A request to be let in, or taking one back, is with the homeserver.
+    pub asking: bool,
     pub failure: Option<JoinFailure>,
 }
 
@@ -93,7 +110,7 @@ impl JoinVm {
     /// says the account may not join there.
     #[must_use]
     pub fn can_join(&self) -> bool {
-        if self.looking || self.joining {
+        if self.looking || self.joining || self.asking {
             return false;
         }
         match (&self.room, self.failure) {
@@ -101,6 +118,25 @@ impl JoinVm {
             (Some(room), _) => room.joined || room.entry != Entry::InviteOnly,
             (None, failure) => failure.is_some(),
         }
+    }
+
+    /// Whether [`JoinApi::ask_to_join`] would go ahead.
+    #[must_use]
+    pub fn can_ask(&self) -> bool {
+        self.requests() == Some(Requests::Open)
+    }
+
+    /// Whether [`JoinApi::take_back_request`] would go ahead.
+    #[must_use]
+    pub fn can_take_back(&self) -> bool {
+        self.requests() == Some(Requests::Sent)
+    }
+
+    /// How requests to the room shown stand, while nothing is with the homeserver.
+    fn requests(&self) -> Option<Requests> {
+        let busy = self.looking || self.joining || self.asking;
+        let room = self.room.as_ref().filter(|room| !busy && !room.joined)?;
+        Some(room.requests)
     }
 }
 
@@ -122,6 +158,14 @@ pub trait JoinApi: Sized {
     /// already in is not asked for again. `None` when [`JoinVm::can_join`] is false.
     fn confirm_join(&self, session: &Session<SignedIn>) -> Option<BoxFuture<Option<RoomId>>>;
 
+    /// Ask the people of the room last looked up to let this account in, telling them `reason`
+    /// unless it is blank. The GUI runs the future; the card says how it went. If somebody lets
+    /// the account in, an invite arrives. `None` when [`JoinVm::can_ask`] is false.
+    fn ask_to_join(&self, session: &Session<SignedIn>, reason: &str) -> Option<BoxFuture<()>>;
+
+    /// Take that request back. `None` when [`JoinVm::can_take_back`] is false.
+    fn take_back_request(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
+
     /// Close the card. An answer still on its way is dropped; a join on its way still counts.
     fn close_join(&self);
 }
@@ -139,6 +183,7 @@ mod tests {
             people: 3,
             space: false,
             entry,
+            requests: Requests::Closed,
             joined,
         }
     }
@@ -182,5 +227,23 @@ mod tests {
             ..found(Entry::Open, false)
         };
         assert!(!looking.can_join() && !joining.can_join());
+    }
+
+    #[test]
+    fn asking_needs_a_room_that_takes_requests_and_nothing_under_way() {
+        let card = |requests, joined| JoinVm {
+            room: Some(RoomPreview {
+                requests,
+                ..room(Entry::InviteOnly, joined)
+            }),
+            ..JoinVm::default()
+        };
+        let open = card(Requests::Open, false);
+        assert!(open.can_ask() && !open.can_take_back() && !open.can_join());
+        let sent = card(Requests::Sent, false);
+        assert!(!sent.can_ask() && sent.can_take_back());
+        assert!(!card(Requests::Closed, false).can_ask());
+        assert!(!card(Requests::Open, true).can_ask());
+        assert!(!JoinVm { asking: true, ..open }.can_ask());
     }
 }
