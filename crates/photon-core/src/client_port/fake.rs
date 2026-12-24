@@ -48,6 +48,7 @@ pub struct FakePort {
     /// The name of each request made of the port, oldest first.
     requests: Arc<Mutex<Vec<&'static str>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
+    removed: Arc<Mutex<VecDeque<photon_client::Removed>>>,
     open_gate: OpenGate,
     /// The error the next recovery call returns instead of reaching the client.
     recovery_failure: Arc<Mutex<Option<ClientPortError>>>,
@@ -86,6 +87,7 @@ impl FakePort {
             sent: Arc::default(),
             requests: Arc::default(),
             calls: Arc::default(),
+            removed: Arc::default(),
             open_gate: OpenGate::default(),
             recovery_failure: Arc::default(),
             index_cleared: Arc::default(),

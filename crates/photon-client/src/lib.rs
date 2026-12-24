@@ -54,6 +54,7 @@ mod presence;
 mod profile;
 mod public_rooms;
 pub mod recovery;
+mod removed;
 mod room_info;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod room_keys;
@@ -125,6 +126,8 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use removed::Removed;
+pub use removed::RemovedWatch;
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;

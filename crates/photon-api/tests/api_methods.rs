@@ -175,6 +175,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ProfilesApi", "save_profile", User(&[EditProfile])),
     ("ProfilesApi", "set_presence", User(&[SetPresence])),
     ("ProfilesApi", "tell_when_online", User(&[TellWhenOnline])),
+    ("RemovedApi", "dismiss_removed", Gui(CLOSES)),
+    ("RemovedApi", "removed", Gui(SHOWN)),
     ("RingingApi", "decline_call", User(&[DeclineCall])),
     ("RingingApi", "poll_ringing", Gui(LOOP)),
     ("RingingApi", "ringing", Gui(SHOWN)),

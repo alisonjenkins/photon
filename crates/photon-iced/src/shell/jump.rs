@@ -10,6 +10,7 @@ use photon_api::EventId;
 use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::jump::JumpFailed;
+use photon_api::timeline::NotificationKind;
 
 use super::Held;
 use super::Message;
@@ -78,6 +79,10 @@ impl<C: PhotonCore> Shell<C> {
     /// first, so that a message among its newest shows there with the room still live.
     fn open_notified(&mut self, clicked: &Clicked) -> Task<Message> {
         let room = clicked.room.clone();
+        // The user is not in it any more; the notice over the room list says why.
+        if clicked.kind == NotificationKind::Removed {
+            return Task::none();
+        }
         let event = self.core.notified_message(&room, clicked.kind);
         if self.gui.open_room_id() == Some(&room)
             && let Some(event) = &event

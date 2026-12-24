@@ -75,6 +75,10 @@ impl RoomsPort for RealPort {
             .message(room_id, mention)
     }
 
+    fn poll_removed(&self) -> Option<photon_client::Removed> {
+        self.inner.live().as_mut()?.removed.try_next()
+    }
+
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
         self.inner
             .live()

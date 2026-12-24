@@ -14,6 +14,7 @@ use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -262,6 +263,12 @@ pub trait RoomsPort {
     /// newest mention when `mention` is set. `None` where the port does not keep them.
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         let _ = (room_id, mention);
+        None
+    }
+
+    /// The next room someone else removed the account from. `None` when nothing waits. Never
+    /// blocks.
+    fn poll_removed(&self) -> Option<Removed> {
         None
     }
 
@@ -574,6 +581,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         (**self).notified_message(room_id, mention)
+    }
+
+    fn poll_removed(&self) -> Option<Removed> {
+        (**self).poll_removed()
     }
 
     fn set_room_notify(

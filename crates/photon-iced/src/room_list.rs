@@ -16,6 +16,7 @@ use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry};
 use photon_api::parts::RoomRowParts;
 use photon_api::mark_all_read::MarkAllReadVm;
+use photon_api::removed::RemovedVm;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
@@ -39,6 +40,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_filter;
+use crate::removed;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::MENTIONS;
@@ -59,6 +61,8 @@ pub struct RoomListArea {
     counter: Versions,
     /// The menu open on one of the rows.
     menu: Option<RoomMenuVm>,
+    /// The rooms the user was removed from.
+    removed: Vec<RemovedVm>,
     /// The menu of the filter is open.
     picking_filter: bool,
     /// How marking every listed room read goes.
@@ -100,6 +104,7 @@ impl RoomListArea {
             versions: Vec::new(),
             counter: Versions::default(),
             menu: None,
+            removed: Vec::new(),
             picking_filter: false,
             marking: MarkAllReadVm::default(),
             text,
@@ -120,6 +125,11 @@ impl RoomListArea {
     #[must_use]
     pub const fn is_picking_filter(&self) -> bool {
         self.picking_filter
+    }
+
+    /// Show the rooms the user was removed from.
+    pub fn show_removed(&mut self, removed: Vec<RemovedVm>) {
+        self.removed = removed;
     }
 
     /// Take the core's room menu: `None` while it is closed.
@@ -236,6 +246,9 @@ impl RoomListArea {
         ]
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
+        if let Some(removed) = removed::view(&self.removed) {
+            list = list.push(removed);
+        }
         if let Some(failure) = &self.state.list_failure {
             list = list.push(quiet(failure.to_string()));
         } else if let Some(empty) = self.nav.empty {

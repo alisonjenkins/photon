@@ -758,6 +758,7 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if mentioned {
             self.events.play(SoundId::Mention);
         }
+        self.tell_removals();
     }
 
     fn open_room(
