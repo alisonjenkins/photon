@@ -24,6 +24,7 @@ pub mod games;
 pub mod idle;
 pub mod local_actor;
 pub mod loudness;
+pub mod matrix_links;
 pub mod maybe_send;
 pub mod music;
 pub mod network;
@@ -38,6 +39,7 @@ pub mod tray;
 pub mod ui_wake;
 pub mod upstream;
 pub mod voice;
+pub mod voice_places;
 pub mod window_owner;
 pub mod xr;
 
