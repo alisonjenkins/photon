@@ -285,6 +285,7 @@ struct State {
     access: HashMap<String, RoomAccess>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
+    new_devices: devices::NewDevices,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
     linking: link_device::Linking,
@@ -427,6 +428,7 @@ impl FakeClient {
                 presence: None,
                 busy_presence: true,
                 devices: Vec::new(),
+                new_devices: devices::NewDevices::default(),
                 device_sign_out: devices::SignOutBy::default(),
                 linking: link_device::Linking::default(),
                 server_page: None,

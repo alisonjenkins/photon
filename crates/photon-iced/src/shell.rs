@@ -1014,12 +1014,16 @@ impl<C: PhotonCore> Shell<C> {
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
         self.refresh();
+        let check_sessions = self.alerts.take_new_session_clicked();
         let mut tasks: Vec<_> = self
             .alerts
             .take_clicked()
             .into_iter()
             .map(|clicked| self.notice_pressed(&clicked))
             .collect();
+        if check_sessions {
+            tasks.push(self.sessions(SessionsMsg::Open));
+        }
         tasks.push(ringing);
         tasks.push(reactions);
         tasks.push(self.poll_account_notify());
@@ -1308,6 +1312,7 @@ impl<C: PhotonCore> Shell<C> {
                 Event::ShowWindow => tasks.push(self.bring_back()),
                 Event::Quit => tasks.push(quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
+                Event::NewSession(words) => self.alerts.notify_new_session(words),
                 Event::Notify(notice) => self.alerts.notify(&notice),
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
                 Event::SignInFailed(_) | Event::Toast(_) => {

@@ -106,10 +106,12 @@ impl SessionsShared {
         match answer {
             Ok(devices) => {
                 list.rows = rows(devices, now_ms);
-                let gone =
-                    |ending: &EndSession| !list.rows.iter().any(|row| row.device == ending.device);
-                if !list.busy && list.ending.as_ref().is_some_and(gone) {
-                    list.ending = None;
+                if !list.busy
+                    && let Some(ending) = list.ending.take()
+                {
+                    // One signed out elsewhere meanwhile is asked about no longer.
+                    list.ending = still_there(&list.rows, &ending.devices)
+                        .map(|devices| EndSession { devices, ..ending });
                 }
             }
             Err(error) => {
@@ -189,18 +191,17 @@ impl SessionsShared {
         });
     }
 
-    /// Ask about signing `device` out, unless it is this app's own session.
-    pub fn ask_end(&self, device: &DeviceId) {
+    /// Ask about signing `devices` out, except this app's own session.
+    pub fn ask_end(&self, devices: &[DeviceId]) {
         let mut state = self.state();
         let Some(list) = state.list.as_mut().filter(|list| !list.busy) else {
             return;
         };
-        let other = |row: &SessionRow| row.device == *device && !row.current;
-        if !list.rows.iter().any(other) {
+        let Some(devices) = still_there(&list.rows, devices) else {
             return;
-        }
+        };
         list.ending = Some(EndSession {
-            device: device.clone(),
+            devices,
             needs_password: false,
         });
         list.notice = None;
@@ -219,8 +220,8 @@ impl SessionsShared {
         }
     }
 
-    /// The user said yes, with a password or not: the session to sign out.
-    pub fn confirm_end(&self, has_password: bool) -> Option<(Opened, DeviceId)> {
+    /// The user said yes, with a password or not: the sessions to sign out.
+    pub fn confirm_end(&self, has_password: bool) -> Option<(Opened, Arc<[DeviceId]>)> {
         let mut state = self.state();
         let opened = Opened(state.opened);
         let list = state.list.as_mut().filter(|list| !list.busy)?;
@@ -228,26 +229,26 @@ impl SessionsShared {
             .ending
             .as_ref()
             .filter(|ending| has_password || !ending.needs_password)?;
-        let device = ending.device.clone();
+        let devices = Arc::clone(&ending.devices);
         list.busy = true;
         list.notice = None;
         let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
-        Some((opened, device))
+        Some((opened, devices))
     }
 
-    /// The sign-out of `device` ended. Returns the web page to go on at, if there is one.
+    /// The sign-out of `devices` ended. Returns the web page to go on at, if there is one.
     pub fn ended(
         &self,
         opened: Opened,
-        device: &DeviceId,
+        devices: &Arc<[DeviceId]>,
         answer: Result<DeviceSignOut, ClientPortError>,
     ) -> Option<Arc<str>> {
         let mut page = None;
         self.finish(opened, |list| {
             let ask_password = Some(EndSession {
-                device: device.clone(),
+                devices: Arc::clone(devices),
                 needs_password: true,
             });
             (list.ending, list.notice) = match answer {
@@ -255,7 +256,7 @@ impl SessionsShared {
                     list.rows = list
                         .rows
                         .iter()
-                        .filter(|row| row.device != *device)
+                        .filter(|row| !devices.contains(&row.device))
                         .cloned()
                         .collect();
                     (None, None)
@@ -274,7 +275,7 @@ impl SessionsShared {
                 }
                 Ok(DeviceSignOut::NotOffered) => (None, Some(SessionsNotice::SignOutNotOffered)),
                 Err(error) => {
-                    tracing::warn!(%error, "session not signed out");
+                    tracing::warn!(%error, "sessions not signed out");
                     (list.ending.take(), Some(SessionsNotice::SignOutFailed))
                 }
             };
@@ -295,6 +296,16 @@ impl SessionsShared {
         change(list);
         self.publish(state);
     }
+}
+
+/// Those of `devices` that `rows` lists, without this app's own; `None` when none is left.
+fn still_there(rows: &[SessionRow], devices: &[DeviceId]) -> Option<Arc<[DeviceId]>> {
+    let there: Arc<[DeviceId]> = rows
+        .iter()
+        .filter(|row| !row.current && devices.contains(&row.device))
+        .map(|row| row.device.clone())
+        .collect();
+    (!there.is_empty()).then_some(there)
 }
 
 /// Whether the browser can open `url`. The homeserver chose it, so it is checked here.

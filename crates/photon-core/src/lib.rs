@@ -49,6 +49,7 @@ mod mentions;
 mod moderation;
 mod moving;
 mod navigation;
+mod new_sessions;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
@@ -165,6 +166,7 @@ pub struct Core<P> {
     session: Arc<SessionShared>,
     link_device: Arc<link_device::LinkShared>,
     sessions: Arc<sessions::SessionsShared>,
+    new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -287,6 +289,7 @@ impl<P> Core<P> {
             )),
             link_device: Arc::new(link_device::LinkShared::new()),
             sessions: Arc::new(sessions::SessionsShared::new()),
+            new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
             device_check,
             cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),

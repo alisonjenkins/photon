@@ -131,6 +131,8 @@ pub struct IcedFrontend {
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
+    /// The sign-ins to the account that the user has not said are theirs.
+    pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
@@ -193,6 +195,7 @@ impl IcedFrontend {
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
@@ -303,7 +306,11 @@ impl IcedFrontend {
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
         let base = layout::arrange(Areas {
-            banner: self.banner.view(),
+            banner: column![
+                self.banner.view(),
+                crate::new_sessions::line(&self.new_sessions),
+            ]
+            .boxed(),
             sign_in: self.sign_in.view(),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
@@ -954,6 +961,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         ),
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
+        // On the line at the top of the window about a new sign-in.
+        UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         // Show code… beside Link another device on the settings' account page.
         UserAction::LinkDevice => control("settings.link_device"),

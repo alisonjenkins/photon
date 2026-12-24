@@ -247,6 +247,8 @@ user_actions! {
     // Sessions.
     /// List the account's sessions, everywhere it is signed in.
     ManageSessions,
+    /// Say that a new sign-in to the account was one's own.
+    AcceptSession,
     /// Change the name of one of the account's sessions.
     RenameSession,
     /// Sign another device in with a QR code that this window shows.
