@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod frames;
 pub mod indicator;
 pub mod keys;
+pub mod locked_media;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media_pipeline;
 pub mod left_alone;
