@@ -152,10 +152,10 @@ pub use rooms::{
     RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
-#[cfg(not(target_arch = "wasm32"))]
 pub use saved::{
     MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use search::{
     ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
     search_messages,
