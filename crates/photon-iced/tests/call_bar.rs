@@ -425,6 +425,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
     use iced_test::simulator::Simulator;
     use photon_api::calls::{CallStatus, CallVm};
     use photon_api::camera_effects::{CameraEffect, CameraEffectPrefs, CameraEffectVm};
+    use photon_api::keymap::KeymapVm;
     use photon_iced::call_bar::{self, BarMenu};
 
     let call = CallVm {
@@ -448,6 +449,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
                 Some(&camera),
                 &CallReactionsVm::default(),
                 menu,
+                &KeymapVm::default(),
             ),
         ]
         .boxed();
@@ -473,4 +475,18 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
             && (caret.x - blur.x).abs() < 260.0),
         "the menu is not right above its caret: {blur:?} vs {caret:?}"
     );
+}
+
+#[test]
+fn a_call_that_ended_by_itself_leaves_the_way_free_for_the_next() {
+    let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+
+    port.end_call();
+    settle_shows(&mut shell, "Not in a call.");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
 }

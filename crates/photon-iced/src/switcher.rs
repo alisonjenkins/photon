@@ -50,6 +50,8 @@ const HINT: &str = "Type a name";
 const NO_MATCHES: &str = "No room or chat has that name.";
 /// Over the people with no chat yet.
 const PEOPLE: &str = "Start a chat with";
+/// Before the address of a room to look up.
+const LOOK_UP: &str = "Look up a room";
 const STARTING: &str = "Starting the chat…";
 
 /// A row's height and the gap under it.
@@ -78,6 +80,8 @@ pub enum SwitcherMsg {
     Enter,
     /// Open this room: a click, or Tab and Enter, on its row.
     Pick(RoomId),
+    /// Look up the room at the address typed: a click, or Tab and Enter, on its row.
+    PickAddress,
     /// Start a chat with this person: a click, or Tab and Enter, on their row.
     PickPerson(UserId),
     /// The search field now holds this.
@@ -89,6 +93,8 @@ pub enum SwitcherMsg {
 pub enum SwitcherRequest {
     /// Open this room; the card has closed.
     Open(RoomId),
+    /// Look up the room at this address; the card has closed.
+    LookUp(String),
     /// Start a chat with this person, or open the one there is. The card stays open for how it
     /// goes.
     StartChat(UserId),
@@ -103,16 +109,19 @@ pub enum SwitcherRequest {
 pub enum Target {
     Room(RoomId),
     Person(UserId),
+    /// The room at the address typed.
+    Address,
 }
 
-/// The row of `listed` at `at`, counting the people on from the rooms.
+/// The row of `listed` at `at`, counting the people on from the rooms, and the address last.
 fn target_at(listed: &SwitcherVm, at: usize) -> Option<Target> {
     let rooms = listed.rows.iter().map(|row| Target::Room(row.room.clone()));
     let people = listed
         .people
         .iter()
         .map(|person| Target::Person(person.user.clone()));
-    rooms.chain(people).nth(at)
+    let address = listed.address.then_some(Target::Address);
+    rooms.chain(people).chain(address).nth(at)
 }
 
 /// Where `target` is in `listed`, counted as [`target_at`] does.
@@ -124,6 +133,9 @@ fn place_of(listed: &SwitcherVm, target: &Target) -> Option<usize> {
             .iter()
             .position(|person| &person.user == user)
             .map(|at| listed.rows.len().saturating_add(at)),
+        Target::Address => listed
+            .address
+            .then(|| listed.rows.len().saturating_add(listed.people.len())),
     }
 }
 
@@ -131,7 +143,9 @@ fn place_of(listed: &SwitcherVm, target: &Target) -> Option<usize> {
 fn start(listed: &SwitcherVm) -> Option<usize> {
     let room = listed.first.clone().map(Target::Room);
     let person = || listed.first_person.clone().map(Target::Person);
-    place_of(listed, &room.or_else(person)?)
+    // Text that is an address is seldom anything else.
+    let address = || listed.address.then_some(Target::Address);
+    place_of(listed, &room.or_else(address).or_else(person)?)
 }
 
 /// The switcher card: closed, or open on the core's rows with one highlighted.
@@ -201,7 +215,8 @@ impl SwitcherArea {
         const MIDDLE: u16 = (LIST_HEIGHT - ROW_HEIGHT) / 2;
         let at = self.highlighted?;
         // The people have a heading over them, as tall as a row.
-        let heading = usize::from(at >= self.listed.as_ref()?.rows.len());
+        let listed = self.listed.as_ref()?;
+        let heading = usize::from(at >= listed.rows.len() && !listed.people.is_empty());
         let above = u16::try_from(at.saturating_add(heading)).ok()?;
         Some(above.saturating_mul(ROW).saturating_sub(MIDDLE))
     }
@@ -210,7 +225,11 @@ impl SwitcherArea {
     /// nothing. Picking a room closes the card.
     pub fn update(&mut self, message: SwitcherMsg) -> Option<SwitcherRequest> {
         let listed = self.listed.as_ref()?;
-        let len = listed.rows.len().saturating_add(listed.people.len());
+        let len = listed
+            .rows
+            .len()
+            .saturating_add(listed.people.len())
+            .saturating_add(usize::from(listed.address));
         let target = match message {
             SwitcherMsg::Open => None,
             SwitcherMsg::Move(step) => {
@@ -219,6 +238,7 @@ impl SwitcherArea {
             }
             SwitcherMsg::Enter => self.highlighted(),
             SwitcherMsg::Pick(room) => Some(Target::Room(room)),
+            SwitcherMsg::PickAddress => Some(Target::Address),
             SwitcherMsg::PickPerson(user) => Some(Target::Person(user)),
             SwitcherMsg::Query(query) => {
                 self.query = query;
@@ -231,6 +251,11 @@ impl SwitcherArea {
                 SwitcherRequest::Open(room)
             }
             Target::Person(user) => SwitcherRequest::StartChat(user),
+            Target::Address => {
+                let address = std::mem::take(&mut self.query);
+                self.close();
+                SwitcherRequest::LookUp(address)
+            }
         })
     }
 
@@ -270,7 +295,11 @@ impl SwitcherArea {
         for (at, person) in (listed.rows.len()..).zip(&listed.people) {
             rows = rows.push(person_row(person, self.highlighted == Some(at), pictures));
         }
-        let nothing = listed.rows.is_empty() && listed.people.is_empty();
+        if listed.address {
+            let at = listed.rows.len().saturating_add(listed.people.len());
+            rows = rows.push(address_row(&self.query, self.highlighted == Some(at)));
+        }
+        let nothing = listed.rows.is_empty() && listed.people.is_empty() && !listed.address;
         if let Some(note) = listed.note.or_else(|| nothing.then_some(NO_MATCHES)) {
             rows = rows.push(
                 text(note)
@@ -358,6 +387,25 @@ fn person_row<'a>(
         highlighted,
         SwitcherMsg::PickPerson(person.user.clone()),
     )
+}
+
+/// The row for the room at the address typed.
+fn address_row(address: &str, highlighted: bool) -> Element<'_, Message> {
+    let line = row![
+        text(LOOK_UP).size(look::size::BODY),
+        text(address.trim())
+            .size(look::size::SMALL)
+            .color(look::TEXT_3)
+            .wrapping(text::Wrapping::None),
+    ]
+    .spacing(10)
+    .height(f32::from(ROW_HEIGHT))
+    .align_y(Center);
+    focusable_button(line, Message::Switcher(SwitcherMsg::PickAddress))
+        .width(Fill)
+        .padding([0, 10])
+        .style(look::row(highlighted))
+        .boxed()
 }
 
 fn list_row<'a>(
@@ -546,6 +594,31 @@ mod tests {
         });
         assert_eq!(area.highlighted(), None);
         assert_eq!(area.update(SwitcherMsg::Enter), None, "Enter guessed");
+    }
+
+    #[test]
+    fn an_address_is_a_row_of_its_own_and_enter_looks_it_up() {
+        let mut area = SwitcherArea::default();
+        area.open(SwitcherVm::default());
+        area.update(SwitcherMsg::Query("#new:x".to_owned()));
+        area.found(SwitcherVm {
+            people: vec![person("@bob:x", "Bob")],
+            first_person: Some(UserId::new("@bob:x")),
+            address: true,
+            ..SwitcherVm::default()
+        });
+        assert_eq!(area.highlighted(), Some(Target::Address));
+        area.update(SwitcherMsg::Move(Move::Up));
+        assert_eq!(
+            area.highlighted(),
+            Some(Target::Person(UserId::new("@bob:x")))
+        );
+        area.update(SwitcherMsg::Move(Move::Last));
+        assert_eq!(
+            area.update(SwitcherMsg::Enter),
+            Some(SwitcherRequest::LookUp("#new:x".to_owned()))
+        );
+        assert!(!area.is_open(), "the join card takes over");
     }
 
     fn opens(room: &str) -> SwitcherRequest {

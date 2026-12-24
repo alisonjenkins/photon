@@ -303,7 +303,10 @@ impl<C: PhotonCore> Shell<C> {
         let keymap = self.core.keymap();
         let version = keymap.version();
         if self.shown.keymap.moved(version) {
-            self.gui.keymap().show_keymap(&keymap.snapshot());
+            let keymap = keymap.snapshot();
+            self.gui.keymap().show_keymap(&keymap);
+            self.gui.room_list.show_keys(&keymap);
+            self.gui.timeline_area().show_keys(&keymap);
             tracing::debug!(version, "showed keymap");
         }
     }

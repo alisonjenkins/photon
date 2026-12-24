@@ -158,6 +158,9 @@ pub struct SwitcherVm {
     /// The person to highlight when no room matches: the whole user id typed, or the only
     /// person found. Picking someone new invites them, so nobody is suggested by a guess.
     pub first_person: Option<UserId>,
+    /// What was typed is a room's address or a link to a room: offer to look it up with
+    /// [`JoinApi::look_up_room`](crate::join::JoinApi::look_up_room), after the people.
+    pub address: bool,
     /// A line about the search for people, when the list does not speak for itself.
     pub note: Option<&'static str>,
 }

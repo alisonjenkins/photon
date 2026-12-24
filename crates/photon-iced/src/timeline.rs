@@ -29,6 +29,8 @@ use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::formatted::FormattedBody;
 use photon_api::frontend::TimelineView;
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
@@ -69,6 +71,7 @@ use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
+use crate::shortcuts::with_keys;
 use crate::trust;
 use crate::unsent;
 
@@ -281,6 +284,8 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    keys: KeymapVm,
     /// Counts the timelines shown, so each one still near its top asks for older history.
     shown: u64,
 }
@@ -742,6 +747,17 @@ impl TimelineArea {
             .collect()
     }
 
+    /// Name the shortcuts of `keymap` in the tips of the buttons.
+    pub fn show_keys(&mut self, keymap: &KeymapVm) {
+        self.keys.clone_from(keymap);
+    }
+
+    /// The button that opens the search of messages.
+    fn search_opener(&self) -> Element<'static, Message> {
+        let button = opener("Search", Message::Search(SearchMsg::Open));
+        with_keys(button, &self.keys, Action::SearchMessages)
+    }
+
     /// The open room, with `pictures` for its message pictures and `say` for its words.
     #[must_use]
     pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
@@ -763,7 +779,7 @@ let look = Look {
                 row![
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
-                    opener("Search", Message::Search(SearchMsg::Open)),
+                    self.search_opener(),
                 ]
                 .spacing(4)
                 .boxed(),

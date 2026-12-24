@@ -230,6 +230,8 @@ pub struct OutgoingFile {
     pub bytes: Vec<u8>,
     /// What is written with it.
     pub caption: Option<String>,
+    /// The message it answers. One sent to a thread answers none.
+    pub in_reply_to: Option<String>,
 }
 
 // The file and its caption stay out of logs.
