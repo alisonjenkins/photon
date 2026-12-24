@@ -52,6 +52,11 @@ mod notified;
 mod people;
 mod permalink;
 mod polls;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "so far only the message search asks, which the browser has not")
+)]
+mod origin;
 mod pins;
 mod presence;
 mod profile;
@@ -69,6 +74,7 @@ mod send_queue;
 mod server_page;
 mod session;
 mod session_watch;
+mod slow_join;
 mod source;
 mod space_rooms;
 mod timeline;
@@ -76,6 +82,7 @@ mod to_device;
 mod typing;
 mod unsent;
 mod unsigned_devices;
+mod valid_edit;
 pub mod verification;
 
 pub use account_notify::{
@@ -133,7 +140,7 @@ pub use moderation::{
 };
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
-pub use permalink::{PermalinkError, event_permalink};
+pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;
