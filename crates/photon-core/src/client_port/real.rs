@@ -8,11 +8,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::StreamExt;
 
+use photon_client::fetch_media_watched;
 use photon_client::{
     CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
     PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
-    RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignedIn,
+    RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignInRefusal, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
     TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_identity, accept_invite,
     carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, leave_room, recovery,
@@ -32,13 +33,16 @@ use crate::store_lock::StoreLock;
 use crate::store_lock::StoreLockError;
 mod calls;
 mod devices;
+mod drafts;
 mod encryption;
 mod identity_reset;
 mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod saved;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
@@ -96,6 +100,8 @@ struct Live {
     sync_status: photon_client::SyncStatusReceiver,
     /// Recovery and key backup changes, as the SDK reports them.
     encryption: photon_client::StatusWatch,
+    /// Sessions that signed in to the account since this one did.
+    new_devices: photon_client::NewDevicesWatch,
     rooms: Option<RoomListUpdates>,
     timeline: Option<OpenTimeline>,
     thread: Option<OpenThread>,
@@ -108,6 +114,8 @@ struct Live {
     call_alerts: photon_client::CallAlerts,
     /// Hands and emoji in any room's call, from the first sync on.
     call_reactions: photon_client::CallReactionWatch,
+    /// Being removed from a room by someone else, from the first sync on.
+    removed: photon_client::RemovedWatch,
     /// The newest message each room notified about, from the first sync on.
     notified: photon_client::Notified,
     /// An identity reset that waits for the user to prove who asks.
@@ -210,6 +218,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         sync,
         sync_status,
         encryption,
+        new_devices,
         rooms,
         timeline,
         thread,
@@ -219,6 +228,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_keys: _,
         call_alerts,
         call_reactions,
+        removed,
         notified: _,
         identity_reset,
         #[cfg(not(target_arch = "wasm32"))]
@@ -231,6 +241,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         identity_reset,
         sync_status,
         encryption,
+        new_devices,
         rooms,
         timeline,
         thread,
@@ -239,6 +250,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_alerts,
         call_reactions,
+        removed,
     ));
     #[cfg(not(target_arch = "wasm32"))]
     drop(indexing);
@@ -340,6 +352,7 @@ impl Inner {
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
+        let removed = photon_client::RemovedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
@@ -354,6 +367,8 @@ impl Inner {
         let incoming = verification::incoming_requests(&signed_in.client, &signed_in.session_id);
         let encryption =
             photon_client::StatusWatch::start(&signed_in.client, &signed_in.session_id);
+        let new_devices =
+            photon_client::NewDevicesWatch::start(&signed_in.client, &signed_in.session_id);
         // An open still running for an earlier session must not install into this one.
         self.room_opens.cancel();
         self.thread_opens.cancel();
@@ -364,6 +379,7 @@ impl Inner {
             sync_status,
             identity_reset: None,
             encryption,
+            new_devices,
             rooms: None,
             verification: None,
             incoming,
@@ -373,6 +389,7 @@ impl Inner {
             call_keys,
             call_alerts,
             call_reactions,
+            removed,
             notified,
             #[cfg(not(target_arch = "wasm32"))]
             indexing: None,
@@ -404,10 +421,9 @@ fn map_sso(error: &OAuthSignInError) -> ClientPortError {
         OAuthSignInError::Timeout { .. } => ClientPortError::SsoTimedOut,
         OAuthSignInError::Client { homeserver, .. }
         | OAuthSignInError::Authorize { homeserver, .. }
-        | OAuthSignInError::Finish { homeserver, .. } => ClientPortError::Homeserver {
-            homeserver: homeserver.clone(),
-            source: cause(error),
-        },
+        | OAuthSignInError::Finish { homeserver, .. } => {
+            not_signed_in(homeserver, error.refusal(), error)
+        }
         OAuthSignInError::Save { .. } => ClientPortError::SecretStore {
             source: cause(error),
         },
@@ -422,10 +438,11 @@ fn map_sign_in(error: &PasswordSignInError) -> ClientPortError {
     match error {
         PasswordSignInError::Rejected { .. } => ClientPortError::BadCredentials,
         PasswordSignInError::Client { homeserver, .. }
-        | PasswordSignInError::Login { homeserver, .. } => ClientPortError::Homeserver {
-            homeserver: homeserver.clone(),
-            source: cause(error),
-        },
+        | PasswordSignInError::Login { homeserver, .. }
+        | PasswordSignInError::NotOffered { homeserver, .. }
+        | PasswordSignInError::Slow { homeserver, .. } => {
+            not_signed_in(homeserver, error.refusal(), error)
+        }
         PasswordSignInError::Save { .. } => ClientPortError::SecretStore {
             source: cause(error),
         },
@@ -433,6 +450,24 @@ fn map_sign_in(error: &PasswordSignInError) -> ClientPortError {
             operation: "Signing in",
             source: cause(error),
         },
+    }
+}
+
+/// `homeserver` did not sign the user in, because of `refusal` when that much is known.
+fn not_signed_in(
+    homeserver: &str,
+    refusal: Option<SignInRefusal>,
+    error: &(dyn std::error::Error + 'static),
+) -> ClientPortError {
+    let homeserver = homeserver.to_owned();
+    let source = cause(error);
+    match refusal {
+        Some(refusal) => ClientPortError::SignInRefused {
+            homeserver,
+            refusal,
+            source,
+        },
+        None => ClientPortError::Homeserver { homeserver, source },
     }
 }
 

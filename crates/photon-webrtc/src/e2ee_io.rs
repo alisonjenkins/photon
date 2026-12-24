@@ -12,6 +12,7 @@ use photon_e2ee::{E2eeContext, E2eeError, MediaKind as E2eeMediaKind};
 
 use photon_types::{PlaintextMedia, WireMedia};
 
+use crate::livekit::video_router::{RemoteVideoRouter, user_in};
 use crate::peer_connection::{PcEvent, WirePcEvent};
 use crate::video_pipeline::{DecryptFailure, PcDiagnostics};
 
@@ -281,8 +282,7 @@ fn passthrough(event: WirePcEvent) -> Option<PcEvent> {
 
 /// Attempt to decrypt an inbound audio/video event if E2EE is active.
 ///
-/// Uses `decrypt_frame_from_stream`, which tries all known participant keys, since the SFU
-/// does not say which participant sent a frame -- but tries the one that last decrypted the
+/// Tries all known participant keys, since nothing here says which participant sent a frame -- but tries the one that last decrypted the
 /// same `mid` first, so a healthy call spends one key attempt per frame, not one per
 /// participant.
 ///
@@ -294,6 +294,44 @@ pub(crate) fn maybe_decrypt_event(
     event: WirePcEvent,
     e2ee: Option<&E2eeContext>,
     diagnostics: &PcDiagnostics,
+) -> Option<PcEvent> {
+    decrypt_event_from(event, e2ee, diagnostics, None)
+}
+
+/// Decrypt a frame of stream `mid`, under its sender's keys alone when `senders` names one.
+///
+/// Notes whether it opened, so the app can say when no frame does.
+fn open_frame(
+    ctx: &E2eeContext,
+    data: &WireMedia,
+    kind: E2eeMediaKind,
+    mid: &str,
+    senders: Option<&RemoteVideoRouter>,
+    diagnostics: &PcDiagnostics,
+) -> Result<Option<PlaintextMedia>, E2eeError> {
+    let sender = senders.and_then(|senders| senders.user_of_mid(mid));
+    let opened = ctx.decrypt_frame_from_sender(data, kind, mid, |participant| {
+        sender
+            .as_deref()
+            .is_none_or(|sender| user_in(participant) == sender)
+    });
+    if matches!(opened, Ok(Some(_))) {
+        diagnostics.locked.opened(mid);
+    } else {
+        diagnostics.locked.failed(mid, std::time::Instant::now());
+    }
+    opened
+}
+
+/// [`maybe_decrypt_event`] on a connection whose streams `senders` names.
+///
+/// A frame of a stream with a known sender is tried under that sender's keys alone, so
+/// nobody else in the call can be heard or seen in their place.
+pub(crate) fn decrypt_event_from(
+    event: WirePcEvent,
+    e2ee: Option<&E2eeContext>,
+    diagnostics: &PcDiagnostics,
+    senders: Option<&RemoteVideoRouter>,
 ) -> Option<PcEvent> {
     let Some(ctx) = e2ee else {
         // No E2EE context: media is passed through byte-for-byte. That is correct only if
@@ -344,7 +382,7 @@ pub(crate) fn maybe_decrypt_event(
             data,
             contiguous,
         } => {
-            match ctx.decrypt_frame_from_stream(&data, E2eeMediaKind::Audio, &mid) {
+            match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders, diagnostics) {
                 Ok(Some(decrypted)) => Some(PcEvent::AudioData {
                     mid,
                     data: decrypted,
@@ -385,7 +423,7 @@ pub(crate) fn maybe_decrypt_event(
                 }
                 return None;
             };
-            match ctx.decrypt_frame_from_stream(&data, kind, &mid) {
+            match open_frame(ctx, &data, kind, &mid, senders, diagnostics) {
                 Ok(Some(decrypted)) => {
                     track.record_decrypted();
                     Some(PcEvent::VideoData { mid, data: decrypted, codec, contiguous })
@@ -668,6 +706,55 @@ mod tests {
         assert_eq!(data.as_bytes(), b"raw-unencrypted-opus");
     }
 
+    /// What `sender` sends, received on a stream the SFU says is `@alice:x`'s.
+    #[allow(clippy::expect_used)]
+    fn heard_as_alice(sender: &str, identity: &str) -> bool {
+        const KEYS: [(&str, &[u8]); 2] = [
+            ("@alice:x:PHONE", b"alice-key-material-1234567890ab"),
+            ("@bob:x:PC", b"bob-key-material-abcdefghijklmn"),
+        ];
+        let ctx = E2eeContext::new(E2eeOptions::default());
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        for (who, material) in KEYS {
+            ctx.set_key(who, 0, material);
+            receiver.set_key(who, 0, material);
+        }
+        ctx.set_local_identity(sender);
+        let frame = PlaintextMedia::from_encoder(b"hello".to_vec());
+        let data = ctx
+            .encrypt_frame(&frame, E2eeMediaKind::Audio)
+            .expect("encrypted");
+        let senders = RemoteVideoRouter::default();
+        senders.set_identity_users([("aGFzaGVk".to_owned(), "@alice:x".to_owned())].into());
+        senders.note_participant(&livekit_protocol::ParticipantInfo {
+            sid: "PA_a".to_owned(),
+            identity: identity.to_owned(),
+            ..Default::default()
+        });
+        senders.note_mid("1", Some("PA_a|TR_a"));
+        let event = PcEvent::AudioData {
+            mid: "1".to_owned(),
+            data,
+            contiguous: true,
+        };
+        decrypt_event_from(event, Some(&receiver), &PcDiagnostics::default(), Some(&senders))
+            .is_some()
+    }
+
+    #[test]
+    fn a_stream_is_heard_under_the_keys_of_the_person_it_is_named_for() {
+        for identity in ["@alice:x:PHONE", "aGFzaGVk"] {
+            assert!(heard_as_alice("@alice:x:PHONE", identity), "{identity}");
+            assert!(!heard_as_alice("@bob:x:PC", identity), "{identity}");
+        }
+    }
+
+    /// Nobody is shown as the sender, so nobody is stood in for.
+    #[test]
+    fn a_stream_named_for_nobody_known_is_heard_under_any_key() {
+        assert!(heard_as_alice("@bob:x:PC", "c29tZWJvZHk"));
+    }
+
     fn video_frame(mid: &str, data: WireMedia) -> WirePcEvent {
         WirePcEvent::VideoData {
             mid: mid.to_string(),
@@ -777,6 +864,58 @@ mod tests {
             (s.decrypt_failures_no_key, s.decrypt_failures_bad_key),
             (0, 1)
         );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn sound_and_video_without_a_key_are_locked_until_the_key_opens_them() {
+        let sender = E2eeContext::new(E2eeOptions::default());
+        sender.set_local_identity("alice");
+        sender.set_key("alice", 0, b"test-key-material-1234567890abc");
+        let events = || {
+            let sound = WirePcEvent::AudioData {
+                mid: "1".to_owned(),
+                data: sender
+                    .encrypt_frame(
+                        &PlaintextMedia::from_encoder(vec![1; 40]),
+                        photon_e2ee::MediaKind::Audio,
+                    )
+                    .expect("encrypt"),
+                contiguous: true,
+            };
+            let picture = sender
+                .encrypt_frame(&vp8_plaintext(), photon_e2ee::MediaKind::VideoVp8)
+                .expect("encrypt");
+            [sound, video_frame("3", picture)]
+        };
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        let diagnostics = PcDiagnostics::default();
+        let ago = |millis| {
+            std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_millis(millis))
+                .expect("the clock started earlier")
+        };
+        let locked = || {
+            let mut mids = diagnostics.locked.at(std::time::Instant::now());
+            mids.sort();
+            mids
+        };
+        for mid in ["1", "3"] {
+            // They have failed for as long as it takes to count.
+            diagnostics.locked.failed(mid, ago(3_000));
+            diagnostics.locked.failed(mid, ago(1_500));
+        }
+
+        for event in events() {
+            assert!(maybe_decrypt_event(event, Some(&receiver), &diagnostics).is_none());
+        }
+        assert_eq!(locked(), ["1", "3"]);
+
+        receiver.set_key("alice", 0, b"test-key-material-1234567890abc");
+        for event in events() {
+            assert!(maybe_decrypt_event(event, Some(&receiver), &diagnostics).is_some());
+        }
+        assert!(locked().is_empty());
     }
 
     #[test]

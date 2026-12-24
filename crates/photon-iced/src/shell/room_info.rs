@@ -5,6 +5,7 @@ use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
+use photon_api::join_requests::Answer;
 use photon_api::room_notify::NotifyMode;
 
 use super::Held;
@@ -64,7 +65,15 @@ impl<C: PhotonCore> Shell<C> {
             }
             RoomInfoMsg::Chosen(room, chosen) => self.room_picture_chosen(&room, chosen),
             RoomInfoMsg::RemovePicture => {
-                self.save_room(vec![RoomEdit::NoPicture], |_| RoomInfoMsg::PictureSaved)
+                self.save_room(vec![RoomEdit::NoPicture], |_| RoomInfoMsg::PanelSaved)
+            }
+            RoomInfoMsg::Access(message) => {
+                let edit = self.gui.room_info.access_mut().update(message);
+                self.save_picked(edit)
+            }
+            RoomInfoMsg::Rules(message) => {
+                let edit = self.gui.room_info.rules_mut().update(message);
+                self.save_picked(edit)
             }
             RoomInfoMsg::Invite => {
                 self.core.forget_people();
@@ -84,6 +93,7 @@ impl<C: PhotonCore> Shell<C> {
                 person.map_or_else(Task::none, |person| self.invite(person))
             }
             RoomInfoMsg::PickPerson(person) => self.invite(person),
+            RoomInfoMsg::Answer(person, answer) => self.answer_request(&person, answer),
             RoomInfoMsg::Invited(sent) => {
                 if sent && self.gui.room_info.is_inviting() {
                     // Ready for the next person.
@@ -94,7 +104,7 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             RoomInfoMsg::Notify(choice) => self.set_room_notify(choice),
-            RoomInfoMsg::PictureSaved | RoomInfoMsg::NotifySaved => {
+            RoomInfoMsg::PanelSaved | RoomInfoMsg::NotifySaved => {
                 self.refresh();
                 Task::none()
             }
@@ -125,7 +135,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.room_info.choosing_ended(failure);
         file.map_or_else(Task::none, |file| {
             self.save_room(vec![RoomEdit::Picture(file.bytes)], |_| {
-                RoomInfoMsg::PictureSaved
+                RoomInfoMsg::PanelSaved
             })
         })
     }
@@ -142,6 +152,18 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
+    fn answer_request(&mut self, person: &UserId, answer: Answer) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("answer ignored: nobody is signed in");
+            return Task::none();
+        };
+        let answered = self.core.answer_request(session, person, answer);
+        self.refresh();
+        answered.map_or_else(Task::none, |answered| {
+            Task::perform(answered, |()| Message::RoomInfo(RoomInfoMsg::PanelSaved))
+        })
+    }
+
     fn set_room_notify(&mut self, choice: Option<NotifyMode>) -> Task<Message> {
         let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.room_info.room())
         else {
@@ -152,6 +174,13 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         save.map_or_else(Task::none, |save| {
             Task::perform(save, |_| Message::RoomInfo(RoomInfoMsg::NotifySaved))
+        })
+    }
+
+    /// Save what was picked in one of the panel's lists, if anything was.
+    fn save_picked(&mut self, edit: Option<RoomEdit>) -> Task<Message> {
+        edit.map_or_else(Task::none, |edit| {
+            self.save_room(vec![edit], |_| RoomInfoMsg::PanelSaved)
         })
     }
 
@@ -183,6 +212,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         // One page shows at a time.
         self.core.close_search();
+        self.core.close_room_files();
         let read = self.core.open_room_info(session, room);
         self.core.close_members();
         self.refresh();

@@ -61,7 +61,7 @@ open = "5.4"
 # The page's async Clipboard API, for a pasted picture (clipboard.rs).
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3.107", features = ["Blob", "Clipboard", "ClipboardItem", "Navigator", "Window"] }
+web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Clipboard", "ClipboardItem", "Navigator", "Window"] }
 js-sys = "0.3.107"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -81,9 +81,14 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "f
 # ashpd already build. zbus 6 has no blocking API: awake.rs drives each call with zbus::block_on
 # on zbus's own runtime (`default-rt`), which is the runtime those crates use too.
 zbus = { version = "6", default-features = false, features = ["default-rt"] }
+# The icon in the desktop's tray (tray.rs). Pure Rust, over the zbus 5 that notify-rust and ashpd
+# still build.
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }
+# Decodes other people's media in a confined child (spec 010).
+photon-decoder = { workspace = true }
 photon-media = { workspace = true }
 photon-screen = { workspace = true }
 # The WHIP endpoint OBS streams to (obs/provider.rs).

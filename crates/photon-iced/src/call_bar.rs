@@ -6,10 +6,14 @@ use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
-use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm};
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
+use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
+use photon_api::sounds::BoardSound;
 use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
@@ -28,11 +32,14 @@ pub enum CallBarMsg {
     Start(CallKind),
     Leave,
     ToggleMicrophone,
+    ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    TogglePauseShare,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -47,6 +54,8 @@ pub enum CallBarMsg {
     RaiseHand(bool),
     /// Show this emoji on this user's tile for everyone.
     React(CallEmoji),
+    /// Play this sound into the call.
+    PlaySound(BoardSound),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -62,12 +71,17 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// The sounds to play into the call.
+    Soundboard,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
 pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
+
+/// What the camera's background menu calls [`BackgroundPick::Brighten`].
+pub const BRIGHTEN: &str = "Brighten when dark";
 
 /// A choice in the camera's background menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,10 +91,22 @@ pub enum BackgroundPick {
     StrongBlur,
     /// The background picture at this place in [`CameraEffectVm::backgrounds`].
     Picture(usize),
+    /// Brighten the picture when the room is dark, or stop; whatever is behind the person stays.
+    Brighten(bool),
 }
 
 impl BackgroundPick {
-    /// The effect this pick stands for in `effects`; `None` for a picture no longer offered.
+    /// The change this pick stands for in `effects`; `None` for a picture no longer offered.
+    #[must_use]
+    pub fn edit(self, effects: &CameraEffectVm) -> Option<CameraEffectEdit> {
+        if let Self::Brighten(on) = self {
+            return Some(CameraEffectEdit::Brighten(on));
+        }
+        self.effect(effects).map(CameraEffectEdit::Effect)
+    }
+
+    /// The effect this pick stands for in `effects`; `None` for a picture no longer offered,
+    /// and for the brightening, which is beside the effect.
     #[must_use]
     pub fn effect(self, effects: &CameraEffectVm) -> Option<CameraEffect> {
         match self {
@@ -91,6 +117,7 @@ impl BackgroundPick {
                 .backgrounds
                 .get(index)
                 .map(|choice| CameraEffect::Replace(choice.id.clone())),
+            Self::Brighten(_) => None,
         }
     }
 }
@@ -226,7 +253,8 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
         .boxed()
 }
 
-/// The background menu's buttons for `effects`, as label and pick, the chosen one ticked.
+/// The background menu's buttons for `effects`, as label and pick, the chosen one ticked; then
+/// brightening, ticked while it is on.
 #[must_use]
 pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPick)> {
     let fixed = [
@@ -239,6 +267,8 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
         .iter()
         .enumerate()
         .map(|(index, choice)| (&*choice.label, BackgroundPick::Picture(index)));
+    let brighten = effects.prefs.brighten;
+    let tick = if brighten { "\u{2713} " } else { "" };
     fixed
         .into_iter()
         .chain(pictures)
@@ -249,6 +279,10 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
                 (label.to_owned(), pick)
             }
         })
+        .chain([(
+            format!("{tick}{BRIGHTEN}"),
+            BackgroundPick::Brighten(!brighten),
+        )])
         .collect()
 }
 
@@ -300,6 +334,7 @@ pub fn view<'a>(
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
     menu: Option<BarMenu>,
+    keys: &KeymapVm,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
     let up = is_up(&call.status);
@@ -317,24 +352,26 @@ pub fn view<'a>(
     let stream = sharing_stream(call);
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
-        mic(call, voice),
+        mic(call, voice, keys),
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
         open_card(BarMenu::Microphone),
     )]
     .spacing(6)
     .align_y(Center);
+    controls = controls.push(deafen(call, keys));
     controls = controls.push(with_menu(
-        camera_control(call),
+        camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
         open_card(BarMenu::Background),
     ));
     // One share at a time: each share button steps aside while the other is in use.
     if !stream {
-        controls = controls.push(if call.local_share.is_some() {
+        let share = if call.local_share.is_some() {
             control(Icon::MonitorX, "Stop sharing", CallBarMsg::ToggleShare, Style::On)
         } else {
             control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
-        });
+        };
+        controls = controls.push(key_tip(share, keys, Action::ToggleScreenShare));
     }
     if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
         let style = if stream { Style::On } else { Style::Quiet };
@@ -354,13 +391,26 @@ pub fn view<'a>(
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
-        .push(icon_button(
-            Icon::Sliders,
-            "Devices",
-            Message::DevicePicker(DevicePickerMsg::Open),
-            look::secondary,
+        .push(crate::soundboard::board(
+            menu == Some(BarMenu::Soundboard),
+            call.mute.microphone_muted,
         ))
-        .push(control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End));
+        .push(key_tip(
+            icon_button(
+                Icon::Sliders,
+                "Devices",
+                Message::DevicePicker(DevicePickerMsg::Open),
+                look::secondary,
+            ),
+            keys,
+            Action::DevicePicker,
+        ))
+        .extend(way_back(call, open))
+        .push(key_tip(
+            control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End),
+            keys,
+            Action::JoinOrLeaveCall,
+        ));
     if let Some(failure) = reactions.failure {
         bar = bar.push(
             text(failure.to_string())
@@ -384,7 +434,22 @@ pub fn view<'a>(
     .boxed()
 }
 
-/// The controls of a live share: its audio, when there is a choice, and following the tab.
+/// While another room is on screen, the way back to the chat of the room the call is in.
+fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Message>> {
+    let room = call
+        .room
+        .clone()
+        .filter(|room| open.is_none_or(|open| open.id != *room))?;
+    let button = icon_button(
+        Icon::MessageSquare,
+        "Call's chat",
+        Message::OpenRoom(room),
+        look::secondary,
+    );
+    Some(tip(button, "Go to the room this call is in"))
+}
+
+/// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
@@ -400,7 +465,12 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    audio.into_iter().chain([follow]).collect()
+    let pause = if share.flow == ShareFlow::Paused {
+        control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
+    } else {
+        control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
+    };
+    std::iter::once(pause).chain(audio).chain([follow]).collect()
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -413,8 +483,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions::react` and `soundboard::board`.
+        (_, BarMenu::Reactions | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -429,11 +499,23 @@ fn quiet<'a>(line: String) -> Element<'a, Message> {
 /// The microphone control, named for the device and its state, so the ▾ beside it reads as
 /// the microphone's settings: struck through and tinted while muted. What a press does is
 /// its tooltip. With push to talk on it says whether the key is held, and names the key.
-fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
+fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleMicrophone;
+    let says = |words| keys.with_keys(words, Action::ToggleMicrophone);
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
-    if call.mute.microphone_muted {
-        hint(control(Icon::MicOff, "Muted", toggle, Style::Off), "Unmute")
+    if call.mute.talking_muted {
+        tip(
+            control(Icon::MicOff, "Muted!", toggle, Style::End),
+            says("You are talking, but nobody hears you. Unmute"),
+        )
+    } else if call.mute.microphone_muted {
+        tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
+    } else if call.microphone_silent {
+        tip(
+            control(Icon::Mic, "No sound", toggle, Style::End),
+            "Your microphone gives only silence. It may be switched off, or the wrong one: \
+             pick another under Devices.",
+        )
     } else if let Some(voice) = talk {
         let words = format!(
             "Hold {} to talk. Press to mute.",
@@ -448,24 +530,50 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
             words,
         )
     } else {
-        hint(control(Icon::Mic, "Mic", toggle, Style::Quiet), "Mute")
+        tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
+    }
+}
+
+/// The control that silences everybody and the microphone at once, named for its state like
+/// [`mic`]: struck through and tinted while nobody is heard.
+fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleDeafen;
+    let says = |words| keys.with_keys(words, Action::ToggleDeafen);
+    if call.mute.deafened {
+        tip(
+            control(Icon::HeadphonesOff, "Deafened", toggle, Style::Off),
+            says("Hear everyone again"),
+        )
+    } else {
+        tip(
+            control(Icon::Headphones, "Sound", toggle, Style::Quiet),
+            says("Deafen: mute everyone and your microphone"),
+        )
     }
 }
 
 /// The camera control, named for the device and its state like [`mic`]: struck through
 /// while off.
-fn camera_control<'a>(call: &CallVm) -> Element<'a, Message> {
+fn camera_control<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleCamera;
+    let says = |words| keys.with_keys(words, Action::ToggleCamera);
     if call.mute.camera_on {
-        hint(control(Icon::Video, "Camera", toggle, Style::Quiet), "Turn camera off")
+        tip(control(Icon::Video, "Camera", toggle, Style::Quiet), says("Turn camera off"))
     } else {
-        hint(control(Icon::VideoOff, "Camera off", toggle, Style::Quiet), "Turn camera on")
+        tip(control(Icon::VideoOff, "Camera off", toggle, Style::Quiet), says("Turn camera on"))
     }
 }
 
-/// `control` with `words` in a tooltip above it while the pointer rests on it.
-fn hint<'a>(control: Element<'a, Message>, words: &'a str) -> Element<'a, Message> {
-    tip(control, words)
+/// `control`, whose caption says what it does, with the keys of `action` in a tip over it.
+fn key_tip<'a>(
+    control: Element<'a, Message>,
+    keys: &KeymapVm,
+    action: Action,
+) -> Element<'a, Message> {
+    match keys.label(action) {
+        Some(keys) => tip(control, keys.to_owned()),
+        None => control,
+    }
 }
 
 /// `control` with `words` in a tip over it while the pointer rests on it.
@@ -534,7 +642,7 @@ pub(crate) enum Style {
     On,
     /// Something the user turned off, such as a muted microphone: tinted, so it shows.
     Off,
-    /// Ends the call.
+    /// Ends the call, or needs seeing to at once: red.
     End,
 }
 
@@ -619,6 +727,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            flow: ShareFlow::Running,
         }
     }
 
@@ -663,7 +772,7 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["Off", "Blur", "Strong blur", "Dusk", "\u{2713} Ocean"]
+            ["Off", "Blur", "Strong blur", "Dusk", "\u{2713} Ocean", BRIGHTEN]
         );
         let off = camera_vm(CameraEffect::Off);
         assert_eq!(
@@ -687,6 +796,21 @@ mod tests {
             Some(CameraEffect::Replace(BackgroundId::BuiltIn("dusk".into())))
         );
         assert_eq!(BackgroundPick::Picture(2).effect(&vm), None);
+        assert_eq!(BackgroundPick::Picture(2).edit(&vm), None);
+    }
+
+    #[test]
+    fn the_background_menu_turns_brightening_on_and_off_beside_the_background() {
+        let mut vm = camera_vm(CameraEffect::Blur(BlurStrength::Light));
+        for (on, label) in [(false, BRIGHTEN), (true, "\u{2713} Brighten when dark")] {
+            vm.prefs.brighten = on;
+            let last = background_buttons(&vm).pop();
+            assert_eq!(last, Some((label.to_owned(), BackgroundPick::Brighten(!on))));
+            assert_eq!(
+                BackgroundPick::Brighten(!on).edit(&vm),
+                Some(CameraEffectEdit::Brighten(!on))
+            );
+        }
     }
 
     #[test]

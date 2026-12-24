@@ -9,6 +9,7 @@ use futures_channel::mpsc::UnboundedReceiver;
 use futures_channel::mpsc::UnboundedSender;
 use photon_client::AccountDevice;
 use photon_client::DeviceSignOut;
+use photon_client::NewDevice;
 use photon_client::LinkCommand;
 use photon_client::LinkStep;
 use photon_core::client_port::DevicesPort;
@@ -22,6 +23,19 @@ impl DevicesPort for WebClientPort {
         self.forward("Listing your sessions", |port| port.account_devices())
     }
 
+    fn poll_new_devices(&self) -> Option<Vec<NewDevice>> {
+        self.next(|inbox| &inbox.new_devices)
+    }
+
+    fn accept_new_devices(&self, device_ids: Vec<String>) {
+        let posted = self
+            .actor
+            .post(move |port| async move { port.accept_new_devices(device_ids) });
+        if !posted {
+            tracing::warn!("the client has stopped; new sessions not accepted");
+        }
+    }
+
     fn rename_device(
         &self,
         device_id: String,
@@ -32,13 +46,13 @@ impl DevicesPort for WebClientPort {
         })
     }
 
-    fn sign_out_device(
+    fn sign_out_devices(
         &self,
-        device_id: String,
+        device_ids: Vec<String>,
         password: Option<Password>,
     ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
-        self.forward("Signing the session out", move |port| {
-            port.sign_out_device(device_id, password)
+        self.forward("Signing sessions out", move |port| {
+            port.sign_out_devices(device_ids, password)
         })
     }
 

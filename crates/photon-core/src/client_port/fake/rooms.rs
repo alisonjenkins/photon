@@ -9,18 +9,38 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesPart;
 use photon_client::RoomPage;
 use photon_client::RoomTag;
 
 use super::*;
 use crate::client_port::RoomsPort;
 
+impl FakePort {
+    /// Deliver `removed` with the next poll, as sync does when someone removes the account.
+    pub fn deliver_removed(&self, removed: Removed) {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(removed);
+    }
+}
+
 impl RoomsPort for FakePort {
+    fn poll_removed(&self) -> Option<Removed> {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
     fn room_members(
         &self,
         room_id: String,
@@ -151,6 +171,36 @@ impl RoomsPort for FakePort {
                 .invite_user(&room_id, &user_id)
                 .await
                 .map_err(|error| map_error("Inviting someone", error))
+        })
+    }
+
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        self.log_request("room_files");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .room_files(&room_id, from)
+                .await
+                .map_err(|error| map_error("Reading the room's files", error))
+        })
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        self.log_request("chat_history");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .chat_history(&room_id, from)
+                .await
+                .map_err(|error| map_error("Reading the chat", error))
         })
     }
 
@@ -424,12 +474,46 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("create_space");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let created = client
+                .create_space(&space)
+                .await
+                .map_err(|error| map_error("Creating the space", error))?;
+            let room_id = created.room_id.clone();
+            diffs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push_back(vec![ListDiff::PushBack { value: created }]);
+            Ok(room_id)
+        })
+    }
+
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
         Box::pin(async move {
             let room_id = client
                 .start_dm(&user_id)
+                .await
+                .map_err(|error| map_error("Starting the direct message", error))?;
+            report_room_list(&client, &diffs, "Starting the direct message").await?;
+            Ok(room_id)
+        })
+    }
+
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let room_id = client
+                .start_group_dm(&user_ids)
                 .await
                 .map_err(|error| map_error("Starting the direct message", error))?;
             report_room_list(&client, &diffs, "Starting the direct message").await?;
@@ -504,6 +588,36 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        _: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("ask_to_join");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .ask_to_join(&address, reason)
+                .await
+                .map_err(|error| map_error("Asking to join the room", error))
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("take_back_request");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .take_back_request(&room_id)
+                .await
+                .map_err(|error| map_error("Taking back the request", error))
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
@@ -545,6 +659,19 @@ impl RoomsPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await
         })
+    }
+
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("room_permalink");
+        let via: Vec<String> = crate::links::server_of(&room_id)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let link = crate::links::room_link(&room_id, &via);
+        Box::pin(async move { Ok(link) })
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

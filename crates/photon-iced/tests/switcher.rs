@@ -9,8 +9,11 @@ use iced::keyboard::Modifiers;
 use photon_api::RoomId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frontend::CallView;
+use photon_api::join::JoinApi;
 use photon_api::keymap::{Action, KeymapApi};
 use photon_api::navigation::RoomStep;
+use photon_api::navigation::Visit;
+use photon_api::rooms::RoomsApi as _;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::panels::PanelMsg;
@@ -275,6 +278,40 @@ fn the_room_keys_step_between_rooms() {
 }
 
 #[test]
+fn back_and_forward_return_to_the_rooms_opened_before() {
+    let mut shell = signed_in();
+    for room in [GENERAL, RANDOM] {
+        send(&mut shell, Message::OpenRoom(RoomId::new(room)));
+        send(&mut shell, Message::CoreChanged);
+    }
+    let back = chord_of(&shell, Action::RoomBack);
+    send(&mut shell, back);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open(&mut shell), Some(RoomId::new(GENERAL)), "back");
+
+    let forward = chord_of(&shell, Action::RoomForward);
+    send(&mut shell, forward);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open(&mut shell), Some(RoomId::new(RANDOM)), "forward");
+
+    let window = iced::window::Id::unique();
+    send(&mut shell, Message::VisitButton(Visit::Back, window));
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open(&mut shell), Some(RoomId::new(GENERAL)), "the mouse");
+
+    send(&mut shell, Message::Switcher(SwitcherMsg::Open));
+    send(&mut shell, Message::VisitButton(Visit::Forward, window));
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(
+        shell.core().rooms().snapshot().open,
+        photon_api::rooms::RoomOpenState::Open {
+            room: RoomId::new(GENERAL)
+        },
+        "a card is open"
+    );
+}
+
+#[test]
 fn a_step_with_nowhere_to_go_leaves_the_room_open() {
     let mut shell = signed_in();
     send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
@@ -306,4 +343,22 @@ fn a_room_from_the_switcher_closes_the_rooms_drawer_as_a_click_does() {
     send(&mut shell, Message::Switcher(SwitcherMsg::Enter));
 
     assert!(shows(&shell, "Open rooms"), "the pick closed the drawer");
+}
+
+#[test]
+fn a_rooms_address_is_looked_up_on_the_join_card() {
+    let mut shell = signed_in();
+    let before = open(&mut shell);
+    send(&mut shell, Message::Switcher(SwitcherMsg::Open));
+    typed(&mut shell, "#new:example.org");
+    assert!(shows(&shell, "Look up a room"));
+
+    send(&mut shell, Message::Switcher(SwitcherMsg::Enter));
+
+    assert!(!shows(&shell, CARD), "the switcher gives way");
+    assert!(
+        shell.core().joining().snapshot().is_some(),
+        "the join card is open on the address"
+    );
+    assert_eq!(open(&mut shell), before, "and nothing is joined yet");
 }
