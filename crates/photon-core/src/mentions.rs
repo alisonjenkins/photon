@@ -176,6 +176,17 @@ impl MentionsShared {
         }
     }
 
+    /// Text with these names picked into it was added to draft `id`.
+    pub fn add_picks(&self, id: &DraftId, picked: Vec<MentionCandidate>) {
+        if !picked.is_empty() {
+            self.state()
+                .picks
+                .entry(id.clone())
+                .or_default()
+                .extend(picked);
+        }
+    }
+
     /// Draft `id` was emptied: no name is left in it to mean anyone.
     pub fn forget_picks(&self, id: &DraftId) {
         self.state().picks.remove(id);
@@ -246,7 +257,7 @@ pub const fn room_of(id: &DraftId) -> Option<&RoomId> {
 
 /// Every whole-word place one of `picked`'s names appears in `body`, not overlapping, in body
 /// order. Longer names are placed first, so "Alice Smith" wins over "Alice".
-fn mentions_in(body: &str, picked: &[MentionCandidate]) -> Vec<MentionSpan> {
+pub fn mentions_in(body: &str, picked: &[MentionCandidate]) -> Vec<MentionSpan> {
     let mut names: Vec<&MentionCandidate> = picked.iter().collect();
     names.sort_by_key(|candidate| std::cmp::Reverse(candidate.name.len()));
     names.dedup_by(|a, b| a.name == b.name);

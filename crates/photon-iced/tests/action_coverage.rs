@@ -17,8 +17,11 @@ use photon_client::{
     AccountDevice, CallAlert, CallIntent, CallMember, CallNotification, DeviceTrust, Membership,
     RoomSummary, UnreadCounts,
 };
+use iced::widget::text_editor::Action;
+use iced::widget::text_editor::Edit;
 use photon_api::actions::{UserAction, WayIn};
 use photon_api::contract::actions::{Drive, GuiHarness, actions_contract};
+use photon_api::scheduled::SendAt;
 use photon_api::session::SessionApi;
 use photon_api::session::{Password, PasswordSignIn, Session, SignedOut};
 use photon_api::{Frontend, RoomId};
@@ -26,6 +29,7 @@ use photon_api::timeline::TimelineApi;
 use photon_core::client_port::RoomsPort;
 use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
+use photon_iced::composer::ComposerMsg;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
@@ -44,6 +48,7 @@ use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
+use photon_iced::send_later::SendLaterMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
@@ -346,6 +351,17 @@ impl GuiHarness for Iced {
                     support::send(shell, Message::Polls(message));
                 }
             }
+            UserAction::SendLater => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                let typed = Action::Edit(Edit::Insert('a'));
+                support::send(shell, Message::Composer(ComposerMsg::Edit(typed)));
+                support::send(shell, Message::SendLater(SendLaterMsg::Open));
+                let at = SendLaterMsg::Pick(SendAt::Typed("23:59".to_owned()));
+                support::send(shell, Message::SendLater(at));
+                support::send(shell, Message::SendLater(SendLaterMsg::Open));
+            }
             UserAction::AskToJoin => {
                 let room = photon_client::FoundRoom {
                     room_id: "!asking:other.org".to_owned(),
@@ -560,6 +576,10 @@ impl GuiHarness for Iced {
             UserAction::VotePoll => self.click("Noodles")?,
             UserAction::EndPoll => self.click(END_NOW)?,
             UserAction::CreatePoll => self.click(START)?,
+            // It is written down before it goes, so what the click starts is run.
+            UserAction::SendLater => {
+                support::click(self.shell()?, photon_iced::send_later::SEND_NOW);
+            }
             UserAction::Forward => self.click("Send")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
             UserAction::AskToJoin => self.click("Ask to join")?,
@@ -746,6 +766,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "Forward",
         "JoinRoom",
         "AskToJoin",
+        "SendLater",
         "RetrySend",
         "DeleteUnsent",
         "VotePoll",

@@ -28,6 +28,7 @@ mod identity_reset;
 mod messages;
 mod receipts;
 mod rooms;
+mod scheduled;
 mod search;
 mod server_page;
 mod session;

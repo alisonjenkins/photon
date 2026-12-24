@@ -69,6 +69,7 @@ pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
+mod scheduled;
 mod search;
 mod send_queue;
 mod server_page;
@@ -167,6 +168,12 @@ pub use rooms::{
     RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
+pub use scheduled::KeptScheduledError;
+pub use scheduled::RoomText;
+pub use scheduled::SendToRoomError;
+pub use scheduled::keep_scheduled;
+pub use scheduled::kept_scheduled;
+pub use scheduled::send_to_room;
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::{
     ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,

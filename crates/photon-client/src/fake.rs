@@ -96,6 +96,7 @@ pub enum Operation {
     LookUpRoom,
     JoinRoom,
     KeepDrafts,
+    KeepScheduled,
     AskToJoin,
     TakeBackRequest,
     DeclineInvite,
@@ -223,6 +224,8 @@ struct State {
     saved: Option<FakeSession>,
     /// What was last kept of the drafts; it goes with the session.
     kept_drafts: Option<String>,
+    /// What was last kept of the messages to send later; it goes with the session.
+    kept_scheduled: Option<String>,
     rooms: Vec<RoomSummary>,
     timelines: HashMap<String, Vec<TimelineItem>>,
     reports: Vec<FakeReport>,
@@ -368,6 +371,7 @@ impl FakeClient {
                 session: None,
                 saved: None,
                 kept_drafts: None,
+                kept_scheduled: None,
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
                 reports: Vec::new(),
@@ -827,6 +831,7 @@ impl FakeClient {
         state.session = None;
         state.saved = None;
         state.kept_drafts = None;
+        state.kept_scheduled = None;
         scripted
     }
 
@@ -850,6 +855,30 @@ impl FakeClient {
         Self::check(&mut state, Operation::KeepDrafts)?;
         Self::signed_in(&state, Operation::KeepDrafts)?;
         state.kept_drafts = drafts;
+        drop(state);
+        Ok(())
+    }
+
+    /// What [`Self::keep_scheduled`] last kept.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    pub fn kept_scheduled(&self) -> Result<Option<String>, FakeError> {
+        let state = self.state();
+        Self::signed_in(&state, Operation::KeepScheduled)?;
+        Ok(state.kept_scheduled.clone())
+    }
+
+    /// Keep `messages` until the account signs out.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in, and the failure set with
+    /// [`Self::fail_next`].
+    pub fn keep_scheduled(&self, messages: Option<String>) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::KeepScheduled)?;
+        Self::signed_in(&state, Operation::KeepScheduled)?;
+        state.kept_scheduled = messages;
         drop(state);
         Ok(())
     }

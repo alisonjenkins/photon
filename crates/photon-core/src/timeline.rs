@@ -711,6 +711,33 @@ impl<P> Core<P> {
     }
 }
 
+/// `message` for `room`, as the client takes it.
+pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
+    OutgoingText {
+        room_id: room,
+        body: message.body,
+        thread_root: message.thread_root.map(|id| id.to_string()),
+        in_reply_to: message.in_reply_to.map(|id| id.to_string()),
+        mentions: message
+            .mentions
+            .into_iter()
+            .map(|span| Mention {
+                target: match span.target {
+                    MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
+                    MentionTarget::Room => ClientMentionTarget::Room,
+                },
+                start: span.start,
+                end: span.end,
+            })
+            .collect(),
+        style: match message.style {
+            MessageStyle::Action => photon_client::MessageStyle::Action,
+            MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
+            MessageStyle::Plain => photon_client::MessageStyle::Plain,
+        },
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
@@ -748,29 +775,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
-        let sent = self.port.send_message(OutgoingText {
-            room_id: showing.room.clone(),
-            body: message.body,
-            thread_root: message.thread_root.map(|id| id.to_string()),
-            in_reply_to: message.in_reply_to.map(|id| id.to_string()),
-            mentions: message
-                .mentions
-                .into_iter()
-                .map(|span| Mention {
-                    target: match span.target {
-                        MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
-                        MentionTarget::Room => ClientMentionTarget::Room,
-                    },
-                    start: span.start,
-                    end: span.end,
-                })
-                .collect(),
-            style: match message.style {
-                MessageStyle::Action => photon_client::MessageStyle::Action,
-                MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
-                MessageStyle::Plain => photon_client::MessageStyle::Plain,
-            },
-        });
+        let sent = self.port.send_message(outgoing_text(showing.room.clone(), message));
         let pending = PendingSend::begin(Arc::clone(&self.timeline));
         Box::pin(
             async move { pending.finish(&showing.room, sent.await) }

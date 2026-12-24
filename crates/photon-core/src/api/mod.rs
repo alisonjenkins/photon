@@ -42,6 +42,7 @@ mod ringing;
 mod room_info;
 mod room_menu;
 mod room_notify;
+mod scheduled;
 mod search;
 mod server_page;
 mod session;

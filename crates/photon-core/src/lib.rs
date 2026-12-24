@@ -85,6 +85,7 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod scheduled;
 mod search;
 mod session;
 mod sessions;
@@ -186,6 +187,7 @@ pub struct Core<P> {
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
+    scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
@@ -312,6 +314,7 @@ impl<P> Core<P> {
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
+            scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
@@ -394,6 +397,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.scheduled.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }

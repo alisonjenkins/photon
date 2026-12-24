@@ -38,6 +38,9 @@ use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
 use crate::polls::PollsMsg;
+use crate::send_later::SEE;
+use crate::send_later::SEND_LATER;
+use crate::send_later::SendLaterMsg;
 use crate::shell::Message;
 use crate::suggestions::suggestion_key;
 
@@ -163,6 +166,8 @@ pub struct ComposerArea {
     reply: Option<ReplyVm>,
     /// The message being edited, with the draft the edit was started in.
     editing: Option<(DraftId, Editing)>,
+    /// What waits to be sent later, in any room; `None` when nothing does.
+    waiting: Option<String>,
 }
 
 impl fmt::Debug for ComposerArea {
@@ -248,6 +253,19 @@ impl ComposerArea {
         let before = self.editor.text();
         self.load(body, body.len());
         diff(&before, body)
+    }
+
+    /// Say what waits to be sent later, or nothing with `None`.
+    pub fn show_waiting(&mut self, waiting: Option<String>) {
+        self.waiting = waiting;
+    }
+
+    /// Whether what is written can be put aside to send later.
+    #[must_use]
+    pub fn can_wait(&self) -> bool {
+        self.editing().is_none()
+            && self.attachment().is_none()
+            && !self.editor.text().trim().is_empty()
     }
 
     /// The message the next send replaces, if the shown draft is editing one.
@@ -466,8 +484,17 @@ impl ComposerArea {
         )
         .padding([8, 12])
         .style(look::secondary);
+        // The last, so that no other button moves when it comes.
+        let later = self.can_wait().then(|| {
+            focusable_button(
+                text(SEND_LATER).size(look::size::SMALL),
+                Message::SendLater(SendLaterMsg::Open),
+            )
+            .padding([8, 12])
+            .style(look::secondary)
+        });
         let mut lines = lines.push(
-            row![editor, attach, poll]
+            row![editor, attach, poll, later]
                 .spacing(8)
                 .align_y(iced::Center)
                 .boxed(),
@@ -485,6 +512,20 @@ impl ComposerArea {
                     .size(look::size::SMALL)
                     .color(look::TEXT_2)
                     .boxed(),
+            );
+        }
+        if let Some(waiting) = &self.waiting {
+            let see = Message::SendLater(SendLaterMsg::Open);
+            lines = lines.push(
+                row![
+                    text(waiting.clone())
+                        .size(look::size::SMALL)
+                        .color(look::TEXT_2),
+                    focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
+                ]
+                .spacing(8)
+                .align_y(iced::Center)
+                .boxed(),
             );
         }
         lines.boxed()

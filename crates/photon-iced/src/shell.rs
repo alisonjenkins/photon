@@ -111,6 +111,7 @@ use crate::saved_line;
 use crate::search::SearchMsg;
 use crate::selection::SelectionMsg;
 use crate::send_files::SendFilesMsg;
+use crate::send_later::SendLaterMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
@@ -180,6 +181,7 @@ mod room_menu;
 mod search;
 mod selection;
 mod send_files;
+mod send_later;
 mod server_page;
 mod sessions;
 mod shortcuts;
@@ -364,6 +366,8 @@ pub enum Message {
     Selection(SelectionMsg),
     /// Something about files to send.
     SendFiles(SendFilesMsg),
+    /// Messages to send later.
+    SendLater(SendLaterMsg),
     /// The homeserver said where its own account page is, or why it has none.
     ServerPageFound(Result<Arc<str>, ServerPageFailed>),
     /// Something on the list of the account's sessions.
@@ -526,6 +530,8 @@ pub struct Shell<C> {
     receipt_due: Option<Millis>,
     /// A draft changed since the drafts were last kept.
     drafts_changed: bool,
+    /// How long until a message to send later may be due; `None` while none waits.
+    send_check: Option<std::time::Duration>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// The message of a clicked notice, to go to once its room is open.
@@ -661,6 +667,7 @@ impl<C: PhotonCore> Shell<C> {
             focused: true,
             receipt_due: None,
             drafts_changed: false,
+            send_check: None,
             alerts: Alerts::default(),
             going_to: None,
             desktop_idle: None,
@@ -808,6 +815,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Search(message) => self.search(message),
             Message::Selection(message) => self.selection(message),
             Message::SendFiles(message) => self.send_files(message),
+            Message::SendLater(message) => self.send_later(message),
             Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
@@ -1313,6 +1321,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
+        } else if self.gui.send_later.is_open() {
+            self.gui.send_later.close();
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
         } else if self.gui.source.is_open() {
@@ -1792,6 +1802,7 @@ impl<C: PhotonCore> Shell<C> {
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
             self.read_kept_drafts(),
+            self.read_scheduled(),
             self.read_ignored(),
         ])
     }
@@ -2136,6 +2147,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.drafts_due(),
+            self.scheduled_due(),
             self.talk_subscription(),
         ])
     }

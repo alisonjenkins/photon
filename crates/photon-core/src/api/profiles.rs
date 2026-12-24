@@ -239,6 +239,7 @@ impl<P> Core<P> {
     /// shown on a profile card and for the quiet hours.
     pub fn set_wall_clock(&self, clock: fn() -> u64) {
         self.events.use_wall_clock(clock);
+        self.scheduled.use_clock(clock);
         self.profiles.set_wall_clock(clock);
     }
 

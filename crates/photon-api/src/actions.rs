@@ -118,6 +118,8 @@ user_actions! {
     PickMention,
     /// Send the draft.
     Send,
+    /// Put the draft aside to send later, or change what waits.
+    SendLater,
     /// Try to send a message again after its send failed.
     RetrySend,
     /// Drop a message whose send failed, so it is never sent.

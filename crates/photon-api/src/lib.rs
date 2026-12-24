@@ -60,6 +60,7 @@ pub mod room_info;
 pub mod room_menu;
 pub mod room_notify;
 pub mod rooms;
+pub mod scheduled;
 pub mod search;
 pub mod server_page;
 pub mod session;
