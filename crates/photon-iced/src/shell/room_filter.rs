@@ -27,6 +27,18 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 focus(BUTTON)
             }
+            FilterMsg::Sort(sort) => {
+                self.gui.room_list.set_picking_filter(false);
+                self.core.sort_rooms(sort);
+                self.refresh();
+                focus(BUTTON)
+            }
+            FilterMsg::HideSpaces(hidden) => {
+                self.gui.room_list.set_picking_filter(false);
+                self.core.hide_rail(hidden);
+                self.refresh();
+                focus(BUTTON)
+            }
             FilterMsg::MarkAllRead => self.mark_listed_read(),
             // The menu stays open on a failure, to say it.
             FilterMsg::Marked => {

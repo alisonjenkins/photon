@@ -59,6 +59,11 @@ impl FrameCodec {
         self.ctx.set_key(participant, key_index, key);
     }
 
+    /// Drop every key of `participant`, who is not in the call any more.
+    pub fn forget_keys(&self, participant: &str) {
+        self.ctx.forget_keys(participant);
+    }
+
     /// Frame and encrypt one outbound frame with the local participant's current key.
     ///
     /// # Errors

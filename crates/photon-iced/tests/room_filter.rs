@@ -5,12 +5,12 @@
 mod support;
 
 use iced_test::simulator;
-use photon_api::navigation::RoomFilter;
+use photon_api::navigation::{NavigationApi, RoomFilter, RoomSort};
 use photon_client::{RoomKind, RoomSummary, UnreadCounts};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_client::fake::{FakeClient, Operation};
-use photon_iced::room_filter::{BUTTON, FilterMsg, MARK_ALL_READ};
+use photon_iced::room_filter::{BUTTON, FilterMsg, HIDE_SPACES, MARK_ALL_READ, SHOW_SPACES};
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, room, send, shell, shows};
 
@@ -85,6 +85,21 @@ fn escape_closes_the_menu_and_keeps_the_filter() {
 }
 
 #[test]
+fn the_menu_hides_the_spaces_bar_and_brings_it_back() {
+    let mut shell = listed();
+    assert!(shows(&shell, "@"), "the People entry is on the bar");
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, HIDE_SPACES);
+    assert!(!shows(&shell, "@"), "the bar is still there");
+    assert_eq!(listed_names(&shell), [true; 3], "every chat is listed");
+
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, SHOW_SPACES);
+    assert!(shows(&shell, "@"), "the bar did not come back");
+    assert_eq!(listed_names(&shell), [true, true, false]);
+}
+
+#[test]
 fn the_menu_marks_every_listed_room_read_and_then_has_nothing_to_mark() {
     let (mut shell, client) = listed_with();
     send(&mut shell, Message::RoomFilter(FilterMsg::Open));
@@ -104,4 +119,19 @@ fn a_refused_mark_says_so_in_the_menu() {
     click(&mut shell, MARK_ALL_READ);
     assert!(shows(&shell, "Marking the room read failed. The log has details."));
     assert!(shows(&shell, MARK_ALL_READ), "it cannot be tried again");
+}
+
+#[test]
+fn the_menu_sorts_the_list_by_name_and_back() {
+    let mut shell = listed();
+    let order = |shell: &Shell<FakeCore>| shell.core().navigation().snapshot().visible.clone();
+    let newest = order(&shell);
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, RoomSort::Name.label());
+    let names: Vec<String> = order(&shell).iter().map(ToString::to_string).collect();
+    assert_eq!(names, ["!busy:example.org", "!quiet:example.org"]);
+    assert!(!shows(&shell, "Favourites"), "the menu stayed open");
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, RoomSort::Newest.label());
+    assert_eq!(order(&shell), newest);
 }

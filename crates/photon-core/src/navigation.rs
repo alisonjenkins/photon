@@ -10,14 +10,16 @@ use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::navigation::{
-    NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomStep, SwitcherRow, SwitcherVm,
+    NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomSort, RoomStep, SwitcherRow, SwitcherVm,
 };
 use photon_api::people::{FoundPerson, PeopleVm};
 use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::Core;
-use crate::rail::{filtered_rooms, rail_entries, rail_moved, rail_title, rail_unread};
+use crate::rail::{
+    every_chat, filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread,
+};
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
@@ -29,6 +31,7 @@ pub fn nav_of(
     rows: &[RoomRow],
     shown: &mut RailEntry,
     filter: RoomFilter,
+    sort: RoomSort,
     kept: Option<&RoomId>,
     loaded: bool,
 ) -> NavVm {
@@ -45,7 +48,8 @@ pub fn nav_of(
             entry,
         })
         .collect();
-    let listed = filtered_rooms(rows, shown, filter, kept);
+    let mut listed = filtered_rooms(rows, shown, filter, kept);
+    in_order(&mut listed, sort);
     let unread = listed.iter().any(|row| can_be_marked(row));
     let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {
@@ -53,9 +57,41 @@ pub fn nav_of(
         empty: empty_text(rows, shown, filter, loaded, visible.is_empty()),
         shown: shown.clone(),
         filter,
+        sort,
         rail,
+        rail_hidden: false,
         visible,
         unread,
+    }
+}
+
+/// The list while the rail is hidden: every chat `filter` lets through, and the `kept` one.
+pub fn nav_without_rail(
+    rows: &[RoomRow],
+    filter: RoomFilter,
+    sort: RoomSort,
+    kept: Option<&RoomId>,
+    loaded: bool,
+) -> NavVm {
+    let mut listed = every_chat(rows, filter, kept);
+    in_order(&mut listed, sort);
+    let unread = listed.iter().any(|row| can_be_marked(row));
+    let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
+    let empty = match filter {
+        _ if !loaded => Some(MessageId::LoadingRooms),
+        _ if !visible.is_empty() => None,
+        RoomFilter::All => Some(MessageId::NoRooms),
+        _ => Some(MessageId::NoRoomsInFilter),
+    };
+    NavVm {
+        rail_hidden: true,
+        title: Arc::from("Rooms"),
+        filter,
+        sort,
+        visible,
+        unread,
+        empty,
+        ..NavVm::default()
     }
 }
 
@@ -222,6 +258,18 @@ impl<P> NavigationApi for Core<P> {
         self.keep_filter(filter);
     }
 
+    fn sort_rooms(&self, sort: RoomSort) {
+        tracing::debug!(?sort, "room list order");
+        self.rooms.sort(sort);
+        self.keep_sort(sort);
+    }
+
+    fn hide_rail(&self, hidden: bool) {
+        tracing::debug!(hidden, "spaces rail");
+        self.rooms.hide_rail(hidden);
+        self.keep_rail_hidden(hidden);
+    }
+
     fn move_rail(&self, down: bool) {
         self.rooms.move_rail(down);
     }
@@ -280,7 +328,7 @@ mod tests {
     #[test]
     fn a_shown_space_that_left_the_rail_falls_back_to_home() {
         let mut shown = RailEntry::Space(RoomId::new("!gone"));
-        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, None, true);
+        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(shown, RailEntry::Home);
         assert_eq!(nav.shown, RailEntry::Home);
         assert_eq!(&*nav.visible, [RoomId::new("!lone")]);
@@ -289,7 +337,7 @@ mod tests {
     #[test]
     fn a_shown_space_still_on_the_rail_stays() {
         let mut shown = work();
-        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, None, true);
+        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(nav.shown, work());
         assert_eq!(&*nav.visible, [RoomId::new("!team")]);
         assert_eq!(&*nav.title, "work");
@@ -300,7 +348,7 @@ mod tests {
     fn a_space_icon_carries_the_spaces_picture() {
         let mut rows = rows();
         rows[1].avatar = Some("mxc://example.org/work".into());
-        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, None, true);
+        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true);
         let avatars: Vec<Option<&str>> =
             nav.rail.iter().map(|item| item.avatar.as_deref()).collect();
         assert_eq!(avatars, [None, None, Some("mxc://example.org/work")]);
@@ -310,7 +358,7 @@ mod tests {
     fn a_badge_follows_the_rows() {
         let mut rows = rows();
         rows[0].unread = UnreadBadge::Count(3);
-        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, None, true);
+        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(nav.rail[1].unread.count, 3);
         assert!(nav.rail[1].unread.unread);
     }
@@ -318,15 +366,15 @@ mod tests {
     #[test]
     fn the_empty_text_waits_for_the_list() {
         assert_eq!(
-            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, None, false).empty,
+            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, false).empty,
             Some(MessageId::LoadingRooms)
         );
         assert_eq!(
-            nav_of(&rows(), &mut RailEntry::Home, RoomFilter::All, None, false).empty,
+            nav_of(&rows(), &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, false).empty,
             Some(MessageId::LoadingRooms)
         );
         assert_eq!(
-            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, None, true).empty,
+            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true).empty,
             Some(MessageId::NoRooms)
         );
     }

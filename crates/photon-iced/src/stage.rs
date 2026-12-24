@@ -102,11 +102,21 @@ impl Level {
     }
 }
 
+/// The tiles the user chose not to see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Hidden {
+    /// Their own camera.
+    pub own_camera: bool,
+    /// People who send no video, while someone does.
+    pub without_video: bool,
+}
+
 /// The user's choices about the stage.
 #[derive(Debug, Default)]
 pub struct Stage {
     pinned: Option<Slot>,
     menu: Option<UserId>,
+    hidden: Hidden,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
@@ -204,6 +214,7 @@ impl Stage {
     /// Forget everyone: the call ended, and the next one says how loud each person starts.
     pub fn reset(&mut self) {
         *self = Self {
+            hidden: self.hidden,
             look: self.look,
             ..Self::default()
         };
@@ -245,6 +256,35 @@ impl Stage {
     /// How a speaking person's tile shows it.
     pub const fn set_look(&mut self, look: SpeakingLook) {
         self.look = look;
+    }
+
+    /// Which tiles the user chose not to see.
+    pub const fn set_hidden(&mut self, hidden: Hidden) {
+        self.hidden = hidden;
+    }
+
+    /// The cells to draw: those of [`slots`] without the ones the user hid.
+    ///
+    /// People without video stay until another person sends some, so the user's own camera or
+    /// screen never hides the person they talk to. Their own camera stays while it is all there
+    /// is.
+    #[must_use]
+    pub fn slots<'a>(
+        &self,
+        people: &[ParticipantRow],
+        targets: impl Iterator<Item = &'a FrameTarget>,
+    ) -> Vec<Slot> {
+        let mut slots = slots(people, targets);
+        let own_camera = |slot: &Slot| matches!(slot, Slot::Video(t) if self.mirrored(t));
+        if self.hidden.own_camera && slots.iter().any(|slot| !own_camera(slot)) {
+            slots.retain(|slot| !own_camera(slot));
+        }
+        let video = |slot: &Slot| matches!(slot, Slot::Video(_));
+        let theirs = |slot: &Slot| people.iter().any(|person| &person.user == slot.user());
+        if self.hidden.without_video && slots.iter().any(|slot| video(slot) && theirs(slot)) {
+            slots.retain(video);
+        }
+        slots
     }
 
     fn level_mut(&mut self, user: &UserId) -> &mut Level {
@@ -294,6 +334,8 @@ pub struct TileSizes {
 
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
+/// Moves a screen or camera into a window of its own.
+const POP_OUT: &str = "Pop out";
 /// The speaker's gap from the tile's corner, and its height: its icon and padding.
 const CORNER: f32 = 8.0;
 const SPEAKER: f32 = 28.0;
@@ -328,7 +370,7 @@ impl TileSizes {
     }
 }
 
-/// What a popped-out screen's tile shows on the stage while the picture is in its own window.
+/// What a popped-out screen's or camera's tile shows on the stage while the picture is in its own window.
 fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
     container(
         text("Popped out into its own window")
@@ -443,11 +485,14 @@ impl Stage {
         windows: &'a Windows,
         faces: &Faces,
     ) -> Element<'a, StageMsg> {
-        let slots = slots(people, frames.pictures().map(|(target, _)| target));
+        let slots = self.slots(people, frames.pictures().map(|(target, _)| target));
         if slots.is_empty() {
             return Space::new().boxed();
         }
-        let focus = self.shown_focus(&slots, people);
+        // What is in a window of its own is seen there: speaking does not make its place large.
+        let here = |slot: &&Slot| !matches!(slot, Slot::Video(t) if windows.is_popped(t));
+        let on_stage: Vec<Slot> = slots.iter().filter(here).cloned().collect();
+        let focus = self.shown_focus(&on_stage, people);
         let zoomable = self.zoomable(&slots, people);
         let faces = faces.clone();
         // The tiles grow to fill the stage, as large as its size allows.
@@ -532,7 +577,7 @@ impl Stage {
             let first = if popped {
                 focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed()
             } else {
-                focusable_button(text("Pop out"), StageMsg::PopOut(target.clone())).boxed()
+                focusable_button(text(POP_OUT), StageMsg::PopOut(target.clone())).boxed()
             };
             // A popped-out screen goes full screen in its own window.
             let mut buttons = row![first].spacing(8);
@@ -562,7 +607,7 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(user))).boxed(),
+                stack(std::iter::once(face).chain(self.volume_layers(slot, windows))).boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -571,9 +616,10 @@ impl Stage {
     }
 
     /// The layers over a person's tile: a small speaker in its top right corner, and while
-    /// it is open their volume card along the tile's foot. Nothing is stacked under the tile,
+    /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
-    fn volume_layers<'a>(&self, user: &UserId) -> Vec<Element<'a, StageMsg>> {
+    fn volume_layers<'a>(&self, slot: &Slot, windows: &Windows) -> Vec<Element<'a, StageMsg>> {
+        let user = slot.user();
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
         let speaker = focusable_button(
@@ -619,6 +665,20 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
+        let mut card = column![card].spacing(6);
+        if let Slot::Video(target) = slot
+            && target.track == VideoTrack::Camera
+        {
+            let (label, message) = if windows.is_popped(target) {
+                (BRING_BACK, StageMsg::PutBack(target.clone()))
+            } else {
+                (POP_OUT, StageMsg::PopOut(target.clone()))
+            };
+            let window = focusable_button(text(label).size(look::size::SMALL), message)
+                .padding([4, 8])
+                .style(look::ghost);
+            card = card.push(window.boxed());
+        }
         let card = opaque(
             container(card)
                 .padding([6, 10])
@@ -714,6 +774,75 @@ mod tests {
         let target = video("bob", VideoTrack::Camera);
         let cells = slots(&people, std::iter::once(&target));
         assert_eq!(cells, [Slot::Video(target), Slot::Person(user("alice"))]);
+    }
+
+    #[test]
+    fn the_own_camera_can_be_hidden_unless_it_is_all_there_is() {
+        let own = video("me", VideoTrack::Camera);
+        let own_screen = video("me", VideoTrack::Screen);
+        let people = [person("alice", false)];
+        let mut stage = Stage::default();
+        stage.set_own_camera(Some(own.clone()));
+        let all = stage.slots(&people, [&own, &own_screen].into_iter());
+        assert_eq!(all.len(), 3);
+
+        stage.set_hidden(Hidden {
+            own_camera: true,
+            ..Hidden::default()
+        });
+        assert_eq!(
+            stage.slots(&people, [&own, &own_screen].into_iter()),
+            [Slot::Video(own_screen), Slot::Person(user("alice"))]
+        );
+        assert_eq!(
+            stage.slots(&[], std::iter::once(&own)),
+            [Slot::Video(own)],
+            "alone in the call, the stage is not left empty"
+        );
+    }
+
+    #[test]
+    fn people_without_video_can_be_hidden_while_someone_has_video() {
+        let bob = video("bob", VideoTrack::Camera);
+        let people = [person("alice", true), person("bob", false)];
+        let mut stage = Stage::default();
+        stage.set_hidden(Hidden {
+            without_video: true,
+            ..Hidden::default()
+        });
+        assert_eq!(
+            stage.slots(&people, std::iter::once(&bob)),
+            [Slot::Video(bob)]
+        );
+        assert_eq!(
+            stage.slots(&people, std::iter::empty()).len(),
+            2,
+            "a voice call still shows everyone"
+        );
+        stage.reset();
+        assert!(stage.hidden.without_video, "the next call hides them too");
+    }
+
+    #[test]
+    fn the_own_pictures_do_not_hide_the_person_without_video() {
+        let own = video("me", VideoTrack::Camera);
+        let people = [person("alice", false)];
+        let mut stage = Stage::default();
+        let alice = Slot::Person(user("alice"));
+        stage.set_own_camera(Some(own.clone()));
+        stage.set_hidden(Hidden {
+            own_camera: false,
+            without_video: true,
+        });
+        assert_eq!(
+            stage.slots(&people, std::iter::once(&own)),
+            [Slot::Video(own.clone()), alice.clone()]
+        );
+        stage.set_hidden(Hidden {
+            own_camera: true,
+            without_video: true,
+        });
+        assert_eq!(stage.slots(&people, std::iter::once(&own)), [alice]);
     }
 
     #[test]
