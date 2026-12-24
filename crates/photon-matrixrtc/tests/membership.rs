@@ -13,7 +13,7 @@ mod common;
 use common::{FakePort, entry, percent_decode};
 use photon_matrixrtc::http::{HttpError, HttpResponse, Method};
 use photon_matrixrtc::membership::{
-    ActiveMembers, Parsed, StateEvent, active_members, parse_member_event,
+    ActiveMembers, MAX_DEVICES_PER_PERSON, Parsed, StateEvent, active_members, parse_member_event,
 };
 use photon_matrixrtc::membership_send::{
     JoinParams, SENT_EVENT_TYPE, SendError, join_content, join_created_ts, leave_content,
@@ -396,6 +396,46 @@ fn active_members_drops_and_counts_expired_non_livekit_and_malformed() {
     assert_eq!(ignored.expired, 1);
     assert_eq!(ignored.no_livekit_focus, 1);
     assert_eq!(ignored.malformed, 1);
+}
+
+#[test]
+fn one_person_counts_with_their_newest_devices_only() {
+    let content = |device: usize| {
+        json!({
+            "application": "m.call", "device_id": format!("D{device}"), "expires": 99_999_999,
+            "foci_preferred": [{"type": "livekit", "livekit_service_url": "https://sfu.test"}],
+        })
+    };
+    let many = MAX_DEVICES_PER_PERSON + 3;
+    // The oldest first, so that the order they come in is not what picks them.
+    let theirs: Vec<(String, u64, Value)> = (0..many)
+        .map(|device| {
+            let ts = 1_000 + u64::try_from(device).unwrap();
+            (format!("_@many:x_D{device}_m.call"), ts, content(device))
+        })
+        .collect();
+    let one = content(0);
+    let mut evs = vec![event(
+        SENT_EVENT_TYPE,
+        "_@one:x_D0_m.call",
+        "@one:x",
+        1,
+        &one,
+    )];
+    evs.extend(
+        theirs
+            .iter()
+            .map(|(key, ts, content)| event(SENT_EVENT_TYPE, key, "@many:x", *ts, content)),
+    );
+
+    let ActiveMembers { members, ignored } = active_members(&evs, 2_000);
+
+    let kept: Vec<String> = members.iter().map(|m| m.device_id.clone()).collect();
+    let newest = (3..many).map(|device| format!("D{device}"));
+    let expected: Vec<String> = std::iter::once("D0".to_owned()).chain(newest).collect();
+    assert_eq!(kept, expected);
+    assert_eq!(members[0].user_id, "@one:x", "others keep their place");
+    assert_eq!(ignored.too_many, 3);
 }
 
 #[test]
