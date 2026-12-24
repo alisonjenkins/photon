@@ -31,8 +31,10 @@ mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
+mod find_server;
 mod http;
 mod identity_changes;
+pub mod identity_reset;
 mod ignore;
 mod invite_user;
 mod invites;
@@ -63,6 +65,7 @@ mod room_notify;
 mod rooms;
 mod search;
 mod send_queue;
+mod server_page;
 mod session;
 mod session_watch;
 mod source;
@@ -100,6 +103,7 @@ pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
+pub use find_server::{FindServerError, FoundServer, find_server};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,
@@ -114,7 +118,7 @@ pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
-pub use media::{Media, MediaError, MediaSize, fetch_media};
+pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
@@ -160,10 +164,14 @@ pub use search::{
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
 pub use source::MessageSource;
+pub use server_page::ServerPageError;
+pub use server_page::ServerPageFor;
+pub use server_page::server_page;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::Reactor;
+pub use timeline::Reader;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,

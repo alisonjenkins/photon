@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::FetchWatch;
 use photon_client::NewPoll;
 use photon_client::MessageSource;
 use photon_platform::BoxFuture;
@@ -198,14 +199,31 @@ pub trait MessagesPort {
         })
     }
 
-    /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
+    /// Report the message `event_id` of the open room `room_id` to the homeserver, for `reason`.
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, event_id, reason));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reporting a message",
+            })
+        })
+    }
+
+    /// Delete the message `event_id` in the open room `room_id`, for `reason` if there is one,
+    /// which the room can read. The deleted placeholder
     /// arrives through [`Self::poll_timeline`].
     fn delete_message(
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let _ = (room_id, event_id);
+        let _ = (room_id, event_id, reason);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Deleting a message",
@@ -221,6 +239,20 @@ pub trait MessagesPort {
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
         let _ = (media, size);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Fetching media",
+            })
+        })
+    }
+
+    /// [`Self::fetch_media`] for the whole file, telling `watch` how much of it has arrived.
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        let _ = (media, watch);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Fetching media",
@@ -336,12 +368,22 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         (**self).forward_message(room_id, event_id, to)
     }
 
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).report_message(room_id, event_id, reason)
+    }
+
     fn delete_message(
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).delete_message(room_id, event_id)
+        (**self).delete_message(room_id, event_id, reason)
     }
 
     fn fetch_media(
@@ -350,5 +392,13 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
         (**self).fetch_media(media, size)
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        (**self).fetch_media_watched(media, watch)
     }
 }

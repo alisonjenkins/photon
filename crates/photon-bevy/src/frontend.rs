@@ -362,8 +362,11 @@ impl Frontend for BevyFrontend {
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::AcceptIdentity
+            | UserAction::FindServer
             | UserAction::LeaveRoom
+            | UserAction::ReportMessage
             | UserAction::FilterRooms
+            | UserAction::SortRooms
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
@@ -386,6 +389,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::PushToTalk
+            | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
             | UserAction::ViewSource
@@ -394,13 +398,17 @@ impl Frontend for BevyFrontend {
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
+            | UserAction::MutePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
+            | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
-            | UserAction::ExportRoomKeys => WayIn::declined::<VrOnly>(),
+            | UserAction::ShowSavedFile
+            | UserAction::ExportRoomKeys
+            | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),

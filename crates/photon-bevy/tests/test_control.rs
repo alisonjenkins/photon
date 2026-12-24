@@ -843,6 +843,8 @@ impl MessagesPort for SilentSignIn {
     }
 }
 
+impl photon_core::client_port::IdentityResetPort for SilentSignIn {}
+
 impl EncryptionPort for SilentSignIn {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         self.0.encryption_status()
@@ -879,6 +881,7 @@ impl EncryptionPort for SilentSignIn {
 }
 
 impl photon_core::client_port::DevicesPort for SilentSignIn {}
+impl photon_core::client_port::ServerPagePort for SilentSignIn {}
 impl photon_core::client_port::SearchPort for SilentSignIn {}
 impl TypingPort for SilentSignIn {}
 impl ProfilesPort for SilentSignIn {}

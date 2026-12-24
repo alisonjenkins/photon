@@ -41,6 +41,7 @@ const fn request(homeserver: &str) -> OAuthSignInRequest<'_> {
         client_name: "Photon",
         client_uri: "https://photon.example.org",
         timeout: Duration::from_secs(10),
+        create_account: false,
     }
 }
 
@@ -271,4 +272,29 @@ async fn an_unsaveable_session_is_an_error_and_cleans_up() {
 
     assert!(matches!(err, OAuthSignInError::Save { .. }), "got {err:?}");
     assert!(!store.exists());
+}
+
+#[tokio::test]
+async fn a_new_account_is_asked_for_on_the_homeservers_page() {
+    for create_account in [true, false] {
+        let server = oauth_homeserver().await;
+        let secrets = FakeSecretStore::default();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let prompt = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let seen = std::sync::Arc::clone(&prompt);
+        let open = move |url: Url| {
+            let asked = url.query_pairs().find(|(key, _)| key == "prompt");
+            *seen.lock().expect("lock") = asked.map(|(_, value)| value.into_owned());
+            Err("stop here".into())
+        };
+        let homeserver = server.uri();
+        let request = OAuthSignInRequest {
+            create_account,
+            ..request(&homeserver)
+        };
+        let stopped = sign_in_with_oauth(&request, open, &secrets, &dir.path().join("store")).await;
+        assert!(matches!(stopped, Err(OAuthSignInError::OpenBrowser { .. })));
+        let asked = prompt.lock().expect("lock").take();
+        assert_eq!(asked.as_deref(), create_account.then_some("create"));
+    }
 }

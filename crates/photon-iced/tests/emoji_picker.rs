@@ -50,6 +50,30 @@ fn a_searched_pick_reacts_with_it_and_is_recent_next_time() {
 }
 
 #[test]
+fn an_emoji_used_once_is_a_quick_reaction_from_then_on() {
+    let mut shell = opened_on_bobs_message();
+    open_picker(&mut shell);
+    assert!(!shows(&shell, "🚀 1"));
+    send(
+        &mut shell,
+        Message::EmojiPicker(EmojiPickerMsg::Query("rocket".to_owned())),
+    );
+    click(&mut shell, "🚀");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "🚀 1"), "the pick did not become a reaction");
+
+    // The action bar offers it now, where the usual party popper was, and a press takes the
+    // reaction back.
+    if !shows(&shell, MORE_REACTIONS) {
+        click(&mut shell, ACTIONS_LABEL);
+    }
+    assert!(!shows(&shell, "🎉"), "the least used one kept its place");
+    click(&mut shell, "🚀");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "🚀 1"), "the bar's rocket did not react");
+}
+
+#[test]
 fn escape_closes_the_picker_without_reacting() {
     let mut shell = opened_on_bobs_message();
 
