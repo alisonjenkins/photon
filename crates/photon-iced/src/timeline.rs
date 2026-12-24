@@ -29,6 +29,8 @@ use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::formatted::FormattedBody;
 use photon_api::frontend::TimelineView;
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
@@ -40,6 +42,8 @@ use photon_api::timeline::{
 };
 use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
+use photon_api::emoji::QUICK_REACTIONS;
+use photon_api::emoji::QuickReactions;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
@@ -69,11 +73,10 @@ use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
+use crate::shortcuts::with_keys;
+use crate::transfers;
 use crate::trust;
 use crate::unsent;
-
-/// The reactions a message's action bar offers, one press each.
-pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
 
 /// The box a message's picture is drawn inside, in logical pixels.
 pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
@@ -260,6 +263,8 @@ pub struct TimelineArea {
     pinned: Option<Arc<str>>,
     /// The row whose action menu, with the actions past the bar's, is open.
     menu: Option<Arc<str>>,
+    /// The reactions the action bar offers, once the core has said which.
+    pub quick: Option<QuickReactions>,
     /// The message the delete card asks about, while it is open.
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
@@ -281,6 +286,8 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    keys: KeymapVm,
     /// Counts the timelines shown, so each one still near its top asks for older history.
     shown: u64,
 }
@@ -742,6 +749,17 @@ impl TimelineArea {
             .collect()
     }
 
+    /// Name the shortcuts of `keymap` in the tips of the buttons.
+    pub fn show_keys(&mut self, keymap: &KeymapVm) {
+        self.keys.clone_from(keymap);
+    }
+
+    /// The button that opens the search of messages.
+    fn search_opener(&self) -> Element<'static, Message> {
+        let button = opener("Search", Message::Search(SearchMsg::Open));
+        with_keys(button, &self.keys, Action::SearchMessages)
+    }
+
     /// The open room, with `pictures` for its message pictures and `say` for its words.
     #[must_use]
     pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
@@ -763,7 +781,7 @@ let look = Look {
                 row![
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
-                    opener("Search", Message::Search(SearchMsg::Open)),
+                    self.search_opener(),
                 ]
                 .spacing(4)
                 .boxed(),
@@ -947,6 +965,7 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
+            quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
             kind: RowKind::Message,
             time: None,
@@ -1481,6 +1500,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
+    /// The reactions the bar offers.
+    quick: QuickReactions,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
     bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
@@ -1829,6 +1850,9 @@ impl RowParts for RowLines<'_> {
 
     fn status(&mut self, status: &SendStatus) {
         let line = match status {
+            SendStatus::Uploading(percent) => {
+                transfers::upload(status.label().into_owned(), *percent)
+            }
             SendStatus::Sending => text(status.label())
                 .size(look::size::SMALL)
                 .color(look::TEXT_3)
@@ -1859,7 +1883,7 @@ impl RowParts for RowLines<'_> {
         // quick actions, so keyboard focus stays on it as the bar opens.
         let mut quick = iced::widget::Row::new().spacing(0);
         if self.bar_open {
-            for key in QUICK_REACTIONS {
+            for key in self.quick {
                 let press = Message::Timeline(TimelineMsg::React {
                     event: event.clone(),
                     key: Arc::from(key),

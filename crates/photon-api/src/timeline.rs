@@ -1,5 +1,6 @@
 //! Timeline, receipts, typing, unread and notifications (steps 7 and 8).
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
@@ -139,6 +140,8 @@ pub struct FileToSend {
     pub caption: Option<String>,
     /// The root of the open thread to send it in, or `None` for the room itself.
     pub thread_root: Option<EventId>,
+    /// The message it answers, if any.
+    pub in_reply_to: Option<EventId>,
 }
 
 // The file's content stays out of logs.
@@ -149,6 +152,7 @@ impl fmt::Debug for FileToSend {
             .field("bytes", &self.bytes.len())
             .field("has_caption", &self.caption.is_some())
             .field("thread_root", &self.thread_root)
+            .field("in_reply_to", &self.in_reply_to)
             .finish()
     }
 }
@@ -373,6 +377,8 @@ impl RowKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendStatus {
     Sending,
+    /// A file on its way to the homeserver, with how much of it has gone in percent.
+    Uploading(u8),
     /// Its send failed; the user can retry or delete it.
     NotSent(Unsent),
 }
@@ -380,10 +386,11 @@ pub enum SendStatus {
 impl SendStatus {
     /// The words under the message.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub fn label(&self) -> Cow<'static, str> {
         match self {
-            Self::Sending => "sending",
-            Self::NotSent(_) => "not sent",
+            Self::Sending => "sending".into(),
+            Self::Uploading(percent) => format!("uploading {percent}%").into(),
+            Self::NotSent(_) => "not sent".into(),
         }
     }
 }
@@ -1027,6 +1034,7 @@ mod tests {
     #[test]
     fn a_send_status_says_what_it_is() {
         assert_eq!(SendStatus::Sending.label(), "sending");
+        assert_eq!(SendStatus::Uploading(42).label(), "uploading 42%");
         let unsent = Unsent {
             message: UnsentId::new("t1"),
             reason: NotSentReason::TooLarge,
