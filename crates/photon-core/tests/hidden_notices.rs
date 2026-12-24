@@ -1,4 +1,4 @@
-//! The changes in a room that the appearance page leaves out, in the room on screen, in the
+//! The lines in a room that the appearance page leaves out, in the room on screen, in the
 //! next one, and at the next start.
 #![cfg(feature = "fake")]
 #![allow(clippy::expect_used)]
@@ -12,11 +12,13 @@ use photon_api::RoomId;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::timeline::TimelineApi;
+use photon_client::Decryption;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::MemberChange;
 use photon_client::NameChange;
 use photon_client::TimelineItem;
+use photon_client::UtdReason;
 use photon_core::FakeCore;
 use photon_core::client_port::RoomsPort;
 use photon_core::settings::MemoryStorage;
@@ -31,6 +33,7 @@ use support::room_summary;
 
 const ROOM: &str = "!room:example.org";
 const OTHER: &str = "!other:example.org";
+const ODD: &str = "!odd:example.org";
 
 fn member(id: &str, change: MemberChange) -> TimelineItem {
     let mut item = message_from_other(id, "");
@@ -56,6 +59,39 @@ fn renamed(id: &str) -> TimelineItem {
             avatar: false,
         },
     )
+}
+
+/// An event of a kind the timeline has no content for.
+fn unsupported(id: &str, event_type: &str) -> TimelineItem {
+    let mut item = message_from_other(id, "");
+    if let ItemBody::Event(event) = &mut item.body {
+        event.content = ItemContent::Unsupported {
+            event_type: event_type.to_owned(),
+        };
+    }
+    item
+}
+
+/// Everything there is no content for: deleted, deleted with a thread, unknown, known by name
+/// and not decrypted.
+fn odd_ones() -> Vec<TimelineItem> {
+    let mut threaded = unsupported("deleted-thread", "redacted");
+    let mut locked = unsupported("locked", "m.room.encrypted");
+    if let ItemBody::Event(event) = &mut threaded.body {
+        event.thread_replies = 2;
+    }
+    if let ItemBody::Event(event) = &mut locked.body {
+        event.decryption = Decryption::UnableToDecrypt {
+            reason: UtdReason::MissingKey,
+        };
+    }
+    vec![
+        unsupported("deleted", "redacted"),
+        threaded,
+        unsupported("unknown", "org.example.game"),
+        unsupported("location", "m.beacon_info"),
+        locked,
+    ]
 }
 
 fn memory() -> Arc<dyn SettingsStorage> {
@@ -85,7 +121,8 @@ fn started(storage: &Arc<dyn SettingsStorage>) -> FakeCore {
                 member("came", MemberChange::Joined),
                 message_from_other("hi", "hi"),
             ],
-        );
+        )
+        .with_room(room_summary(ODD), odd_ones());
     let settings = SettingsService::new(Arc::clone(storage), Some(PathBuf::from("/data")), || {});
     let core = fake_core(&client).with_settings(settings);
     let _session = fresh_signed_in(&core);
@@ -147,4 +184,27 @@ fn the_choice_holds_in_the_next_room_and_at_the_next_start() {
 
     let later = started(&storage);
     assert!(!ids(&later).contains(&"left".to_owned()));
+}
+
+#[test]
+fn deleted_and_unknown_messages_are_a_choice_each() {
+    let core = started(&memory());
+    show(&core, ODD);
+    let everything = ids(&core);
+    assert_eq!(everything.len(), 5, "{everything:?}");
+
+    set(&core, "deleted", false);
+    assert_eq!(
+        ids(&core),
+        ["deleted-thread", "unknown", "location", "locked"],
+        "a thread stays open to read"
+    );
+
+    set(&core, "deleted", true);
+    set(&core, "unknown", false);
+    assert_eq!(
+        ids(&core),
+        ["deleted", "deleted-thread", "location", "locked"],
+        "only what nothing is known of goes"
+    );
 }
