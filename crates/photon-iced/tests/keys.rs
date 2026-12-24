@@ -10,7 +10,9 @@ use photon_api::settings::Edit;
 use photon_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
 use photon_core::FakeCore;
 use photon_iced::encryption::EncryptionMsg;
+use photon_iced::attach::Attachments;
 use photon_iced::keys::{ASK_CHANGE, ASK_EXPORT, CANCEL, CHANGE, EXPORT, KeysMsg};
+use photon_iced::keys::{ASK_IMPORT, IMPORT};
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use support::{click, client, send, shell, shows, sign_in};
@@ -109,4 +111,50 @@ fn cancel_closes_the_form() {
 fn what_is_typed_never_shows_in_a_debug_line() {
     let message = Message::Keys(KeysMsg::Passphrase(typed("hunter2")));
     assert!(!format!("{message:?}").contains("hunter2"));
+}
+
+#[test]
+fn a_chosen_file_is_imported_with_its_passphrase() {
+    let folder = tempfile::tempdir().expect("temp dir");
+    let file = folder.path().join("element-keys.txt");
+    std::fs::write(&file, "-----BEGIN MEGOLM SESSION DATA-----\n").expect("written");
+    let attachments = Attachments::new(
+        || Box::pin(std::future::ready(Ok(None))),
+        || Box::pin(std::future::ready(Ok(None))),
+    )
+    .with_files(
+        move || Box::pin(std::future::ready(Ok(vec![file.clone()]))),
+        || Box::pin(std::future::ready(Ok(Vec::new()))),
+    );
+    let mut shell = panel(RecoveryStatus::Disabled).with_attachments(attachments);
+    click(&mut shell, ASK_IMPORT);
+    assert!(shows(&shell, "File: element-keys.txt"));
+
+    send(
+        &mut shell,
+        Message::Keys(KeysMsg::Passphrase(typed("wrong"))),
+    );
+    click(&mut shell, IMPORT);
+    assert!(shows(&shell, "That passphrase does not open the file."));
+    assert!(shows(&shell, "File: element-keys.txt"), "the form closed");
+
+    send(
+        &mut shell,
+        Message::Keys(KeysMsg::Passphrase(typed("pass"))),
+    );
+    click(&mut shell, IMPORT);
+    assert!(shows(
+        &shell,
+        "Imported 1 of 1 room keys. The messages they open appear soon."
+    ));
+    assert!(shows(&shell, ASK_IMPORT), "the form is still open");
+}
+
+#[test]
+fn a_closed_file_chooser_changes_nothing() {
+    let mut shell = panel(RecoveryStatus::Disabled);
+    let closed = Message::Keys(KeysMsg::ImportChosen(Ok(Vec::new())));
+    send(&mut shell, closed);
+    assert!(!shows(&shell, IMPORT));
+    assert!(shows(&shell, ASK_IMPORT));
 }

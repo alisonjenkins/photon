@@ -244,6 +244,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Read room keys from a file another session or app saved.
+    ImportRoomKeys,
     // App.
     /// Open the settings.
     OpenSettings,

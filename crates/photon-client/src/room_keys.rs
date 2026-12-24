@@ -1,8 +1,10 @@
-//! Writing the room keys to a file, in the format every Matrix client reads.
+//! Writing the room keys to a file, and reading them from one, in the format every Matrix client reads.
 
 use std::path::PathBuf;
 
 use matrix_sdk::Client;
+use matrix_sdk::encryption::KeyExportError;
+use matrix_sdk::encryption::RoomKeyImportError;
 
 use crate::{CorrelationId, RecoveryKey};
 
@@ -22,4 +24,74 @@ pub async fn export(
         .encryption()
         .export_room_keys(path, passphrase.expose(), |_| true)
         .await
+}
+
+/// The largest file read. The keys of a hundred thousand conversations fit in it.
+const MOST_BYTES: u64 = 256 * 1024 * 1024;
+
+/// What an import found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Imported {
+    /// The keys this session did not have, or had for fewer messages.
+    pub new: usize,
+    pub total: usize,
+}
+
+/// Why a file was not imported. None of its keys were taken.
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    #[error("the file is not an export of room keys")]
+    NotAnExport(#[source] KeyExportError),
+    #[error("the file is larger than any export of room keys")]
+    TooLarge,
+    #[error("the passphrase does not open the file")]
+    WrongPassphrase,
+    #[error("the file could not be read")]
+    Read(#[source] std::io::Error),
+    #[error("the keys could not be imported")]
+    Import(#[source] RoomKeyImportError),
+}
+
+/// Read the room keys in the file at `path`, which `passphrase` opens, into this session. The
+/// ones it has already stay as they are.
+///
+/// # Errors
+/// [`ImportError`].
+#[tracing::instrument(name = "room_keys.import", skip_all, fields(session_id = %session_id))]
+pub async fn import(
+    client: &Client,
+    session_id: &CorrelationId,
+    path: PathBuf,
+    passphrase: &RecoveryKey,
+) -> Result<Imported, ImportError> {
+    let file = tokio::fs::metadata(&path).await.map_err(ImportError::Read)?;
+    if file.len() > MOST_BYTES {
+        return Err(ImportError::TooLarge);
+    }
+    let found = client
+        .encryption()
+        .import_room_keys(path, passphrase.expose())
+        .await
+        .map_err(|error| match error {
+            RoomKeyImportError::Export(KeyExportError::InvalidMac) => ImportError::WrongPassphrase,
+            RoomKeyImportError::Export(KeyExportError::Io(error)) => {
+                // What is not text is no export either.
+                if error.kind() == std::io::ErrorKind::InvalidData {
+                    ImportError::NotAnExport(KeyExportError::Io(error))
+                } else {
+                    ImportError::Read(error)
+                }
+            }
+            RoomKeyImportError::Export(error) => ImportError::NotAnExport(error),
+            error => ImportError::Import(error),
+        })?;
+    tracing::info!(
+        new = found.imported_count,
+        total = found.total_count,
+        "room keys imported"
+    );
+    Ok(Imported {
+        new: found.imported_count,
+        total: found.total_count,
+    })
 }

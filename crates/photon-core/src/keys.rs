@@ -1,4 +1,4 @@
-//! Changing the recovery key and exporting the room keys, served through `KeysApi`.
+//! Changing the recovery key, and exporting and importing the room keys, served through `KeysApi`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

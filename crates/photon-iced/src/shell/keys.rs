@@ -1,4 +1,4 @@
-//! Changing the recovery key and exporting the room keys from the encryption panel.
+//! Changing the recovery key, and exporting and importing the room keys, from the encryption panel.
 
 use iced::Task;
 use photon_api::PhotonCore;
@@ -7,6 +7,7 @@ use super::Handoff;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::attach::Found;
 use crate::encryption::EncryptionMsg;
 use crate::keys::KeysMsg;
 use crate::keys::PASSPHRASE_FIELD;
@@ -45,6 +46,13 @@ impl<C: PhotonCore> Shell<C> {
             KeysMsg::ChangeEnded(key) => self.recovery_key_changed(&key),
             KeysMsg::Export => self.export_room_keys(),
             KeysMsg::ExportEnded => Task::none(),
+            KeysMsg::AskImport => self.choose_keys(),
+            KeysMsg::ImportChosen(chosen) => self.keys_chosen(chosen),
+            KeysMsg::Import => self.import_room_keys(),
+            KeysMsg::ImportEnded => {
+                self.keys_imported();
+                Task::none()
+            }
         };
         self.refresh();
         task
@@ -90,6 +98,57 @@ impl<C: PhotonCore> Shell<C> {
         let shown = EncryptionMsg::SetUpFinished(Handoff::new(Some(key)));
         let _ = self.gui.encryption_area().update(shown);
         self.encryption_call(opened)
+    }
+
+    fn choose_keys(&mut self) -> Task<Message> {
+        self.core.clear_keys_notice();
+        self.attachments
+            .choose_many()
+            .map_or_else(Task::none, |choose| {
+                tracing::info!("choosing a file of room keys");
+                Task::perform(choose, |chosen| {
+                    Message::Keys(KeysMsg::ImportChosen(chosen))
+                })
+            })
+    }
+
+    fn keys_chosen(&mut self, chosen: Found) -> Task<Message> {
+        self.attachments.choose_ended();
+        let files = chosen.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the file chooser did not open");
+            self.notice = Some("The file chooser could not be opened.");
+            Vec::new()
+        });
+        // None when the user changed their mind.
+        let Some(file) = files.into_iter().next() else {
+            return Task::none();
+        };
+        if !self.gui.encryption_area().is_open() {
+            return Task::none();
+        }
+        self.gui.keys.ask_import(file);
+        iced::widget::operation::focus(PASSPHRASE_FIELD)
+    }
+
+    fn import_room_keys(&self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let (file, passphrase) = self.gui.keys.import();
+        self.core
+            .import_room_keys(session, file.to_owned(), passphrase)
+            .map_or_else(Task::none, |import| {
+                Task::perform(import, |()| Message::Keys(KeysMsg::ImportEnded))
+            })
+    }
+
+    /// Close the form once its file is read. After a failure it stays, to try again.
+    fn keys_imported(&mut self) {
+        let vm = self.core.keys().snapshot();
+        let done = vm.notice.as_ref().is_some_and(|notice| !notice.is_failure());
+        if done && self.gui.keys.imports() {
+            self.gui.keys.close();
+        }
     }
 
     fn export_room_keys(&mut self) -> Task<Message> {

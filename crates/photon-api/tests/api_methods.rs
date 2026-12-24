@@ -124,6 +124,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("KeysApi", "change_recovery_key", User(&[ChangeRecoveryKey])),
     ("KeysApi", "clear_keys_notice", Gui(CLOSES)),
     ("KeysApi", "export_room_keys", User(&[ExportRoomKeys])),
+    ("KeysApi", "import_room_keys", User(&[ImportRoomKeys])),
     ("KeysApi", "keys", Gui(SHOWN)),
     ("LeaveApi", "ask_leave", User(&[LeaveRoom])),
     ("LeaveApi", "confirm_leave", User(&[LeaveRoom])),

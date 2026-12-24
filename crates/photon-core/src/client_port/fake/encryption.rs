@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::client_port::ImportedKeys;
 use crate::client_port::{EncryptionPort, IdentitiesUpdate};
 
 impl EncryptionPort for FakePort {
@@ -207,6 +208,30 @@ impl EncryptionPort for FakePort {
                 .export_room_keys(&path, passphrase.expose())
                 .await
                 .map_err(|error| map_error("Exporting the room keys", error))
+        })
+    }
+
+    /// Any file but one that starts as an export does is refused, and any passphrase but
+    /// "wrong" opens it.
+    fn import_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<ImportedKeys, ClientPortError>> {
+        self.log_request("import_room_keys");
+        let client = self.client.clone();
+        Box::pin(async move {
+            let file = std::fs::read_to_string(path).unwrap_or_default();
+            if !file.starts_with("-----BEGIN MEGOLM SESSION DATA-----") {
+                return Err(ClientPortError::NotAKeyExport);
+            }
+            if passphrase.expose() == "wrong" {
+                return Err(ClientPortError::WrongExportPassphrase);
+            }
+            client
+                .import_room_keys()
+                .map(|(new, total)| ImportedKeys { new, total })
+                .map_err(|error| map_error("Importing room keys", error))
         })
     }
 }

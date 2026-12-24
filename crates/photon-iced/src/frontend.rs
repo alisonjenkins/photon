@@ -906,6 +906,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Each opens a form under the key backup, whose last button does it.
         UserAction::ChangeRecoveryKey => control("keys.change"),
         UserAction::ExportRoomKeys => control("keys.export"),
+        UserAction::ImportRoomKeys => control("keys.import"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
         UserAction::EditProfile => control("profile.save"),

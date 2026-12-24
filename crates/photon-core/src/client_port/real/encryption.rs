@@ -10,6 +10,8 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::client_port::EncryptionPort;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::client_port::ImportedKeys;
 
 impl EncryptionPort for RealPort {
     fn poll_encryption_status(&self) -> Option<EncryptionStatus> {
@@ -271,6 +273,40 @@ impl EncryptionPort for RealPort {
             .map_err(|error| ClientPortError::Failed {
                 operation: "Exporting the room keys",
                 source: cause(&error),
+            })
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn import_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<ImportedKeys, ClientPortError>> {
+        use photon_client::room_keys::ImportError;
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::room_keys::import(
+                &signed_in.client,
+                &signed_in.session_id,
+                path,
+                &passphrase,
+            )
+            .await
+            .map(|found| ImportedKeys {
+                new: found.new,
+                total: found.total,
+            })
+            .map_err(|error| match error {
+                ImportError::NotAnExport(_) | ImportError::TooLarge => {
+                    ClientPortError::NotAKeyExport
+                }
+                ImportError::WrongPassphrase => ClientPortError::WrongExportPassphrase,
+                ImportError::Read(_) | ImportError::Import(_) => ClientPortError::Failed {
+                    operation: "Importing room keys",
+                    source: cause(&error),
+                },
             })
         })
     }
