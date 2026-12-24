@@ -6,7 +6,9 @@ use crate::join::Confirmed;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::join::JoinApi;
+use photon_api::join::JoinFailure;
 use photon_api::join::JoinVm;
+use photon_api::join::Requests;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -57,6 +59,47 @@ impl<P: RoomsPort> JoinApi for Core<P> {
                 }
             }
             .instrument(tracing::info_span!("join.room")),
+        ))
+    }
+
+    fn ask_to_join(&self, _: &Session<SignedIn>, reason: &str) -> Option<BoxFuture<()>> {
+        let (generation, address) = self.join.ask()?;
+        let reason = Some(reason.trim())
+            .filter(|reason| !reason.is_empty())
+            .map(ToOwned::to_owned);
+        let asked = self.port.ask_to_join(address.room, address.via, reason);
+        let shared = Arc::clone(&self.join);
+        Some(Box::pin(
+            async move {
+                let ended = match asked.await {
+                    Ok(()) => Ok(Requests::Sent),
+                    Err(error) => {
+                        tracing::warn!(%error, "did not ask to join");
+                        Err(JoinFailure::AskFailed)
+                    }
+                };
+                shared.asked(generation, ended);
+            }
+            .instrument(tracing::info_span!("join.ask")),
+        ))
+    }
+
+    fn take_back_request(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        let (generation, room) = self.join.take_back()?;
+        let taken = self.port.take_back_request(room.to_string());
+        let shared = Arc::clone(&self.join);
+        Some(Box::pin(
+            async move {
+                let ended = match taken.await {
+                    Ok(()) => Ok(Requests::Open),
+                    Err(error) => {
+                        tracing::warn!(%error, "request to join not taken back");
+                        Err(JoinFailure::TakeBackFailed)
+                    }
+                };
+                shared.asked(generation, ended);
+            }
+            .instrument(tracing::info_span!("join.take_back")),
         ))
     }
 
