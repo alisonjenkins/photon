@@ -30,9 +30,7 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
     }
-    let mut file = options.open(&temporary)?;
-    file.write_all(bytes)?;
-    drop(file);
+    options.open(&temporary)?.write_all(bytes)?;
     std::fs::rename(&temporary, path)
 }
 
