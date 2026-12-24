@@ -13,7 +13,10 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_base::crypto::CollectStrategy;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::JoinedRoomBuilder;
-use photon_client::{ChangedIdentity, IdentityWatch, UnsignedDevices, accept_identity};
+use photon_api::call_trust::CallTrust;
+use photon_client::{
+    ChangedIdentity, IdentityWatch, TrustWatch, UnsignedDevices, accept_identity, call_device_trust,
+};
 
 const BOB: &str = "@bob:example.org";
 
@@ -260,4 +263,46 @@ async fn an_unverified_device_of_someone_verified_holds_nothing() {
             assert_eq!(pair.messages_sent().await, 0, "the SDK alone holds it back");
         }
     }
+}
+
+#[tokio::test]
+async fn a_call_knows_who_is_verified_and_whose_device_or_identity_needs_a_look() {
+    let pair = Pair::new().await;
+    let mut watch = TrustWatch::start(&pair.alice);
+    let trust = async |device: &str| {
+        let asked = vec![(BOB.to_owned(), device.to_owned())];
+        let found = call_device_trust(&pair.alice, asked).await.expect("the store");
+        assert_eq!(found.len(), 1);
+        found.first().map(|(user, trust)| {
+            assert_eq!(user, BOB);
+            *trust
+        })
+    };
+    assert_eq!(trust("B0B0B0B0B").await, Some(CallTrust::Unverified));
+    assert_eq!(trust("NOWHERE").await, Some(CallTrust::UnknownDevice));
+
+    pair.bob_adds_an_unverified_device().await;
+    changed(&mut watch).await;
+    assert_eq!(trust("UNVERIFIED").await, Some(CallTrust::UnsignedDevice));
+
+    pair.verify_bob().await;
+    changed(&mut watch).await;
+    assert_eq!(trust("B0B0B0B0B").await, Some(CallTrust::Verified));
+    assert_eq!(trust("UNVERIFIED").await, Some(CallTrust::UnsignedDevice));
+
+    pair.reset_bob().await;
+    changed(&mut watch).await;
+    assert_eq!(trust("B0B0B0B0B").await, Some(CallTrust::IdentityChanged));
+}
+
+/// Wait until `watch` tells of a change.
+async fn changed(watch: &mut TrustWatch) {
+    let told = async {
+        while !watch.try_changed() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), told)
+        .await
+        .expect("a change is told");
 }

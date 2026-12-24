@@ -23,6 +23,8 @@ mod link_device;
 pub use link_device::{LINK_DIGITS, LINK_PAGE};
 mod identity_reset;
 pub use identity_reset::ResetBy;
+mod phone;
+pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod search;
 mod find_server;
 
@@ -100,6 +102,7 @@ pub enum Operation {
     FindServer,
     SignInPassword,
     SignInOauth,
+    SignInPhone,
     Restore,
     SignOut,
     RoomList,
@@ -153,6 +156,7 @@ pub enum Operation {
     Pins,
     Saved,
     SetPinned,
+    AskForKey,
     SetSaved,
     EditRoom,
     AccountDevices,
@@ -337,6 +341,8 @@ struct State {
     /// The ids of each room's pinned messages, oldest pin first.
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
+    /// What comes of asking for a key.
+    key_asked: crate::KeyAsked,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
     /// Who may join and read a room that is not as [`NEW_ROOM`].
@@ -351,6 +357,8 @@ struct State {
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
     linking: link_device::Linking,
+    /// Fires when the phone does what a sign-in waits for.
+    phone: Option<futures_channel::oneshot::Sender<()>>,
     /// The homeserver's account page, if it has one.
     server_page: Option<String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
@@ -501,11 +509,13 @@ impl FakeClient {
                 },
                 profiles: HashMap::new(),
                 presence: None,
+                key_asked: crate::KeyAsked::Asked,
                 busy_presence: true,
                 devices: Vec::new(),
                 new_devices: devices::NewDevices::default(),
                 device_sign_out: devices::SignOutBy::default(),
                 linking: link_device::Linking::default(),
+                phone: None,
                 server_page: None,
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
@@ -1226,7 +1236,7 @@ impl FakeClient {
                     event_id: remote_id(event)?.to_owned(),
                     sender: event.sender.clone(),
                     timestamp_ms: event.timestamp_ms,
-                    encrypted: matches!(event.decryption, Decryption::Decrypted { .. }),
+                    decryption: event.decryption.clone(),
                     said: match event.decryption {
                         Decryption::UnableToDecrypt { .. } => Said::Unreadable,
                         _ => Said::Message(event.content.clone()),
@@ -2397,6 +2407,28 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Have the key backup hold the keys that are asked for.
+    #[must_use]
+    pub fn with_keys_in_backup(self) -> Self {
+        self.state().key_asked = crate::KeyAsked::Found;
+        self
+    }
+
+    /// Ask again for the key of a message; the message itself does not change.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn ask_for_key(
+        &self,
+        _room_id: &str,
+        _event_id: &str,
+    ) -> Result<crate::KeyAsked, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::AskForKey)?;
+        Ok(state.key_asked)
     }
 
     /// Every version of the message `event_id` of `room_id`, newest first: what it says now, and

@@ -83,10 +83,14 @@ impl<P: SessionPort> SessionApi for Core<P> {
 
     fn cancel_sign_in(&self) {
         self.session.cancel_sso();
+        self.phone_sign_in.end();
     }
 
     fn replace_sign_in(&self) {
         self.session.replace_sso();
+        if self.phone_sign_in.end() {
+            self.session.make_way();
+        }
     }
 
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {

@@ -7,13 +7,16 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use photon_api::export::ExportFormat;
+use photon_api::timeline::TrustIssue;
 use photon_client::ChatEvent;
+use photon_client::Decryption;
 use photon_client::ItemContent;
 use photon_client::Said;
 use serde::Serialize;
 
 use crate::local_time::Clock;
 use crate::present::content_text;
+use crate::present::doubt_about;
 
 /// What an encrypted message this device has no key for says.
 const UNREADABLE: &str = "This message could not be decrypted.";
@@ -28,6 +31,9 @@ pub struct Exported {
     pub sent_ms: u64,
     pub text: String,
     pub edited: bool,
+    /// Why its sender is in doubt, in the words the chat has beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<&'static str>,
 }
 
 /// Gathers messages, newest first, and puts each edit in the place of what it changed.
@@ -35,7 +41,7 @@ pub struct Exported {
 pub struct Gathered {
     /// The newest edits met so far, by the message each changes, who wrote it, and whether it
     /// came encrypted. An edit is always newer than its message, so going back it comes first.
-    edits: HashMap<(String, String, bool), ItemContent>,
+    edits: HashMap<(String, String, bool), (ItemContent, Decryption)>,
     messages: Vec<Exported>,
 }
 
@@ -46,12 +52,14 @@ impl Gathered {
         let name = event.sender.display_name.unwrap_or_else(|| sender.clone());
         // A name of several lines could pass for a message of someone else.
         let name = name.replace(char::is_control, " ");
+        let encrypted = matches!(event.decryption, Decryption::Decrypted { .. });
         let mut edited = false;
+        let mut doubt = None;
         let text = match event.said {
             Said::Edit { of, content } => {
                 self.edits
-                    .entry((of, sender, event.encrypted))
-                    .or_insert(content);
+                    .entry((of, sender, encrypted))
+                    .or_insert((content, event.decryption));
                 return;
             }
             Said::Unreadable => UNREADABLE.to_owned(),
@@ -60,10 +68,13 @@ impl Gathered {
                 let secret = self.edits.remove(&key);
                 key.2 = false;
                 // A plain edit of an encrypted message may be the homeserver's.
-                let plain = self.edits.remove(&key).filter(|_| !event.encrypted);
+                let plain = self.edits.remove(&key).filter(|_| !encrypted);
                 let edit = secret.or(plain);
                 edited = edit.is_some();
-                content_text(&edit.unwrap_or(content), &name)
+                // As in the chat, the doubt is about the words shown.
+                let (content, sent) = edit.unwrap_or((content, event.decryption));
+                doubt = doubt_about(&sent).map(TrustIssue::label);
+                content_text(&content, &name)
             }
         };
         let text = text.replace(|c: char| c.is_control() && c != '\n' && c != '\t', " ");
@@ -74,6 +85,7 @@ impl Gathered {
             sent_ms: event.timestamp_ms,
             text,
             edited,
+            doubt,
         });
     }
 
@@ -101,6 +113,8 @@ pub fn write(
     messages: &[Exported],
     clock: &Clock,
 ) -> Result<Vec<u8>, serde_json::Error> {
+    // As with a person's name, one of several lines could pass for a message.
+    let name = &name.replace(char::is_control, " ");
     match format {
         ExportFormat::Html => Ok(html(name, messages, clock).into_bytes()),
         ExportFormat::Text => Ok(plain(name, messages, clock).into_bytes()),
@@ -153,9 +167,10 @@ fn plain(name: &str, messages: &[Exported], clock: &Clock) -> String {
         // A message of more than one line stays apart from the next.
         let text = message.text.replace('\n', "\n    ");
         let edited = if message.edited { " (edited)" } else { "" };
+        let doubt = message.doubt.map(|doubt| format!(" ({doubt})")).unwrap_or_default();
         line(
             &mut page,
-            format_args!("[{time}] {}: {text}{edited}\n", message.name),
+            format_args!("[{time}] {}: {text}{edited}{doubt}\n", message.name),
         );
     });
     page
@@ -186,10 +201,14 @@ fn html(name: &str, messages: &[Exported], clock: &Clock) -> String {
         } else {
             ""
         };
+        let doubt = message
+            .doubt
+            .map(|doubt| format!(" <small>({})</small>", escaped(doubt)))
+            .unwrap_or_default();
         line(
             &mut page,
             format_args!(
-                "<p><b>{}</b> <time>{}</time>\n{}{edited}</p>\n",
+                "<p><b>{}</b> <time>{}</time>\n{}{edited}{doubt}</p>\n",
                 escaped(&message.name),
                 escaped(&clock.time(message.sent_ms)),
                 escaped(&message.text),
