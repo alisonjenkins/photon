@@ -51,6 +51,7 @@ pub(super) struct Shown {
     keymap: Seen,
     keys: Seen,
     leave: Seen,
+    mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
     moderation: Seen,
@@ -126,6 +127,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_mark_all_read();
         self.show_members();
         self.show_mentions();
         self.show_moderation();
@@ -145,6 +147,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_settings();
         self.show_sign_out();
         self.show_source();
+        self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
         self.show_timeline();
@@ -166,6 +169,13 @@ impl<C: PhotonCore> Shell<C> {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
+    }
+
+    /// Leave the user's own details out while streamer mode hides them.
+    fn show_streamer(&mut self) {
+        let hidden = *self.core.details_hidden().snapshot();
+        self.gui.encryption.hidden = hidden;
+        self.gui.profile.hidden = hidden;
     }
 
     fn show_call(&mut self) {
@@ -412,8 +422,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// The room list, and the person a direct chat open on screen is with, whom the
-    /// encryption panel verifies.
+    fn show_mark_all_read(&mut self) {
+        let marking = self.core.mark_all_read();
+        if self.shown.mark_all_read.moved(marking.version()) {
+            self.gui
+                .room_list
+                .show_marking(marking.snapshot().as_ref().clone());
+        }
+    }
+
     fn show_room_menu(&mut self) {
         let menu = self.core.room_menu();
         let version = menu.version();
@@ -423,6 +440,8 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// The room list, and the person a direct chat open on screen is with, whom the
+    /// encryption panel verifies.
     fn show_rooms(&mut self) {
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         if !self.shown.rooms.moved((list.version(), rooms.version())) {

@@ -57,6 +57,7 @@ use crate::forward::ForwardArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::media::Pictures;
@@ -112,6 +113,7 @@ pub struct IcedFrontend {
     pub(crate) explore: ExploreArea,
     pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
+    pub(crate) jump_date: JumpDateArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
@@ -169,6 +171,7 @@ impl IcedFrontend {
             explore: ExploreArea::default(),
             forward: ForwardArea::default(),
             join: JoinArea::default(),
+            jump_date: JumpDateArea::default(),
             keymap: ShortcutsArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
@@ -349,6 +352,21 @@ impl IcedFrontend {
         self.ringing.over(cards::layer(base, card), &self.pictures)
     }
 
+    /// Whether the composer is drawn, with nothing over it: a card, the room drawer or a side
+    /// panel that covers the chat.
+    #[must_use]
+    pub fn composer_on_screen(&self) -> bool {
+        let placed = self
+            .panels
+            .place_folded(self.call.held(), self.watch.chat_folded());
+        self.composer.draft().is_some()
+            && !self.has_card()
+            && crate::invite::card(self.room_list.rows(), self.room_list.state()).is_none()
+            && !matches!(placed.stage, Some(crate::panels::Stage::Alone))
+            && !matches!(placed.rooms, crate::panels::Rooms::Drawer)
+            && (self.side_page().is_none() || self.panels.side_fits(&placed))
+    }
+
     /// The side panel's page, if one is open. A lane that adds a page adds its area here.
     fn side_page(&self) -> Option<Element<'_, Message>> {
         self.search
@@ -400,6 +418,9 @@ impl IcedFrontend {
             return Some(card);
         }
         // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.jump_date.card() {
+            return Some(card);
+        }
         if let Some(card) = self.explore.card(&self.pictures) {
             return Some(card);
         }
@@ -769,6 +790,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
+        // The last line of the filter's menu.
+        UserAction::MarkAllRead => control("room_list.mark_all_read"),
         // A line of the menu a right click, or the Menu key, opens on a room's row.
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),
@@ -827,6 +850,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The button after the last row of an older part of the room, and the pill over it.
         UserAction::LoadNewer => control("timeline.load_newer"),
         UserAction::ShowLatest => control("timeline.latest"),
+        // A day heading in the timeline, then a day on the card.
+        UserAction::JumpToDate => control("timeline.day"),
         // Its shortcut, or the Search button above the timeline.
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.
@@ -901,6 +926,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
         UserAction::SetPresence => control("profile.presence"),
+        UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),
         // Its shortcut, or Save on the settings' telemetry page.

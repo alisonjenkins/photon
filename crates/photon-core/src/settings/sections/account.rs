@@ -10,6 +10,7 @@ use photon_api::encryption::{EncryptionStatus, RecoveryStatus};
 use photon_api::events::Surface;
 use photon_api::session::UserSummary;
 use photon_api::settings::{Page, PageInfo, Row};
+use photon_api::streamer::HIDDEN;
 
 use crate::settings::SettingsService;
 
@@ -38,11 +39,12 @@ pub fn surface_of(action: &str) -> Option<Surface> {
     }
 }
 
-/// The rows for the signed-in `user`, if any, and the last encryption `status` read.
+/// The rows for the signed-in `user`, if any, and the last encryption `status` read. The
+/// address is left out while `hidden`.
 #[must_use]
-pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>) -> Vec<Row> {
+pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidden: bool) -> Vec<Row> {
     let user = user
-        .map(|user| user.user_id.to_string())
+        .map(|user| if hidden { HIDDEN.to_owned() } else { user.user_id.to_string() })
         .unwrap_or_default();
     let recovery = match status.map(|status| status.recovery) {
         Some(RecoveryStatus::Enabled) => "Set up",
@@ -69,6 +71,8 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>) -> Ve
 struct Seen {
     user: Option<UserSummary>,
     status: Option<EncryptionStatus>,
+    /// Streamer mode hides who the user is.
+    hidden: bool,
 }
 
 /// Keeps the account page in step with the session and encryption state. The session and
@@ -102,6 +106,11 @@ impl AccountPage {
         self.change(|seen| seen.user = user.cloned());
     }
 
+    /// Streamer mode hides who the user is, or shows it again.
+    pub fn hide(&self, hidden: bool) {
+        self.change(|seen| seen.hidden = hidden);
+    }
+
     /// The encryption status changed.
     pub fn encryption(&self, status: Option<&EncryptionStatus>) {
         self.change(|seen| seen.status = status.cloned());
@@ -114,7 +123,7 @@ impl AccountPage {
         change(&mut seen);
         let page = Page {
             info: PAGE,
-            rows: rows(seen.user.as_ref(), seen.status.as_ref()),
+            rows: rows(seen.user.as_ref(), seen.status.as_ref(), seen.hidden),
         };
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         settings.show(page);

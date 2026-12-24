@@ -71,12 +71,13 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignOut => Ok("sign_out"),
         UserAction::LeaveRoom => Ok("leave_room"),
-        UserAction::MarkRoomRead => Ok("mark_room_read"),
+        UserAction::MarkAllRead | UserAction::MarkRoomRead => Ok("mark_room_read"),
         UserAction::MarkRoomUnread => Ok("mark_room_unread"),
         UserAction::TagRoom => Ok("set_room_tag"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
         UserAction::ShowMessage => Ok("open_room_at"),
+        UserAction::JumpToDate => Ok("event_near"),
         UserAction::LoadNewer => Ok("paginate_forward"),
         UserAction::SearchMessages | UserAction::ShowMentions => Ok("search_messages"),
         UserAction::AnswerCall => Ok("join_call"),
@@ -120,6 +121,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
+        | UserAction::TellWhenOnline
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -343,6 +345,7 @@ mod tests {
                 UserAction::SignOut,
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,
+                UserAction::MarkAllRead,
                 UserAction::MarkRoomRead,
                 UserAction::MarkRoomUnread,
                 UserAction::TagRoom,
@@ -359,6 +362,7 @@ mod tests {
                 UserAction::ShowMessage,
                 UserAction::LoadNewer,
                 UserAction::ShowLatest,
+                UserAction::JumpToDate,
                 UserAction::SearchMessages,
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
