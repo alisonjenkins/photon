@@ -426,6 +426,10 @@ impl RoomsShared {
             RoomOpenState::Opening { room: room.clone() }
         };
         self.vm.publish(state.vm.clone());
+        // The open room shows in a folded section too.
+        if !state.how.folded.is_empty() {
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
         (state.open_seq, invited)
     }
 

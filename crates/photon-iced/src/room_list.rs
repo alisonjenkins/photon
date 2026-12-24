@@ -523,11 +523,15 @@ fn section_heading<'a>(section: &SectionVm) -> Element<'a, Message> {
     let colour = if unread { look::TEXT } else { look::TEXT_3 };
     let mut line = row![
         icons::icon(chevron, 14.0, look::TEXT_3),
-        text(section.title.to_string())
-            .wrapping(text::Wrapping::None)
-            .size(look::size::SMALL)
-            .color(colour)
-            .width(Fill)
+        // Cut off, as a space's name can be longer than the list is wide.
+        container(
+            text(section.title.to_string())
+                .wrapping(text::Wrapping::None)
+                .size(look::size::SMALL)
+                .color(colour)
+        )
+        .width(Fill)
+        .clip(true)
     ]
     .spacing(6)
     .height(SECTION_HEIGHT)
