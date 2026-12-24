@@ -22,6 +22,8 @@ pub enum Event {
     SignInFailed(SessionFailure),
     /// A room the user is not reading has something new, and the user wants to be told.
     Notify(NotificationVm),
+    /// Someone signed in to the account, and the user wants to be told: this line says who.
+    NewSession(String),
     /// Play `sound` at `volume` percent (0 to 100) of its loudness as made. The core pushed it
     /// only because the user's sound settings and the repeat gap allow it, so a frontend plays
     /// it as given.
@@ -39,6 +41,10 @@ pub enum Event {
     /// The user asked, from a page the core shows, to delete the message search's index:
     /// [`SearchApi::clear_search_index`](crate::search::SearchApi::clear_search_index).
     ClearSearchIndex,
+    /// The user asked, away from the window, for the window: open it if it is closed.
+    ShowWindow,
+    /// The user asked, away from the window, to end the app.
+    Quit,
     /// The user asked, from a page the core shows, to copy this text to the clipboard.
     Copy(CopyText),
 }
