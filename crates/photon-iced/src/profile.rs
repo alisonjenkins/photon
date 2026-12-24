@@ -25,6 +25,7 @@ use crate::ignore::IgnoreArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::moderation::ModerationArea;
+use crate::muted::MutedArea;
 use crate::own_picture::OwnPictureArea;
 use crate::room_list::disc;
 use crate::shell::Message;
@@ -41,6 +42,8 @@ pub struct ProfileArea {
     pub(crate) moderation: ModerationArea,
     /// Who is ignored, for the card to say and change.
     pub(crate) ignore: IgnoreArea,
+    /// Who is muted, for the card to say and change.
+    pub(crate) muted: MutedArea,
     /// One's own presence, which one's own card offers to change.
     mine: MyPresenceVm,
     /// Changing one's own picture, which one's own card offers.
@@ -209,6 +212,11 @@ impl ProfileArea {
         }
         if let Some(place) = self.moderation.section(&card.user) {
             lines = lines.push(place);
+        }
+        if !card.is_me
+            && let Some(muted) = self.muted.section(&card.user)
+        {
+            lines = lines.push(muted);
         }
         if !card.is_me
             && let Some(ignore) = self.ignore.section(&card.user)
