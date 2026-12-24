@@ -328,6 +328,8 @@ fn a_soundboard_file_gone_since_the_last_start_is_not_offered() {
         "gone.wav could not be read, so it is not on the soundboard."
     );
     assert_eq!(on_board(&core), []);
+}
+
 /// A desktop whose Do Not Disturb is always on.
 struct Busy;
 
