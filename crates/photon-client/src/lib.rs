@@ -77,6 +77,7 @@ mod send_queue;
 mod server_page;
 mod session;
 mod session_watch;
+mod sign_in_refusal;
 mod slow_join;
 mod source;
 mod space_rooms;
@@ -182,6 +183,7 @@ pub use search::{
 };
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
+pub use sign_in_refusal::SignInRefusal;
 pub use source::MessageSource;
 pub use server_page::ServerPageError;
 pub use server_page::ServerPageFor;
