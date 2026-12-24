@@ -395,6 +395,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::ToggleDeafen

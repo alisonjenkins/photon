@@ -21,6 +21,7 @@ pub mod device_check;
 pub mod download_name;
 mod downloads;
 mod drafts;
+mod edits;
 pub mod emoji;
 mod encryption;
 mod events;
@@ -192,6 +193,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     find_server: Arc<find_server::FindServerShared>,
@@ -285,6 +287,7 @@ impl<P> Core<P> {
             )),
             watch: watch_calm::WatchShared::default(),
             sign_out,
+            edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
