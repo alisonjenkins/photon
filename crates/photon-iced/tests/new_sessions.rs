@@ -61,7 +61,8 @@ fn a_click_on_the_notice_opens_the_list_of_sessions() {
     let desktop = Arc::new(Desktop::default());
     let alerts = Alerts::default();
     let on_click = alerts.on_click();
-    let mut shell = shell.with_alerts(alerts.with_back_ends(Some(Arc::clone(&desktop) as _), None));
+    let notifier: Arc<Desktop> = Arc::clone(&desktop);
+    let mut shell = shell.with_alerts(alerts.with_back_ends(Some(notifier), None));
     support::sign_in(&mut shell);
     client.sign_in_elsewhere("PHONE", Some("Phone"));
     send(&mut shell, Message::CoreChanged);
