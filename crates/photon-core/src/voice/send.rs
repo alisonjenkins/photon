@@ -18,6 +18,7 @@ use photon_platform::voice::{
 };
 use photon_api::voice::{Encoding, VoicePrefs, VoiceStages};
 
+use super::CallSounds;
 use super::{PlayedReference, TalkGate, UpstreamFinding, VoiceChain};
 
 /// What the microphone sends, from the voice choices.
@@ -86,6 +87,8 @@ pub struct VoiceControl {
     version: AtomicU64,
     /// The push-to-talk key is held.
     held: AtomicBool,
+    /// What is played into the call beside the voice.
+    sounds: CallSounds,
     /// What the speakers played, kept while echo cancellation runs.
     played: PlayedReference,
     /// What processes the microphone before Photon, as the platform last found it.
@@ -118,6 +121,7 @@ impl Default for VoiceControl {
             }),
             version: AtomicU64::new(0),
             held: AtomicBool::new(false),
+            sounds: CallSounds::default(),
             played,
             upstream: Mutex::new(None),
             on_upstream: Mutex::new(None),
@@ -167,6 +171,12 @@ impl VoiceControl {
     #[must_use]
     pub fn held_to_talk(&self) -> bool {
         self.held.load(Ordering::Acquire)
+    }
+
+    /// The sounds played into the call beside the voice.
+    #[must_use]
+    pub const fn sounds(&self) -> &CallSounds {
+        &self.sounds
     }
 
     /// Where the playback thread offers what it plays, for the echo canceller.
@@ -295,7 +305,8 @@ impl VoiceProcessor {
     }
 
     /// Run the chain over one frame of `channels` interleaved channels, in place, and silence
-    /// it while push to talk is on and its key is up. The chain runs all the same, so it is
+    /// it while push to talk is on and its key is up; what is played into the call goes out
+    /// all the same. The chain runs all the same, so it is
     /// already tuned to the room when the key goes down.
     pub fn process(&mut self, interleaved: &mut [f32], channels: u16) {
         let channels = usize::from(channels.max(1));
@@ -312,6 +323,7 @@ impl VoiceProcessor {
             self.voice.talk_release,
             self.control.held_to_talk(),
         );
+        self.control.sounds.mix(interleaved, channels);
     }
 
     fn run_chains(&mut self, interleaved: &mut [f32], channels: usize) {
@@ -504,6 +516,28 @@ mod tests {
         assert!(last(false).abs() < 0.01, "the key is up");
         assert!((last(true) - 0.5).abs() < 0.01, "the key is down");
         assert!(last(false).abs() < 0.01, "let go");
+    }
+
+    #[test]
+    fn a_sound_played_into_the_call_goes_out_with_the_talk_key_up() {
+        let control = Arc::new(VoiceControl::default());
+        control.set(MicVoice {
+            talk_release: Some(Duration::ZERO),
+            ..only_high_pass()
+        });
+        let mut processor = VoiceProcessor::new(Arc::clone(&control));
+        processor.refresh();
+        processor.process(&mut [0.0_f32; 960], 1);
+        control.sounds().play(
+            &photon_platform::sound::SoundClip {
+                sample_rate: STAGE_RATE,
+                samples: vec![0.25; 960].into(),
+            },
+            1.0,
+        );
+        let mut frame = [0.5_f32; 960];
+        processor.process(&mut frame, 1);
+        assert!((frame[959] - 0.25).abs() < 0.01, "only the sound: {}", frame[959]);
     }
 
     #[test]

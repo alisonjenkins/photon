@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use photon_platform::sound::SoundClip;
 
+use photon_api::sounds::BoardSound;
 use photon_api::sounds::SoundId as Sound;
 
 /// The rate every sound is made at: the output's usual rate, so it plays without resampling.
@@ -48,6 +49,11 @@ pub const fn length(sound: Sound) -> f32 {
         Sound::CallDropped => 0.8,
         Sound::Mention => 0.6,
         Sound::Ring => 1.6,
+        Sound::Board(BoardSound::RightAnswer) => 0.9,
+        Sound::Board(BoardSound::Buzzer | BoardSound::AirHorn) => 1.0,
+        Sound::Board(BoardSound::TaDa) => 1.2,
+        Sound::Board(BoardSound::SadTrombone) => 2.0,
+        Sound::Board(BoardSound::Suspense) => 2.4,
     }
 }
 
@@ -101,6 +107,58 @@ pub const fn notes(sound: Sound) -> &'static [Note] {
         Sound::Unmute => &UNMUTE,
         Sound::Mention => &MENTION,
         Sound::Ring => &RING,
+        Sound::Board(sound) => board(sound),
+    }
+}
+
+/// The notes of a sound the user plays into a call.
+const fn board(sound: BoardSound) -> &'static [Note] {
+    const TA_DA: [Note; 5] = [
+        note(G4, 0.0, 0.08, 0.1),
+        note(C5, 0.16, 0.5, 0.1),
+        note(E5, 0.16, 0.5, 0.1),
+        note(G5, 0.16, 0.5, 0.1),
+        note(C6, 0.16, 0.5, 0.1),
+    ];
+    const RIGHT: [Note; 2] = [note(E6, 0.0, 0.1, 0.3), note(C6, 0.12, 0.25, 0.3)];
+    // Low notes a little apart beat against each other, which is the rasp.
+    const BUZZER: [Note; 4] = [
+        note(110.0, 0.0, 1.5, 0.6),
+        note(117.0, 0.0, 1.5, 0.6),
+        note(220.0, 0.0, 1.5, 0.6),
+        note(331.0, 0.0, 1.5, 0.6),
+    ];
+    const TROMBONE: [Note; 8] = [
+        note(293.66, 0.0, 0.3, 0.0),
+        note(587.33, 0.0, 0.2, 0.0),
+        note(277.18, 0.4, 0.3, 0.0),
+        note(554.37, 0.4, 0.2, 0.0),
+        note(C4, 0.8, 0.3, 0.0),
+        note(C5, 0.8, 0.2, 0.0),
+        note(246.94, 1.2, 0.5, 0.0),
+        note(493.88, 1.2, 0.35, 0.0),
+    ];
+    const HORN: [Note; 5] = [
+        note(466.16, 0.0, 0.05, 0.4),
+        note(466.16, 0.14, 0.05, 0.4),
+        note(466.16, 0.28, 0.9, 0.4),
+        note(474.0, 0.28, 0.9, 0.4),
+        note(698.46, 0.28, 0.9, 0.4),
+    ];
+    const SUSPENSE: [Note; 5] = [
+        note(146.83, 0.0, 0.25, 0.2),
+        note(146.83, 0.4, 0.25, 0.2),
+        note(146.83, 0.8, 0.7, 0.2),
+        note(207.65, 0.8, 0.7, 0.2),
+        note(293.66, 0.8, 0.7, 0.2),
+    ];
+    match sound {
+        BoardSound::TaDa => &TA_DA,
+        BoardSound::RightAnswer => &RIGHT,
+        BoardSound::Buzzer => &BUZZER,
+        BoardSound::SadTrombone => &TROMBONE,
+        BoardSound::AirHorn => &HORN,
+        BoardSound::Suspense => &SUSPENSE,
     }
 }
 
@@ -240,8 +298,13 @@ mod tests {
             let clip = clip(sound);
             assert_eq!(clip.sample_rate, SAMPLE_RATE);
             let seconds = clip.duration().as_secs_f32();
-            // The ringtone repeats every few seconds, so it may last longer than a cue.
-            let longest = if sound == Sound::Ring { 2.0 } else { 1.0 };
+            // The ringtone repeats every few seconds, and a sound from the board is played to
+            // be heard, so those may last longer than a cue.
+            let longest = match sound {
+                Sound::Board(_) => 2.5,
+                Sound::Ring => 2.0,
+                _ => 1.0,
+            };
             assert!((0.2..=longest).contains(&seconds), "{sound:?}: {seconds}");
             let loudest = clip.samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
             assert!((loudest - PEAK).abs() < 1e-4, "{sound:?}: {loudest}");

@@ -173,6 +173,8 @@ user_actions! {
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
+    /// Play a sound into the call for everyone to hear.
+    PlayCallSound,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
