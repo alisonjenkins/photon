@@ -155,7 +155,15 @@ impl MessagesPort for RealPort {
             // The thread's own timeline marks what it sends as in the thread.
             let sender = live_sender(inner.live().as_ref(), &room_id, thread_root.as_deref())?;
             sender
-                .send_file(&file.filename, file.bytes, file.caption.as_deref())
+                .send_file(
+                    &file.filename,
+                    file.bytes,
+                    file.caption.as_deref(),
+                    // In a thread its root says what a file belongs to.
+                    file.in_reply_to
+                        .as_deref()
+                        .filter(|_| thread_root.is_none()),
+                )
                 .await
                 .map_err(|error| map_timeline("Sending a file", &room_id, &error))
         })
@@ -250,6 +258,22 @@ impl MessagesPort for RealPort {
                 .forward(&event_id, &to)
                 .await
                 .map_err(|error| map_timeline("Forwarding a message", &to, &error))
+        })
+    }
+
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .report(&event_id, reason)
+                .await
+                .map_err(|error| map_timeline("Reporting a message", &room_id, &error))
         })
     }
 

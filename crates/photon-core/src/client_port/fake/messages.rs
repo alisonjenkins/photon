@@ -142,6 +142,7 @@ impl MessagesPort for FakePort {
             filename,
             bytes,
             caption,
+            in_reply_to,
         } = file;
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
@@ -166,7 +167,7 @@ impl MessagesPort for FakePort {
                 return Ok(());
             }
             client
-                .send_file(&room_id, &filename, &bytes, caption)
+                .send_file(&room_id, &filename, &bytes, caption, in_reply_to.as_deref())
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let items = client
@@ -303,6 +304,22 @@ impl MessagesPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             push_own_echo(&timeline, &to, items.last().cloned());
             Ok(())
+        })
+    }
+
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("report_message");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .report(&room_id, &event_id, reason.as_deref())
+                .await
+                .map_err(|error| map_error("Reporting a message", error))
         })
     }
 

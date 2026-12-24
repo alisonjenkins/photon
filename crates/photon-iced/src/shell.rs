@@ -28,6 +28,7 @@ use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::calls::Call;
+use photon_api::calls::CallStatus;
 use photon_api::calls::Idle;
 use photon_api::calls::JoinFailed;
 use photon_api::calls::Joined;
@@ -80,11 +81,13 @@ use crate::explore::ExploreMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
+use crate::identity_reset::IdentityResetMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::report::ReportMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
@@ -120,6 +123,7 @@ use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
+use crate::typed::TypedMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
@@ -137,6 +141,7 @@ mod emoji_suggestions;
 mod explore;
 mod forward;
 mod fullscreen;
+mod identity_reset;
 mod idle;
 use idle::IdleNews;
 mod ignore;
@@ -157,6 +162,7 @@ mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
+mod report;
 mod call_reactions;
 mod ringing;
 mod room_filter;
@@ -171,6 +177,7 @@ mod sign_out;
 mod source;
 mod suggestions;
 mod switcher;
+mod typed;
 mod unsent;
 mod visibility;
 mod voice;
@@ -257,6 +264,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Resetting the account's identity.
+    IdentityReset(IdentityResetMsg),
     /// Something about who is ignored.
     Ignore(IgnoreMsg),
     /// The mouse or a key moved in a window, at this time: its hidden controls come back.
@@ -309,6 +318,8 @@ pub enum Message {
     Quit,
     /// A failed read receipt may be due to go again.
     ReceiptDue,
+    /// Something about reporting a message.
+    Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
     /// Something about which rooms the list shows.
@@ -375,6 +386,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something typed or pasted while no text field had the focus.
+    Typed(TypedMsg),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
     /// Something in the watch party around a watched screen.
@@ -681,6 +694,7 @@ impl<C: PhotonCore> Shell<C> {
     /// One line per message, in the enum's alphabetical order; a message whose handling
     /// takes more than one call gets a method, which a new feature puts in its own file
     /// under `shell/`.
+    #[allow(clippy::too_many_lines, reason = "one line for each message")]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
@@ -713,6 +727,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Forward(message) => self.forward(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::IdentityReset(message) => self.identity_reset(message),
             Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
@@ -739,6 +754,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
+            Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
@@ -770,6 +786,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Typed(message) => self.typed(message),
             Message::Viewer(message) => self.viewer(message),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
@@ -952,6 +969,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.take_events());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
+        tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
@@ -1038,9 +1056,15 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleFollowTab
             | CallBarMsg::ToggleObsShare => {}
         }
+        self.call_control(&message);
+        Task::none()
+    }
+
+    /// Do what a press on a control of the running call asks of the core.
+    fn call_control(&self, message: &CallBarMsg) {
         let Some(call) = &self.joined else {
             tracing::debug!(?message, "call control ignored: no call is up");
-            return Task::none();
+            return;
         };
         let vm = self.core.call().snapshot();
         match message {
@@ -1082,7 +1106,6 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::PushToTalk(_)
             | CallBarMsg::Start(_) => {}
         }
-        Task::none()
     }
 
     /// Watch or stop watching a person's share, if this shell is in a call.
@@ -1163,6 +1186,14 @@ impl<C: PhotonCore> Shell<C> {
         joined
     }
 
+    /// Give the call back once it ended by itself, so the next one can start.
+    fn follow_call_end(&mut self) -> Task<Message> {
+        if self.joined.is_some() && self.core.call().snapshot().status == CallStatus::Idle {
+            return self.leave_call();
+        }
+        Task::none()
+    }
+
     fn leave_call(&mut self) -> Task<Message> {
         let Some(call) = self.joined.take() else {
             tracing::debug!("leave ignored: no call is up");
@@ -1223,7 +1254,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.keymap.is_open() {
-            self.gui.keymap.update(ShortcutsMsg::Toggle);
+            return self.shortcuts(ShortcutsMsg::Toggle);
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.switcher.is_open() {
@@ -1236,6 +1267,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.report.is_open() {
+            return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
         } else if self.gui.forward.is_open() {
@@ -1252,6 +1285,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
+        } else if self.gui.identity_reset.is_open() {
+            return self.identity_reset(IdentityResetMsg::Cancel);
         } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
             return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
@@ -1473,10 +1508,11 @@ impl<C: PhotonCore> Shell<C> {
         };
         let thread_root = self.gui.timeline_area().thread_root().cloned();
         let attached = outgoing.file.is_some();
-        let reply = outgoing
-            .message
-            .as_ref()
-            .and_then(|message| message.in_reply_to.clone());
+        let reply = match (&outgoing.message, &outgoing.file) {
+            (Some(message), _) => message.in_reply_to.clone(),
+            (None, Some(file)) => file.in_reply_to.clone(),
+            (None, None) => None,
+        };
         let file = outgoing.file.map(|mut file| {
             tracing::info!(bytes = file.bytes.len(), "sending the draft's attachment");
             file.thread_root.clone_from(&thread_root);
@@ -2027,6 +2063,7 @@ impl<C: PhotonCore> Shell<C> {
             self.calm_subscription(),
             iced::event::listen_with(receipts::window_focus),
             iced::event::listen_with(crate::send_files::dropped),
+            iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.talk_subscription(),
         ])
