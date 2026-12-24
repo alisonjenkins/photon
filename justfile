@@ -156,13 +156,19 @@ clean-merged *args:
 # What the PR check runs (.github/workflows/ci.yml). Clippy builds every crate, so it also
 # covers `cargo check`. Not yet included: fmt-check (the tree is not rustfmt-clean),
 # check-no-platform-cfg (27 platform cfgs in photon-bevy sit outside platform.rs), tests
-# outside photon-bevy, and the release build in check-release-static.
-ci: check-crate-boundaries check-view-traits lint smoke contracts
+# outside the two GUIs and photon-api, and the release build in check-release-static.
+ci: check-crate-boundaries check-view-traits lint smoke iced-tests contracts
 
 # Every photon-bevy test over the client fake, app_assembly (start the app once, headless)
 # included. No D-Bus, so the keyring is never reached; ALSA's default is a null sink, so no
 # test can make a sound.
-smoke:
+smoke: (gui-tests "bevy")
+
+# Every photon-iced test over the client fake, as quiet as `smoke`. No window opens.
+iced-tests: (gui-tests "iced")
+
+[private]
+gui-tests gui:
     #!/usr/bin/env bash
     set -euo pipefail
     asound=$(mktemp)
@@ -172,7 +178,7 @@ smoke:
     env -u PULSE_SERVER -u PIPEWIRE_REMOTE -u WAYLAND_DISPLAY -u DISPLAY \
         DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent ALSA_CONFIG_PATH="$asound" \
         XDG_RUNTIME_DIR="$runtime" \
-        cargo test -p photon-bevy --features fake
+        cargo test -p photon-{{gui}} --features fake
 
 # photon-api's tests on their own, so `implementor` stays off and the compile-fail cases run
 # (a workspace build skips them). Refresh the snapshots with TRYBUILD=overwrite.
