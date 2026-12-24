@@ -281,6 +281,8 @@ struct State {
     sync_restarts: u32,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
+    /// The bytes of each file and room picture sent, oldest first.
+    uploads: Vec<Vec<u8>>,
     /// The rooms whose last read receipt was private.
     read_in_private: HashSet<String>,
     failures: HashMap<Operation, Failure>,
@@ -434,6 +436,7 @@ impl FakeClient {
                 status_change: None,
                 sync_restarts: 0,
                 receipts: HashMap::new(),
+                uploads: Vec::new(),
                 read_in_private: HashSet::new(),
                 failures: HashMap::new(),
                 next_local: 0,
@@ -1449,6 +1452,7 @@ impl FakeClient {
             levels,
             rooms,
             topics,
+            uploads,
             ..
         } = &mut *state;
         let room = rooms
@@ -1465,7 +1469,8 @@ impl FakeClient {
             RoomEdit::Topic(topic) => {
                 topics.insert(room_id.to_owned(), topic);
             }
-            RoomEdit::Picture(_) => {
+            RoomEdit::Picture(bytes) => {
+                uploads.push(bytes);
                 let url = "mxc://fake.invalid/room-picture".into();
                 room.avatar = Some(Media::new(MediaSource::Plain(url), None));
             }
@@ -2018,6 +2023,12 @@ impl FakeClient {
         self.state().read_in_private.contains(room_id)
     }
 
+    /// The bytes of each file and room picture sent, oldest first.
+    #[must_use]
+    pub fn uploads(&self) -> Vec<Vec<u8>> {
+        self.state().uploads.clone()
+    }
+
     /// How many read receipts [`Self::mark_read`] has sent for `room_id`.
     #[must_use]
     pub fn receipts_sent(&self, room_id: &str) -> u32 {
@@ -2302,7 +2313,9 @@ impl FakeClient {
         in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)
+        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)?;
+        self.state().uploads.push(bytes.to_vec());
+        Ok(())
     }
 
     /// Append the file `filename` from the signed-in user to the thread at `root`, already
@@ -2320,7 +2333,9 @@ impl FakeClient {
         caption: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, Some(root), None)
+        self.append_own(room_id, Operation::SendFile, content, Some(root), None)?;
+        self.state().uploads.push(bytes.to_vec());
+        Ok(())
     }
 
     /// What a sent file shows as: a picture when the name says it is one, a file card

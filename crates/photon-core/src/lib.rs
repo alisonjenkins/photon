@@ -63,6 +63,7 @@ mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
+pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
