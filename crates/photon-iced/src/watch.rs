@@ -525,6 +525,7 @@ mod tests {
             time: Arc::from("09:30"),
             body: Arc::from(body),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: None,
@@ -535,12 +536,14 @@ mod tests {
             redact: None,
             acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 

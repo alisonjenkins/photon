@@ -6,9 +6,11 @@ use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::notifications as notifications_page;
+use crate::settings::sections::privacy as privacy_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::startup as startup_page;
+use crate::settings::sections::streamer as streamer_page;
 use crate::settings::sections::telemetry as telemetry_page;
 use crate::settings::sections::time as time_page;
 use crate::settings::sections::voice as voice_page;
@@ -21,6 +23,7 @@ use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
 
+use crate::snooze::Snoozer;
 use crate::sounds::own::OwnSounds;
 
 impl<P> SettingsApi for Core<P> {
@@ -32,13 +35,21 @@ impl<P> SettingsApi for Core<P> {
     fn settings_opened(&self) {
         self.speakers.look_up();
         self.startup.show(&self.settings);
+        // A snooze may have ended since.
+        self.events.snoozer().show();
+    }
+
+    fn stays_when_closed(&self) -> bool {
+        self.tray.is_visible()
     }
 
     fn show_telemetry(&self, endpoint: Option<&str>) {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each page")]
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]
+    #[allow(clippy::too_many_lines, reason = "one step for each page that acts")]
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
         if page == sounds_page::PAGE.id
             && row == sounds_page::TEST_ROW
@@ -49,7 +60,7 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == sounds_page::PAGE.id && OwnSounds::has(row) {
             if let Some(sound) = self.own_sounds.edit(row, &edit)? {
-                self.events.play(sound);
+                self.events.play_sample(sound);
             }
             return Ok(());
         }
@@ -70,6 +81,20 @@ impl<P> SettingsApi for Core<P> {
         if page == account_page::PAGE.id
             && let Edit::Action(action) = edit
             && let Some(surface) = account_page::surface_of(action)
+        {
+            self.events.push(Event::Open(surface));
+            return Ok(());
+        }
+        if page == account_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(what) = account_page::server_page_of(action)
+        {
+            self.events.push(Event::OpenServerPage(what));
+            return Ok(());
+        }
+        if page == privacy_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(surface) = privacy_page::surface_of(action)
         {
             self.events.push(Event::Open(surface));
             return Ok(());
@@ -107,10 +132,17 @@ impl<P> SettingsApi for Core<P> {
             }
             return Ok(());
         }
+        if page == notifications_page::PAGE.id && Snoozer::takes(row) {
+            return self.events.snoozer().edit(row, &edit);
+        }
         if page == notifications_page::PAGE.id && crate::account_notify::takes(row) {
             return self.account_notify.edit(row, &edit);
         }
         let edited = self.settings.edit(page, row, &edit);
+        if page == streamer_page::PAGE.id {
+            // Also when the choice could not be kept: it holds until the next start.
+            self.events.streamer().refresh();
+        }
         if page == time_page::PAGE.id {
             // Also when the choice could not be kept: it holds until the next start.
             self.show_time_as_chosen();

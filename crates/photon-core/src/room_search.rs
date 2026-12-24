@@ -31,13 +31,13 @@ enum Rank {
 
 /// The rooms and direct chats of `rows` that `query` finds, best first; ties stay in list
 /// order. A blank query finds them all. A space is never found itself, but its name helps to
-/// find its rooms, so "work general" is the General of Work.
+/// find its rooms, so "work general" is the General of Work. Nor is a room that was replaced.
 pub fn found_rooms<'a>(rows: &'a [RoomRow], query: &str) -> Vec<FoundRoom<'a>> {
     let spaces = space_names(rows);
     let query = query.trim().to_lowercase();
     let mut found: Vec<(Rank, FoundRoom<'a>)> = rows
         .iter()
-        .filter(|row| !matches!(row.kind, RoomKind::Space { .. }))
+        .filter(|row| !row.replaced && !matches!(row.kind, RoomKind::Space { .. }))
         .filter_map(|row| {
             let space = spaces.get(&row.id).copied();
             let rank = rank(&row.name, space.map(AsRef::as_ref), &query)?;
@@ -52,7 +52,7 @@ pub fn found_rooms<'a>(rows: &'a [RoomRow], query: &str) -> Vec<FoundRoom<'a>> {
 /// The name of the first space in `rows` that holds each room.
 fn space_names(rows: &[RoomRow]) -> HashMap<&RoomId, &Arc<str>> {
     let mut names = HashMap::new();
-    for row in rows {
+    for row in rows.iter().filter(|row| !row.replaced) {
         if let RoomKind::Space { children } = &row.kind {
             for child in children.iter() {
                 names.entry(child).or_insert(&row.name);

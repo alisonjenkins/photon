@@ -40,6 +40,7 @@ fn message(at: usize) -> TimelineRow {
         time: "09:30".into(),
         body: format!("Message {at}: screen sharing with audio worked first time for me.").into(),
         status: None,
+        cancel: None,
         day: None,
         thread: None,
         quote: None,
@@ -50,11 +51,13 @@ fn message(at: usize) -> TimelineRow {
         redact: None,
         acts: photon_api::timeline::MessageActs::default(),
         attachment: None,
+        poll: None,
         kind: RowKind::Message,
         mentions_me: false,
         mentions: Arc::from([]),
         formatted: None,
         trust: None,
+        readers: None,
         links: Arc::from([]),
     }
 }

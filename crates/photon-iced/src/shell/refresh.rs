@@ -16,6 +16,7 @@ use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::ProfileView;
+use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::RingingView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::ScreenShareView;
@@ -38,24 +39,32 @@ pub(super) struct Shown {
     appearance: Seen<Appearance>,
     call: Seen,
     call_prefs: Seen,
+    call_reactions: Seen,
     camera_effects: Seen,
     device_check: Seen,
+    edits: Seen,
     encryption: Seen,
     explore: Seen,
+    find_server: Seen,
     forward: Seen,
+    identity_reset: Seen,
+    ignored: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
     keys: Seen,
     leave: Seen,
+    mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
     moderation: Seen,
+    muted: Seen,
     my_presence: Seen,
     nav: Seen,
     people: Seen,
     pins: Seen,
     profile: Seen,
+    report: Seen,
     ringing: Seen,
     room_info: Seen,
     room_menu: Seen,
@@ -117,11 +126,17 @@ impl<C: PhotonCore> Shell<C> {
         self.show_device_check();
         self.show_encryption();
         self.show_explore();
+        self.show_find_server();
         self.show_forward();
+        self.show_identity_reset();
+        self.show_ignored();
+        self.show_muted();
         self.show_join();
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_report();
+        self.show_mark_all_read();
         self.show_members();
         self.show_mentions();
         self.show_moderation();
@@ -130,6 +145,8 @@ impl<C: PhotonCore> Shell<C> {
         self.show_people();
         self.show_pins();
         self.show_profile();
+        self.show_call_reactions();
+        self.show_ring_in();
         self.show_ringing();
         self.show_room_info();
         self.show_room_menu();
@@ -139,7 +156,9 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sessions();
         self.show_settings();
         self.show_sign_out();
+        self.show_edits();
         self.show_source();
+        self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
         self.show_timeline();
@@ -157,10 +176,18 @@ impl<C: PhotonCore> Shell<C> {
             return;
         }
         self.gui.timeline_area().show_compact(appearance.compact);
+        self.gui.composer_area().enter_sends(appearance.enter_sends);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
+    }
+
+    /// Leave the user's own details out while streamer mode hides them.
+    fn show_streamer(&mut self) {
+        let hidden = *self.core.details_hidden().snapshot();
+        self.gui.encryption.hidden = hidden;
+        self.gui.profile.hidden = hidden;
     }
 
     fn show_call(&mut self) {
@@ -233,12 +260,39 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_find_server(&mut self) {
+        let found = self.core.server_found();
+        let version = found.version();
+        if self.shown.find_server.moved(version) {
+            self.gui.sign_in_area().show_server(&found.snapshot());
+            tracing::debug!(version, "showed where finding the server stands");
+        }
+    }
+
     fn show_forward(&mut self) {
         let card = self.core.forwarding();
         let version = card.version();
         if self.shown.forward.moved(version) {
             self.gui.forward.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the forward card");
+        }
+    }
+
+    fn show_edits(&mut self) {
+        let card = self.core.edits();
+        let version = card.version();
+        if self.shown.edits.moved(version) {
+            self.gui.edits.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed a message's edits");
+        }
+    }
+
+    fn show_identity_reset(&mut self) {
+        let card = self.core.identity_reset();
+        let version = card.version();
+        if self.shown.identity_reset.moved(version) {
+            self.gui.identity_reset.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the identity reset");
         }
     }
 
@@ -264,8 +318,40 @@ impl<C: PhotonCore> Shell<C> {
         let keymap = self.core.keymap();
         let version = keymap.version();
         if self.shown.keymap.moved(version) {
-            self.gui.keymap().show_keymap(&keymap.snapshot());
+            let keymap = keymap.snapshot();
+            self.gui.keymap().show_keymap(&keymap);
+            self.gui.room_list.show_keys(&keymap);
+            self.gui.timeline_area().show_keys(&keymap);
             tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    fn show_report(&mut self) {
+        let card = self.core.reporting();
+        let version = card.version();
+        if self.shown.report.moved(version) {
+            self.gui.report.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the report card");
+        }
+    }
+
+    fn show_ignored(&mut self) {
+        let ignored = self.core.ignored();
+        let version = ignored.version();
+        if self.shown.ignored.moved(version) {
+            let area = &mut self.gui.profile_area_mut().ignore;
+            area.show(&ignored.snapshot());
+            tracing::debug!(version, "showed who is ignored");
+        }
+    }
+
+    fn show_muted(&mut self) {
+        let muted = self.core.muted_people();
+        let version = muted.version();
+        if self.shown.muted.moved(version) {
+            let area = &mut self.gui.profile_area_mut().muted;
+            area.show(&muted.snapshot());
+            tracing::debug!(version, "showed who is muted");
         }
     }
 
@@ -368,6 +454,17 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_call_reactions(&mut self) {
+        let reactions = self.core.call_reactions();
+        let version = reactions.version();
+        if self.shown.call_reactions.moved(version) {
+            self.gui
+                .call_reactions()
+                .show_call_reactions(&reactions.snapshot());
+            tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
     fn show_ringing(&mut self) {
         let ringing = self.core.ringing();
         let version = ringing.version();
@@ -386,8 +483,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// The room list, and the person a direct chat open on screen is with, whom the
-    /// encryption panel verifies.
+    fn show_mark_all_read(&mut self) {
+        let marking = self.core.mark_all_read();
+        if self.shown.mark_all_read.moved(marking.version()) {
+            self.gui
+                .room_list
+                .show_marking(marking.snapshot().as_ref().clone());
+        }
+    }
+
     fn show_room_menu(&mut self) {
         let menu = self.core.room_menu();
         let version = menu.version();
@@ -397,6 +501,8 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// The room list, and the person a direct chat open on screen is with, whom the
+    /// encryption panel verifies.
     fn show_rooms(&mut self) {
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         if !self.shown.rooms.moved((list.version(), rooms.version())) {

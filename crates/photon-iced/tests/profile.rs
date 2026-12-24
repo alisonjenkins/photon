@@ -198,3 +198,42 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
         "the card does not show the new pronouns"
     );
 }
+
+#[test]
+fn a_card_rings_its_person_into_the_call_that_is_running() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    let offer = photon_api::ring_in::RingIn::Offered.label();
+    assert!(!shows(&shell, offer), "no call is up");
+    send(&mut shell, Message::CloseProfile);
+    click(&mut shell, "Video call");
+    support::settle_shows(&mut shell, "In the call.");
+    click(&mut shell, "Bob");
+    assert!(shows(&shell, offer));
+
+    // The ringing is not run: it lasts for half a minute.
+    let bob = photon_api::UserId::new("@bob:example.org");
+    let _ringing = shell.update(Message::RingPerson(bob));
+    assert!(shows(&shell, photon_api::ring_in::RingIn::Ringing.label()));
+}
+
+#[test]
+fn waiting_for_someone_to_come_online_starts_and_stops_on_their_card() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    assert!(shows(&shell, "● Offline"));
+    let ask = |on| Message::TellWhenOnline {
+        user: photon_api::UserId::new("@bob:example.org"),
+        on,
+    };
+
+    // The wait is not run: it lasts until they are online, and a test runs a task to its end.
+    let _wait = shell.update(ask(true));
+    assert!(
+        shows(&shell, "Waiting for them to come online. Stop?"),
+        "the card does not say it waits"
+    );
+
+    send(&mut shell, ask(false));
+    assert!(shows(&shell, "Tell me when they come online"));
+}

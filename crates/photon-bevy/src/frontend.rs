@@ -49,6 +49,7 @@ pub struct BevyFrontend {
     voice: VoicePanel,
     camera_effects: CameraEffectsPanel,
     device_check: Unsupported<VrOnly>,
+    call_reactions: Unsupported<VrOnly>,
     ringing: Unsupported<VrOnly>,
 }
 
@@ -71,6 +72,7 @@ impl BevyFrontend {
             voice: VoicePanel::new(),
             camera_effects: CameraEffectsPanel::new(),
             device_check: Unsupported::new(),
+            call_reactions: Unsupported::new(),
             ringing: Unsupported::new(),
         }
     }
@@ -248,7 +250,7 @@ impl ShownCall<'_, '_> {
 /// Bevy shows a formatted message's plain body, which has no code block or spoiler to act on.
 const FORMATTED_MESSAGE: WayIn = WayIn::declined::<VrOnly>();
 
-/// A `:name` typed in VR stays as typed.
+/// A `/` or `:name` typed in VR stays as typed.
 const SHORTCODES: WayIn = WayIn::declined::<VrOnly>();
 
 impl Frontend for BevyFrontend {
@@ -268,6 +270,7 @@ impl Frontend for BevyFrontend {
     type CameraEffects = CameraEffectsPanel;
     type DeviceCheck = Unsupported<VrOnly>;
     type Ringing = Unsupported<VrOnly>;
+    type CallReactions = Unsupported<VrOnly>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -329,6 +332,10 @@ impl Frontend for BevyFrontend {
         &mut self.device_check
     }
 
+    fn call_reactions(&mut self) -> &mut Self::CallReactions {
+        &mut self.call_reactions
+    }
+
     fn ringing(&mut self) -> &mut Self::Ringing {
         &mut self.ringing
     }
@@ -355,43 +362,66 @@ impl Frontend for BevyFrontend {
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::AcceptIdentity
+            | UserAction::FindServer
             | UserAction::LeaveRoom
+            | UserAction::ReportMessage
             | UserAction::FilterRooms
+            | UserAction::SortRooms
+            | UserAction::MarkAllRead
+            | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
+            | UserAction::VotePoll
+            | UserAction::EndPoll
+            | UserAction::CreatePoll
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace
             | UserAction::Forward
             | UserAction::JoinRoom
+            | UserAction::AskToJoin
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RingPerson
+            | UserAction::RaiseHand
+            | UserAction::ReactInCall
             | UserAction::PushToTalk
+            | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
+            | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
+            | UserAction::IgnorePerson
+            | UserAction::MutePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
+            | UserAction::OpenServerPage
+            | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
-            | UserAction::ExportRoomKeys => WayIn::declined::<VrOnly>(),
+            | UserAction::ShowSavedFile
+            | UserAction::ExportRoomKeys
+            | UserAction::ImportRoomKeys
+            | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
             UserAction::EditDraft => control("composer.field"),
-            // Typing `:name` offers emoji in the flat window only.
-            UserAction::PickEmoji => SHORTCODES,
+            // Typing `/` or `:name` offers commands and emoji in the flat window only.
+            UserAction::PickCommand | UserAction::PickEmoji => SHORTCODES,
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
             UserAction::Reply => control("timeline.reply"),
@@ -407,7 +437,10 @@ impl Frontend for BevyFrontend {
             UserAction::CopyCode | UserAction::RevealSpoiler => FORMATTED_MESSAGE,
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
-            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+            UserAction::ShowMessage
+            | UserAction::LoadNewer
+            | UserAction::ShowLatest
+            | UserAction::JumpToDate => {
                 WayIn::declined::<VrOnly>()
             }
             UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),
@@ -461,8 +494,10 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 1] =
-        [(Chord::SearchMessages, UserAction::SearchMessages)];
+    const DESKTOP_ONLY: [(Chord, UserAction); 2] = [
+        (Chord::SearchMessages, UserAction::SearchMessages),
+        (Chord::ToggleDeafen, UserAction::ToggleDeafen),
+    ];
 
     #[test]
     fn every_keymap_chord_is_the_way_in_to_some_action() {

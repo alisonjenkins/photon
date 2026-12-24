@@ -921,6 +921,7 @@ fn io_loop(
 // photon_platform::CallMediaBackend over LiveKit signalling and str0m.
 // ---------------------------------------------------------------------------------------
 
+use photon_platform::loudness::EvenLoudness;
 use photon_platform::{BoxFuture, call_media as platform, codec as platform_codec};
 
 /// How long [`LiveKitCallMedia::connect`] waits for the SFU before reporting
@@ -931,6 +932,7 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct LiveKitCallMedia {
     connect_timeout: Duration,
     e2ee: photon_e2ee::E2eeOptions,
+    even_loudness: EvenLoudness,
 }
 
 impl Default for LiveKitCallMedia {
@@ -945,6 +947,7 @@ impl LiveKitCallMedia {
         Self {
             connect_timeout,
             e2ee: photon_e2ee::E2eeOptions::default(),
+            even_loudness: EvenLoudness::default(),
         }
     }
 
@@ -952,6 +955,13 @@ impl LiveKitCallMedia {
     #[must_use]
     pub fn with_e2ee_options(mut self, options: photon_e2ee::E2eeOptions) -> Self {
         self.e2ee = options;
+        self
+    }
+
+    /// Bring everyone's voice to one loudness while `switch` is on.
+    #[must_use]
+    pub fn with_even_loudness(mut self, switch: EvenLoudness) -> Self {
+        self.even_loudness = switch;
         self
     }
 }
@@ -1038,8 +1048,9 @@ impl platform::CallMediaBackend for LiveKitCallMedia {
                 Ok(Ok(joined)) => joined,
             };
             ctx.set_local_identity(&room.local_identity);
-            let session: Box<dyn platform::MediaSession> =
-                Box::new(LiveKitMediaSession::new(room, events, ctx));
+            let session = LiveKitMediaSession::new(room, events, ctx);
+            session.video.use_even_loudness(self.even_loudness.clone());
+            let session: Box<dyn platform::MediaSession> = Box::new(session);
             Ok(session)
         })
     }
@@ -1630,6 +1641,10 @@ impl platform::MediaSession for LiveKitMediaSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &platform::ParticipantId) {
+        self.e2ee.forget_keys(&identity_of(participant));
+    }
+
     fn frame_slot(&self, track_id: &platform::TrackId) -> Option<platform::FrameSlot> {
         let (identity, source) = frame_slot_key(track_id)?;
         Some(self.video.slot(identity, source))
@@ -1725,6 +1740,10 @@ impl platform::MediaSession for LiveKitMediaSession {
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.video.set_share_volume(user_id, gain);
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        self.video.set_deafened(deafened);
     }
 
     fn set_camera_views(&self, views: Vec<(platform::ParticipantId, platform::CameraView)>) {

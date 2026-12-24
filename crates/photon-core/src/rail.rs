@@ -6,12 +6,13 @@
 //! - Each top-level joined space: every room reachable through its children, subspaces
 //!   flattened in. A subspace has no rail entry of its own.
 //!
-//! Spaces never show as rows: they are not chats.
+//! Spaces never show as rows: they are not chats. A room or space that was replaced by one the
+//! account is in shows nowhere.
 
 use std::collections::HashSet;
 
 use photon_api::RoomId;
-use photon_api::navigation::RoomFilter;
+use photon_api::navigation::{RoomFilter, RoomSort};
 pub use photon_api::navigation::{RailEntry, RailUnread};
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{Membership, RoomKind, RoomRow};
@@ -22,13 +23,17 @@ use crate::strings;
 
 fn children(room: &RoomRow) -> &[RoomId] {
     match &room.kind {
-        RoomKind::Space { children } => children,
-        RoomKind::Room | RoomKind::Direct => &[],
+        RoomKind::Space { children } if !room.replaced => children,
+        _ => &[],
     }
 }
 
 const fn is_space(room: &RoomRow) -> bool {
     matches!(room.kind, RoomKind::Space { .. })
+}
+
+const fn is_listed_chat(room: &RoomRow) -> bool {
+    !is_space(room) && !room.replaced
 }
 
 /// The rail's entries: People, Home, then the top-level spaces in room-list order. A space
@@ -41,7 +46,11 @@ pub fn rail_entries(rooms: &[RoomRow]) -> Vec<RailEntry> {
         .filter(|room| is_space(room))
         .flat_map(|space| children(space).iter().map(RoomId::as_str))
         .collect();
-    let spaces = || rooms.iter().filter(|room| is_space(room));
+    let spaces = || {
+        rooms
+            .iter()
+            .filter(|room| is_space(room) && !room.replaced)
+    };
     let mut top: Vec<&str> = spaces()
         .map(|space| space.id.as_str())
         .filter(|id| !nested.contains(id))
@@ -86,7 +95,7 @@ fn reachable<'a>(rooms: &'a [RoomRow], space_id: &'a str) -> HashSet<&'a str> {
 /// The rows `entry` shows, in room-list order. Spaces are never rows.
 #[must_use]
 pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
-    let chats = rooms.iter().filter(|room| !is_space(room));
+    let chats = rooms.iter().filter(|room| is_listed_chat(room));
     match entry {
         RailEntry::People => chats.filter(|room| room.kind == RoomKind::Direct).collect(),
         RailEntry::Home => {
@@ -123,12 +132,42 @@ pub fn filtered_rooms<'a>(
 ) -> Vec<&'a RoomRow> {
     let mut rows = match (entry, filter) {
         (RailEntry::Home, filter) if filter != RoomFilter::All => {
-            rooms.iter().filter(|room| !is_space(room)).collect()
+            return every_chat(rooms, filter, kept);
         }
         _ => visible_rooms(rooms, entry),
     };
     rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
     rows
+}
+
+/// Every chat `filter` lets through, whichever spaces it is in, and the `kept` one.
+#[must_use]
+pub fn every_chat<'a>(
+    rooms: &'a [RoomRow],
+    filter: RoomFilter,
+    kept: Option<&RoomId>,
+) -> Vec<&'a RoomRow> {
+    rooms
+        .iter()
+        .filter(|room| is_listed_chat(room))
+        .filter(|room| kept == Some(&room.id) || lets_through(filter, room))
+        .collect()
+}
+
+/// Put `rows`, which are in room-list order, in the order of `sort`.
+pub fn in_order(rows: &mut [&RoomRow], sort: RoomSort) {
+    match sort {
+        RoomSort::Newest => {}
+        RoomSort::Name => rows.sort_by_cached_key(|row| {
+            let kept = match row.tag {
+                _ if row.membership == Membership::Invited => 0,
+                RoomTag::Favourite => 1,
+                RoomTag::None => 2,
+                RoomTag::LowPriority => 3,
+            };
+            (kept, row.name.to_lowercase())
+        }),
+    }
 }
 
 fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
@@ -145,8 +184,18 @@ fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
 /// The unread state over the rooms `entry` shows, for the rail's badge.
 #[must_use]
 pub fn rail_unread(rooms: &[RoomRow], entry: &RailEntry) -> RailUnread {
+    unread_over(visible_rooms(rooms, entry))
+}
+
+/// The unread state over every room, for the tray icon.
+#[must_use]
+pub fn unread_everywhere(rooms: &[RoomRow]) -> RailUnread {
+    unread_over(rooms.iter().filter(|room| !is_space(room)))
+}
+
+fn unread_over<'r>(rooms: impl IntoIterator<Item = &'r RoomRow>) -> RailUnread {
     let (mut counts, mut mentions, mut unread) = (0_u32, 0_u32, false);
-    for room in visible_rooms(rooms, entry) {
+    for room in rooms {
         counts = counts.saturating_add(badge_count(room.unread));
         mentions = mentions.saturating_add(room.mentions);
         unread |= is_unread(room);

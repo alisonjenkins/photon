@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::StreamExt;
 
+use photon_client::fetch_media_watched;
 use photon_client::{
     CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
@@ -33,11 +34,13 @@ use crate::store_lock::StoreLockError;
 mod calls;
 mod devices;
 mod encryption;
+mod identity_reset;
 mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
@@ -105,8 +108,12 @@ struct Live {
     call_keys: photon_client::CallKeyInbox,
     /// Calls started and declined in any room, from the first sync on.
     call_alerts: photon_client::CallAlerts,
+    /// Hands and emoji in any room's call, from the first sync on.
+    call_reactions: photon_client::CallReactionWatch,
     /// The newest message each room notified about, from the first sync on.
     notified: photon_client::Notified,
+    /// An identity reset that waits for the user to prove who asks.
+    identity_reset: Option<Arc<photon_client::identity_reset::PendingReset>>,
     /// Older messages are being read into the search index.
     #[cfg(not(target_arch = "wasm32"))]
     indexing: Option<search::StopsIndexing>,
@@ -213,7 +220,9 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_keys: _,
         call_alerts,
+        call_reactions,
         notified: _,
+        identity_reset,
         #[cfg(not(target_arch = "wasm32"))]
         indexing,
         #[cfg(not(target_arch = "wasm32"))]
@@ -221,6 +230,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
     } = live;
     drop((
         watch,
+        identity_reset,
         sync_status,
         encryption,
         rooms,
@@ -230,6 +240,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         incoming,
         pending,
         call_alerts,
+        call_reactions,
     ));
     #[cfg(not(target_arch = "wasm32"))]
     drop(indexing);
@@ -330,6 +341,7 @@ impl Inner {
         // Before the first sync: a peer can send its key in that sync, before any call is open.
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
+        let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
@@ -352,6 +364,7 @@ impl Inner {
             watch,
             sync: Arc::new(sync),
             sync_status,
+            identity_reset: None,
             encryption,
             rooms: None,
             verification: None,
@@ -361,6 +374,7 @@ impl Inner {
             thread: None,
             call_keys,
             call_alerts,
+            call_reactions,
             notified,
             #[cfg(not(target_arch = "wasm32"))]
             indexing: None,
