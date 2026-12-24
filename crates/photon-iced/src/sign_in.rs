@@ -4,18 +4,41 @@
 //! text being typed, which no other part of Photon needs until the form is sent.
 
 use iced::Widget as _;
-use iced::widget::{column, container, text, text_input};
+use iced::widget::{Column, column, container, text, text_input};
 use iced::{Element, Fit};
+use photon_api::find_server::{FindServerVm, FoundServer};
 use photon_api::frontend::SignInView;
 use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 
+use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
 
+/// The field for the user ID or server, which takes focus when another server is wanted.
+pub const SERVER_FIELD: &str = "sign-in-server";
+
+/// The field for the username.
+const USERNAME_FIELD: &str = "sign-in-username";
+
+/// The field for the password.
+const PASSWORD_FIELD: &str = "sign-in-password";
+
+/// Something about finding the homeserver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindServerMsg {
+    /// Find the server for what was typed.
+    Submit,
+    /// The search ended; the core has published what it found.
+    Answered,
+    /// Ask for the server again.
+    Change,
+}
+
 /// A text field of the form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    /// The user ID, or the server's name or address.
     Homeserver,
     Username,
     Password,
@@ -25,6 +48,7 @@ pub enum Field {
 #[derive(Debug)]
 pub struct SignInArea {
     session: SessionVm,
+    server: FindServerVm,
     homeserver: String,
     username: String,
     password: Password,
@@ -36,6 +60,7 @@ impl Default for SignInArea {
     fn default() -> Self {
         Self {
             session: SessionVm::default(),
+            server: FindServerVm::default(),
             homeserver: String::new(),
             username: String::new(),
             password: Password::new(String::new()),
@@ -51,6 +76,41 @@ impl SignInView for SignInArea {
 }
 
 impl SignInArea {
+    /// Show where finding the homeserver stands. A user ID it was found from goes on into the
+    /// username.
+    pub fn show_server(&mut self, server: &FindServerVm) {
+        let username = server.found().and_then(|found| found.username.as_deref());
+        if let Some(username) = username {
+            username.clone_into(&mut self.username);
+        }
+        self.server.clone_from(server);
+    }
+
+    /// What was typed to find the homeserver from.
+    #[must_use]
+    pub fn typed_server(&self) -> String {
+        self.homeserver.clone()
+    }
+
+    /// The field to type in next, once the homeserver is found and takes a password.
+    #[must_use]
+    pub fn next_field(&self) -> Option<&'static str> {
+        self.server.found().filter(|found| found.password)?;
+        Some(if self.username.is_empty() {
+            USERNAME_FIELD
+        } else {
+            PASSWORD_FIELD
+        })
+    }
+
+    /// The address to sign in at: the found homeserver's, else as typed.
+    fn address(&self) -> String {
+        self.server.found().map_or_else(
+            || self.homeserver.trim().to_owned(),
+            |found| found.homeserver.to_string(),
+        )
+    }
+
     /// Take what was typed into `field`.
     pub fn edit(&mut self, field: Field, value: String) {
         match field {
@@ -64,7 +124,7 @@ impl SignInArea {
     #[must_use]
     pub fn take_request(&mut self) -> PasswordSignIn {
         PasswordSignIn {
-            homeserver: self.homeserver.trim().to_owned(),
+            homeserver: self.address(),
             username: self.username.trim().to_owned(),
             password: std::mem::replace(&mut self.password, Password::new(String::new())),
         }
@@ -75,12 +135,14 @@ impl SignInArea {
         self.sso_waiting = waiting;
     }
 
-    /// The homeserver as a single sign-on request: the credentials are typed into the identity
+    /// The homeserver as a single sign-on request, for a new account when `create_account`:
+    /// the credentials are typed into the identity
     /// provider's page, so the form keeps nothing else.
     #[must_use]
-    pub fn sso_request(&self) -> SsoSignIn {
+    pub fn sso_request(&self, create_account: bool) -> SsoSignIn {
         SsoSignIn {
-            homeserver: self.homeserver.trim().to_owned(),
+            homeserver: self.address(),
+            create_account,
         }
     }
 
@@ -107,57 +169,116 @@ impl SignInArea {
         })
     }
 
+    /// The form: which server first, then the ways it offers to sign in.
     fn form(&self, failure: Option<String>) -> Element<'_, Message> {
-        let mut form = column![
-            text("Sign in to your homeserver")
-                .size(look::size::TITLE)
-                .color(look::TEXT_2),
-            label("Homeserver"),
-            text_input("example.org", &self.homeserver)
-                .on_input(|value| Message::SignIn(Field::Homeserver, value))
-                .padding(8)
-                .style(look::field),
-            label("Username"),
-            text_input("@you:example.org", &self.username)
-                .on_input(|value| Message::SignIn(Field::Username, value))
-                .padding(8)
-                .style(look::field),
-            label("Password"),
-            text_input("", self.password.expose())
-                .secure(true)
-                .on_input(|value| Message::SignIn(Field::Password, value))
-                .on_submit(Message::SubmitSignIn)
-                .padding(8)
-                .style(look::field),
-            focusable_button(
-                container(text("Sign in")).center_x(iced::Fill),
-                Message::SubmitSignIn
-            )
-            .width(iced::Fill)
-            .padding(8)
-            .style(look::primary),
-            focusable_button(
-                container(text("Sign in with SSO")).center_x(iced::Fill),
-                Message::SubmitSso
-            )
-            .width(iced::Fill)
-            .padding(8)
-            .style(look::secondary),
-        ]
-        .spacing(8)
-        .width(Fit.max(360));
+        let lines = self
+            .server
+            .found()
+            .map_or_else(|| self.server_lines(), |found| self.account_lines(found));
+        let mut form = Column::with_children(lines)
+            .spacing(8)
+            .width(Fit.max(360));
         if let Some(failure) = failure {
             form = form.push(text(failure).color(look::DANGER).boxed());
         }
-        container(
-            container(form)
-                .padding(24)
-                .style(look::raised),
-        )
-        .center_x(iced::Fill)
-        .padding([24, 0])
-        .boxed()
+        container(container(form).padding(24).style(look::raised))
+            .center_x(iced::Fill)
+            .padding([24, 0])
+            .boxed()
     }
+
+    /// The question which server the account is on.
+    fn server_lines(&self) -> Vec<Element<'_, Message>> {
+        let find = Message::FindServer(FindServerMsg::Submit);
+        let mut lines = vec![
+            title("Sign in"),
+            label("User ID or server").boxed(),
+            text_input("@you:example.org or example.org", &self.homeserver)
+                .id(SERVER_FIELD)
+                .on_input(|value| Message::SignIn(Field::Homeserver, value))
+                .on_submit(find.clone())
+                .padding(8)
+                .style(look::field)
+                .boxed(),
+        ];
+        match &self.server {
+            FindServerVm::Finding => lines.push(text("Looking for your server…").boxed()),
+            FindServerVm::Failed(why) => {
+                lines.push(wide("Continue", find).style(look::primary).boxed());
+                lines.push(text(why.to_string()).color(look::DANGER).boxed());
+            }
+            FindServerVm::Asking | FindServerVm::Found(_) => {
+                lines.push(wide("Continue", find).style(look::primary).boxed());
+            }
+        }
+        lines
+    }
+
+    /// Each way `found` offers to sign in, and the way back to another server.
+    fn account_lines(&self, found: &FoundServer) -> Vec<Element<'_, Message>> {
+        let mut lines = vec![title(format!("Sign in to {}", found.name))];
+        if found.password {
+            lines.extend([
+                label("Username").boxed(),
+                text_input("@you:example.org", &self.username)
+                    .id(USERNAME_FIELD)
+                    .on_input(|value| Message::SignIn(Field::Username, value))
+                    .padding(8)
+                    .style(look::field)
+                    .boxed(),
+                label("Password").boxed(),
+                text_input("", self.password.expose())
+                    .id(PASSWORD_FIELD)
+                    .secure(true)
+                    .on_input(|value| Message::SignIn(Field::Password, value))
+                    .on_submit(Message::SubmitSignIn)
+                    .padding(8)
+                    .style(look::field)
+                    .boxed(),
+                wide("Sign in", Message::SubmitSignIn)
+                    .style(look::primary)
+                    .boxed(),
+            ]);
+        }
+        if found.sso {
+            let button = wide("Sign in with SSO", Message::SubmitSso);
+            lines.push(if found.password {
+                button.style(look::secondary).boxed()
+            } else {
+                button.style(look::primary).boxed()
+            });
+        }
+        if found.sign_up {
+            lines.push(
+                wide("Create an account", Message::CreateAccount)
+                    .style(look::ghost)
+                    .boxed(),
+            );
+        }
+        lines.push(
+            wide(
+                "Use another server",
+                Message::FindServer(FindServerMsg::Change),
+            )
+            .style(look::ghost)
+            .boxed(),
+        );
+        lines
+    }
+}
+
+fn title<'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    text(words)
+        .size(look::size::TITLE)
+        .color(look::TEXT_2)
+        .boxed()
+}
+
+/// A button across the whole form.
+fn wide(words: &'static str, press: Message) -> FocusableButton<'static, Message> {
+    focusable_button(container(text(words)).center_x(iced::Fill), press)
+        .width(iced::Fill)
+        .padding(8)
 }
 
 /// A field's label over it.
