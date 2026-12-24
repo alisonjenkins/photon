@@ -114,6 +114,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
+        UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
@@ -401,6 +402,7 @@ mod tests {
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
                 UserAction::ExportRoomKeys,
+                UserAction::ImportRoomKeys,
                 UserAction::ResetIdentity
             ]
         );
