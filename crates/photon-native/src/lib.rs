@@ -48,6 +48,8 @@ pub mod screen;
 #[cfg(target_os = "linux")]
 pub mod secrets;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod background;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod own_sounds;
 #[cfg(target_os = "linux")]
 pub mod settings_files;

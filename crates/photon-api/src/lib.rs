@@ -15,6 +15,7 @@ pub mod commands;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;
+pub mod delete_several;
 pub mod device_check;
 pub mod drafts;
 pub mod edit_room;
@@ -32,6 +33,7 @@ pub mod ids;
 pub mod identity_reset;
 pub mod ignore;
 pub mod invite;
+pub mod invite_block;
 pub mod join;
 pub mod join_requests;
 pub mod jump;

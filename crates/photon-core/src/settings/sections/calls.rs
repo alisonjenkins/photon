@@ -27,6 +27,7 @@ use crate::settings::transfer::Moved;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
 use crate::speakers::SpeakerChoice;
+use crate::voice::OverhearChoice;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -44,6 +45,7 @@ pub const SPEAKER: &str = "speaker";
 pub const DEVICE_CHECK: &str = "device_check";
 const EVEN_LOUDNESS: &str = "even-loudness";
 const KEEP_AWAKE: &str = "keep-awake";
+const TALKING_MUTED: &str = "talking-muted";
 /// The row for whether calls start with the microphone on.
 pub const MICROPHONE_ON: &str = "microphone_on";
 /// The row for whether video calls start with the camera on.
@@ -250,14 +252,35 @@ impl Setting for KeptAwake {
     const KEY: &'static str = "keep_awake";
 }
 
+/// Whether the user is told when they talk while muted. Off until asked for, as it keeps the
+/// microphone open.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptTalkingMuted {
+    warn: bool,
+}
+
+impl Setting for KeptTalkingMuted {
+    const KEY: &'static str = "talking_muted";
+}
+
+/// The switch for the warning about talking while muted.
+fn talking_muted_row(on: bool) -> Row {
+    Row::toggle(TALKING_MUTED, "Warn me when I talk while muted", on).hint(
+        "Photon then listens to your microphone while you are muted in a call, so your desktop \
+         shows it in use. Nothing is sent or kept.",
+    )
+}
+
 /// What of this page travels to another computer: not its devices, nor how loud each person is.
-pub(crate) const fn moved() -> [Moved; 5] {
+pub(crate) const fn moved() -> [Moved; 6] {
     [
         Moved::whole::<CallLook>(),
         Moved::whole::<KeptOn>(),
         Moved::whole::<KeptCheck>(),
         Moved::whole::<KeptLoudness>(),
         Moved::whole::<KeptAwake>(),
+        Moved::whole::<KeptTalkingMuted>(),
     ]
 }
 
@@ -316,10 +339,9 @@ impl Setting for KeptQuality {
 
 /// The choices of how the camera and a shared screen are sent.
 fn quality_rows(kept: KeptQuality) -> [Row; 2] {
-    let at = |quality| {
-        let mut all = VideoQuality::ALL.iter();
-        all.position(|listed| *listed == quality)
-            .unwrap_or_default()
+    let at = |listed: &[VideoQuality], kept| {
+        let mut listed = listed.iter();
+        listed.position(|quality| *quality == kept).unwrap_or_default()
     };
     [
         Row::choice(
@@ -330,7 +352,7 @@ fn quality_rows(kept: KeptQuality) -> [Row; 2] {
                 "Standard (720p)",
                 "Sharper (720p, twice the data)",
             ],
-            at(kept.camera),
+            at(&VideoQuality::CAMERA, kept.camera),
         )
         .hint("Sharper needs a good upload. A call you are in follows at once."),
         Row::choice(
@@ -340,10 +362,12 @@ fn quality_rows(kept: KeptQuality) -> [Row; 2] {
                 "Save data (720p)",
                 "Standard (1080p)",
                 "Sharper (1080p, twice the data)",
+                "Text (up to 1440p, 10 pictures a second)",
             ],
-            at(kept.share),
+            at(&VideoQuality::SCREEN, kept.share),
         )
-        .hint("Sharper helps with games and video. A stream from OBS is sent as OBS made it."),
+        .hint("Sharper helps with games and video. Text keeps small letters readable, as in \
+             code, from the next share on. A stream from OBS is sent as OBS made it."),
     ]
 }
 
@@ -434,6 +458,8 @@ pub struct CallsPage {
     offers_check: AtomicBool,
     /// Keeps the screen on through a call.
     awake: KeepAwake,
+    /// Tell the user when they talk while muted.
+    talking_muted: OverhearChoice,
     /// The switch the call audio follows. Set once by the frontend, or there is none.
     even_loudness: Mutex<Option<EvenLoudness>>,
     /// What every call's camera and share follow.
@@ -453,6 +479,7 @@ impl CallsPage {
             ring_speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
             awake: KeepAwake::default(),
+            talking_muted: OverhearChoice::default(),
             even_loudness: Mutex::default(),
             quality: Arc::default(),
         };
@@ -624,6 +651,11 @@ impl CallsPage {
         kept.map(|_| ())
     }
 
+    /// Whether the user asked to be told when they talk while muted.
+    pub(crate) fn overhears_muted(&self) -> bool {
+        self.talking_muted.is_on()
+    }
+
     /// Turn `audio` as the page says, and show the switch for it.
     pub(crate) fn use_even_loudness(&self, audio: EvenLoudness) {
         *self.even_loudness.lock().unwrap_or_else(PoisonError::into_inner) = Some(audio);
@@ -692,15 +724,13 @@ impl CallsPage {
                 })
             }
             (CAMERA_QUALITY | SHARE_QUALITY, Edit::Choose(index)) if SENDS_VIDEO_ITSELF => {
-                let Some(picked) = VideoQuality::ALL.get(*index).copied() else {
-                    return Err(unknown_row(row));
-                };
                 let mut kept = settings.value::<KeptQuality>().unwrap_or_default();
-                if row == CAMERA_QUALITY {
-                    kept.camera = picked;
+                let (listed, picked) = if row == CAMERA_QUALITY {
+                    (VideoQuality::CAMERA.as_slice(), &mut kept.camera)
                 } else {
-                    kept.share = picked;
-                }
+                    (VideoQuality::SCREEN.as_slice(), &mut kept.share)
+                };
+                *picked = *listed.get(*index).ok_or_else(|| unknown_row(row))?;
                 settings.set(&kept)
             }
             (DEVICE_CHECK, Edit::Toggle(on)) if self.offers_check.load(Ordering::Relaxed) => {
@@ -714,6 +744,7 @@ impl CallsPage {
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
+            (TALKING_MUTED, Edit::Toggle(on)) => settings.set(&KeptTalkingMuted { warn: *on }),
             (MICROPHONE_ON, Edit::Toggle(on)) => settings.set(&KeptOn {
                 microphone: *on,
                 ..self.kept_on()
@@ -756,6 +787,9 @@ impl CallsPage {
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
         }
+        let warn = settings.value::<KeptTalkingMuted>().unwrap_or_default().warn;
+        self.talking_muted.set(warn);
+        rows.push(talking_muted_row(warn));
         rows.push(end_direct_row(self.ends_direct_calls()));
         let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
         self.awake.set_wanted(awake);
@@ -787,6 +821,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
+    settings.keep::<KeptTalkingMuted>();
     settings.keep::<KeptTiles>();
     settings.keep::<VideoPrefs>();
     settings.keep::<KeptQuality>();

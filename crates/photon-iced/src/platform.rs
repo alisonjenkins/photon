@@ -26,6 +26,8 @@ use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
 use photon_core::settings::SettingsService;
 use photon_native::obs::Obs;
+use photon_core::background::BackgroundFiles;
+use photon_native::background::NativeBackgroundFiles;
 use photon_native::own_sounds::NativeSoundFiles;
 use photon_native::wire::{Options, WireError, Wired};
 
@@ -143,6 +145,8 @@ fn assemble(
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),
     );
+    let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
+    core.use_background_files(&background_files);
     core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
     core.use_sound_files(Arc::new(sound_files));
     core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));

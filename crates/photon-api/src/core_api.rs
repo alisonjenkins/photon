@@ -12,6 +12,7 @@ use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
 use crate::close_room::CloseRoomApi;
 use crate::commands::CommandsApi;
+use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
 use crate::edit_room::EditRoomApi;
@@ -23,6 +24,7 @@ use crate::export::ExportApi;
 use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
+use crate::invite_block::InviteBlockApi;
 use crate::forward::ForwardApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
@@ -123,6 +125,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + IgnoreApi
+    + InviteBlockApi
     + ModerationApi
     + RoomInfoApi
     + MarkAllReadApi
@@ -140,6 +143,7 @@ pub trait PhotonCore:
     + SyncApi
     + CloseRoomApi
     + CommandsApi
+    + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
     + RingInApi
@@ -191,6 +195,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + IgnoreApi
+        + InviteBlockApi
         + ModerationApi
         + RoomInfoApi
         + MarkAllReadApi
@@ -208,6 +213,7 @@ impl<T> PhotonCore for T where
         + SyncApi
         + CloseRoomApi
         + CommandsApi
+        + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi
         + RingInApi

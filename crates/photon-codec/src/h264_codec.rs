@@ -61,6 +61,10 @@ impl H264Decoder {
             match self.inner.decode(nal) {
                 Ok(Some(yuv)) => {
                     let (width, height) = yuv.dimensions();
+                    if width == 0 || height == 0 {
+                        // The stream crops the whole picture away.
+                        continue;
+                    }
                     let (pic_w, pic_h) = (
                         u32::try_from(width).map_err(|source| {
                             CodecError::new(
@@ -353,6 +357,23 @@ mod tests {
     fn an_empty_packet_produces_nothing() {
         let mut d = H264Decoder::new().expect("decoder");
         let out = d.decode(&packet(&[])).expect("empty packet is not an error");
+        assert!(out.is_empty());
+    }
+
+    /// A stream may crop its picture to nothing, and there is nothing to show then.
+    #[test]
+    fn a_picture_without_rows_is_no_picture() {
+        #[rustfmt::skip]
+        let cropped_to_46_by_0 = [
+            0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x0b, 0x8c, 0x68, 0xfe, 0x8c,
+            0x40, 0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x01, 0x67, 0x42, 0xc0, 0x0b,
+            0x8c, 0x68, 0xfe, 0x8d, 0x40, 0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x3c,
+            0x80, 0x00, 0x00, 0x00, 0x01, 0x65, 0xb8, 0x00, 0x04, 0x13, 0xff, 0x00,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0x7f, 0xf6, 0x9c, 0x25, 0xf6, 0x13, 0x9b, 0xf0,
+        ];
+        let mut d = H264Decoder::new().expect("decoder");
+        let out = d.decode(&packet(&cropped_to_46_by_0)).expect("a good packet");
         assert!(out.is_empty());
     }
 
