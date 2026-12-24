@@ -43,6 +43,7 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
+    call_trust: Seen,
     camera_effects: Seen,
     connection: Seen,
     device_check: Seen,
@@ -72,6 +73,7 @@ pub(super) struct Shown {
     new_sessions: Seen,
     outgoing: Seen,
     people: Seen,
+    phone_sign_in: Seen,
     pins: Seen,
     profile: Seen,
     removed: Seen,
@@ -166,10 +168,12 @@ impl<C: PhotonCore> Shell<C> {
         self.show_nav();
         self.show_new_sessions();
         self.show_people();
+        self.show_phone_sign_in();
         self.show_pins();
         self.show_profile();
         self.show_removed();
         self.show_call_reactions();
+        self.show_call_trust();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -192,6 +196,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_timeline();
         self.show_vault();
         self.show_voice();
+        self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
     }
@@ -527,6 +532,16 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_phone_sign_in(&mut self) {
+        let step = self.core.phone_sign_in();
+        let version = step.version();
+        if self.shown.phone_sign_in.moved(version) {
+            let area = &mut self.gui.sign_in_area().phone;
+            area.show(step.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the sign-in with a phone");
+        }
+    }
+
     fn show_pins(&mut self) {
         let pinned = self.core.pinned();
         if self.shown.pins.moved(pinned.version()) {
@@ -564,6 +579,13 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_call_trust(&mut self) {
+        let trust = self.core.call_trust();
+        if self.shown.call_trust.moved(trust.version()) {
+            self.gui.call().show_call_trust(&trust.snapshot());
         }
     }
 

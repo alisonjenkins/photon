@@ -884,6 +884,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::FindServer => control("sign_in.find_server"),
         UserAction::SignInPassword => control("sign_in.password"),
         UserAction::SignInSso => control("sign_in.sso"),
+        UserAction::SignInWithPhone => control("sign_in.phone"),
         UserAction::CancelSignIn => control("sign_in.cancel"),
         UserAction::OpenRoom => control("room_list.row"),
         UserAction::NextRoom => WayIn::Shortcut(KeyAction::NextRoom),
@@ -1074,6 +1075,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SaveMessage => control("timeline.save_for_later"),
         UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
+        // Under a message that will not decrypt.
+        UserAction::AskForKey => control("timeline.ask_for_key"),
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),

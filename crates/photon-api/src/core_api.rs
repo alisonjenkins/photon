@@ -8,6 +8,7 @@
 use crate::account_notify::AccountNotifyApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
+use crate::call_trust::CallTrustApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
@@ -48,6 +49,7 @@ use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::polls::PollsApi;
+use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
@@ -65,6 +67,7 @@ use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
+use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
@@ -77,6 +80,7 @@ use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
+use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
 
@@ -108,6 +112,7 @@ pub trait PhotonCore:
     + ChatLogApi
     + ShareApi
     + SettingsApi
+    + SmallerApi
     + SoundsApi
     + EditsApi
     + SourceApi
@@ -127,6 +132,7 @@ pub trait PhotonCore:
     + EventsApi
     + PeopleApi
     + PollsApi
+    + PhoneSignInApi
     + PinsApi
     + ExploreApi
     + SavedApi
@@ -145,6 +151,7 @@ pub trait PhotonCore:
     + MarkAllReadApi
     + RoomMenuApi
     + RoomNotifyApi
+    + UnreadableApi
     + VaultApi
     + VoiceApi
     + JumpApi
@@ -168,6 +175,7 @@ pub trait PhotonCore:
     + AccountNotifyApi
     + CallLogApi
     + CallReactionsApi
+    + CallTrustApi
 {
 }
 
@@ -187,6 +195,7 @@ impl<T> PhotonCore for T where
         + ChatLogApi
         + ShareApi
         + SettingsApi
+        + SmallerApi
         + SoundsApi
         + EditsApi
         + SourceApi
@@ -206,6 +215,7 @@ impl<T> PhotonCore for T where
         + EventsApi
         + PeopleApi
         + PollsApi
+        + PhoneSignInApi
         + PinsApi
         + ExploreApi
         + SavedApi
@@ -224,6 +234,7 @@ impl<T> PhotonCore for T where
         + MarkAllReadApi
         + RoomMenuApi
         + RoomNotifyApi
+        + UnreadableApi
         + VaultApi
     + VoiceApi
         + JumpApi
@@ -247,5 +258,6 @@ impl<T> PhotonCore for T where
         + AccountNotifyApi
         + CallLogApi
         + CallReactionsApi
+        + CallTrustApi
 {
 }
