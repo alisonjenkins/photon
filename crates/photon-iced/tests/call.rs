@@ -263,3 +263,21 @@ fn gpu_frames_before_the_device_connects_are_handed_back_and_the_track_kept() {
     );
     assert!(area.video().picture(&camera).is_none());
 }
+
+#[test]
+fn the_status_line_says_how_long_the_call_has_run_from_its_first_minute() {
+    let mut area = CallArea::default();
+    for (minutes, line) in [
+        (None, "In the call."),
+        (Some(0), "In the call."),
+        (Some(7), "In the call. 7 min"),
+        (Some(60), "In the call. 1 h 0 min"),
+        (Some(125), "In the call. 2 h 5 min"),
+    ] {
+        area.show_call(&CallVm {
+            minutes,
+            ..call(CallStatus::Connected)
+        });
+        assert!(shows(&area, line), "{minutes:?}");
+    }
+}
