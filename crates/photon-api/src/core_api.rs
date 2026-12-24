@@ -17,6 +17,7 @@ use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
+use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
@@ -28,6 +29,7 @@ use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::link_device::LinkDeviceApi;
+use crate::report::ReportApi;
 use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
@@ -78,6 +80,7 @@ pub trait PhotonCore:
     + DraftsApi
     + EditRoomApi
     + EncryptionApi
+    + IdentityResetApi
     + InviteApi
     + CallApi
     + CameraEffectsApi
@@ -114,6 +117,7 @@ pub trait PhotonCore:
     + JumpDateApi
     + LeaveApi
     + LinkDeviceApi
+    + ReportApi
     + LinksApi
     + EmojiApi
     + SyncApi
@@ -134,6 +138,7 @@ impl<T> PhotonCore for T where
         + DraftsApi
         + EditRoomApi
         + EncryptionApi
+        + IdentityResetApi
         + InviteApi
         + CallApi
     + CameraEffectsApi
@@ -170,6 +175,7 @@ impl<T> PhotonCore for T where
         + JumpDateApi
         + LeaveApi
         + LinkDeviceApi
+        + ReportApi
         + LinksApi
         + EmojiApi
         + SyncApi
