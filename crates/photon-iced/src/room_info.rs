@@ -20,6 +20,7 @@ use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 
 use crate::attach::Chosen;
+use crate::export::ExportArea;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
 use crate::look;
@@ -283,6 +284,13 @@ impl RoomInfoArea {
                 add: None,
             };
             lines.push(picker.view(INVITE_FIELD, sends, pictures));
+            lines.extend(panel.invite_note().map(|note| {
+                text(note)
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_2)
+                    .width(Fill)
+                    .boxed()
+            }));
             lines.extend(
                 panel
                     .invite
@@ -341,7 +349,15 @@ impl RoomInfoArea {
         lines = lines.extend(crate::join_requests::lines(panel, pictures));
         lines = lines.extend(self.invite_lines(panel, pictures));
         lines = lines.extend(notify_lines(panel));
-        lines = lines.push(LeaveArea::opener(panel.room.clone()));
+        // Beside each other, so that leaving stays in view in a low window.
+        lines = lines.push(
+            row![
+                ExportArea::opener(panel.room.clone()),
+                LeaveArea::opener(panel.room.clone())
+            ]
+            .spacing(8)
+            .boxed(),
+        );
         Some(side::page(
             "Room info".to_owned(),
             "Close room info",
