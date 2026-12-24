@@ -7,9 +7,10 @@
 //! [`SoundPlayer`], which the shell takes through [`Shell::with_alerts`]. Without them, notices
 //! and sounds are logged and dropped.
 //!
-//! A click on a notification opens its room: the wiring gives the notifier the handler
-//! [`Alerts::on_click`] makes, the notifier calls it with the room id from any thread, and the
-//! shell opens the room on its next wake.
+//! A click on a notification goes to the message it was about: the wiring gives the notifier
+//! the handler [`Alerts::on_click`] makes, the notifier calls it with the room id from any
+//! thread, and the shell opens the room at that message on its next wake. Its "Mark as read"
+//! button comes back the same way, and leaves the window as it is.
 //!
 //! [`Shell::with_alerts`]: crate::shell::Shell::with_alerts
 
@@ -19,20 +20,30 @@ use std::sync::{Arc, Mutex, PoisonError};
 use photon_platform::ui_wake;
 use photon_api::RoomId;
 use photon_api::sounds::SoundId;
+use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
-pub use photon_native::notify::{Notice, Notifier, OnClick};
+pub use photon_native::notify::{Notice, Notifier, OnClick, Pressed};
 pub use photon_native::sounds::SoundPlayer;
+
+/// A notice the user pressed something on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clicked {
+    pub pressed: Pressed,
+    pub room: RoomId,
+    /// What the room's last notice was about.
+    pub kind: NotificationKind,
+}
 
 /// The notifier and sound player, if the wiring gave any, and the clicks not yet acted on.
 #[derive(Default)]
 pub struct Alerts {
     notifier: Option<Arc<dyn Notifier>>,
     sounds: Option<SoundPlayer>,
-    /// Room ids of clicked notices, as the notifier reported them.
-    opened: Arc<Mutex<Vec<String>>>,
-    /// Each room a notice was shown for, by its id, so a click maps back to the core's id. A
+    /// Room ids of clicked notices and what was pressed, as the notifier reported them.
+    clicks: Arc<Mutex<Vec<(String, Pressed)>>>,
+    /// The last notice of each room, by the room's id, so a click maps back to the core's id. A
     /// GUI cannot make a `RoomId` from a string.
-    notified: Mutex<HashMap<String, RoomId>>,
+    notified: Mutex<HashMap<String, (RoomId, NotificationKind)>>,
 }
 
 impl std::fmt::Debug for Alerts {
@@ -68,11 +79,18 @@ impl Alerts {
         self.notified
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(notice.room.as_str().to_owned(), notice.room.clone());
+            .insert(
+                notice.room.as_str().to_owned(),
+                (notice.room.clone(), notice.kind),
+            );
         notifier.show(Notice {
             room_id: notice.room.as_str().to_owned(),
             title: notice.title.clone(),
             body: notice.body.clone(),
+            can_mark_read: matches!(
+                notice.kind,
+                NotificationKind::Mention | NotificationKind::Messages(_)
+            ),
         });
     }
 
@@ -85,35 +103,39 @@ impl Alerts {
         sounds.play(sound, volume);
     }
 
-    /// The click handler for the notifier: each call opens that room on the shell's next
-    /// wake, and wakes it.
+    /// The click handler for the notifier: each call opens that room, or marks it read, on
+    /// the shell's next wake, and wakes it.
     #[must_use]
     pub fn on_click(&self) -> OnClick {
-        let opened = Arc::clone(&self.opened);
-        Arc::new(move |room: String| {
-            tracing::info!(%room, "notification clicked");
-            opened
+        let clicks = Arc::clone(&self.clicks);
+        Arc::new(move |room: String, pressed: Pressed| {
+            tracing::info!(%room, ?pressed, "notification clicked");
+            clicks
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .push(room);
+                .push((room, pressed));
             ui_wake::request();
         })
     }
 
-    /// The rooms whose notices were clicked since the last take, oldest first. A click on a
+    /// The notices clicked since the last take, oldest first. A click on a
     /// room no notice was shown for is dropped.
-    pub fn take_clicked(&self) -> Vec<RoomId> {
+    pub fn take_clicked(&self) -> Vec<Clicked> {
         let clicked =
-            std::mem::take(&mut *self.opened.lock().unwrap_or_else(PoisonError::into_inner));
+            std::mem::take(&mut *self.clicks.lock().unwrap_or_else(PoisonError::into_inner));
         let notified = self.notified.lock().unwrap_or_else(PoisonError::into_inner);
         clicked
             .into_iter()
-            .filter_map(|room| {
-                let known = notified.get(&room).cloned();
-                if known.is_none() {
-                    tracing::warn!(%room, "click on a notice never shown; ignored");
-                }
-                known
+            .filter_map(|(id, pressed)| {
+                let Some((room, kind)) = notified.get(&id).cloned() else {
+                    tracing::warn!(room = %id, "click on a notice never shown; ignored");
+                    return None;
+                };
+                Some(Clicked {
+                    pressed,
+                    room,
+                    kind,
+                })
             })
             .collect()
     }

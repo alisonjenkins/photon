@@ -35,6 +35,8 @@ pub enum MessageId {
     EveryRoomInASpace,
     /// "No rooms you have joined in this space."
     NoRoomsInSpace,
+    /// "No rooms here match the filter."
+    NoRoomsInFilter,
     /// "Loading rooms..."
     LoadingRooms,
 
@@ -231,7 +233,7 @@ pub enum MessageId {
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 103] = [
+    pub const ALL: [Self; 104] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -244,6 +246,7 @@ impl MessageId {
         Self::NoRooms,
         Self::EveryRoomInASpace,
         Self::NoRoomsInSpace,
+        Self::NoRoomsInFilter,
         Self::LoadingRooms,
         Self::ThreadHeading,
         Self::InviteNotice,

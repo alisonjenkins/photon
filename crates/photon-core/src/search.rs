@@ -22,6 +22,7 @@ use photon_api::rooms::Membership;
 use photon_api::rooms::RoomKind;
 use photon_api::rooms::RoomRow;
 use photon_api::search::HitRow;
+use photon_api::search::MENTIONS_ME;
 use photon_api::search::SearchScope;
 use photon_api::search::SearchVm;
 use photon_client::RoomMember;
@@ -226,6 +227,18 @@ impl SearchShared {
         Some(generation)
     }
 
+    /// Search every room for messages that mention the user, whatever was searched for before.
+    /// Returns the generation to search for, or `None` when the search is closed.
+    pub fn mentions(&self, rooms: &[RoomRow]) -> Option<u64> {
+        let mut state = self.state();
+        let vm = state.open.as_mut()?;
+        vm.text = Arc::from(MENTIONS_ME);
+        vm.scope = SearchScope::Everywhere;
+        let generation = begin(&mut state);
+        self.offer(state, rooms);
+        Some(generation)
+    }
+
     /// Search again for the text there is. Returns the generation to search for.
     pub fn again(&self) -> Option<u64> {
         let mut state = self.state();
@@ -333,9 +346,14 @@ impl SearchShared {
                 };
                 let clock = time.clock();
                 for hit in &page.hits {
-                    // A message that arrived since moves the rest down by one.
-                    if !hits.iter().any(|row| row.event.as_str() == hit.event_id) {
-                        hits.push(row(hit, &ask.query, rooms, &clock));
+                    let next = row(hit, &ask.query, rooms, &clock);
+                    // A message that arrived since moves the rest down by one. A message can
+                    // be there twice, once for each reaction to it.
+                    if !hits.iter().any(|row| {
+                        (&row.event, &row.sender, &row.reaction)
+                            == (&next.event, &next.sender, &next.reaction)
+                    }) {
+                        hits.push(next);
                     }
                 }
                 vm.hits = hits.into();
@@ -459,6 +477,7 @@ fn resolve(
     Ok(SearchQuery {
         senders: ids(&asked.from)?,
         mentions: ids(&asked.mentions)?,
+        reacted_to: ids(&asked.reacted_to)?,
         words: asked.words,
         scope,
         has: asked.has,
@@ -549,9 +568,27 @@ fn row(
             clock.day(hit.sent_ms),
             clock.time(hit.sent_ms)
         )),
+        reaction: hit.reaction.as_deref().map(reaction_shown),
         in_thread: hit.thread_root.is_some(),
         text: found::excerpt(&hit.text, &query.words),
     }
+}
+
+/// The longest reaction shown whole. An emoji can take several letters, and a reaction can be
+/// any text at all.
+const REACTION_LETTERS: usize = 24;
+
+/// What someone reacted with, on one short line.
+fn reaction_shown(key: &str) -> Arc<str> {
+    if key.starts_with("mxc://") {
+        return Arc::from("a picture");
+    }
+    let mut letters = key.chars().filter(|letter| !letter.is_control());
+    let mut shown: String = letters.by_ref().take(REACTION_LETTERS).collect();
+    if letters.next().is_some() {
+        shown.push('…');
+    }
+    Arc::from(shown)
 }
 
 #[cfg(test)]

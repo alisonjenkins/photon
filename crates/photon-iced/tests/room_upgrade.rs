@@ -4,7 +4,7 @@
 
 mod support;
 
-use photon_client::{FoundRoom, ItemBody, ItemContent, RoomChange, RoomEntry, TimelineItem};
+use photon_client::{FoundRoom, ItemBody, ItemContent, RoomChange, RoomEntry, RoomSummary, RoomVersions, TimelineItem};
 use photon_core::FakeCore;
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, message_from_bob, room, send, shell, shows};
@@ -13,16 +13,18 @@ const OLD: &str = "!old:example.org";
 const NEW: &str = "!new:example.org";
 const OPEN_NEW_ROOM: &str = "Open the new room";
 
-fn upgraded() -> TimelineItem {
+fn notice(change: RoomChange) -> TimelineItem {
     let mut item = message_from_bob("up", "");
     if let ItemBody::Event(event) = &mut item.body {
-        event.content = ItemContent::Room {
-            change: RoomChange::Upgraded {
-                to: Some(NEW.to_owned()),
-            },
-        };
+        event.content = ItemContent::Room { change };
     }
     item
+}
+
+fn upgraded() -> TimelineItem {
+    notice(RoomChange::Upgraded {
+        to: Some(NEW.to_owned()),
+    })
 }
 
 fn in_old_room(client: photon_client::fake::FakeClient) -> Shell<FakeCore> {
@@ -62,4 +64,38 @@ fn the_notice_offers_to_join_a_new_room_not_joined_yet() {
     assert!(shows(&shell, "New hall"), "the new room was not looked up");
     click(&mut shell, "Join");
     assert_eq!(open_room(&mut shell), Some(NEW));
+}
+
+#[test]
+fn the_old_room_leaves_the_list_and_opens_from_the_new_one() {
+    let old = RoomSummary {
+        versions: RoomVersions {
+            before: None,
+            after: Some(NEW.to_owned()),
+        },
+        ..room(OLD, "Old hall")
+    };
+    let new = RoomSummary {
+        versions: RoomVersions {
+            before: Some(OLD.to_owned()),
+            after: None,
+        },
+        ..room(NEW, "New hall")
+    };
+    let created = notice(RoomChange::Created {
+        from: Some(OLD.to_owned()),
+    });
+    let client = client()
+        .with_room(old, vec![message_from_bob("m1", "long ago")])
+        .with_room(new, vec![created]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "Old hall"), "the replaced room is listed");
+    click(&mut shell, "New hall");
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "See older messages");
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(open_room(&mut shell), Some(OLD));
+    assert!(shows(&shell, "long ago"));
 }

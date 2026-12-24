@@ -4,6 +4,7 @@
 use super::calls::CallSubject;
 use super::{Contract, Failures, expect_eq};
 use crate::calls::{Call, Joined};
+use crate::ringing::CallKind;
 use crate::share::{ShareApi, SharePromptVm, ShareVm};
 
 /// A call core that can share, plus what a suite needs that the contract cannot say.
@@ -36,7 +37,7 @@ fn suite<S: ShareSubject>() -> Contract<S> {
 fn joined<S: ShareSubject>(subject: &S) -> Result<Call<Joined>, String> {
     let session = subject.signed_in();
     subject
-        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0), CallKind::Video))
         .map_err(|failed| format!("the join failed: {}", failed.failure))
 }
 

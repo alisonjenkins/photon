@@ -25,7 +25,31 @@ fn a_text_size_is_used_at_once_and_at_the_next_start() {
 
     core.edit_setting("appearance", "text-size", Edit::Choose(5))
         .expect("it is taken");
-    let large = Appearance { text_size: 150 };
+    let large = Appearance {
+        text_size: 150,
+        ..Appearance::default()
+    };
     assert_eq!(*core.appearance().snapshot(), large);
     assert_eq!(*started(&storage).appearance().snapshot(), large);
+}
+
+#[test]
+fn compact_messages_are_used_at_once_and_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    core.edit_setting("appearance", "compact", Edit::Toggle(true))
+        .expect("it is taken");
+    assert!(core.appearance().snapshot().compact);
+    assert!(started(&storage).appearance().snapshot().compact);
+}
+
+#[test]
+fn enter_sends_until_it_is_turned_off_also_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert!(core.appearance().snapshot().enter_sends);
+    core.edit_setting("appearance", "enter-sends", Edit::Toggle(false))
+        .expect("it is taken");
+    assert!(!core.appearance().snapshot().enter_sends);
+    assert!(!started(&storage).appearance().snapshot().enter_sends);
 }

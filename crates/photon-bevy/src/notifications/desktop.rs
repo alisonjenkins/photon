@@ -25,7 +25,7 @@ pub struct DesktopNotificationsPlugin;
 impl Plugin for DesktopNotificationsPlugin {
     fn build(&self, app: &mut App) {
         let (sender, receiver) = channel();
-        let notifier = DesktopNotifier::new(Arc::new(move |room_id| {
+        let notifier = DesktopNotifier::new(Arc::new(move |room_id, _| {
             if sender.send(room_id).is_err() {
                 tracing::debug!("the app closed before the notification was clicked");
             } else {
@@ -48,6 +48,8 @@ fn deliver(mut shows: MessageReader<ShowNotification>, clicks: Res<Clicks>) {
             room_id: show.room_id.clone(),
             title: show.title.clone(),
             body: show.body.clone(),
+            // Only the iced window does it.
+            can_mark_read: false,
         });
     }
 }

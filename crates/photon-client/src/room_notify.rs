@@ -76,7 +76,7 @@ pub async fn room_notify(room: &Room, settings: &NotificationSettings) -> RoomNo
     }
 }
 
-const fn sdk_mode(mode: NotifyMode) -> RoomNotificationMode {
+pub const fn sdk_mode(mode: NotifyMode) -> RoomNotificationMode {
     match mode {
         NotifyMode::All => RoomNotificationMode::AllMessages,
         NotifyMode::Mentions => RoomNotificationMode::MentionsAndKeywordsOnly,
@@ -84,7 +84,7 @@ const fn sdk_mode(mode: NotifyMode) -> RoomNotificationMode {
     }
 }
 
-const fn api_mode(mode: RoomNotificationMode) -> NotifyMode {
+pub const fn api_mode(mode: RoomNotificationMode) -> NotifyMode {
     match mode {
         RoomNotificationMode::AllMessages => NotifyMode::All,
         RoomNotificationMode::MentionsAndKeywordsOnly => NotifyMode::Mentions,

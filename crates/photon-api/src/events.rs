@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::server_page::ServerPage;
 use crate::session::SessionFailure;
 use crate::sounds::SoundId;
 use crate::strings::MessageId;
@@ -29,6 +30,9 @@ pub enum Event {
     Toast(MessageId),
     /// The user asked, from a page the core shows, for one of the frontend's own surfaces.
     Open(Surface),
+    /// The user asked, from a page the core shows, for the homeserver's own account page:
+    /// [`ServerPageApi::server_page`](crate::server_page::ServerPageApi::server_page) finds it.
+    OpenServerPage(ServerPage),
     /// The user asked, from a page the core shows, for the frontend to save its diagnostics:
     /// the frontend holds the recent logs and call details that go in the file.
     SaveDiagnostics,
@@ -68,8 +72,12 @@ impl std::fmt::Debug for CopyText {
 pub enum Surface {
     /// Setting up or restoring the recovery key.
     Recovery,
+    /// The list of the account's sessions.
+    Sessions,
     /// The card that confirms signing out.
     SignOut,
+    /// The card of ignored people.
+    IgnoredPeople,
     /// The picker that switches the microphone and camera of the call held.
     DevicePicker,
 }

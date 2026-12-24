@@ -1,0 +1,85 @@
+//! The account's other sessions: list, rename, verify and sign them out.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a feature trait shares the plain types and imports of the port module"
+)]
+
+use photon_client::AccountDevice;
+use photon_client::DeviceSignOut;
+use photon_platform::BoxFuture;
+
+use super::*;
+
+/// The account's sessions.
+/// Part of [`ClientPort`].
+pub trait DevicesPort {
+    /// Every session of the account.
+    fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
+        unsupported("Listing your sessions")
+    }
+
+    /// Call the session `device_id` `name`.
+    fn rename_device(
+        &self,
+        device_id: String,
+        name: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((device_id, name));
+        unsupported("Renaming the session")
+    }
+
+    /// Sign the session `device_id` out, with the account's password if the homeserver asked
+    /// for it before.
+    fn sign_out_device(
+        &self,
+        device_id: String,
+        password: Option<Password>,
+    ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
+        drop((device_id, password));
+        unsupported("Signing the session out")
+    }
+
+    /// Ask the session `device_id` to verify with this one. The flow shows up through
+    /// [`EncryptionPort::poll_verification`].
+    fn start_device_verification(
+        &self,
+        device_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(device_id);
+        unsupported("Verifying another session")
+    }
+}
+
+fn unsupported<T>(operation: &'static str) -> BoxFuture<'static, Result<T, ClientPortError>> {
+    Box::pin(async move { Err(ClientPortError::Unsupported { operation }) })
+}
+
+impl<T: DevicesPort + ?Sized> DevicesPort for std::sync::Arc<T> {
+    fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
+        (**self).account_devices()
+    }
+
+    fn rename_device(
+        &self,
+        device_id: String,
+        name: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).rename_device(device_id, name)
+    }
+
+    fn sign_out_device(
+        &self,
+        device_id: String,
+        password: Option<Password>,
+    ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
+        (**self).sign_out_device(device_id, password)
+    }
+
+    fn start_device_verification(
+        &self,
+        device_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).start_device_verification(device_id)
+    }
+}

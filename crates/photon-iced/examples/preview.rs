@@ -4,8 +4,17 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_RESET=1` opens the card that resets the account's identity.
+//! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
+//! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
+//! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
+//! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
+//! `PREVIEW_GIF=1` ends General with an animated picture.
+//! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -16,15 +25,21 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_client::Poll;
+use photon_client::PollAnswer;
+use photon_api::UserId;
 use photon_client::Reactor;
+use photon_client::Reader;
 use photon_client::fake::FakeClient;
 use photon_client::{
-    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
-    ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender, TimelineItem, Trust,
-    TrustDoubt, UnreadCounts,
+    AccountDevice, Decryption, DeviceTrust, EventItem, EventRef, ItemBody, ItemContent, Membership,
+    QuotedEvent, Reaction, ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender,
+    TimelineItem, Trust, TrustDoubt, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
+use photon_iced::identity_reset::IdentityResetMsg;
+use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 use photon_platform::call_media::TrackKind;
@@ -41,11 +56,13 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,
@@ -75,6 +92,31 @@ fn with_avatar(summary: RoomSummary, mxc: &str) -> RoomSummary {
 }
 
 /// A square picture of soft rings in `colour`, so a picture is easy to tell from an initial.
+const GIF: &str = "mxc://example.org/ball";
+const GIF_SIDE: u32 = 160;
+
+/// A ball that crosses the picture in eight frames.
+fn ball_gif() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+    for step in 1..=8_u32 {
+        let centre = step.saturating_mul(18);
+        let frame = image::RgbaImage::from_fn(GIF_SIDE, GIF_SIDE, |x, y| {
+            if x.abs_diff(centre) < 14 && y.abs_diff(80) < 14 {
+                image::Rgba([250, 200, 60, 255])
+            } else {
+                image::Rgba([40, 60, 110, 255])
+            }
+        });
+        let delay = image::Delay::from_numer_denom_ms(150, 1);
+        if let Err(error) = encoder.encode_frame(image::Frame::from_parts(frame, 0, 0, delay)) {
+            eprintln!("the preview GIF was not made: {error}");
+        }
+    }
+    drop(encoder);
+    bytes
+}
+
 fn avatar_bytes(colour: [u8; 3]) -> Vec<u8> {
     let image = image::RgbaImage::from_fn(128, 128, |x, y| {
         let (dx, dy) = (x.abs_diff(64), y.abs_diff(64));
@@ -139,6 +181,7 @@ fn message(index: u64, from: &str, body: &str) -> TimelineItem {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }
@@ -182,6 +225,14 @@ fn reactions() -> Vec<Reaction> {
             .collect(),
     })
     .collect()
+}
+
+fn reader(name: &str) -> Reader {
+    Reader {
+        user_id: format!("@{}:example.org", name.to_lowercase()),
+        display_name: Some(name.to_owned()),
+        avatar: None,
+    }
 }
 
 fn quote_of(index: u64) -> ReplyQuote {
@@ -252,6 +303,9 @@ fn conversation() -> Vec<TimelineItem> {
                 event.reactions = reactions();
             }
             event.edited = index == EDITED;
+            if index == REPLY {
+                event.readers = ["Ada", "Linus"].map(reader).to_vec();
+            }
         }
         item
     });
@@ -295,13 +349,65 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let poll = std::env::var_os("PREVIEW_POLL").map(|_| {
+        let mut item = message(32, "Ada", "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.send_state = Some(SendState::Sent);
+            event.content = ItemContent::Poll(lunch_poll());
+        }
+        item
+    });
+    let gif = std::env::var_os("PREVIEW_GIF").map(|_| {
+        let mut item = message(33, "Linus", "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.content = ItemContent::Image {
+                body: "ball.gif".to_owned(),
+                media: photon_client::Media::plain(GIF),
+                width: Some(GIF_SIDE),
+                height: Some(GIF_SIDE),
+                moves: true,
+            };
+        }
+        item
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
+        .chain(poll)
+        .chain(gif)
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(unsent)
         .collect()
+}
+
+fn lunch_poll() -> Poll {
+    let answers = [("Noodles", 3, true), ("Soup", 1, false), ("Out somewhere", 0, false)];
+    Poll {
+        question: "Where shall we have lunch on Friday?".to_owned(),
+        answers: answers
+            .into_iter()
+            .zip(1_u32..)
+            .map(|((text, votes, mine), id)| PollAnswer {
+                id: id.to_string(),
+                text: text.to_owned(),
+                votes,
+                mine,
+                others: ["Grace", "Linus", "Margaret"]
+                    .into_iter()
+                    .take(usize::try_from(votes).unwrap_or_default().saturating_sub(usize::from(mine)))
+                    .map(|name| Reactor {
+                        user_id: format!("@{}:example.org", name.to_lowercase()),
+                        display_name: Some(name.to_owned()),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        max_choices: 1,
+        disclosed: true,
+        voters: 4,
+        ended: false,
+    }
 }
 
 /// Formatting of every kind the timeline draws.
@@ -335,6 +441,28 @@ fn many_room_id(name: &str) -> String {
     format!("!{}:example.org", name.to_lowercase().replace(' ', "-"))
 }
 
+/// The sessions `PREVIEW_SESSIONS` lists.
+fn devices() -> Vec<AccountDevice> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|now| u64::try_from(now.as_millis()).ok())
+        .unwrap_or(START_MS);
+    let device = |id: &str, name: &str, minutes_ago, trust| AccountDevice {
+        device_id: id.to_owned(),
+        name: Some(name.to_owned()),
+        last_seen_ms: Some(now - minutes_ago * MINUTE_MS),
+        last_seen_ip: None,
+        trust,
+        current: id == "DESKTOP",
+    };
+    vec![
+        device("DESKTOP", "Photon on Linux", 0, DeviceTrust::Verified),
+        device("PHONE", "Element X Android", 25, DeviceTrust::Verified),
+        device("BROWSER", "Element Web: Firefox", 9 * 24 * 60, DeviceTrust::Unverified),
+    ]
+}
+
 fn client() -> FakeClient {
     let many = std::env::var_os("PREVIEW_MANY_ROOMS").is_some();
     let extra: &[&str] = if many { &MANY_ROOMS } else { &[] };
@@ -348,12 +476,20 @@ fn client() -> FakeClient {
     let client = extra.iter().fold(FakeClient::new(), |client, name| {
         client.with_room(room(&many_room_id(name), name, 0), vec![])
     });
+    let pinned: &[&str] = if std::env::var_os("PREVIEW_PINS").is_some() {
+        &["$preview2", "$preview4"]
+    } else {
+        &[]
+    };
     client
+        .with_pinned("!general:example.org", pinned)
         .with_account(USER, PASSWORD)
+        .with_devices(devices())
         .with_directory(directory())
         .with_room(room("!general:example.org", "General", 0), conversation())
         .with_members("!general:example.org", general_members())
         .with_profile("@ada:example.org", ada_profile())
+        .with_profile(USER, own_profile())
         .with_room(
             with_avatar(room("!design:example.org", "Design", 4), AVATARS[1].0),
             vec![],
@@ -399,6 +535,17 @@ fn client() -> FakeClient {
             ),
             vec![],
         )
+}
+
+/// What one's own profile holds: a name and a picture.
+fn own_profile() -> serde_json::Map<String, serde_json::Value> {
+    [
+        ("displayname", serde_json::json!("Me")),
+        ("avatar_url", serde_json::json!(AVATARS[2].0)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
 }
 
 /// What Ada's profile holds, so `PREVIEW_PROFILE` shows every field the card draws.
@@ -498,8 +645,24 @@ fn camera_picture(step: u8) -> Option<I420Frame> {
 
 fn main() -> iced::Result {
     let client = client();
+    client.set_media(GIF, ball_gif());
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
+    }
+    if std::env::var_os("PREVIEW_IDENTITY").is_some() {
+        let ada = photon_client::ChangedIdentity {
+            user_id: "@ada:example.org".to_owned(),
+            name: "Ada".to_owned(),
+            was_verified: true,
+        };
+        client.set_changed_identities("!general:example.org", vec![ada]);
+    }
+    if std::env::var_os("PREVIEW_KEYS").is_some() {
+        client.set_encryption_status(photon_client::EncryptionStatus {
+            recovery: photon_client::RecoveryStatus::Enabled,
+            backup: photon_client::BackupStatus::Enabled { version: None },
+            older_history: photon_client::OlderHistory::Available,
+        });
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
@@ -530,7 +693,25 @@ fn main() -> iced::Result {
             .chain(Task::perform(
                 tokio::time::sleep(Duration::from_secs(2)),
                 move |()| Message::OpenRoom(room),
-            ));
+            ))
+            .chain(
+                std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
+                    Task::done(Message::OpenProfile(UserId::new(USER)))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
+                    Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_RESET").map_or_else(Task::none, |_| {
+                    Task::done(Message::IdentityReset(IdentityResetMsg::Ask))
+                }),
+            );
+            if std::env::var_os("PREVIEW_SIGN_IN").is_some() {
+                return (shell, open);
+            }
             (shell, Task::batch([open, sign_in]))
         },
         Shell::update,

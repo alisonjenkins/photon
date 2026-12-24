@@ -5,6 +5,7 @@ use iced::Widget as _;
 use iced::widget::text;
 use iced::{Element, Size};
 use iced_test::simulator;
+use photon_api::keymap::KeymapVm;
 use photon_iced::layout::{Areas, arrange};
 use photon_iced::panels::{PanelMsg, PanelsArea};
 use photon_iced::shell::Message;
@@ -26,6 +27,8 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
             side: None,
             stage: label("the shared screen"),
             settings: label(""),
+            chat_button: Some(label("Show chat")),
+            keys: &KeymapVm::default(),
             placed,
         };
         simulator(arrange(areas)).find(words).is_ok()
@@ -45,6 +48,7 @@ fn a_watch_party_folds_the_chat_but_keeps_the_rail_and_the_rooms_button() {
     assert!(shows("the shared screen"));
     assert!(shows("the spaces rail"), "the rail went with the chat");
     assert!(shows("Open rooms"), "nothing opens the room list");
+    assert!(shows("Show chat"), "nothing brings the chat back");
     assert!(!shows("the chat") && !shows("the room list"));
 }
 

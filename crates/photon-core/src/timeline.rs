@@ -20,7 +20,7 @@ use photon_api::jump::Jump;
 use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
-    EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
+    EditFailed, FileToSend, MarkRead, MessageStyle, OutgoingMessage, OutgoingStatus, SendFileFailed,
     ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
 };
 use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
@@ -32,9 +32,11 @@ pub use jump::Jumping;
 pub use jump::has_event;
 
 use crate::client_port::{
-    ClientPortError, MessagesPort, OutgoingText, ReceiptsPort, ThreadsPort, TimelineUpdate,
-    TypingPort, TypingUpdate,
+    ClientPortError, MessagesPort, OutgoingFile, OutgoingText, ReceiptsPort, ThreadsPort,
+    TimelineUpdate, TypingPort, TypingUpdate,
 };
+use crate::present::HiddenNotices;
+use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
 use crate::unread::{self, Anchor};
@@ -139,6 +141,8 @@ struct State {
     rows: present::RowCache,
     /// How the rows tell the time.
     time: TimePrefs,
+    /// The changes the user chose not to see.
+    hidden: HiddenNotices,
     /// The open room is a chat between two people, where a call rings and can be missed.
     direct: bool,
     /// The event the timeline shown is around; `None` for the live one.
@@ -205,11 +209,21 @@ impl TimelineShared {
         }
     }
 
+    /// Leave `hidden` out from now on, among the rows shown already too.
+    pub fn hide(&self, hidden: HiddenNotices) {
+        let mut state = self.lock();
+        if state.hidden != hidden {
+            state.hidden = hidden;
+            self.publish(&mut state);
+        }
+    }
+
     fn publish(&self, state: &mut State) {
         let clock = state.time.clock();
         state.rows.set_clock(clock);
+        state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
-        crate::call_story::tell(&mut rows, &state.items, state.direct);
+        crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new.
         let (new_messages_line, new_messages) = if state.around.is_some() {
             (None, 0)
@@ -256,7 +270,9 @@ impl TimelineShared {
     pub fn media_for(&self, key: &str) -> Option<Media> {
         self.lock().items.iter().find_map(|item| match &item.body {
             ItemBody::Event(event) => match &event.content {
-                ItemContent::Image { media, .. } | ItemContent::File { media, .. }
+                ItemContent::Image { media, .. }
+                | ItemContent::Sticker { media, .. }
+                | ItemContent::File { media, .. }
                     if media.key() == key =>
                 {
                     Some(media.clone())
@@ -284,6 +300,7 @@ impl TimelineShared {
             outgoing: std::mem::take(&mut state.outgoing),
             asked: state.asked.saturating_add(1),
             time: std::mem::take(&mut state.time),
+            hidden: state.hidden,
             ..State::default()
         };
         self.publish(&mut state);
@@ -684,6 +701,16 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
     }
 }
 
+impl<P> Core<P> {
+    /// Whether other people may see how far this account has read.
+    pub(crate) fn read_receipts_shown(&self) -> bool {
+        self.settings
+            .value::<PrivacyPrefs>()
+            .unwrap_or_default()
+            .read_receipts
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
@@ -738,6 +765,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     end: span.end,
                 })
                 .collect(),
+            style: match message.style {
+                MessageStyle::Action => photon_client::MessageStyle::Action,
+                MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
+                MessageStyle::Plain => photon_client::MessageStyle::Plain,
+            },
         });
         let pending = PendingSend::begin(Arc::clone(&self.timeline));
         Box::pin(
@@ -769,8 +801,12 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let sent = self.port.send_file(
             showing.room.clone(),
             file.thread_root.map(|id| id.to_string()),
-            file.filename,
-            file.bytes,
+            OutgoingFile {
+                filename: file.filename,
+                bytes: file.bytes,
+                caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+                in_reply_to: file.in_reply_to.map(|id| id.to_string()),
+            },
         );
         Box::pin(
             async move {
@@ -836,13 +872,17 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         _session: &Session<SignedIn>,
         event: &EventId,
         _cap: &CanRedact,
+        reason: &str,
     ) -> BoxFuture<Result<(), TimelineError>> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
-        let deleted = self
-            .port
-            .delete_message(showing.room.clone(), event.to_string());
+        let reason = reason.trim();
+        let deleted = self.port.delete_message(
+            showing.room.clone(),
+            event.to_string(),
+            (!reason.is_empty()).then(|| reason.to_owned()),
+        );
         Box::pin(
             async move {
                 deleted.await.map_err(|error| {
@@ -942,7 +982,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             Receipting::Wait(due) => MarkRead::Wait(due),
             Receipting::Send { showing, latest } => {
                 let shared = Arc::clone(&self.timeline);
-                let sending = self.port.mark_read(showing.room.clone());
+                let sending = self.port.mark_read(showing.room.clone(), !self.read_receipts_shown());
                 MarkRead::Send(Box::pin(
                     async move { shared.receipt_done(&showing, latest, sending.await) }
                         .instrument(tracing::info_span!("timeline.send_receipt")),

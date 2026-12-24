@@ -47,9 +47,12 @@ pub async fn retire_ended_session(
     store: &StoreLocation,
 ) -> Result<(), SignOutError> {
     let SignedIn {
-        session, client, ..
+        session,
+        client,
+        push_rules,
+        ..
     } = signed_in;
-    drop(client);
+    drop((client, push_rules));
     let kept = native::keep(&session, secrets, store).await;
     let secret = session
         .sign_out(secrets)

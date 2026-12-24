@@ -357,7 +357,7 @@ pub async fn announce_call(
 
 /// The event id of this device's call membership in `room`, as the homeserver has it now: sync
 /// may not have brought it yet.
-async fn own_membership(room: &Room) -> Result<String, AnnounceCallError> {
+pub async fn own_membership(room: &Room) -> Result<String, AnnounceCallError> {
     let client = room.client();
     let device = client.device_id().map(ToString::to_string).unwrap_or_default();
     let mut request = get_state_event_for_key::v3::Request::new(

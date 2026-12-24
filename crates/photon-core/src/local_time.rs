@@ -69,6 +69,16 @@ impl Clock {
         self.at(unix_ms).strftime("%A %-d %B %Y").to_string()
     }
 
+    /// Minutes since midnight at a timestamp in milliseconds since the Unix epoch.
+    #[must_use]
+    pub fn minute_of_day(&self, unix_ms: u64) -> u16 {
+        let at = self.at(unix_ms);
+        let hours = u16::from(at.hour().unsigned_abs());
+        hours
+            .saturating_mul(60)
+            .saturating_add(u16::from(at.minute().unsigned_abs()))
+    }
+
     /// A sender can claim any time; one past the last the calendar holds is shown as the last.
     fn at(&self, unix_ms: u64) -> ZonedDateTime {
         i64::try_from(unix_ms)
@@ -115,6 +125,14 @@ mod tests {
             Some("09:05")
         );
         assert_eq!(local_time("Asia/Kolkata", WINTER, &Clock::default()).as_deref(), Some("14:35"));
+    }
+
+    #[test]
+    fn the_minute_of_the_day_is_the_zones() {
+        assert_eq!(Clock::default().minute_of_day(SUMMER), 12 * 60 + 34);
+        let zone = TimeZone::get("Asia/Kolkata").unwrap_or(TimeZone::UTC);
+        let kolkata = Clock::default().in_zone(zone);
+        assert_eq!(kolkata.minute_of_day(WINTER), 14 * 60 + 35);
     }
 
     #[test]

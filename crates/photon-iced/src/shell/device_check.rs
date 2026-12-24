@@ -12,10 +12,10 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             DeviceCheckMsg::Cancel => self.core.close_device_check(),
             DeviceCheckMsg::Choose(kind, device) => self.core.choose_checked_device(kind, device),
-            DeviceCheckMsg::Join(room) => return self.join_call_in(room),
-            DeviceCheckMsg::JoinAndSkip(room) => {
+            DeviceCheckMsg::Join(room, kind) => return self.join_call_in(room, kind),
+            DeviceCheckMsg::JoinAndSkip(room, kind) => {
                 self.core.skip_device_check(true);
-                return self.join_call_in(room);
+                return self.join_call_in(room, kind);
             }
             DeviceCheckMsg::Turn(kind, on) => self.core.turn_checked_device(kind, on),
         }

@@ -19,6 +19,8 @@ pub enum MemberGroup {
     /// Power level 50 to 99.
     Moderators,
     Members,
+    /// Not members: the people kept out, listed for who may let them back in.
+    Banned,
 }
 
 impl MemberGroup {
@@ -29,6 +31,7 @@ impl MemberGroup {
             Self::Admins => "Admins",
             Self::Moderators => "Moderators",
             Self::Members => "Members",
+            Self::Banned => "Banned",
         }
     }
 }
@@ -75,7 +78,7 @@ pub struct MembersVm {
     pub room: RoomId,
     /// In [`MemberGroup`] order; empty groups are left out.
     pub groups: Arc<[MemberGroupVm]>,
-    /// How many members the groups hold together.
+    /// How many members the groups hold together, without the banned.
     pub count: usize,
     /// The members have not been read yet.
     pub loading: bool,

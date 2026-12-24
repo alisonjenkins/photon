@@ -1,0 +1,78 @@
+//! The account's sessions.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use photon_client::AccountDevice;
+use photon_client::DeviceSignOut;
+
+use super::*;
+use crate::client_port::DevicesPort;
+use crate::client_port::Password;
+
+impl DevicesPort for FakePort {
+    fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
+        self.log_request("account_devices");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .account_devices()
+                .await
+                .map_err(|error| map_error("Listing your sessions", error))
+        })
+    }
+
+    fn rename_device(
+        &self,
+        device_id: String,
+        name: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("rename_device");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .rename_device(&device_id, &name)
+                .await
+                .map_err(|error| map_error("Renaming the session", error))
+        })
+    }
+
+    fn sign_out_device(
+        &self,
+        device_id: String,
+        password: Option<Password>,
+    ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
+        self.log_request("sign_out_device");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .sign_out_device(&device_id, password.as_ref().map(Password::expose))
+                .await
+                .map_err(|error| map_error("Signing the session out", error))
+        })
+    }
+
+    fn start_device_verification(
+        &self,
+        device_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("start_device_verification");
+        let client = self.client.clone();
+        let port = self.clone();
+        Box::pin(async move {
+            let state = client
+                .start_device_verification(&device_id)
+                .await
+                .map_err(|error| map_error("Starting verification", error))?;
+            port.push_verification(VerificationUpdate::Began {
+                other_user_id: String::new(),
+                we_started: true,
+                is_self: true,
+            });
+            port.push_verification(VerificationUpdate::State(state));
+            Ok(())
+        })
+    }
+}

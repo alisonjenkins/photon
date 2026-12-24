@@ -21,11 +21,14 @@ pub use calls::{
 mod open_gate;
 mod profiles;
 pub use open_gate::OpenGate;
+mod devices;
 mod encryption;
+mod identity_reset;
 mod messages;
 mod receipts;
 mod rooms;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;

@@ -46,6 +46,7 @@ fn area(names: &[&str]) -> (CallArea, window::Id) {
                 speaking: false,
                 microphone_muted: false,
                 music: false,
+                connection: photon_api::calls::LinkQuality::Fine,
             })
             .collect::<Vec<_>>()
             .into(),

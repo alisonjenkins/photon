@@ -6,11 +6,13 @@ mod support;
 use std::time::Duration;
 
 use photon_api::RoomId;
+use photon_api::UserId;
+use photon_api::ringing::CallKind;
 use photon_client::{CallAlert, CallIntent, CallMember, CallNotification};
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
 use support::keyboard::{Key, Keyboard};
-use support::{click, client, room, send, settle_until, shell_with_port, shows, sign_in};
+use support::{USER, click, client, room, send, settle_until, shell_with_port, shows, sign_in};
 
 const DM: &str = "!dm:example.org";
 const TEAM: &str = "!team:example.org";
@@ -29,6 +31,10 @@ fn signed_in() -> (Shell<FakeCore>, FakePort) {
 /// Bob starts to call in [`DM`]. The ringing itself, which lasts as long as the call does, is
 /// not run: only what the window shows is tested here.
 fn bob_calls(shell: &mut Shell<FakeCore>, port: &FakePort) {
+    bob_calls_with(shell, port, CallIntent::Video);
+}
+
+fn bob_calls_with(shell: &mut Shell<FakeCore>, port: &FakePort, intent: CallIntent) {
     port.deliver_call_alert(CallAlert::Started(CallNotification {
         room_id: DM.to_owned(),
         room_name: "Bob Smith".to_owned(),
@@ -40,7 +46,7 @@ fn bob_calls(shell: &mut Shell<FakeCore>, port: &FakePort) {
         },
         ring: true,
         direct: true,
-        intent: CallIntent::Video,
+        intent,
         rings_for: Duration::from_mins(10),
     }));
     drop(shell.update(Message::CoreChanged));
@@ -87,10 +93,23 @@ fn join_opens_the_room_and_joins_its_call() {
 }
 
 #[test]
+fn a_voice_call_is_answered_with_the_camera_off() {
+    let (mut shell, port) = signed_in();
+    bob_calls_with(&mut shell, &port, CallIntent::Audio);
+    assert!(shows(&shell, "Incoming voice call"));
+    click(&mut shell, "Join");
+    settle_until(&mut shell, "the call is joined", |_| {
+        joins(&port) == [join(DM)]
+    });
+    let start = shell.core().calls().call_start();
+    assert_eq!((start.kind, start.camera_on), (CallKind::Voice, false));
+}
+
+#[test]
 fn join_during_another_call_leaves_that_one_first() {
     let (mut shell, port) = signed_in();
     click(&mut shell, "Team");
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     settle_until(&mut shell, "the first call is joined", |_| {
         joins(&port) == [join(TEAM)]
     });
@@ -123,7 +142,7 @@ fn the_keyboard_reaches_both_answers() {
     let _ = keys.press(shell.view(), Key::ShiftTab);
     let join = keys.press(shell.view(), Key::Space);
     assert_eq!(decline, [Message::DeclineCall(RoomId::new(DM))]);
-    assert_eq!(join, [Message::AnswerCall(RoomId::new(DM))]);
+    assert_eq!(join, [Message::AnswerCall(RoomId::new(DM), CallKind::Video)]);
 }
 
 #[test]
@@ -138,4 +157,47 @@ fn a_call_that_starts_to_ring_does_not_take_the_focus() {
     bob_calls(&mut shell, &port);
     let after = keys.press(shell.view(), Key::Enter);
     assert_eq!(after, before, "the focus moved when the call came in");
+}
+
+/// Photon closed during a call in [`DM`] that Bob is still in, and starts again.
+fn cut_off() -> (Shell<FakeCore>, FakePort) {
+    let mut dm = room(DM, "Bob Smith");
+    dm.call = vec![CallMember {
+        user_id: "@bob:example.org".to_owned(),
+        display_name: Some("Bobby".to_owned()),
+        avatar: None,
+    }];
+    let (mut shell, port) = shell_with_port(client().with_room(dm, Vec::new()));
+    shell
+        .core()
+        .cut_off_from(&UserId::new(USER), &RoomId::new(DM), CallKind::Voice);
+    sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    (shell, port)
+}
+
+const STILL_IN: &str = "1 person is still in the call you were in.";
+
+#[test]
+fn a_call_photon_closed_in_is_offered_again_and_rejoined() {
+    let (mut shell, port) = cut_off();
+    assert!(shows(&shell, STILL_IN));
+    assert!(joins(&port).is_empty(), "it joined without being asked");
+    click(&mut shell, "Rejoin");
+    assert!(!shows(&shell, STILL_IN));
+    assert_eq!(shell.gui().open_room_id(), Some(&RoomId::new(DM)));
+    settle_until(&mut shell, "the call is joined", |_| {
+        joins(&port) == [join(DM)]
+    });
+    assert!(!shell.core().calls().call_start().camera_on);
+}
+
+#[test]
+fn not_now_takes_the_offer_away() {
+    let (mut shell, port) = cut_off();
+    click(&mut shell, "Not now");
+    assert!(!shows(&shell, STILL_IN));
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, STILL_IN));
+    assert!(joins(&port).is_empty());
 }

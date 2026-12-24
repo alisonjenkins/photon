@@ -4,6 +4,7 @@ mod support;
 
 use std::sync::Arc;
 
+use photon_api::ringing::CallKind;
 use photon_core::device_check::CheckDevices;
 use photon_core::{FakeCallCommand, FakePort};
 use photon_iced::cards::CardsMsg;
@@ -57,7 +58,7 @@ impl AudioDevices for ManyMicrophones {
     }
 }
 
-/// "Join call" was pressed in a room, with devices to check.
+/// "Video call" was pressed in a room, with devices to check.
 fn asked_to_join() -> (Shell<photon_core::FakeCore>, FakePort) {
     asked_to_join_with(Arc::new(FakeAudioDevices::default()))
 }
@@ -72,7 +73,7 @@ fn asked_to_join_with(audio: Arc<dyn AudioDevices>) -> (Shell<photon_core::FakeC
     });
     support::sign_in(&mut shell);
     click(&mut shell, "General");
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     send(&mut shell, Message::CoreChanged);
     (shell, port)
 }
@@ -102,17 +103,32 @@ fn joining_a_call_shows_the_check_first() {
 }
 
 #[test]
+fn a_voice_call_is_checked_with_the_camera_off() {
+    let (mut shell, port) = asked_to_join();
+    click(&mut shell, "Cancel");
+    click(&mut shell, "Voice call");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, TITLE) && shows(&shell, "Camera off"));
+
+    click(&mut shell, "Join now");
+    send(&mut shell, Message::CoreChanged);
+    assert!(joined(&port));
+    let start = shell.core().calls().call_start();
+    assert_eq!((start.kind, start.camera_on), (CallKind::Voice, false));
+}
+
+#[test]
 fn cancel_and_escape_put_the_check_away_without_joining() {
     let (mut shell, port) = asked_to_join();
     click(&mut shell, "Cancel");
     assert!(!shows(&shell, TITLE));
 
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     assert!(shows(&shell, TITLE));
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, TITLE));
     assert!(!joined(&port));
-    assert!(shows(&shell, "Join call"));
+    assert!(shows(&shell, "Video call"));
 }
 
 #[test]
@@ -127,7 +143,7 @@ fn the_check_can_be_skipped_for_good() {
         Message::CallBar(photon_iced::call_bar::CallBarMsg::Leave),
     );
     send(&mut shell, Message::CoreChanged);
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     assert!(!shows(&shell, TITLE));
 }
 
@@ -139,4 +155,25 @@ fn a_long_list_of_devices_leaves_the_answers_on_the_card() {
     click(&mut shell, "Join now");
     send(&mut shell, Message::CoreChanged);
     assert!(joined(&port));
+}
+
+#[test]
+fn a_background_is_chosen_before_anyone_sees_the_camera() {
+    use photon_api::camera_effects::CameraEffectsApi as _;
+    use photon_api::camera_effects::CameraEffect;
+
+    let (mut shell, port) = asked_to_join();
+    assert!(shows(&shell, "Background"));
+    click(&mut shell, "Blur");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "\u{2713} Blur"));
+    assert_ne!(
+        shell.core().camera_effects().snapshot().prefs.effect,
+        CameraEffect::Off
+    );
+    assert!(shows(&shell, TITLE), "the check is still open");
+    assert!(!joined(&port));
+
+    click(&mut shell, "Camera on");
+    assert!(!shows(&shell, "Background"), "there is no picture to put it in");
 }

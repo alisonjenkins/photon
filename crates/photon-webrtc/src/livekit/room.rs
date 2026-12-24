@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
+use livekit_protocol::ConnectionQuality;
+use livekit_protocol::ConnectionQualityUpdate;
 use livekit_protocol::signal_request;
 use livekit_protocol::signal_response;
 use livekit_protocol::{
@@ -19,6 +21,8 @@ use livekit_protocol::{
 use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
+use photon_media::even_loudness::Leveller;
+use photon_types::LinkQuality;
 use photon_types::{
     CorrelationId, MediaTrackKey, PeerConnectionState, SdpType, SessionDescription, TrackKind,
 };
@@ -37,6 +41,33 @@ use crate::peer_connection::PcEvent;
 pub struct SpeakerChange {
     pub sid: String,
     pub active: bool,
+}
+
+/// How the SFU rates one participant's connection now.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkRating {
+    pub sid: String,
+    pub quality: LinkQuality,
+}
+
+/// The ratings in an update. `LiveKit` tells good from excellent, which nobody needs to see;
+/// a rating this build does not know is taken as fine rather than as a warning.
+fn link_ratings(update: &ConnectionQualityUpdate) -> Vec<LinkRating> {
+    update
+        .updates
+        .iter()
+        .map(|rated| LinkRating {
+            sid: rated.participant_sid.clone(),
+            quality: match ConnectionQuality::try_from(rated.quality) {
+                Ok(ConnectionQuality::Poor) => LinkQuality::Poor,
+                Ok(ConnectionQuality::Lost) => LinkQuality::Lost,
+                Ok(ConnectionQuality::Good | ConnectionQuality::Excellent) | Err(_) => {
+                    LinkQuality::Fine
+                }
+            },
+        })
+        .collect()
 }
 
 /// Events emitted by the room to the caller.
@@ -81,6 +112,13 @@ pub enum RoomEvent {
     ActiveSpeakersChanged {
         room_id: String,
         speakers: Vec<SpeakerChange>,
+    },
+    /// How the SFU rates connections, by participant sid. Whoever is not named keeps their
+    /// last rating.
+    #[serde(rename_all = "camelCase")]
+    LinksRated {
+        room_id: String,
+        links: Vec<LinkRating>,
     },
     /// The SFU has told us which codec subscribers can actually take.
     ///
@@ -1275,6 +1313,9 @@ fn send_room_event(tx: &mpsc::UnboundedSender<RoomEvent>, event: RoomEvent) {
         RoomEvent::ActiveSpeakersChanged { room_id, speakers } => {
             tracing::debug!(room_id = %room_id, speakers = ?speakers, "speakers changed");
         }
+        RoomEvent::LinksRated { room_id, links } => {
+            tracing::trace!(room_id = %room_id, links = ?links, "connections rated");
+        }
     }
     // A failed send means the receiver has been dropped, so the frontend is no longer
     // being told anything about this room -- participants joining and leaving, active
@@ -1617,6 +1658,15 @@ async fn signal_processing_loop(
                     },
                 );
             }
+            signal_response::Message::ConnectionQuality(update) => {
+                send_room_event(
+                    &event_tx,
+                    RoomEvent::LinksRated {
+                        room_id: room_id.clone(),
+                        links: link_ratings(&update),
+                    },
+                );
+            }
             signal_response::Message::Leave(leave) => {
                 tracing::info!(
                     room_id = %room_id,
@@ -1673,8 +1723,9 @@ fn count_decoded_audio(
     }
 }
 
-/// Decode one inbound subscriber Opus packet and play it at `gain` times its level. Returns
-/// the updated decoded-frame counter.
+/// Decode one inbound subscriber Opus packet and play it at `gain` times its level, evened out
+/// by `leveller` first when there is one, so that a volume set by hand stays what it says.
+/// Returns the updated decoded-frame counter.
 ///
 /// A packet at gain 0 is still decoded, so the track's decoder state stays in step and it
 /// resumes cleanly when the gain comes back up.
@@ -1690,6 +1741,7 @@ fn decode_and_play_subscriber_audio(
     opus_data: &photon_types::PlaintextMedia,
     opus_decoders: &mut HashMap<String, photon_codec::OpusDecoder>,
     player: Option<&photon_media::audio_playback::AudioSink>,
+    leveller: Option<&mut Leveller>,
     gain: f32,
     mut decoded_audio_count: u64,
 ) -> u64 {
@@ -1737,6 +1789,9 @@ fn decode_and_play_subscriber_audio(
                 // Keyed by `mid` so the mixer plays this track's consecutive frames
                 // sequentially while summing it with other participants' tracks sharing
                 // the same output stream -- see `AudioSink::play`.
+                if let Some(leveller) = leveller {
+                    leveller.apply(&mut frame.data);
+                }
                 apply_gain(&mut frame.data, gain);
                 p.play(mid, frame);
             }
@@ -1854,6 +1909,8 @@ struct MidDecoders {
     // native WebRTC path -- see `audio_pipeline.rs` -- and the same risk existed here
     // under an earlier, incorrect "only ever one subscriber stream" assumption).
     opus: HashMap<String, photon_codec::OpusDecoder>,
+    // Beside the decoders, as it too must not carry one person's level over to the next.
+    levellers: HashMap<String, Leveller>,
     // Keyed by mid *and* codec: two remote participants on one subscriber connection can
     // publish different codecs, and a decoder built for the wrong one silently decodes
     // nothing.
@@ -1878,6 +1935,7 @@ impl MidDecoders {
     /// go on counting two senders as one. A first announcement finds nothing to drop.
     fn forget(&mut self, mid: &str) {
         self.opus.remove(mid);
+        self.levellers.remove(mid);
         self.video.retain(|(of, _), _| of != mid);
         self.video_tally.remove(mid);
         self.watch.forget(mid);
@@ -1936,11 +1994,14 @@ fn process_transport_events(
                 contiguous: _,
             })) => {
                 let before = decoded_audio_count;
+                let leveller = (video_router.evens_loudness(&mid))
+                    .then(|| decoders.levellers.entry(mid.clone()).or_default());
                 decoded_audio_count = decode_and_play_subscriber_audio(
                     &mid,
                     &opus_data,
                     &mut decoders.opus,
                     player.sink(),
+                    leveller,
                     video_router.audio_gain(&mid),
                     decoded_audio_count,
                 );
@@ -2704,5 +2765,39 @@ mod decoded_audio_count_tests {
         count_decoded_audio(Some(&diagnostics), "aud", true);
         count_decoded_audio(None, "aud", true);
         assert_eq!(diagnostics.inbound_audio("aud").snapshot().frames_decoded, 2);
+    }
+}
+
+#[cfg(test)]
+mod link_rating_tests {
+    use super::{
+        ConnectionQuality, ConnectionQualityUpdate, LinkQuality, LinkRating, link_ratings,
+    };
+
+    #[test]
+    fn only_poor_and_lost_connections_are_rated_as_weak() {
+        let rated = |quality: i32| {
+            let update = ConnectionQualityUpdate {
+                updates: vec![livekit_protocol::ConnectionQualityInfo {
+                    participant_sid: "PA_1".to_owned(),
+                    quality,
+                    ..livekit_protocol::ConnectionQualityInfo::default()
+                }],
+            };
+            link_ratings(&update)
+        };
+        for (sent, quality) in [
+            (i32::from(ConnectionQuality::Excellent), LinkQuality::Fine),
+            (i32::from(ConnectionQuality::Good), LinkQuality::Fine),
+            (i32::from(ConnectionQuality::Poor), LinkQuality::Poor),
+            (i32::from(ConnectionQuality::Lost), LinkQuality::Lost),
+            (99, LinkQuality::Fine),
+        ] {
+            let expected = LinkRating {
+                sid: "PA_1".to_owned(),
+                quality,
+            };
+            assert_eq!(rated(sent), [expected], "{sent}");
+        }
     }
 }

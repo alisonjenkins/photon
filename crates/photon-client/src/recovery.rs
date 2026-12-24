@@ -4,6 +4,7 @@
 use futures_util::{Stream, StreamExt, stream};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::backups::BackupState;
+use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::ruma::api::client::backup::get_latest_backup_info;
 
 use crate::{CorrelationId, RecoveryRestoreError, RecoverySetupError};
@@ -203,10 +204,11 @@ pub async fn restore(
         .map_err(mapping::restore_error)
 }
 
-/// The key is lost: replace it. Older history stays unreadable on devices without its keys.
+/// Replace the recovery key: the old one stops working. The returned key is the only copy.
 ///
 /// # Errors
-/// See [`RecoverySetupError`].
+/// [`RecoverySetupError::NotEnabled`] when this session does not hold every secret, because the
+/// new store would then lack the missing ones.
 #[tracing::instrument(name = "recovery.reset", skip_all, fields(session_id = %session_id))]
 pub async fn reset(
     client: &Client,
@@ -214,6 +216,9 @@ pub async fn reset(
     passphrase: Option<&RecoveryKey>,
 ) -> Result<RecoveryKey, RecoverySetupError> {
     let recovery = client.encryption().recovery();
+    if recovery.state() != RecoveryState::Enabled {
+        return Err(RecoverySetupError::NotEnabled);
+    }
     let reset = recovery.reset_key();
     let reset = match passphrase {
         Some(p) => reset.with_passphrase(p.expose()),

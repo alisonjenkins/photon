@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use photon_api::links::{LinkGo, LinkSpan};
-use photon_api::{EventId, RoomId};
+use photon_api::{EventId, RoomId, UserId};
 use regex::Regex;
 
 /// The host of the Matrix permalinks every client understands.
@@ -93,25 +93,28 @@ pub fn link_spans(body: &str) -> Vec<LinkSpan> {
 }
 
 /// `link` without the punctuation a sentence puts after it.
-fn trim_link(mut link: &str) -> &str {
-    loop {
-        let Some(last) = link.chars().last() else {
-            return link;
-        };
-        let unbalanced = |open: char, close: char| {
-            last == close && link.matches(open).count() < link.matches(close).count()
-        };
-        if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '_')
-            || unbalanced('(', ')')
-            || unbalanced('[', ']')
-        {
-            link = link
-                .get(..link.len().saturating_sub(last.len_utf8()))
-                .unwrap_or_default();
-        } else {
-            return link;
-        }
-    }
+fn trim_link(link: &str) -> &str {
+    // Closing brackets with no opening one. Only closing ones are ever trimmed, so counting
+    // once is enough.
+    let surplus = |open: char, close: char| {
+        let closing = link.matches(close).count();
+        closing.saturating_sub(link.matches(open).count())
+    };
+    let mut round = surplus('(', ')');
+    let mut square = surplus('[', ']');
+    link.trim_end_matches(|last: char| match last {
+        '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '_' => true,
+        ')' => take_one(&mut round),
+        ']' => take_one(&mut square),
+        _ => false,
+    })
+}
+
+/// Takes one from `count`, or says there was none to take.
+fn take_one(count: &mut usize) -> bool {
+    let left = count.checked_sub(1);
+    *count = left.unwrap_or_default();
+    left.is_some()
 }
 
 /// The address a written link opens, or `None` when it is not one Photon opens.
@@ -191,7 +194,7 @@ pub fn person(href: &str) -> Option<String> {
 }
 
 /// The room or message a `matrix.to` or `matrix:` link names; `None` for anything else, such
-/// as a link to a person, which the browser shows.
+/// as a link to a person ([`person`]).
 fn matrix_target(href: &str) -> Option<LinkTarget> {
     if let Some(rest) = strip_prefix_ignore_case(href, "matrix:") {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -279,7 +282,7 @@ fn percent_decode(text: &str) -> String {
 
 /// Where a press on a link to `target`, written `href`, goes.
 ///
-/// It opens in Photon when `joined` says this account is in the room the link names by id. A
+/// A person's shows who they are. A room's opens in Photon when `joined` says this account is in the room the link names by id. A
 /// link to any other room is looked up; the room list does not know aliases, so that includes
 /// a room this account is in, linked by its alias, which the lookup then says.
 #[must_use]
@@ -287,7 +290,12 @@ pub fn go(target: LinkTarget, href: &str, joined: impl Fn(&str) -> bool) -> Link
     let (room, event) = match target {
         LinkTarget::Message { room, event_id, .. } => (room, Some(event_id)),
         LinkTarget::Room { room, .. } => (room, None),
-        LinkTarget::Web(_) => return LinkGo::Outside(href.into()),
+        LinkTarget::Web(_) => {
+            return person(href).map_or_else(
+                || LinkGo::Outside(href.into()),
+                |person| LinkGo::Person(UserId::new(person)),
+            );
+        }
     };
     match room {
         RoomRef::Id(room) if joined(&room) => LinkGo::Room {
@@ -379,6 +387,20 @@ mod tests {
         Segment::Link {
             text: t.to_owned(),
             href: href.to_owned(),
+        }
+    }
+
+    #[test]
+    fn closing_brackets_leave_a_link_only_while_none_opened_them() {
+        for (written, kept) in [
+            ("https://a.org/x)).", "https://a.org/x"),
+            ("https://a.org/(x))].", "https://a.org/(x)"),
+            ("https://a.org/[(x)])!]", "https://a.org/[(x)]"),
+            ("https://a.org/)(x)", "https://a.org/)(x"),
+        ] {
+            let spans = link_spans(written);
+            assert_eq!(spans.len(), 1, "{written}");
+            assert_eq!(&*spans[0].href, kept, "{written}");
         }
     }
 
@@ -534,7 +556,7 @@ mod tests {
                 via: vec![],
             })
         );
-        // A person, or a shape Photon does not know, is a link to the outside.
+        // A person, or a shape Photon does not know, is no room.
         assert_eq!(
             classify("matrix:u/a:b.org"),
             Some(LinkTarget::Web("matrix:u/a:b.org".to_owned()))

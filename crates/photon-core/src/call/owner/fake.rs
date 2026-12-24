@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
+use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CameraView,
     CallMediaBackend, CallMediaCaps, CallState, ConnectError, FrameKey, FrameSlot, MediaSession,
@@ -123,6 +124,8 @@ struct HarnessState {
     off_sfu_after_connect: Option<Vec<ParticipantId>>,
     /// Who the media sessions report as speaking.
     speakers: Vec<ParticipantId>,
+    /// Whose connection the media sessions report as weak.
+    weak_links: Vec<(ParticipantId, LinkQuality)>,
     /// Who the media sessions report as sharing a screen.
     sharers: Vec<ParticipantId>,
     /// Every volume and share-audio change a media session was asked for, in order.
@@ -299,6 +302,13 @@ impl MediaSession for RecordingSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+        lock(&self.state)
+            .installed
+            .retain(|installed| installed.participant != *participant);
+    }
+
     fn stats(&self) -> TransportStats {
         let mut stats = self.inner.stats();
         if lock(&self.state).epoch != self.epoch {
@@ -313,6 +323,10 @@ impl MediaSession for RecordingSession {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         lock(&self.state).speakers.clone()
+    }
+
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        lock(&self.state).weak_links.clone()
     }
 
     fn take_unsupported_media(&self) -> Vec<UnsupportedMedia> {
@@ -527,6 +541,11 @@ impl FakeCallHarness {
     /// Replaces who the call's media reports as speaking.
     pub fn set_speakers(&self, speakers: Vec<ParticipantId>) {
         lock(&self.state).speakers = speakers;
+    }
+
+    /// Replaces how the call's media rates the connections.
+    pub fn set_weak_links(&self, links: Vec<(ParticipantId, LinkQuality)>) {
+        lock(&self.state).weak_links = links;
     }
 
     /// Queue a report that `media` cannot be shown; the session hands it out once.

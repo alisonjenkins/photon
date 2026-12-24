@@ -27,6 +27,14 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
     #[tracing::instrument(name = "members.open", skip_all)]
     fn open_members(&self, session: &Session<SignedIn>, room: RoomId) -> Option<BoxFuture<()>> {
         let read = self.port.room_members(room.as_str().to_owned());
+        // Only who may lift a ban has a use for the banned.
+        let banned = self
+            .rooms
+            .list()
+            .snapshot()
+            .iter()
+            .any(|row| row.id == room && row.moderate.is_some())
+            .then(|| self.port.banned_members(room.as_str().to_owned()));
         let generation = self.members.open(room);
         let own = session.user().user_id.clone();
         let shared = Arc::clone(&self.members);
@@ -34,7 +42,14 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
         Some(Box::pin(
             async move {
                 let answer = read.await;
-                shared.arrived(generation, answer, &own);
+                let banned = match banned {
+                    Some(banned) => banned.await.unwrap_or_else(|error| {
+                        tracing::warn!(%error, "banned people not read; the list leaves them out");
+                        Vec::new()
+                    }),
+                    None => Vec::new(),
+                };
+                shared.arrived(generation, answer, banned, &own);
                 // Then the presences of the members at the top of the list.
                 if let Some(targets) = shared.presence_targets(generation) {
                     let answers = ask_presences(&port, targets).await;

@@ -43,7 +43,9 @@ pub struct Note {
 #[must_use]
 pub const fn length(sound: Sound) -> f32 {
     match sound {
-        Sound::CallJoin | Sound::CallLeave => 0.45,
+        Sound::Mute | Sound::Unmute => 0.25,
+        Sound::CallJoin | Sound::CallLeave | Sound::ShareEnded => 0.45,
+        Sound::CallDropped => 0.8,
         Sound::Mention => 0.6,
         Sound::Ring => 1.6,
     }
@@ -59,6 +61,8 @@ const fn note(freq: f32, start: f32, decay: f32, shimmer: f32) -> Note {
     }
 }
 
+const C4: f32 = 261.63;
+const G4: f32 = 392.00;
 const C5: f32 = 523.25;
 const E5: f32 = 659.26;
 const G5: f32 = 783.99;
@@ -71,6 +75,14 @@ const A6: f32 = 1760.00;
 pub const fn notes(sound: Sound) -> &'static [Note] {
     const JOIN: [Note; 2] = [note(G5, 0.0, 0.09, 0.0), note(C6, 0.09, 0.12, 0.0)];
     const LEAVE: [Note; 2] = [note(C6, 0.0, 0.09, 0.0), note(G5, 0.09, 0.12, 0.0)];
+    const DROPPED: [Note; 3] = [
+        note(C5, 0.0, 0.12, 0.0),
+        note(G4, 0.16, 0.12, 0.0),
+        note(C4, 0.32, 0.18, 0.0),
+    ];
+    const SHARE_ENDED: [Note; 2] = [note(G5, 0.0, 0.09, 0.1), note(E5, 0.09, 0.12, 0.1)];
+    const MUTE: [Note; 2] = [note(E5, 0.0, 0.05, 0.0), note(C5, 0.06, 0.06, 0.0)];
+    const UNMUTE: [Note; 2] = [note(C5, 0.0, 0.05, 0.0), note(E5, 0.06, 0.06, 0.0)];
     const MENTION: [Note; 2] = [note(E6, 0.0, 0.08, 0.25), note(A6, 0.08, 0.16, 0.25)];
     const RING: [Note; 6] = [
         note(C5, 0.0, 0.16, 0.1),
@@ -83,6 +95,10 @@ pub const fn notes(sound: Sound) -> &'static [Note] {
     match sound {
         Sound::CallJoin => &JOIN,
         Sound::CallLeave => &LEAVE,
+        Sound::CallDropped => &DROPPED,
+        Sound::ShareEnded => &SHARE_ENDED,
+        Sound::Mute => &MUTE,
+        Sound::Unmute => &UNMUTE,
         Sound::Mention => &MENTION,
         Sound::Ring => &RING,
     }
@@ -189,6 +205,18 @@ mod tests {
         let leave = notes(Sound::CallLeave);
         assert!(join.windows(2).all(|pair| pair[1].freq > pair[0].freq));
         assert!(leave.windows(2).all(|pair| pair[1].freq < pair[0].freq));
+    }
+
+    #[test]
+    fn unmuting_goes_up_and_what_ends_comes_down() {
+        let steps = |sound| {
+            let of = notes(sound);
+            of.windows(2).map(|pair| pair[1].freq > pair[0].freq).collect::<Vec<_>>()
+        };
+        assert_eq!(steps(Sound::Unmute), [true]);
+        assert_eq!(steps(Sound::Mute), [false]);
+        assert_eq!(steps(Sound::ShareEnded), [false]);
+        assert_eq!(steps(Sound::CallDropped), [false, false]);
     }
 
     #[test]

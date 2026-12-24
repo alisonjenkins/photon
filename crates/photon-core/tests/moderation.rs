@@ -1,0 +1,170 @@
+//! Moderating someone in a room, over the fake client (spec 015 US13). The rules for what is
+//! offered are checked in `src/moderation.rs`.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use photon_api::members::{MemberGroup, MembersApi};
+use photon_api::moderation::{
+    ModerationApi, ModerationStep, ModerationVm, RoomRole, RoomStanding,
+};
+use photon_api::rooms::{RoomsApi, RoomsFailure};
+use photon_api::session::{Session, SessionApi, SignedIn};
+use photon_api::{RoomId, UserId};
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{Moderation, RoomMember, RoomPowers, RoomSummary};
+use photon_core::FakeCore;
+use support::{block_on, fake_client, room_summary, signed_in_core};
+
+const ROOM: &str = "!books:example.org";
+const BOB: &str = "@bob:example.org";
+const EVE: &str = "@eve:example.org";
+
+fn member(user_id: &str, power_level: i64) -> RoomMember {
+    RoomMember {
+        user_id: user_id.to_owned(),
+        display_name: None,
+        avatar: None,
+        power_level,
+    }
+}
+
+/// The user, at `own_level`, in a room with Bob, and Eve banned from it.
+fn in_books(own_level: i64) -> (FakeCore, Session<SignedIn>, FakeClient) {
+    let client = fake_client();
+    let (core, session) = signed_in_core(&client);
+    let powers = RoomPowers {
+        moderate: own_level >= 50,
+        ..RoomPowers::default()
+    };
+    let room = RoomSummary {
+        powers,
+        ..room_summary(ROOM)
+    };
+    let own = session.user().user_id.to_string();
+    let client = client
+        .with_room(room, Vec::new())
+        .with_members(ROOM, vec![member(&own, own_level), member(BOB, 0)])
+        .with_banned(ROOM, vec![member(EVE, 0)]);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    (core, session, client)
+}
+
+fn open(core: &FakeCore, session: &Session<SignedIn>, user: &str) {
+    let read = core.open_moderation(session, RoomId::new(ROOM), UserId::new(user));
+    block_on(read.expect("the room is known"));
+}
+
+fn vm(core: &FakeCore) -> ModerationVm {
+    let shown = core.moderation().snapshot();
+    shown.as_ref().clone().expect("someone is shown")
+}
+
+fn list_members(core: &FakeCore, session: &Session<SignedIn>) {
+    let read = core.open_members(session, RoomId::new(ROOM));
+    block_on(read.expect("the members are read"));
+}
+
+/// Each group of the open list with how many it holds.
+fn groups(core: &FakeCore) -> Vec<(MemberGroup, usize)> {
+    let shown = core.members().snapshot();
+    let list = shown.as_ref().as_ref().expect("the list is open");
+    list.groups
+        .iter()
+        .map(|group| (group.group, group.members.len()))
+        .collect()
+}
+
+#[test]
+fn an_admin_bans_someone_with_a_reason_and_the_list_says_so_at_once() {
+    let (core, session, client) = in_books(100);
+    list_members(&core, &session);
+    open(&core, &session, BOB);
+    assert_eq!(vm(&core).room_name.as_ref(), ROOM);
+
+    core.ask_moderation(ModerationStep::Ban);
+    assert!(client.moderated().is_empty(), "banned before the yes");
+    let ban = core.confirm_moderation(&session, "spam");
+    block_on(ban.expect("it is asked"));
+
+    let reason = Some("spam".to_owned());
+    let done = (ROOM.to_owned(), BOB.to_owned(), Moderation::Ban { reason });
+    assert_eq!(client.moderated(), [done]);
+    assert_eq!(vm(&core).standing, RoomStanding::Banned);
+    assert_eq!(
+        groups(&core),
+        [(MemberGroup::Admins, 1), (MemberGroup::Banned, 2)]
+    );
+}
+
+#[test]
+fn a_ban_is_lifted_and_a_role_given() {
+    let (core, session, _) = in_books(100);
+    list_members(&core, &session);
+    for (user, step) in [
+        (EVE, ModerationStep::Unban),
+        (BOB, ModerationStep::SetRole(RoomRole::Moderator)),
+    ] {
+        open(&core, &session, user);
+        core.ask_moderation(step);
+        block_on(core.confirm_moderation(&session, "").expect("asked"));
+    }
+    assert_eq!(
+        groups(&core),
+        [(MemberGroup::Admins, 1), (MemberGroup::Moderators, 1)]
+    );
+}
+
+#[test]
+fn an_ordinary_member_is_offered_nothing_and_does_not_see_the_banned() {
+    let (core, session, _) = in_books(0);
+    open(&core, &session, BOB);
+    assert_eq!(vm(&core).standing, RoomStanding::Role(RoomRole::Member));
+    assert!(vm(&core).steps.is_empty());
+    list_members(&core, &session);
+    assert_eq!(groups(&core), [(MemberGroup::Members, 2)]);
+}
+
+#[test]
+fn a_refused_step_says_why_and_changes_nobody() {
+    let (core, session, client) = in_books(100);
+    list_members(&core, &session);
+    open(&core, &session, BOB);
+    client.fail_next(Operation::Moderate, "down");
+    core.ask_moderation(ModerationStep::Remove);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    let asking = vm(&core).asking.expect("the question stays");
+    let failure = RoomsFailure::Failed {
+        operation: "Changing their place in the room",
+    };
+    assert_eq!(asking.failure, Some(failure));
+    assert_eq!(
+        groups(&core),
+        [
+            (MemberGroup::Admins, 1),
+            (MemberGroup::Members, 1),
+            (MemberGroup::Banned, 1)
+        ]
+    );
+}
+
+#[test]
+fn a_member_list_without_its_banned_still_opens() {
+    let (core, session, client) = in_books(100);
+    client.fail_next(Operation::Banned, "down");
+    list_members(&core, &session);
+    assert_eq!(
+        groups(&core),
+        [(MemberGroup::Admins, 1), (MemberGroup::Members, 1)]
+    );
+}
+
+#[test]
+fn signing_out_forgets_the_person() {
+    let (core, session, _) = in_books(100);
+    open(&core, &session, BOB);
+    drop(core.sign_out(session));
+    assert!(core.moderation().snapshot().is_none());
+}

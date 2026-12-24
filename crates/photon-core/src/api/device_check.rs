@@ -6,6 +6,7 @@ use photon_api::RoomId;
 use photon_api::calls::DeviceKind;
 use photon_api::device_check::DeviceCheckApi;
 use photon_api::device_check::DeviceCheckVm;
+use photon_api::ringing::CallKind;
 use std::sync::Arc;
 
 impl<P> DeviceCheckApi for Core<P> {
@@ -13,8 +14,8 @@ impl<P> DeviceCheckApi for Core<P> {
         self.device_check.vm()
     }
 
-    fn open_device_check(&self, room: &RoomId) -> bool {
-        let open = self.calls.can_start() && self.device_check.open(room);
+    fn open_device_check(&self, room: &RoomId, kind: CallKind) -> bool {
+        let open = self.calls.can_start() && self.device_check.open(room, kind);
         if open {
             self.speakers.look_up();
         }

@@ -40,11 +40,13 @@ fn fake() -> FakeClient {
         RoomSummary {
             powers: photon_client::RoomPowers::default(),
             marks: photon_client::RoomMarks::default(),
+            versions: photon_client::RoomVersions::default(),
             call: Vec::new(),
             avatar: None,
             room_id: ROOM.to_owned(),
             display_name: "General".to_owned(),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts::default(),
             membership: Membership::Joined,
             kind: photon_client::RoomKind::Room,
@@ -187,11 +189,13 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     let expected: &[&str] = if cfg!(target_os = "linux") {
         &[
             "account",
+            "privacy",
             "appearance",
             "calls",
             "voice",
             "camera",
             "notifications",
+            "streamer",
             "sounds",
             "time",
             "obs",
@@ -201,11 +205,13 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     } else {
         &[
             "account",
+            "privacy",
             "appearance",
             "calls",
             "voice",
             "camera",
             "notifications",
+            "streamer",
             "sounds",
             "time",
             "telemetry",
@@ -279,7 +285,10 @@ fn turning_notifications_off_from_the_screen_takes_effect_at_once() {
     for _ in 0..notifications {
         tap(&mut app, &[KeyCode::ArrowDown]);
     }
-    tap(&mut app, &[KeyCode::Tab]);
+    // Past the three buttons that snooze, to the switch below them.
+    for _ in 0..4 {
+        tap(&mut app, &[KeyCode::Tab]);
+    }
     tap(&mut app, &[KeyCode::Space]);
     app.update();
     let pages = app
@@ -303,7 +312,9 @@ fn signing_out_from_the_account_page_hands_over_to_the_sign_out_card() {
     let mut app = signed_in_app(&client, None);
     open_settings(&mut app);
 
-    // The account page is first: Tab to its buttons, the second being "Sign out…".
+    // The account page is first: Tab to its buttons, the fourth being "Sign out…".
+    tap(&mut app, &[KeyCode::Tab]);
+    tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Enter]);

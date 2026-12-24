@@ -1,0 +1,263 @@
+//! Someone's identity changes under a client: who is told, what waits, and what accepting the
+//! new one does, over the SDK's mock homeserver.
+#![allow(clippy::expect_used, clippy::panic)]
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::time::Duration;
+
+use matrix_sdk::Client;
+use matrix_sdk::Room;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+use matrix_sdk::ruma::{RoomId, event_id, owned_device_id, owned_user_id, room_id, user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk_base::crypto::CollectStrategy;
+use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_test::JoinedRoomBuilder;
+use photon_client::{ChangedIdentity, IdentityWatch, UnsignedDevices, accept_identity};
+
+const BOB: &str = "@bob:example.org";
+
+fn room_id() -> &'static RoomId {
+    room_id!("!general:example.org")
+}
+
+struct Pair {
+    server: MatrixMockServer,
+    alice: Client,
+    bob: Client,
+    room: Room,
+}
+
+impl Pair {
+    /// Alice and Bob in an encrypted room, on a server that takes messages.
+    async fn new() -> Self {
+        let server = MatrixMockServer::new().await;
+        server.mock_crypto_endpoints_preset().await;
+        let alice = server
+            .client_builder_for_crypto_end_to_end(
+                &owned_user_id!("@alice:example.org"),
+                &owned_device_id!("4L1C3"),
+            )
+            // As `build_client` sets it.
+            .on_builder(|builder| {
+                builder
+                    .with_room_key_recipient_strategy(CollectStrategy::ErrorOnVerifiedUserProblem)
+            })
+            .build()
+            .await;
+        let bob = server
+            .client_builder_for_crypto_end_to_end(
+                &owned_user_id!("@bob:example.org"),
+                &owned_device_id!("B0B0B0B0B"),
+            )
+            .build()
+            .await;
+        for client in [&alice, &bob] {
+            let made = client.encryption().bootstrap_cross_signing(None).await;
+            made.expect("an identity");
+        }
+        server.exchange_e2ee_identities(&alice, &bob).await;
+
+        let members = EventFactory::new().room(room_id());
+        let encryption = members
+            .room_encryption()
+            .sender(user_id!("@alice:example.org"))
+            .into_raw_sync_state();
+        let member = |user| members.member(user).into_raw_sync_state();
+        server
+            .mock_sync()
+            .ok_and_run(&alice, |sync| {
+                sync.add_joined_room(
+                    JoinedRoomBuilder::new(room_id())
+                        .add_state_bulk([
+                            encryption,
+                            member(user_id!("@alice:example.org")),
+                            member(user_id!("@bob:example.org")),
+                        ]),
+                );
+            })
+            .await;
+        server.mock_room_state_encryption().encrypted().mount().await;
+        server
+            .mock_get_members()
+            .ok(vec![
+                members.member(user_id!("@alice:example.org")).into_raw(),
+                members.member(user_id!("@bob:example.org")).into_raw(),
+            ])
+            .mount()
+            .await;
+        server
+            .mock_send_to_device()
+            .expect_any_access_token()
+            .ok()
+            .mount()
+            .await;
+        server
+            .mock_room_send()
+            .expect_any_access_token()
+            .ok(event_id!("$sent"))
+            .mount()
+            .await;
+        let room = alice.get_room(room_id()).expect("the room");
+        Self {
+            server,
+            alice,
+            bob,
+            room,
+        }
+    }
+
+    async fn verify_bob(&self) {
+        let bob = self
+            .alice
+            .encryption()
+            .get_user_identity(user_id!("@bob:example.org"))
+            .await
+            .expect("the store")
+            .expect("bob's identity");
+        bob.verify().await.expect("verified");
+        self.alice_hears_of_bob().await;
+    }
+
+    async fn reset_bob(&self) {
+        let asked = self.bob.encryption().reset_cross_signing().await;
+        assert!(asked.expect("a new identity").is_none(), "no password asked");
+        self.alice_hears_of_bob().await;
+    }
+
+    /// Alice reads Bob's keys again, as she does when the homeserver says they changed.
+    async fn alice_hears_of_bob(&self) {
+        self.alice
+            .encryption()
+            .request_user_identity(user_id!("@bob:example.org"))
+            .await
+            .expect("bob's keys");
+    }
+
+    async fn messages_sent(&self) -> usize {
+        let requests = self.server.server().received_requests().await;
+        requests
+            .expect("recorded")
+            .iter()
+            .filter(|request| request.url.path().contains("/send/m.room.encrypted/"))
+            .count()
+    }
+
+    /// Wait until `count` messages were sent.
+    async fn sent(&self, count: usize) {
+        for _ in 0..500 {
+            if self.messages_sent().await == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{} messages were sent, not {count}", self.messages_sent().await);
+    }
+
+    /// Bob signs in somewhere and never verifies that session.
+    async fn bob_adds_an_unverified_device(&self) {
+        let second = self
+            .server
+            .client_builder_for_crypto_end_to_end(
+                &owned_user_id!("@bob:example.org"),
+                &owned_device_id!("UNVERIFIED"),
+            )
+            .build()
+            .await;
+        // Uploads the device's keys.
+        self.server.mock_sync().ok_and_run(&second, |_| {}).await;
+        self.alice_hears_of_bob().await;
+    }
+
+    /// Queue "hello", and wait until it was sent or held back.
+    async fn say_hello(&self) {
+        let queue = self.room.send_queue();
+        let (_, mut updates) = queue.subscribe().await.expect("the queue");
+        queue
+            .send(RoomMessageEventContent::text_plain("hello").into())
+            .await
+            .expect("queued");
+        loop {
+            use matrix_sdk::send_queue::RoomSendQueueUpdate as Update;
+            let update = tokio::time::timeout(Duration::from_secs(20), updates.recv());
+            match update.await.expect("in time").expect("the queue runs") {
+                Update::SendError { .. } | Update::SentEvent { .. } => return,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The next list, within a few seconds.
+async fn next(watch: &mut IdentityWatch) -> Vec<ChangedIdentity> {
+    for _ in 0..500 {
+        if let Some(people) = watch.try_latest() {
+            return people;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no list within 5 s");
+}
+
+fn bob(was_verified: bool) -> Vec<ChangedIdentity> {
+    vec![ChangedIdentity {
+        user_id: BOB.to_owned(),
+        name: "bob".to_owned(),
+        was_verified,
+    }]
+}
+
+#[tokio::test]
+async fn a_reset_is_told_and_accepting_it_ends_that() {
+    let pair = Pair::new().await;
+    let mut watch = IdentityWatch::watch(&pair.room);
+    assert_eq!(next(&mut watch).await, [], "nobody changed yet");
+    pair.reset_bob().await;
+    assert_eq!(next(&mut watch).await, bob(false));
+    pair.say_hello().await;
+    assert_eq!(pair.messages_sent().await, 1, "he was never verified");
+
+    accept_identity(&pair.alice, BOB).await.expect("accepted");
+    assert_eq!(next(&mut watch).await, []);
+}
+
+#[tokio::test]
+async fn messages_to_someone_verified_wait_until_that_is_withdrawn() {
+    let pair = Pair::new().await;
+    pair.verify_bob().await;
+    pair.reset_bob().await;
+
+    // The room is opened after the change: the first list has it already.
+    let mut watch = IdentityWatch::watch(&pair.room);
+    assert_eq!(next(&mut watch).await, bob(true));
+    pair.say_hello().await;
+    assert_eq!(pair.messages_sent().await, 0, "the message is held back");
+
+    accept_identity(&pair.alice, BOB).await.expect("withdrawn");
+    assert_eq!(next(&mut watch).await, []);
+    pair.sent(1).await;
+}
+
+#[tokio::test]
+async fn only_someone_with_an_identity_can_be_accepted() {
+    let pair = Pair::new().await;
+    for nobody in ["bob", "@carol:example.org"] {
+        assert!(accept_identity(&pair.alice, nobody).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn an_unverified_device_of_someone_verified_holds_nothing() {
+    for allowed in [false, true] {
+        let pair = Pair::new().await;
+        let _allow = allowed.then(|| UnsignedDevices::allow(&pair.alice));
+        pair.verify_bob().await;
+        pair.bob_adds_an_unverified_device().await;
+        pair.say_hello().await;
+        if allowed {
+            pair.sent(1).await;
+        } else {
+            assert_eq!(pair.messages_sent().await, 0, "the SDK alone holds it back");
+        }
+    }
+}

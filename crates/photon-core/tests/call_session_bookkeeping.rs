@@ -123,6 +123,10 @@ impl MediaSession for SpySession {
         self.inner.set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         self.inner.stats()
     }
@@ -365,6 +369,22 @@ async fn playback_settings_are_given_to_the_media_when_it_connects() {
             },
         ],
         "the volumes and the watched share are restored on the new media session"
+    );
+}
+
+#[tokio::test]
+async fn a_call_plays_people_at_the_volumes_it_starts_with() {
+    let (session, handles) = rig(Vec::new());
+    let mut session = session.with_volumes(vec![(BOB.to_owned(), 50)]);
+
+    session.join(NOW).await.unwrap();
+
+    assert_eq!(
+        handles.fake.playback_changes(),
+        vec![PlaybackChange::Volume {
+            user_id: BOB.to_owned(),
+            gain: gain_of(50),
+        }]
     );
 }
 

@@ -10,18 +10,22 @@ use iced::widget::{column, container, row, text, text_input};
 use iced::{Element, Fit};
 use photon_api::RoomId;
 use photon_api::UserId;
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
 use photon_api::people::PeopleVm;
 use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
 
 use crate::explore::ExploreMsg;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_radio;
+use crate::icons::Icon;
 use crate::join::JoinMsg;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::people::PeoplePicker;
 use crate::people::Sends;
 use crate::shell::Message;
+use crate::shortcuts::with_keys;
 
 /// The first field of each dialog, which takes focus when it opens.
 pub const NAME_FIELD: &str = "create-room-name";
@@ -189,17 +193,19 @@ impl DialogsArea {
     /// The room list's buttons that open the dialogs and the cards that find rooms, with one
     /// for the rooms of `space` while its rooms are listed.
     #[must_use]
-    pub fn openers(space: Option<&RoomId>) -> Element<'static, Message> {
+    pub fn openers(space: Option<&RoomId>, keys: &KeymapVm) -> Element<'static, Message> {
         let explore = |space: &RoomId| {
             let message = Message::Explore(ExploreMsg::Space(space.clone()));
             opener("More rooms in this space", message)
         };
+        let new_room = opener("New room", dialog(DialogMsg::OpenCreateRoom));
+        let start_chat = opener("Start chat", dialog(DialogMsg::OpenStartDm));
         column![]
             .extend(space.map(explore))
-            .push(opener("New room", dialog(DialogMsg::OpenCreateRoom)))
+            .push(with_keys(new_room, keys, Action::CreateRoom))
             .push(opener("Public rooms", Message::Explore(ExploreMsg::Open)))
             .push(opener("Join room", Message::Join(JoinMsg::Open)))
-            .push(opener("Start chat", dialog(DialogMsg::OpenStartDm)))
+            .push(with_keys(start_chat, keys, Action::StartChat))
             .spacing(2)
             .boxed()
     }
@@ -207,8 +213,13 @@ impl DialogsArea {
 
 /// A quiet row under the room list that opens a card: a plus sign and its `label`.
 fn opener(label: &'static str, message: Message) -> Element<'static, Message> {
+    line(Icon::Plus, label, message)
+}
+
+/// A quiet row of the room list that is not a room: an icon and its `label`.
+pub fn line(icon: Icon, label: &'static str, message: Message) -> Element<'static, Message> {
     let line = iced::widget::row![
-        crate::icons::icon(crate::icons::Icon::Plus, 14.0, crate::look::TEXT_3),
+        crate::icons::icon(icon, 14.0, crate::look::TEXT_3),
         text(label).size(crate::look::size::BODY),
     ]
     .spacing(10)

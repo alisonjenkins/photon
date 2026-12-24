@@ -46,7 +46,10 @@ pub async fn sign_out(
         session,
         client,
         session_id,
+        push_rules,
     } = signed_in;
+    // It holds a client of its own.
+    drop(push_rules);
     async {
         log_out_best_effort(&client, "signing out locally anyway").await;
         drop(client);

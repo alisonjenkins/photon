@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use photon_client::CallIntent;
 use photon_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
     RoomMarks, RoomPrivacy as PortPrivacy, RoomSummary, RoomTag as PortTag, UnreadCounts,
@@ -12,8 +13,9 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
+use photon_api::ringing::CallKind;
 use photon_api::rooms::{
     Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
     RoomsVm, UnreadBadge,
@@ -44,6 +46,10 @@ struct State {
     open_seq: u64,
     /// The rail entry whose rooms the list shows.
     shown: RailEntry,
+    /// Which of them it shows.
+    filter: RoomFilter,
+    /// How it orders them.
+    sort: RoomSort,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -114,6 +120,13 @@ impl RoomsShared {
             .any(|summary| summary.room_id == room && matches!(summary.kind, PortKind::Direct))
     }
 
+    /// What `room` is called in the room list, if it is there.
+    pub fn name_of(&self, room: &str) -> Option<Arc<str>> {
+        let rows = self.list.snapshot();
+        let row = rows.iter().find(|row| row.id.as_str() == room);
+        row.map(|row| Arc::clone(&row.name))
+    }
+
     /// The user ids of the people in `room`'s call, as the room list has them.
     pub fn people_in_call(&self, room: &str) -> Vec<String> {
         self.lock()
@@ -147,16 +160,51 @@ impl RoomsShared {
         drop(state);
     }
 
-    /// The room `step` leads to from the open one, among the shown entry's rooms.
+    /// Show only the rooms `filter` lets through.
+    pub fn filter(&self, filter: RoomFilter) {
+        let mut state = self.lock();
+        if state.filter != filter {
+            state.filter = filter;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// Order the list by `sort`.
+    pub fn sort(&self, sort: RoomSort) {
+        let mut state = self.lock();
+        if state.sort != sort {
+            state.sort = sort;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// The room `step` leads to from the open one, among those listed.
     pub fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let state = self.lock();
         let rows = self.list.snapshot();
         navigation::stepped(
             &rows,
-            &state.shown,
+            &self.nav.snapshot().visible,
             navigation::open_room(&state.vm.open),
             step,
         )
+    }
+
+    /// Call `with` with the list's rows and which rooms are encrypted.
+    pub fn with_encrypted<T>(&self, with: impl FnOnce(crate::forward::Rooms<'_>) -> T) -> T {
+        let encrypted: HashSet<String> = self
+            .lock()
+            .rooms
+            .iter()
+            .filter(|summary| summary.encrypted)
+            .map(|summary| summary.room_id.clone())
+            .collect();
+        with(crate::forward::Rooms {
+            rows: &self.list.snapshot(),
+            encrypted: &encrypted,
+        })
     }
 
     /// The switcher's rows for what was typed, marked where `call` is, and who was `found`.
@@ -173,8 +221,22 @@ impl RoomsShared {
     }
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
-        let nav = navigation::nav_of(rows, &mut state.shown, state.vm.loaded);
-        if *self.nav.snapshot() != nav {
+        let before = self.nav.snapshot();
+        // Reading a room takes it out of Unread, but not from under the pointer.
+        let kept = navigation::open_room(&state.vm.open).filter(|open| {
+            before.filter == state.filter
+                && before.shown == state.shown
+                && before.visible.contains(open)
+        });
+        let nav = navigation::nav_of(
+            rows,
+            &mut state.shown,
+            state.filter,
+            state.sort,
+            kept,
+            state.vm.loaded,
+        );
+        if *before != nav {
             self.nav.publish(nav);
         }
     }
@@ -198,6 +260,16 @@ impl RoomsShared {
             .iter()
             .find(|summary| summary.room_id == room)
             .is_some_and(|summary| summary.powers.redact_others)
+    }
+
+    /// Whether the account may remove and ban people in `room`; false when the room is not
+    /// listed.
+    pub fn moderate_in(&self, room: &str) -> bool {
+        self.lock()
+            .rooms
+            .iter()
+            .find(|summary| summary.room_id == room)
+            .is_some_and(|summary| summary.powers.moderate)
     }
 
     /// Whether the account may mention `@room` in `room`; false when the room is not listed.
@@ -238,6 +310,8 @@ impl RoomsShared {
         let mut state = self.lock();
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
+            filter: state.filter,
+            sort: state.sort,
             ..State::default()
         };
         self.publish_rooms(&mut state);
@@ -475,9 +549,22 @@ fn rows_of(rooms: &[RoomSummary], missed: &HashSet<String>) -> Vec<RoomRow> {
         .enumerate()
         .map(|(index, summary)| RoomRow {
             missed_call: missed.contains(&summary.room_id),
+            replaced: is_replaced(rooms, summary),
             ..row_of(index, summary)
         })
         .collect()
+}
+
+/// Whether the account is in the room that took the place of `old`. Both rooms must say so, or
+/// anyone who may upgrade one room could hide it behind an unrelated one.
+fn is_replaced(rooms: &[RoomSummary], old: &RoomSummary) -> bool {
+    old.versions.after.as_ref().is_some_and(|after| {
+        rooms.iter().any(|new| {
+            new.room_id == *after
+                && new.membership == PortMembership::Joined
+                && new.versions.before.as_ref() == Some(&old.room_id)
+        })
+    })
 }
 
 /// The row the list shows for `summary` at `index`; public to tests that need a row as the
@@ -510,7 +597,13 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         },
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
+        call_kind: match summary.call_intent {
+            CallIntent::Audio => Some(CallKind::Voice),
+            CallIntent::Video => Some(CallKind::Video),
+            CallIntent::Unspecified => None,
+        },
         missed_call: false,
+        replaced: false,
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),
         edit_room: summary.powers.edit_room.then(CanEditRoom::granted),
@@ -678,7 +771,9 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
             .poll(|| self.port.poll_room_list(), reading.as_deref());
         let mentioned = notices
             .iter()
-            .any(|notice| notice.kind == NotificationKind::Mention);
+            .any(|notice| {
+                notice.kind == NotificationKind::Mention && !self.events.snoozer().holds(notice)
+            });
         for notice in notices {
             self.events.notify(notice);
         }

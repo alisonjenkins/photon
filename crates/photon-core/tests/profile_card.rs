@@ -99,6 +99,38 @@ fn saving_my_profile_shows_on_my_open_card() {
 }
 
 #[test]
+fn my_new_picture_shows_on_my_open_card_until_i_remove_it() {
+    let client = fake_client();
+    let (core, session) = signed_in_core(&client);
+    let me = core
+        .parse_user_id(USER)
+        .unwrap_or_else(|| panic!("a user id"));
+    if let Some(fetch) = core.open_profile(&session, me, None) {
+        block_on(fetch);
+    }
+    assert_eq!(card(&core).avatar, None);
+
+    let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+    block_on(core.save_profile(&session, ProfileEdit::Picture(png)))
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(card(&core).avatar.is_some(), "the card has no new picture");
+
+    block_on(core.save_profile(&session, ProfileEdit::NoPicture))
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(card(&core).avatar, None);
+}
+
+#[test]
+fn a_file_that_is_no_picture_is_refused_without_asking_the_server() {
+    let client = fake_client();
+    let (core, session) = signed_in_core(&client);
+    client.fail_always(photon_client::fake::Operation::SaveProfile, "asked");
+    let refused =
+        block_on(core.save_profile(&session, ProfileEdit::Picture(b"<svg/>".to_vec())));
+    assert_eq!(refused, Err(ProfileSaveFailure::NotAPicture));
+}
+
+#[test]
 fn a_bad_time_zone_is_refused_without_asking_the_server() {
     let client = fake_client();
     let (core, session) = signed_in_core(&client);

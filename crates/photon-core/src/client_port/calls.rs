@@ -8,6 +8,8 @@
 use super::*;
 use photon_client::CallAlert;
 use photon_client::CallIntent;
+use photon_client::CallReaction;
+use photon_client::RaisedHand;
 use photon_platform::BoxFuture;
 
 /// What a call needs from the account.
@@ -57,9 +59,101 @@ pub trait CallsPort {
             })
         })
     }
+
+    /// The next thing that happened to the hands and emoji in the call of one of this account's
+    /// rooms. `None` when nothing waits. Never blocks.
+    fn poll_call_reaction(&self) -> Option<CallReaction> {
+        None
+    }
+
+    /// The hands that are up in `room_id`'s call.
+    fn raised_hands(
+        &self,
+        _room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RaisedHand>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Looking up raised hands",
+            })
+        })
+    }
+
+    /// Raise this account's hand in `room_id`'s call, which this device is in.
+    fn raise_hand(
+        &self,
+        _room_id: String,
+    ) -> BoxFuture<'static, Result<RaisedHand, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Raising a hand",
+            })
+        })
+    }
+
+    /// Lower the hand that the event `hand` raised in `room_id`.
+    fn lower_hand(
+        &self,
+        _room_id: String,
+        _hand: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Lowering a hand",
+            })
+        })
+    }
+
+    /// Send `emoji`, known as `name`, to `room_id`'s call, which this device is in.
+    fn send_call_reaction(
+        &self,
+        _room_id: String,
+        _emoji: String,
+        _name: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Sending a reaction",
+            })
+        })
+    }
 }
 
 impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
+    fn poll_call_reaction(&self) -> Option<CallReaction> {
+        (**self).poll_call_reaction()
+    }
+
+    fn raised_hands(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RaisedHand>, ClientPortError>> {
+        (**self).raised_hands(room_id)
+    }
+
+    fn raise_hand(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RaisedHand, ClientPortError>> {
+        (**self).raise_hand(room_id)
+    }
+
+    fn lower_hand(
+        &self,
+        room_id: String,
+        hand: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).lower_hand(room_id, hand)
+    }
+
+    fn send_call_reaction(
+        &self,
+        room_id: String,
+        emoji: String,
+        name: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).send_call_reaction(room_id, emoji, name)
+    }
+
     fn call_account(&self) -> Result<CallAccount, ClientPortError> {
         (**self).call_account()
     }

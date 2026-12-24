@@ -123,7 +123,7 @@ fn leaving_the_room_of_a_call_leaves_the_call_first() {
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     settle_shows(&mut shell, "In the call.");
     port.take_requests();
 

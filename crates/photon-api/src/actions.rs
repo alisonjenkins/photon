@@ -38,6 +38,8 @@ macro_rules! user_actions {
 
 user_actions! {
     // Session.
+    /// Say which server the account is on, or a user ID to find it from.
+    FindServer,
     /// Send the sign-in form with a password.
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
@@ -65,12 +67,20 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Show only the unread rooms of the list, or the people, favourites or mentions.
+    FilterRooms,
+    /// Order the room list by newest message or by name.
+    SortRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Report a message to whoever runs the homeserver.
+    ReportMessage,
+    /// Mark every room the list shows read.
+    MarkAllRead,
     /// Mark a room in the list read, without opening it.
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
@@ -83,6 +93,8 @@ user_actions! {
     BrowseRooms,
     /// List the rooms of a space that the user is not in.
     ExploreSpace,
+    /// Send a message on to another room.
+    Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
     /// Start a direct chat.
@@ -94,6 +106,8 @@ user_actions! {
     // Timeline and composer.
     /// Type into the composer or edit its draft.
     EditDraft,
+    /// Pick a command from the list a typed `/` opens.
+    PickCommand,
     /// Pick an emoji from the list a typed `:name` opens.
     PickEmoji,
     /// Pick a person from the mention list.
@@ -116,6 +130,12 @@ user_actions! {
     RevealSpoiler,
     /// React to a message.
     React,
+    /// Vote in a poll, or take the vote back.
+    VotePoll,
+    /// End a poll of one's own.
+    EndPoll,
+    /// Start a poll.
+    CreatePoll,
     /// Open a message's thread.
     OpenThread,
     /// Attach a file to the draft.
@@ -124,8 +144,12 @@ user_actions! {
     PastePicture,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Show a saved file in its folder.
+    ShowSavedFile,
     /// View a picture full size.
     ViewPicture,
+    /// Copy several messages as one text.
+    CopyMessages,
     /// Copy a message's permalink.
     CopyPermalink,
     /// Open a link in a message.
@@ -138,8 +162,12 @@ user_actions! {
     LoadNewer,
     /// Go back from an older message to the newest ones.
     ShowLatest,
+    /// Go to a day in the open room.
+    JumpToDate,
     /// Search the messages of a room or of every room.
     SearchMessages,
+    /// List the messages that mention the user, from every room.
+    ShowMentions,
     // Calls and sharing.
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
@@ -149,6 +177,10 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Raise a hand in the call, or lower it.
+    RaiseHand,
+    /// Show an emoji on your tile for everyone in the call.
+    ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
@@ -167,7 +199,7 @@ user_actions! {
     NextShareAudio,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
-    /// Show or fold the chat while a screen is watched.
+    /// Show or fold the chat in a call.
     ToggleWatchChat,
     /// Watch another person's shared screen, or stop.
     WatchShare,
@@ -180,25 +212,56 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// Pin a message of the open room, or unpin it.
+    PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// See the JSON a message came as.
+    ViewSource,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
     /// Invite someone to the open room.
     InvitePerson,
+    /// Remove, ban or unban someone, or change their role in the open room.
+    ModeratePerson,
+    /// Ignore someone, or hear them again.
+    IgnorePerson,
+    /// Let nothing someone writes notify, or let it again, from their card.
+    MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
+    /// Ask to be told when a person comes online, from their card.
+    TellWhenOnline,
+    // Sessions.
+    /// List the account's sessions, everywhere it is signed in.
+    ManageSessions,
+    /// Change the name of one of the account's sessions.
+    RenameSession,
+    /// Sign another of the account's sessions out, after the list asks.
+    EndSession,
+    /// Open the homeserver's own page for the password and email, or to close the account.
+    OpenServerPage,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,
+    /// Verify one of the account's other sessions from the list of them.
+    VerifySession,
     /// Answer a verification step.
     AnswerVerification,
+    /// Accept someone's changed identity without verifying it.
+    AcceptIdentity,
     /// Set up recovery.
     SetUpRecovery,
     /// Restore from a recovery key.
     RestoreRecovery,
+    /// Replace the recovery key with a new one.
+    ChangeRecoveryKey,
+    /// Save the room keys to a file behind a passphrase.
+    ExportRoomKeys,
+    /// Give the account a new identity, after the card says what is lost.
+    ResetIdentity,
     // App.
     /// Open the settings.
     OpenSettings,

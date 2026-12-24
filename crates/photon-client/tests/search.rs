@@ -104,6 +104,7 @@ fn signed_in(client: matrix_sdk::Client) -> SignedIn {
         ),
         client,
         session_id: CorrelationId::new(),
+        push_rules: photon_client::PushRules::default(),
     }
 }
 
@@ -378,4 +379,124 @@ async fn ten_thousand_messages_are_searched_within_a_second() {
         next = page.next;
     }
     assert_eq!(u64::try_from(found), Ok(MESSAGES / 100));
+}
+
+/// The account's own message and one by Alice in Food, with reactions to both, and one in
+/// General.
+async fn reacted() -> Account {
+    let account = Account::new().await;
+    let me = user_id!("@me:example.org");
+    let bob = user_id!("@bob:example.org");
+    let f = factory(food());
+    let g = factory(general());
+    let mine = f.text_msg("Lunch at noon?").sender(me).event_id(event_id!("$mine"));
+    let hers = f.text_msg("Dinner?").event_id(event_id!("$hers"));
+    let food_events = JoinedRoomBuilder::new(food())
+        .add_timeline_event(mine.server_ts(at(DAY)))
+        .add_timeline_event(hers.server_ts(at(DAY)))
+        .add_timeline_event(f.reaction(event_id!("$mine"), "👍").event_id(event_id!("$r1")).server_ts(at(2 * DAY)))
+        .add_timeline_event(f.reaction(event_id!("$hers"), "👎").sender(bob).event_id(event_id!("$r2")).server_ts(at(3 * DAY)))
+        .add_timeline_event(f.reaction(event_id!("$mine"), "🎉").sender(bob).event_id(event_id!("$r3")).server_ts(at(5 * DAY)))
+        .add_timeline_event(f.reaction(event_id!("$mine"), "🙂").sender(me).event_id(event_id!("$r4")).server_ts(at(6 * DAY)))
+        .add_timeline_event(f.reaction(event_id!("$unknown"), "❓").event_id(event_id!("$r5")).server_ts(at(7 * DAY)));
+    account.receives(food_events).await;
+    let mine = g.text_msg("Anyone?").sender(me).event_id(event_id!("$also"));
+    let general_events = JoinedRoomBuilder::new(general())
+        .add_timeline_event(mine.server_ts(at(DAY)))
+        .add_timeline_event(g.reaction(event_id!("$also"), "👋").event_id(event_id!("$r6")).server_ts(at(4 * DAY)));
+    account.receives(general_events).await;
+    account
+}
+
+fn to_me() -> SearchQuery {
+    SearchQuery {
+        reacted_to: vec!["@me:example.org".to_owned()],
+        ..SearchQuery::default()
+    }
+}
+
+impl Account {
+    /// What was reacted with, once there are `count` reactions.
+    async fn reactions(&self, query: &SearchQuery, count: usize) -> Vec<String> {
+        self.finds(query, count).await;
+        let page = search_messages(&self.signed_in, query, 0).await;
+        let hits = page.expect("a search").hits.into_iter();
+        hits.filter_map(|hit| hit.reaction).collect()
+    }
+}
+
+#[tokio::test]
+async fn reactions_by_others_to_my_messages_are_found_newest_first() {
+    let account = reacted().await;
+    assert_eq!(account.reactions(&to_me(), 3).await, ["🎉", "👋", "👍"]);
+    let page = search_messages(&account.signed_in, &to_me(), 0)
+        .await
+        .expect("a search");
+    let newest = &page.hits[0];
+    assert_eq!(newest.event_id, "$mine");
+    assert_eq!(newest.sender.user_id, BOB);
+    assert_eq!(newest.sent_ms, 5 * DAY);
+    assert_eq!(newest.text, "Lunch at noon?");
+    assert_eq!(page.next, None);
+}
+
+#[tokio::test]
+async fn filters_narrow_reactions_too() {
+    let account = reacted().await;
+    account.finds(&to_me(), 3).await;
+    let by_bob = SearchQuery {
+        senders: vec![BOB.to_owned()],
+        ..to_me()
+    };
+    assert_eq!(account.reactions(&by_bob, 1).await, ["🎉"]);
+    let in_general = SearchQuery {
+        scope: SearchScope::Rooms(vec![general().to_string()]),
+        ..to_me()
+    };
+    assert_eq!(account.reactions(&in_general, 1).await, ["👋"]);
+    let dated = SearchQuery {
+        until_ms: Some(4 * DAY),
+        ..to_me()
+    };
+    assert_eq!(account.reactions(&dated, 1).await, ["👍"]);
+    let said = SearchQuery {
+        reacted_to: to_me().reacted_to,
+        ..words("lunch")
+    };
+    assert_eq!(account.reactions(&said, 2).await, ["🎉", "👍"]);
+}
+
+#[tokio::test]
+async fn a_reaction_taken_back_is_not_found() {
+    let account = reacted().await;
+    account.finds(&to_me(), 3).await;
+    let gone = factory(food())
+        .redaction(event_id!("$r1"))
+        .event_id(event_id!("$gone"));
+    account
+        .receives(JoinedRoomBuilder::new(food()).add_timeline_event(gone))
+        .await;
+    assert_eq!(account.reactions(&to_me(), 2).await, ["🎉", "👋"]);
+}
+
+#[tokio::test]
+async fn a_reaction_shows_what_the_message_says_now() {
+    let account = reacted().await;
+    let edit = factory(food())
+        .text_msg("* Lunch at one?")
+        .sender(user_id!("@me:example.org"))
+        .edit(
+            event_id!("$mine"),
+            RoomMessageEventContentWithoutRelation::text_plain("Lunch at one?"),
+        )
+        .event_id(event_id!("$edit"))
+        .server_ts(at(6 * DAY));
+    account
+        .receives(JoinedRoomBuilder::new(food()).add_timeline_event(edit))
+        .await;
+    let now = SearchQuery {
+        reacted_to: to_me().reacted_to,
+        ..words("one")
+    };
+    assert_eq!(account.reactions(&now, 2).await, ["🎉", "👍"]);
 }

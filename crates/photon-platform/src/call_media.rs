@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_types::dmabuf::DmaBufLease;
+pub use photon_types::LinkQuality;
 use photon_types::{PlaintextMedia, VideoPicture};
 
 use crate::codec::{CodecImpl, VideoCodec};
@@ -639,6 +640,10 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         key: FrameKey,
     ) -> Result<(), SessionError>;
 
+    /// Drop every frame key of `participant`, who is not in the call any more: nothing sent
+    /// under them is heard or shown from then on.
+    fn forget_frame_keys(&self, participant: &ParticipantId);
+
     /// A snapshot of the counters.
     fn stats(&self) -> TransportStats;
 
@@ -663,6 +668,12 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// The devices the SFU says are speaking now, this one included, in no set order. Empty
     /// when the transport does not report speakers.
     fn active_speakers(&self) -> Vec<ParticipantId> {
+        Vec::new()
+    }
+
+    /// The devices whose connection the SFU rates as poor or lost, this one included, in no
+    /// set order. Empty when the transport does not report it.
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         Vec::new()
     }
 
@@ -763,6 +774,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
         (**self).set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        (**self).forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         (**self).stats()
     }
@@ -781,6 +796,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         (**self).active_speakers()
+    }
+
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        (**self).weak_links()
     }
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {
@@ -908,6 +927,7 @@ mod publish_spec_tests {
         fn set_frame_key(&self, _: ParticipantId, _: u8, _: FrameKey) -> Result<(), SessionError> {
             Ok(())
         }
+        fn forget_frame_keys(&self, _: &ParticipantId) {}
         fn stats(&self) -> TransportStats {
             TransportStats::default()
         }

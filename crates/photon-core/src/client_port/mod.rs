@@ -11,8 +11,9 @@
 
 use photon_client::CallAccount;
 use photon_client::{
-    CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention, NewRoom, RecoveryKey,
-    RoomMember, RoomSummary, SyncStatus, TimelineItem, VerificationState,
+    ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
+    MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
+    VerificationState,
 };
 use photon_platform::{BoxError, MaybeSend, MaybeSync};
 
@@ -22,24 +23,30 @@ mod latest;
 mod real;
 
 mod calls;
+mod devices;
 mod encryption;
+mod identity_reset;
 mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
 
 pub use calls::CallsPort;
+pub use devices::DevicesPort;
 pub use encryption::EncryptionPort;
+pub use identity_reset::IdentityResetPort;
 pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
 pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
 pub use search::IndexState;
 pub use search::SearchPort;
+pub use server_page::ServerPagePort;
 pub use session::SessionPort;
 pub use threads::ThreadsPort;
 pub use typing::TypingPort;
@@ -88,6 +95,14 @@ pub struct OpenedAt {
     pub thread_root: Option<String>,
 }
 
+/// The people in the open room whose identity changed; empty when nobody's did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentitiesUpdate {
+    /// The room they are in, so an update that outlives a room switch is dropped.
+    pub room_id: String,
+    pub people: Vec<ChangedIdentity>,
+}
+
 /// Who else is typing in the open room, by display name; empty when nobody is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypingUpdate {
@@ -126,6 +141,9 @@ pub enum VerificationUpdate {
 pub enum ClientPortError {
     #[error("The username or password is wrong.")]
     BadCredentials,
+    /// The homeserver found would be sent the password in the clear.
+    #[error("the homeserver does not encrypt its connections")]
+    HomeserverNotSecure,
     #[error("Could not reach a Matrix server at {homeserver}. Check the address.")]
     Homeserver {
         homeserver: String,
@@ -210,6 +228,27 @@ pub(crate) fn cause(error: &(dyn std::error::Error + 'static)) -> BoxError {
     Box::new(Cause(text))
 }
 
+/// A file to send as a message.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OutgoingFile {
+    pub filename: String,
+    pub bytes: Vec<u8>,
+    /// What is written with it.
+    pub caption: Option<String>,
+    /// The message it answers. One sent to a thread answers none.
+    pub in_reply_to: Option<String>,
+}
+
+// The file and its caption stay out of logs.
+impl std::fmt::Debug for OutgoingFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OutgoingFile")
+            .field("filename", &self.filename)
+            .field("bytes", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A text message to send: where it goes, its plain text, and who in it is mentioned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutgoingText {
@@ -221,12 +260,15 @@ pub struct OutgoingText {
     pub in_reply_to: Option<String>,
     /// The people mentioned, by where their names sit in `body`.
     pub mentions: Vec<Mention>,
+    pub style: MessageStyle,
 }
 
 /// Everything the UI asks of the Matrix client.
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
-/// [`MessagesPort`], [`SearchPort`], [`TypingPort`], [`ReceiptsPort`], [`ThreadsPort`], [`EncryptionPort`] and
+/// [`MessagesPort`], [`SearchPort`], [`TypingPort`],
+/// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
+/// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
 /// every method.
 ///
@@ -243,8 +285,11 @@ pub trait ClientPort:
     + TypingPort
     + ProfilesPort
     + ReceiptsPort
+    + ServerPagePort
     + ThreadsPort
+    + DevicesPort
     + EncryptionPort
+    + IdentityResetPort
     + CallsPort
 {
 }
@@ -259,8 +304,11 @@ impl<T> ClientPort for T where
         + TypingPort
         + ProfilesPort
         + ReceiptsPort
+        + ServerPagePort
         + ThreadsPort
+        + DevicesPort
         + EncryptionPort
+        + IdentityResetPort
         + CallsPort
 {
 }

@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use photon_platform::FrameSlot;
+use photon_platform::loudness::EvenLoudness;
 use photon_types::{TrackSource, VideoPicture};
 use livekit_protocol::{ParticipantInfo, UpdateSubscription};
 
@@ -53,6 +54,8 @@ struct Inner {
     share_audio_heard: HashSet<String>,
     /// Matrix user id -> screen-share audio gain, for users set to other than 1.
     share_volumes: HashMap<String, f32>,
+    /// Whether voices are brought to one loudness, as the settings say.
+    even_loudness: EvenLoudness,
     /// Nobody is heard, whatever the volumes say.
     deafened: bool,
     /// Screen-share track sid -> whether the SFU was last told to send it. The room joins
@@ -221,6 +224,24 @@ impl RemoteVideoRouter {
     /// Play `user_id`'s screen-share audio at `gain`, apart from their voice volume.
     pub fn set_share_volume(&self, user_id: &str, gain: f32) {
         set_gain(&mut self.lock().share_volumes, user_id, gain);
+    }
+
+    /// Bring voices to one loudness while `switch` is on.
+    pub fn use_even_loudness(&self, switch: EvenLoudness) {
+        self.lock().even_loudness = switch;
+    }
+
+    /// Whether audio `mid` is a voice to bring to the common loudness. A share's audio is
+    /// not: a film has its quiet scenes on purpose.
+    #[must_use]
+    pub fn evens_loudness(&self, mid: &str) -> bool {
+        let inner = self.lock();
+        inner.even_loudness.is_on()
+            && inner
+                .mids
+                .get(mid)
+                .and_then(|(_, track)| inner.tracks.get(track))
+                .is_some_and(|known| known.source == TrackSource::Microphone)
     }
 
     /// Whether nobody is heard, not even someone not known yet. The volumes stay as set.
@@ -630,6 +651,23 @@ mod tests {
         assert!((router.audio_gain("0") - 1.5).abs() < f32::EPSILON);
         assert!((router.audio_gain("1") - 1.5).abs() < f32::EPSILON);
         assert!((router.audio_gain("2") - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn only_voices_are_evened_out_and_only_while_the_switch_is_on() {
+        let router = RemoteVideoRouter::default();
+        let tracks = [("TR_a", mic()), ("TR_s", share_audio())];
+        router.note_participant(&participant("PA_a", "@a:x:A", &tracks));
+        router.note_mid("voice", Some("PA_a|TR_a"));
+        router.note_mid("film", Some("PA_a|TR_s"));
+        let switch = photon_platform::loudness::EvenLoudness::default();
+        router.use_even_loudness(switch.clone());
+        assert!(!router.evens_loudness("voice"));
+
+        switch.set(true);
+        assert!(router.evens_loudness("voice"));
+        assert!(!router.evens_loudness("film"));
+        assert!(!router.evens_loudness("not known yet"));
     }
 
     #[test]

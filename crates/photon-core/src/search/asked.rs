@@ -11,11 +11,12 @@ use photon_client::Holds;
 use photon_client::SearchWords;
 
 /// The filters, with what each takes, in the order they are offered.
-pub const FILTERS: [(Filter, &str); 9] = [
+pub const FILTERS: [(Filter, &str); 10] = [
     (Filter::From, "a person"),
     (Filter::In, "a room"),
     (Filter::Has, "link, file, image, video or audio"),
     (Filter::Mentions, "a person"),
+    (Filter::Reactions, "whose messages they are to"),
     (Filter::Before, "a date"),
     (Filter::After, "a date"),
     (Filter::On, "a date"),
@@ -42,6 +43,8 @@ pub enum Filter {
     In,
     Has,
     Mentions,
+    /// Reactions to someone's messages, instead of messages.
+    Reactions,
     Before,
     After,
     On,
@@ -58,6 +61,7 @@ impl Filter {
             Self::In => "in:",
             Self::Has => "has:",
             Self::Mentions => "mentions:",
+            Self::Reactions => "reactions:",
             Self::Before => "before:",
             Self::After => "after:",
             Self::On => "on:",
@@ -85,6 +89,7 @@ pub struct Asked {
     pub from: Vec<String>,
     pub rooms: Vec<String>,
     pub mentions: Vec<String>,
+    pub reacted_to: Vec<String>,
     pub has: Vec<Holds>,
     pub in_thread: bool,
     pub direct: bool,
@@ -144,6 +149,7 @@ impl Asked {
             Filter::From => self.from.push(value.to_owned()),
             Filter::In => self.rooms.push(value.to_owned()),
             Filter::Mentions => self.mentions.push(value.to_owned()),
+            Filter::Reactions => self.reacted_to.push(value.to_owned()),
             Filter::Has => self.has.push(kind(value)?),
             Filter::Is => match value.to_ascii_lowercase().as_str() {
                 "thread" => self.in_thread = true,

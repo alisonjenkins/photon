@@ -20,7 +20,7 @@ use iced::advanced::widget::operation;
 use iced::advanced::widget::operation::Outcome;
 use iced::widget::{
     Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable, span,
-    stack, text,
+    stack, text, text_input,
 };
 use iced::widget::sensor;
 use iced::widget::tooltip;
@@ -29,6 +29,8 @@ use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::formatted::FormattedBody;
 use photon_api::frontend::TimelineView;
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
@@ -37,17 +39,26 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
+use photon_api::readers::ReadersRow;
+use photon_api::polls::PollRow;
+use photon_api::emoji::QUICK_REACTIONS;
+use photon_api::emoji::QuickReactions;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
+use crate::forward::ForwardMsg;
+use crate::report::ReportMsg;
 use crate::look;
+use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
+use crate::jump_date::JumpDateMsg;
 use crate::jump::JumpMsg;
 use crate::jump::Land;
 use crate::jump::Landing;
+use crate::playing::playing;
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::mentions::{disc_style, initial};
 use crate::near_rows::NearRows;
@@ -55,26 +66,43 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::readers;
+use crate::pins::PinsArea;
+use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
+use crate::selection::SELECT;
+use crate::selection::SelectionArea;
+use crate::selection::SelectionMsg;
 use crate::shell::Message;
+use crate::shortcuts::with_keys;
+use crate::transfers;
 use crate::trust;
 use crate::unsent;
-
-/// The reactions a message's action bar offers, one press each.
-pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
 
 /// The box a message's picture is drawn inside, in logical pixels.
 pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
 
+/// What goes before the name of a picture that plays while the pointer is on its message.
+pub const MOVES: &str = "▶ ";
+
 /// How wide the names of who reacted may grow before they wrap, in logical pixels.
 const WHO_WIDTH: f32 = 280.0;
+
+/// The largest a sticker is drawn, in logical pixels.
+const STICKER_BOX: Size = Size::new(192.0, 192.0);
 
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
 
 /// The height of a message's name line, which holds its action bar when that is open.
 const BAR_HEIGHT: f32 = 24.0;
+
+/// The room a compact message leaves at its end for its "⋯".
+const COMPACT_END: f32 = 32.0;
+
+/// The widest a name gets beside a compact message.
+const COMPACT_NAME: f32 = 160.0;
 
 /// What the timeline reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +135,8 @@ pub enum TimelineMsg {
     },
     /// The delete card's Delete: delete the message it shows.
     ConfirmDelete,
+    /// The reason on the delete card was edited.
+    DeleteReason(String),
     /// The delete card's Cancel, Escape, or a click outside it.
     CancelDelete,
     /// Open the thread that starts at this message.
@@ -146,12 +176,19 @@ struct PendingDelete {
     event: EventId,
     preview: Arc<str>,
     cap: CanRedact,
+    /// Why, as typed so far.
+    reason: String,
 }
 
 /// The delete card's title.
 pub const DELETE_TITLE: &str = "Delete this message?";
 /// The line under the delete card's buttons.
-pub const DELETE_HINT: &str = "Deleting cannot be undone.";
+pub const DELETE_HINT: &str =
+    "Deleting cannot be undone. Hold Shift when you choose Delete to skip this question.";
+/// What the menu's Delete is called while Shift is held: it does not ask.
+pub const DELETE_NOW: &str = "Delete now";
+/// What the empty field for the reason says.
+pub const DELETE_REASON_HINT: &str = "Why? (optional, others can read it)";
 
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,7 +204,12 @@ pub enum TimelineRequest {
         cap: CanEdit,
     },
     /// Delete `event`, which the user may delete and said yes to.
-    Delete { event: EventId, cap: CanRedact },
+    Delete {
+        event: EventId,
+        cap: CanRedact,
+        /// Why, which the room can read; empty for no reason.
+        reason: String,
+    },
     /// Open the thread that starts at `root`, in the core.
     OpenThread { root: EventId },
     /// Close the open thread, in the core.
@@ -218,6 +260,8 @@ pub const fn scroll_id() -> iced::widget::Id {
 
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
+/// The menu line that opens the thread of a message, or starts it.
+pub const REPLY_IN_THREAD: &str = "Reply in thread";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
 /// What a message's picture says while it is on its way.
@@ -226,6 +270,10 @@ pub const LOADING_PICTURE: &str = "Loading the picture…";
 pub const LOADING_THREAD: &str = "Loading the thread…";
 
 /// The timeline as the iced GUI draws it.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the view, each read on its own"
+)]
 #[derive(Debug, Default)]
 pub struct TimelineArea {
     timeline: TimelineVm,
@@ -235,10 +283,18 @@ pub struct TimelineArea {
     pinned: Option<Arc<str>>,
     /// The row whose action menu, with the actions past the bar's, is open.
     menu: Option<Arc<str>>,
+    /// The reactions the action bar offers, once the core has said which.
+    pub quick: Option<QuickReactions>,
     /// The message the delete card asks about, while it is open.
     deleting: Option<PendingDelete>,
+    /// Shift is held, so Delete does not ask first.
+    shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The messages pinned in the open room.
+    pub pins: PinsArea,
+    /// The messages picked to copy together.
+    pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -252,6 +308,10 @@ pub struct TimelineArea {
     thread_lines: Lines,
     /// The rows still to scroll to.
     landing: Landing,
+    /// Messages take as little room as they can.
+    compact: bool,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    keys: KeymapVm,
     /// Counts the timelines shown, so each one still near its top asks for older history.
     shown: u64,
 }
@@ -339,6 +399,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            let _ = self.selection.stop();
         }
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
@@ -407,15 +468,31 @@ impl TimelineArea {
     pub fn show_thread(&mut self, thread: &ThreadVm) {
         self.thread_lines.show(&self.thread.rows, &thread.rows);
         self.thread.clone_from(thread);
+        self.place_thread();
+    }
+
+    /// Work out the open thread's lines again.
+    fn place_thread(&mut self) {
+        let gap = if self.compact { 0 } else { 6 };
         self.thread_lines
-            .place(&self.thread.rows, &[], &self.open_folds, 6, |_| false);
+            .place(&self.thread.rows, &[], &self.open_folds, gap, |_| false);
+    }
+
+    /// Draw messages compactly from now on, or with their pictures and name lines.
+    pub fn show_compact(&mut self, compact: bool) {
+        if self.compact != compact {
+            self.compact = compact;
+            self.place_lines();
+            self.place_thread();
+        }
     }
 
     /// Work out the room's lines again: its rows, its folds or the open ones changed.
     fn place_lines(&mut self) {
         let vm = &self.timeline;
+        let gap = if self.compact { 0 } else { 4 };
         self.lines
-            .place(&vm.rows, &vm.folds, &self.open_folds, 4, |row| {
+            .place(&vm.rows, &vm.folds, &self.open_folds, gap, |row| {
                 starts_new(vm, row)
             });
     }
@@ -425,6 +502,12 @@ impl TimelineArea {
     pub fn thread_root(&self) -> Option<&EventId> {
         let open = self.thread.room.is_some() && self.thread.room == self.timeline.room;
         self.thread.root.as_ref().filter(|_| open)
+    }
+
+    /// Close the action bar and menu that a button opened, as one of their actions is taken.
+    pub fn close_actions(&mut self) {
+        self.pinned = None;
+        self.menu = None;
     }
 
     /// Open or close a row's action bar or menu, as the pointer or a button asks.
@@ -462,6 +545,28 @@ impl TimelineArea {
         }
     }
 
+    /// Ask on a card whether to delete `event`, or delete it at once while Shift is held.
+    fn ask_delete(
+        &mut self,
+        event: EventId,
+        preview: Arc<str>,
+        cap: CanRedact,
+    ) -> Option<TimelineRequest> {
+        self.pinned = None;
+        self.menu = None;
+        let reason = String::new();
+        if self.shift {
+            return Some(TimelineRequest::Delete { event, cap, reason });
+        }
+        self.deleting = Some(PendingDelete {
+            event,
+            preview,
+            cap,
+            reason,
+        });
+        None
+    }
+
     /// Act on a timeline message that changes only what is drawn. One for another area or the
     /// core is handed back.
     pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
@@ -488,18 +593,15 @@ impl TimelineArea {
                 event,
                 preview,
                 cap,
-            } => {
-                self.pinned = None;
-                self.menu = None;
-                self.deleting = Some(PendingDelete {
-                    event,
-                    preview,
-                    cap,
-                });
-            }
+            } => return self.ask_delete(event, preview, cap),
             TimelineMsg::ConfirmDelete => {
-                let PendingDelete { event, cap, .. } = self.deleting.take()?;
-                return Some(TimelineRequest::Delete { event, cap });
+                let PendingDelete {
+                    event, cap, reason, ..
+                } = self.deleting.take()?;
+                return Some(TimelineRequest::Delete { event, cap, reason });
+            }
+            TimelineMsg::DeleteReason(reason) => {
+                self.deleting.as_mut()?.reason = reason;
             }
             TimelineMsg::CancelDelete => self.deleting = None,
             TimelineMsg::OpenThread(root) => {
@@ -584,6 +686,11 @@ impl TimelineArea {
         })
     }
 
+    /// Whether Shift is held: Delete asks nothing while it is.
+    pub const fn shift_held(&mut self, held: bool) {
+        self.shift = held;
+    }
+
     /// Whether the delete card is open.
     #[must_use]
     pub const fn is_deleting(&self) -> bool {
@@ -599,6 +706,9 @@ impl TimelineArea {
         let card = column![
             text(DELETE_TITLE).size(18),
             text(pending.preview.to_string()),
+            text_input(DELETE_REASON_HINT, &pending.reason)
+                .on_input(|reason| Message::Timeline(TimelineMsg::DeleteReason(reason)))
+                .on_submit(delete.clone()),
             row![
                 focusable_button(text("Delete"), delete).style(look::danger),
                 focusable_button(text("Cancel"), cancel).style(look::secondary),
@@ -610,6 +720,7 @@ impl TimelineArea {
         Some(
             iced::widget::container(card)
                 .padding(16)
+                .width(420)
                 .style(iced::widget::container::rounded_box)
                 .boxed(),
         )
@@ -622,9 +733,39 @@ impl TimelineArea {
 
     /// Whether the action bar of the row with this id shows.
     fn bar_open(&self, row: &str) -> bool {
-        [&self.hovered, &self.pinned, &self.menu]
+        // The bar of a compact message lies over its words, so pointing does not open it.
+        let hovered = self.hovered.as_ref().filter(|_| !self.compact);
+        [hovered, self.pinned.as_ref(), self.menu.as_ref()]
             .into_iter()
-            .any(|open| open.as_deref() == Some(row))
+            .flatten()
+            .any(|open| **open == *row)
+    }
+
+    /// The animated picture or sticker of `row`, while its actions are open.
+    fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
+        match &row.attachment {
+            Some(
+                Attachment::Image {
+                    key, moves: true, ..
+                }
+                | Attachment::Sticker {
+                    key, moves: true, ..
+                },
+            ) if self.bar_open(&row.id) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// The animated pictures that play now.
+    #[must_use]
+    pub fn playing(&self) -> Vec<Arc<str>> {
+        let thread = self.thread_root().map(|_| self.thread.rows.iter());
+        self.timeline
+            .rows
+            .iter()
+            .chain(thread.into_iter().flatten())
+            .filter_map(|row| self.plays(row).cloned())
+            .collect()
     }
 
     /// Each message picture of the open room and its open thread, at thumbnail size, and each
@@ -639,20 +780,37 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. }) => {
+                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     _ => None,
                 };
+                // Its frames are fetched only while it plays.
+                let playing = self
+                    .plays(row)
+                    .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Moving));
                 let avatar = row
                     .avatar
                     .as_ref()
+                    .filter(|_| !self.compact)
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-                picture.into_iter().chain(avatar)
+                let readers = row.readers.iter().flat_map(readers::wanted);
+                picture.into_iter().chain(playing).chain(avatar).chain(readers)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
             .collect()
+    }
+
+    /// Name the shortcuts of `keymap` in the tips of the buttons.
+    pub fn show_keys(&mut self, keymap: &KeymapVm) {
+        self.keys.clone_from(keymap);
+    }
+
+    /// The button that opens the search of messages.
+    fn search_opener(&self) -> Element<'static, Message> {
+        let button = opener("Search", Message::Search(SearchMsg::Open));
+        with_keys(button, &self.keys, Action::SearchMessages)
     }
 
     /// The open room, with `pictures` for its message pictures and `say` for its words.
@@ -662,7 +820,13 @@ impl TimelineArea {
         if vm.room.is_none() {
             return text("Pick a room.").boxed();
         }
-        let look = Look { pictures, say };
+let look = Look {
+            pictures,
+            pins: &self.pins,
+            say,
+            compact: self.compact,
+            shift: self.shift,
+        };
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
@@ -671,7 +835,7 @@ impl TimelineArea {
                 row![
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
-                    opener("Search", Message::Search(SearchMsg::Open)),
+                    self.search_opener(),
                 ]
                 .spacing(4)
                 .boxed(),
@@ -710,10 +874,15 @@ impl TimelineArea {
                     .then_some(Message::Timeline(TimelineMsg::Scrolled { away }))
             });
         let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm, self.away)];
-        if pills.iter().all(Option::is_none) {
-            return rows.boxed();
-        }
-        stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
+        let rows = if pills.iter().all(Option::is_none) {
+            rows.boxed()
+        } else {
+            stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
+        };
+        let Some(banner) = self.selection.bar().or_else(|| self.pins.banner()) else {
+            return rows;
+        };
+        column![banner, rows].spacing(6).boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -819,22 +988,23 @@ impl TimelineArea {
     /// action bar, and its picture's state.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
-            Some(Attachment::Image { key, .. }) => {
+            Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                 let key = MediaKey::new(Arc::clone(key));
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
                     Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
                     Some(Shown::Failed(_)) => Some((0, 0)),
-                    Some(Shown::Loading) | None => None,
+                    Some(Shown::Moving { .. } | Shown::Loading) | None => None,
                 }
             }
             _ => None,
         };
         let bar = acts && self.bar_open(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
-        if acts && !bar && picture.is_none() {
+        let picking = acts && self.selection.is_on();
+        if acts && !bar && picture.is_none() && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture))
+        placed.with((acts, bar, picture, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -850,6 +1020,7 @@ impl TimelineArea {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
+            quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
             kind: RowKind::Message,
             time: None,
@@ -864,6 +1035,7 @@ impl TimelineArea {
             day_line: None,
             face: None,
             head: None,
+            readers: None,
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -874,12 +1046,17 @@ impl TimelineArea {
             face,
             head,
             bar,
+            readers,
             ..
         } = parts;
         let mut words = Column::<Element<'_, Message>>::new()
             .spacing(2)
             .width(iced::Length::Fill);
-        if let Some(head) = head {
+        let (mut beside, mut over) = (None, None);
+        if look.compact {
+            beside = head;
+            over = bar;
+        } else if let Some(head) = head {
             // The bar takes the empty end of the name line, where the "⋯" sits while it is
             // closed; the line is always the bar's height, so opening it moves nothing and
             // covers none of the message.
@@ -888,18 +1065,32 @@ impl TimelineArea {
                 .align_y(iced::Alignment::Center)
                 .height(BAR_HEIGHT)
                 .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
+                .extend(readers)
                 .extend(bar);
             words = words.push(head.boxed());
         }
         let words = words.extend(lines);
         let drawn: Element<'_, Message> = match (kind, face) {
+            (RowKind::Message, _) if look.compact => {
+                compact_line(beside.unwrap_or_default(), words.boxed(), over)
+            },
             (RowKind::Message, Some(face)) => row![face, words]
                 .spacing(10)
                 .align_y(iced::Alignment::Start)
                 .boxed(),
             (RowKind::Message, None) => words.boxed(),
             // A notice is set in past the messages' words, as a quiet aside.
+            _ if look.compact => words.boxed(),
             _ => container(words).padding([0, 58]).boxed(),
+        };
+        let tick = message
+            .event_id
+            .as_ref()
+            .filter(|_| acts && kind == RowKind::Message)
+            .and_then(|event| self.selection.tick(event));
+        let drawn = match tick {
+            Some(tick) => row![tick, drawn].spacing(8).boxed(),
+            None => drawn,
         };
         let drawn = Column::<Element<'_, Message>>::new()
             .extend(day_line)
@@ -907,12 +1098,12 @@ impl TimelineArea {
             .spacing(6);
         let mut lit = container(drawn)
             .width(iced::Length::Fill)
-            .padding([2, 4]);
+            .padding([if look.compact { 1 } else { 2 }, 4]);
         if jump::is_target(&self.timeline, message.event_id.as_ref()) {
             lit = lit.style(jump::target_style);
         } else if message.mentions_me {
             lit = lit.style(mention_style).padding([2, 6]);
-        } else if self.bar_open(id) {
+        } else if self.bar_open(id) || self.hovered.as_ref() == Some(id) {
             lit = lit.style(hovered_style);
         }
         mouse_area(lit)
@@ -920,6 +1111,23 @@ impl TimelineArea {
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
             .boxed()
     }
+}
+
+/// A message on one line with its time and sender, and its bar over the end of that line.
+fn compact_line<'a>(
+    head: Vec<Element<'a, Message>>,
+    words: Element<'a, Message>,
+    bar: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let line = iced::widget::Row::with_children(head)
+        .push(words)
+        .push(iced::widget::Space::new().width(COMPACT_END).boxed())
+        .spacing(8)
+        .boxed();
+    let Some(bar) = bar else {
+        return line;
+    };
+    stack![line, container(bar).align_right(iced::Length::Fill)].boxed()
 }
 
 /// Whether the "New messages" line of `vm` goes above `row`.
@@ -1116,13 +1324,17 @@ fn new_messages_rule(theme: &Theme) -> rule::Style {
     }
 }
 
-/// The line that starts a new day: its name between two rules.
+/// The line that starts a new day: its name between two rules. The name opens the card that goes
+/// to another day.
 fn day_divider<'a>(day: &str) -> Element<'a, Message> {
     row![
         rule::horizontal(1).style(hairline_rule),
-        text(day.to_owned())
-            .size(look::size::SMALL)
-            .color(look::TEXT_3),
+        focusable_button(
+            text(day.to_owned()).size(look::size::SMALL),
+            Message::JumpDate(JumpDateMsg::Open),
+        )
+        .padding([0, 4])
+        .style(look::ghost),
         rule::horizontal(1).style(hairline_rule)
     ]
     .spacing(8)
@@ -1220,7 +1432,7 @@ fn who_reacted<'a>(pill: Element<'a, Message>, chip: &ReactionChip) -> Element<'
 }
 
 /// A reaction chip: a rounded frost pill, edged in the accent when it is this account's.
-fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let frost = match status {
             button::Status::Hovered | button::Status::Pressed => photon_api::style::BADGE,
@@ -1305,6 +1517,12 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
     kept
 }
 
+/// The menu line that sends a message on to other rooms.
+pub const FORWARD: &str = "Forward…";
+/// The menu line that reports a message to whoever runs the homeserver.
+pub const REPORT: &str = "Report…";
+/// The menu line that shows the JSON a message came as.
+pub const VIEW_SOURCE: &str = "View source";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1329,7 +1547,11 @@ pub fn link_label(href: &str) -> String {
 #[derive(Clone, Copy)]
 struct Look<'a> {
     pictures: &'a Pictures,
+    pins: &'a PinsArea,
     say: Words,
+    compact: bool,
+    /// Shift is held, so Delete does not ask first.
+    shift: bool,
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
@@ -1344,6 +1566,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
+    /// The reactions the bar offers.
+    quick: QuickReactions,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
     bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
@@ -1359,6 +1583,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// Who has read up to the message, at the name line's end.
+    readers: Option<Element<'a, Message>>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1402,24 +1628,33 @@ impl RowParts for RowLines<'_> {
             .avatar
             .as_ref()
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
-        self.face = Some(sender_avatar(sender, sender_id, picture));
+        let compact = self.look.compact;
+        self.face = (!compact).then(|| sender_avatar(sender, sender_id, picture));
         let name_colour = look::color(photon_api::style::avatar_color(sender_id.as_str()));
-        self.head = Some(vec![
-                focusable_button(
-                    text(sender.to_owned())
-                        .size(look::size::BODY)
-                        .font(mention_font())
-                        .color(lighter(name_colour)),
-                    Message::OpenProfile(sender_id.clone())
-                )
-                .padding(0)
-                .style(bare)
-                .boxed(),
-                text(time.to_owned())
-                    .size(look::size::SMALL)
-                    .color(look::TEXT_3)
-                    .boxed(),
-        ]);
+        let name = text(sender.to_owned())
+            .size(look::size::BODY)
+            .font(mention_font())
+            .color(lighter(name_colour));
+        let name = if compact {
+            // A long name takes more lines, not the room of what is said.
+            container(name).width(iced::Fit.max(COMPACT_NAME))
+        } else {
+            container(name)
+        };
+        let name = focusable_button(name, Message::OpenProfile(sender_id.clone()))
+            .padding(0)
+            .style(bare)
+            .boxed();
+        let time = text(time.to_owned())
+            .size(look::size::SMALL)
+            .color(look::TEXT_3);
+        self.head = Some(if compact {
+            // As tall as a line of the words, so the small time stands level with them.
+            let line = look::size::BODY * 1.3;
+            vec![container(time).center_y(line).boxed(), name]
+        } else {
+            vec![name, time.boxed()]
+        });
     }
 
     fn trust(&mut self, issue: TrustIssue) {
@@ -1427,6 +1662,10 @@ impl RowParts for RowLines<'_> {
         if let Some(head) = &mut self.head {
             head.push(trust::mark(issue));
         }
+    }
+
+    fn readers(&mut self, readers: &ReadersRow) {
+        self.readers = Some(readers::faces(readers, self.look.pictures));
     }
 
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
@@ -1549,16 +1788,22 @@ impl RowParts for RowLines<'_> {
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
-        let (Attachment::Image { name, key, .. } | Attachment::File { name, key, .. }) =
-            attachment;
+        let (Attachment::Image { name, key, .. }
+        | Attachment::Sticker { name, key, .. }
+        | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
         }
-        if matches!(attachment, Attachment::File { .. }) {
+        if let Attachment::File { caption, .. } = attachment {
             self.push(text(name.to_string()).size(12).boxed());
+            if let Some(caption) = caption {
+                self.push(text(caption.to_string()).size(look::size::BODY).boxed());
+            }
             return;
         }
+        let sticker = matches!(attachment, Attachment::Sticker { .. });
+        let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
         let picture: Element<'_, Message> =
             match self.look.pictures.get(&media, PictureSize::Thumbnail) {
                 Some(Shown::Ready {
@@ -1566,26 +1811,59 @@ impl RowParts for RowLines<'_> {
                     width,
                     height,
                 }) => {
-                    let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
-                    image(handle.clone())
-                        .width(drawn.width)
-                        .height(drawn.height)
-                        .boxed()
+                    let drawn = fit_within((*width, *height), area);
+                    // It fills the still picture's place, so nothing around it moves. The
+                    // viewer may hold the frames too, so ask whether this row plays.
+                    match self.look.pictures.get(&media, PictureSize::Moving) {
+                        Some(Shown::Moving { frames, .. }) if self.bar_open => {
+                            playing(frames.clone(), drawn).boxed()
+                        }
+                        _ => image(handle.clone())
+                            .width(drawn.width)
+                            .height(drawn.height)
+                            .boxed(),
+                    }
                 }
                 Some(Shown::Failed(_)) => {
                     text((self.look.say)(MessageId::ImageUnavailable)).boxed()
                 }
-                Some(Shown::Loading) | None => text(LOADING_PICTURE).boxed(),
+                Some(Shown::Moving { .. } | Shown::Loading) | None => {
+                    text(LOADING_PICTURE).boxed()
+                }
             };
+        let moves = matches!(attachment, Attachment::Image { moves: true, .. });
+        let mark = if moves { MOVES } else { "" };
+        if sticker {
+            let says = container(text(name.to_string()).size(look::size::SMALL))
+                .padding([4, 8])
+                .style(look::raised);
+            self.push(
+                tooltip(picture, says)
+                    .position(tooltip::Position::Bottom)
+                    .gap(4)
+                    .boxed(),
+            );
+            return;
+        }
         let open = Message::Viewer(ViewerMsg::Open {
             key: Arc::clone(key),
             name: Arc::clone(name),
         });
         self.push(
-            focusable_button(column![picture, text(name.to_string()).size(12)], open)
+            focusable_button(
+                column![picture, text(format!("{mark}{name}")).size(12)],
+                open,
+            )
                 .style(look::ghost)
                 .boxed(),
         );
+    }
+
+    fn poll(&mut self, poll: &PollRow, body: &str) {
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+        }
+        self.push(polls::poll(poll, self.event));
     }
 
     fn reactions(&mut self, chips: &[ReactionChip]) {
@@ -1627,6 +1905,9 @@ impl RowParts for RowLines<'_> {
 
     fn status(&mut self, status: &SendStatus) {
         let line = match status {
+            SendStatus::Uploading(percent) => {
+                transfers::upload(status.label().into_owned(), *percent)
+            }
             SendStatus::Sending => text(status.label())
                 .size(look::size::SMALL)
                 .color(look::TEXT_3)
@@ -1657,7 +1938,7 @@ impl RowParts for RowLines<'_> {
         // quick actions, so keyboard focus stays on it as the bar opens.
         let mut quick = iced::widget::Row::new().spacing(0);
         if self.bar_open {
-            for key in QUICK_REACTIONS {
+            for key in self.quick {
                 let press = Message::Timeline(TimelineMsg::React {
                     event: event.clone(),
                     key: Arc::from(key),
@@ -1722,9 +2003,22 @@ impl<'a> RowLines<'a> {
             ));
         }
         menu = menu.push(menu_line(
+            REPLY_IN_THREAD,
+            Message::Timeline(TimelineMsg::OpenThread(event.clone())),
+        ));
+        menu = menu.push(menu_line(
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        if let Some((label, press)) = self.look.pins.offer(event) {
+            menu = menu.push(menu_line(label, press));
+        }
+        if actions.acts.forward {
+            let forward = Message::Forward(ForwardMsg::Open(event.clone()));
+            menu = menu.push(menu_line(FORWARD, forward));
+        }
+        let select = Message::Selection(SelectionMsg::Start(event.clone()));
+        menu = menu.push(menu_line(SELECT, select));
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
@@ -1752,9 +2046,15 @@ impl<'a> RowLines<'a> {
                 ));
             }
         }
+        if actions.acts.report {
+            let report = Message::Report(ReportMsg::Open(event.clone()));
+            menu = menu.push(menu_line(REPORT, report));
+        }
+        let source = Message::Source(SourceMsg::Open(event.clone()));
+        menu = menu.push(menu_line(VIEW_SOURCE, source));
         if let Some(cap) = actions.redact {
             menu = menu.push(menu_line(
-                "Delete",
+                if self.look.shift { DELETE_NOW } else { "Delete" },
                 Message::Timeline(TimelineMsg::AskDelete {
                     event: event.clone(),
                     preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
@@ -1798,13 +2098,16 @@ pub(crate) mod tests {
             edited,
             edit: None,
             redact: None,
+            acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
@@ -2232,10 +2535,17 @@ pub(crate) mod tests {
             key: Arc::from("mxc://example.org/cat"),
             width: None,
             height: None,
+            moves: false,
         });
         let area = area_with(vec![pictured, row_with("", false)]);
         let sized = |pictures: &Pictures| -> Vec<Row> {
-            let look = Look { pictures, say };
+            let look = Look {
+                compact: false,
+                shift: false,
+                pictures,
+                pins: &area.pins,
+                say,
+            };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, true, look))
@@ -2246,6 +2556,28 @@ pub(crate) mod tests {
         let (before, after) = (sized(&Pictures::default()), sized(&loaded));
         assert_ne!(before.first(), after.first(), "the loaded picture keeps its old height");
         assert_eq!(before.get(1), after.get(1));
+    }
+
+    #[test]
+    fn a_sticker_is_its_picture_alone() {
+        let mut sticker = row_with("", false);
+        sticker.quote = None;
+        sticker.body = Arc::from("Sticker: wave");
+        sticker.attachment = Some(Attachment::Sticker {
+            name: Arc::from("wave"),
+            key: Arc::from("mxc://example.org/wave"),
+            moves: false,
+        });
+        let area = area_with(vec![sticker]);
+        assert_eq!(
+            area.wanted_pictures(),
+            [(
+                MediaKey::new(Arc::from("mxc://example.org/wave")),
+                PictureSize::Thumbnail
+            )]
+        );
+        assert!(shows(&area, LOADING_PICTURE));
+        assert!(!shows(&area, "Sticker: wave"), "its words show as a message");
     }
 
     /// How tall everything in `ui`'s timeline is.
@@ -2266,6 +2598,7 @@ pub(crate) mod tests {
                 key: Arc::from("mxc://example.org/cat"),
                 width: None,
                 height: None,
+                moves: false,
             });
         }
         vm.rows = rows.into();
@@ -2288,7 +2621,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, say };
+            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
@@ -2485,6 +2818,42 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[allow(clippy::expect_used, reason = "a message not drawn is a failing test")]
+    fn a_compact_message_is_one_line_with_no_picture() {
+        let mut area = area_with(vec![reacted("e1", &[]), row_with("", false)]);
+        let pictures = Pictures::default();
+        let height = |area: &TimelineArea| content_height(&mut drawn(area, &pictures, 60.0));
+        let roomy = height(&area);
+        assert!(shows(&area, "A"), "no picture to leave out");
+        area.show_compact(true);
+        assert!(!shows(&area, "A"), "the picture still shows");
+        assert!(height(&area) < roomy);
+        let name = bounds_of(&area, "Alice").expect("the name");
+        let words = bounds_of(&area, "hello").expect("the words");
+        assert!(words.x > name.x + name.width, "the words are not beside the name");
+        assert!((words.y - name.y).abs() < 4.0, "{words:?} is not level with {name:?}");
+        area.show_compact(false);
+        assert!((height(&area) - roomy).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_bar_of_a_compact_message_opens_only_when_asked() {
+        let mut area = area_with(vec![reacted("e1", &[])]);
+        area.show_compact(true);
+        let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
+        assert!(!shows(&area, "😂"), "the bar covers what is pointed at");
+        let open = click(&area, ACTIONS_LABEL);
+        assert_eq!(
+            open,
+            [Message::Timeline(TimelineMsg::ToggleActions(Arc::from("item-e1")))]
+        );
+        let before = bounds_of(&area, "hello");
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        assert!(shows(&area, "😂"));
+        assert_eq!(bounds_of(&area, "hello"), before, "the message moved");
+    }
+
+    #[test]
     fn hovering_a_row_opens_its_bar_and_leaving_it_closes_it() {
         let mut area = area_with(vec![reacted("e1", &[]), reacted("e2", &[])]);
         let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
@@ -2572,14 +2941,44 @@ pub(crate) mod tests {
         );
 
         let _ = area.update(ask);
+        let _ = area.update(TimelineMsg::DeleteReason("wrong room".to_owned()));
         assert_eq!(
             area.update(TimelineMsg::ConfirmDelete),
             Some(TimelineRequest::Delete {
                 event: EventId::new("$e1"),
                 cap: CanRedact::granted(),
+                reason: "wrong room".to_owned(),
             })
         );
         assert!(!area.is_deleting(), "the card outlived its Delete");
+    }
+
+    #[test]
+    fn delete_asks_nothing_while_shift_is_held() {
+        let mut area = area_with(vec![own("e1")]);
+        let _ = area.update(TimelineMsg::ToggleMenu(Arc::from("item-e1")));
+        area.shift_held(true);
+        let ask = TimelineMsg::AskDelete {
+            event: EventId::new("$e1"),
+            preview: Arc::from("oops, wrong room"),
+            cap: CanRedact::granted(),
+        };
+        assert_eq!(
+            click(&area, DELETE_NOW),
+            vec![Message::Timeline(ask.clone())]
+        );
+        assert_eq!(
+            area.update(ask.clone()),
+            Some(TimelineRequest::Delete {
+                event: EventId::new("$e1"),
+                cap: CanRedact::granted(),
+                reason: String::new(),
+            })
+        );
+        assert!(!area.is_deleting(), "the card opened");
+        area.shift_held(false);
+        assert_eq!(area.update(ask), None, "Shift let go still skips the card");
+        assert!(area.is_deleting());
     }
 
     #[test]

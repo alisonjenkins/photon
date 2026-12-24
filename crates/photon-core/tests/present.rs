@@ -42,6 +42,7 @@ fn event(id: &str, from: &str, content: ItemContent) -> EventItem {
         edited: false,
         highlighted: false,
         formatted: None,
+        readers: Vec::new(),
         mentions: Vec::new(),
     }
 }
@@ -376,6 +377,21 @@ fn a_moderator_cannot_delete_what_is_already_deleted_or_not_yet_sent_or_not_a_me
 }
 
 #[test]
+fn a_poll_is_not_offered_for_forwarding_and_words_are() {
+    let poll = photon_client::Poll {
+        question: "Lunch?".to_owned(),
+        answers: Vec::new(),
+        max_choices: 1,
+        disclosed: true,
+        voters: 0,
+        ended: false,
+    };
+    let forwards = |event| rows(&[item("m", event)])[0].acts.forward;
+    assert!(forwards(text("m", "bob", "hi")));
+    assert!(!forwards(event("m", "bob", ItemContent::Poll(poll))));
+}
+
+#[test]
 fn a_change_of_power_does_not_serve_the_row_built_before_it() {
     let items = [item("b", text("b", "bob", "theirs"))];
     let mut cache = RowCache::default();
@@ -403,10 +419,32 @@ fn a_deleted_message_says_so_and_is_a_message_row() {
 }
 
 #[test]
+fn a_sticker_is_a_message_with_its_picture() {
+    let wave = event(
+        "s",
+        "alice",
+        ItemContent::Sticker {
+            body: "wave".to_owned(),
+            media: photon_client::Media::plain("mxc://example.org/wave"),
+            moves: true,
+        },
+    );
+    let rows = rows(&[item("s", wave)]);
+    assert_eq!(rows[0].kind, RowKind::Message);
+    assert_eq!(&*rows[0].body, "Sticker: wave");
+    assert_eq!(
+        rows[0].attachment,
+        Some(photon_api::timeline::Attachment::Sticker {
+            name: "wave".into(),
+            key: "mxc://example.org/wave".into(),
+            moves: true,
+        })
+    );
+}
+
+#[test]
 fn an_event_this_client_cannot_show_is_a_quiet_state_line() {
     let cases = [
-        ("m.sticker", "alice sent a sticker"),
-        ("m.poll.start", "alice started a poll"),
         ("m.beacon_info", "alice shared their live location"),
         ("m.call.invite", "alice called"),
         (
@@ -462,7 +500,7 @@ fn creating_a_room_is_its_own_row_kind() {
         "c",
         "alice",
         ItemContent::Room {
-            change: RoomChange::Created,
+            change: RoomChange::Created { from: None },
         },
     );
     let rows = rows(&[item("c", created)]);
@@ -524,6 +562,7 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
             media: Media::plain("mxc://example.org/sunset"),
             width: Some(640),
             height: Some(480),
+            moves: false,
         },
     );
     let file = event(
@@ -531,6 +570,7 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
         "alice",
         ItemContent::File {
             name: "notes.pdf".to_owned(),
+            caption: None,
             size: Some(2048),
             media: Media::plain("mxc://example.org/notes"),
         },
@@ -547,12 +587,14 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
             key: "mxc://example.org/sunset".into(),
             width: Some(640),
             height: Some(480),
+            moves: false,
         })
     );
     assert_eq!(
         rows[1].attachment,
         Some(Attachment::File {
             name: "notes.pdf".into(),
+            caption: None,
             size: Some(2048),
             key: "mxc://example.org/notes".into(),
         })

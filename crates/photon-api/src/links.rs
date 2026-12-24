@@ -9,7 +9,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::session::BoxFuture;
-use crate::{EventId, RoomId};
+use crate::{EventId, RoomId, UserId};
 
 /// A link in a message's text: the bytes `start..end` of the body, and the address a press
 /// opens (a bare `www.` host gets `https://` in front).
@@ -42,7 +42,9 @@ pub enum LinkGo {
     /// A room this account is not in: look it up ([`crate::join::JoinApi::look_up_room`]) by
     /// this address, the link itself.
     Join(Arc<str>),
-    /// Anything else safe, for the system browser or mail app: a web page, or a person.
+    /// A person: show their profile card.
+    Person(UserId),
+    /// Anything else safe, for the system browser or mail app.
     Outside(Arc<str>),
 }
 
@@ -55,6 +57,7 @@ impl fmt::Debug for LinkGo {
                 .field("event", event)
                 .finish(),
             Self::Join(_) => f.write_str("Join"),
+            Self::Person(_) => f.write_str("Person"),
             Self::Outside(_) => f.write_str("Outside"),
         }
     }
@@ -114,6 +117,8 @@ mod tests {
         let join = LinkGo::Join(Arc::from("https://matrix.to/#/#secret:b.org"));
         assert_eq!(format!("{outside:?}"), "Outside");
         assert_eq!(format!("{join:?}"), "Join");
+        let person = LinkGo::Person(UserId::new("@secret:b.org"));
+        assert_eq!(format!("{person:?}"), "Person");
         assert!(format!("{room:?}").contains("$e"));
     }
 

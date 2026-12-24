@@ -121,18 +121,29 @@ fn cut_chars(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-/// The profile field an edit of one's own profile writes, and its new value.
+/// What an edit of one's own profile saves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Save {
+    /// The field's key and its new value; `None` removes the field.
+    Field(&'static str, Option<Value>),
+    /// The picture's file; `None` takes the picture away.
+    Picture(Option<Vec<u8>>),
+}
+
+/// What `edit` saves, once checked.
 ///
-/// `None` removes the field. Text is trimmed and blank text removes; text over its field's
-/// limit, and a time zone that cannot be a zone name, are refused before anything is sent.
+/// Text is trimmed and blank text removes; text over its field's
+/// limit, a time zone that cannot be a zone name, and a file that is not a picture are refused
+/// before anything is sent.
 ///
 /// # Errors
-/// [`ProfileSaveFailure::TooLong`] or [`ProfileSaveFailure::NotATimeZone`].
-pub fn field_for(edit: ProfileEdit) -> Result<(&'static str, Option<Value>), ProfileSaveFailure> {
-    match edit {
+/// [`ProfileSaveFailure::TooLong`], [`ProfileSaveFailure::NotATimeZone`] or
+/// [`ProfileSaveFailure::NotAPicture`].
+pub fn save_for(edit: ProfileEdit) -> Result<Save, ProfileSaveFailure> {
+    let (key, value) = match edit {
         ProfileEdit::DisplayName(name) => {
             let name = within_chars(name, "Your name", DISPLAY_NAME_MAX_CHARS)?;
-            Ok((keys::DISPLAY_NAME, name.map(Value::String)))
+            (keys::DISPLAY_NAME, name.map(Value::String))
         }
         ProfileEdit::TimeZone(zone) => {
             let zone = trimmed(zone);
@@ -141,11 +152,11 @@ pub fn field_for(edit: ProfileEdit) -> Result<(&'static str, Option<Value>), Pro
             }) {
                 return Err(ProfileSaveFailure::NotATimeZone);
             }
-            Ok((keys::TIME_ZONE, zone.map(Value::String)))
+            (keys::TIME_ZONE, zone.map(Value::String))
         }
         ProfileEdit::About(about) => {
             let about = within_chars(about, "About me", ABOUT_MAX_CHARS)?;
-            Ok((keys::ABOUT, about.map(Value::String)))
+            (keys::ABOUT, about.map(Value::String))
         }
         ProfileEdit::Status { emoji, text } => {
             let emoji = within_bytes(emoji, "The status emoji", STATUS_EMOJI_MAX_BYTES)?;
@@ -156,16 +167,25 @@ pub fn field_for(edit: ProfileEdit) -> Result<(&'static str, Option<Value>), Pro
                     "text": text.unwrap_or_default(),
                 })
             });
-            Ok((keys::STATUS, value))
+            (keys::STATUS, value)
         }
         ProfileEdit::Pronouns(pronouns) => {
             let pronouns = within_chars(pronouns, "Pronouns", PRONOUNS_MAX_CHARS)?;
-            Ok((
+            (
                 keys::PRONOUNS,
                 pronouns.map(|summary| json!({ "summary": summary })),
-            ))
+            )
         }
-    }
+        ProfileEdit::Picture(bytes) => {
+            return if photon_client::picture_type(&bytes).is_some() {
+                Ok(Save::Picture(Some(bytes)))
+            } else {
+                Err(ProfileSaveFailure::NotAPicture)
+            };
+        }
+        ProfileEdit::NoPicture => return Ok(Save::Picture(None)),
+    };
+    Ok(Save::Field(key, value))
 }
 
 /// `text` trimmed, or `None` when nothing is left.
@@ -265,6 +285,14 @@ fn non_blank(name: Option<&str>) -> Option<&str> {
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
     use super::*;
+
+    /// The field `edit` writes, for the edits that write one.
+    fn field_for(edit: ProfileEdit) -> Result<(&'static str, Option<Value>), ProfileSaveFailure> {
+        match save_for(edit)? {
+            Save::Field(key, value) => Ok((key, value)),
+            Save::Picture(_) => Err(ProfileSaveFailure::NotAPicture),
+        }
+    }
 
     fn profile(value: Value) -> Profile {
         match value {

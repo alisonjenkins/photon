@@ -8,11 +8,15 @@ use iced::Widget as _;
 use iced::widget::{Row, Space, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Element, Fill, FillPortion};
 
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
+
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::look::space;
 use crate::panels::{Divider, GAP, PanelMsg, Placed, Rooms, Stage, toggle_label};
 use crate::shell::Message;
+use crate::shortcuts::with_keys;
 use crate::side;
 use crate::side::Side;
 
@@ -36,6 +40,10 @@ pub struct Areas<'a> {
     pub side: Option<Side<'a>>,
     pub stage: Element<'a, Message>,
     pub settings: Element<'a, Message>,
+    /// The button that folds the chat of a call away, or shows it again.
+    pub chat_button: Option<Element<'a, Message>>,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    pub keys: &'a KeymapVm,
     /// Where the panels go in this window.
     pub placed: Placed,
 }
@@ -51,9 +59,14 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     .padding([3, 8])
     .style(look::ghost)
     .boxed();
+    let toggle = with_keys(toggle, areas.keys, Action::ToggleRoomList);
     if matches!(placed.stage, Some(Stage::Alone)) {
         return watch_party(areas, toggle);
     }
+    let toggle = iced::widget::Row::with_children([toggle])
+        .extend(areas.chat_button)
+        .spacing(4)
+        .boxed();
     // The Settings button shares the row the room list's button already heads, so it
     // takes no height of its own from the chat or the stage.
     let toggle = heading(toggle, areas.settings);
@@ -151,6 +164,7 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
         stage,
         settings,
         placed,
+        chat_button,
         ..
     } = areas;
     let stage = island(stage);
@@ -165,7 +179,11 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
     } else {
         // The rail column is narrow, so here the Settings button sits at its foot.
         row![
-            column![toggle, rail, Space::new().height(Fill), settings]
+            column![toggle]
+                .extend(chat_button)
+                .push(rail)
+                .push(Space::new().height(Fill).boxed())
+                .push(settings)
                 .spacing(8)
                 .height(Fill),
             stage

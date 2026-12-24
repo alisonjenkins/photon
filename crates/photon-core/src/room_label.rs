@@ -3,7 +3,7 @@
 //! Every frontend words a row the same way, so a screen reader hears the same line wherever
 //! the list is drawn.
 
-use photon_api::rooms::{RoomRow, UnreadBadge};
+use photon_api::rooms::{Membership, RoomRow, UnreadBadge};
 
 /// The text of one row: the name, then the unread count when there is one, or "unread" for
 /// messages that do not notify.
@@ -36,6 +36,12 @@ pub const fn badge_count(badge: UnreadBadge) -> u32 {
 #[must_use]
 pub fn is_unread(room: &RoomRow) -> bool {
     room.unread != UnreadBadge::None || room.mentions > 0
+}
+
+/// Whether marking `room` read changes anything: an invite waits on an answer instead.
+#[must_use]
+pub fn can_be_marked(room: &RoomRow) -> bool {
+    room.membership == Membership::Joined && is_unread(room)
 }
 
 #[cfg(test)]
