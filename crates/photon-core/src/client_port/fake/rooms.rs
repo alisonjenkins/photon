@@ -504,6 +504,36 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        _: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("ask_to_join");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .ask_to_join(&address, reason)
+                .await
+                .map_err(|error| map_error("Asking to join the room", error))
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("take_back_request");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .take_back_request(&room_id)
+                .await
+                .map_err(|error| map_error("Taking back the request", error))
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
@@ -529,14 +559,18 @@ impl RoomsPort for FakePort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Marking the room read";
         self.log_request("mark_room_read");
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
         Box::pin(async move {
             client
-                .mark_read(&room_id)
+                .mark_read(&room_id, private)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await

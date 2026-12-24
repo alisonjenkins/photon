@@ -188,6 +188,35 @@ pub trait RoomsPort {
         })
     }
 
+    /// Ask to be let in to the room at `address`, an alias or an id, through the servers `via`.
+    /// The people who can answer see `reason`.
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((address, via, reason));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Asking to join a room",
+            })
+        })
+    }
+
+    /// Take back the request to join the room `room_id`.
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Taking back the request",
+            })
+        })
+    }
+
     /// Invite `user_id` to the room `room_id`, unless they are there or banned.
     fn invite_user(
         &self,
@@ -373,9 +402,13 @@ pub trait RoomsPort {
     }
 
     /// Mark `room_id` read to its end, whether or not it is open. Its counts and mark clear
-    /// through [`Self::poll_room_list`].
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop(room_id);
+    /// through [`Self::poll_room_list`]. A `private` receipt tells nobody else in the room.
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, private);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Marking a room read",
@@ -519,6 +552,22 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).join_room(address, via)
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).ask_to_join(address, via, reason)
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).take_back_request(room_id)
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).accept_invite(room_id)
     }
@@ -527,8 +576,12 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).decline_invite(room_id)
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).mark_room_read(room_id)
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_read(room_id, private)
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

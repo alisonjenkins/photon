@@ -238,6 +238,26 @@ impl RoomsPort for WebClientPort {
         self.forward("Joining the room", move |port| port.join_room(address, via))
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Asking to join the room", move |port| {
+            port.ask_to_join(address, via, reason)
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Taking back the request", move |port| {
+            port.take_back_request(room_id)
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Accepting the invite", move |port| {
             port.accept_invite(room_id)
@@ -250,8 +270,14 @@ impl RoomsPort for WebClientPort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        self.forward("Marking the room read", move |port| port.mark_room_read(room_id))
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room read", move |port| {
+            port.mark_room_read(room_id, private)
+        })
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

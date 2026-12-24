@@ -42,6 +42,7 @@ fn event(id: &str, from: &str, content: ItemContent) -> EventItem {
         edited: false,
         highlighted: false,
         formatted: None,
+        readers: Vec::new(),
         mentions: Vec::new(),
     }
 }
@@ -191,6 +192,8 @@ fn only_the_users_own_delivered_messages_can_be_deleted() {
     assert!(rows[1].redact.is_none() && rows[1].edit.is_none());
     assert!(rows[2].redact.is_none());
     assert_eq!(rows[2].status, Some(SendStatus::Sending));
+    assert_eq!(rows[2].cancel, Some(UnsentId::new("t")));
+    assert!(rows[0].cancel.is_none() && rows[1].cancel.is_none());
     assert_eq!(rows[2].event_id, None);
 }
 
@@ -404,7 +407,7 @@ fn a_change_of_power_does_not_serve_the_row_built_before_it() {
 }
 
 #[test]
-fn a_deleted_message_says_so_and_is_a_message_row() {
+fn a_deleted_message_is_one_line_that_says_whose_it_was() {
     let gone = event(
         "g",
         "bob",
@@ -413,8 +416,8 @@ fn a_deleted_message_says_so_and_is_a_message_row() {
         },
     );
     let rows = rows(&[item("g", gone)]);
-    assert_eq!(&*rows[0].body, "Message deleted.");
-    assert_eq!(rows[0].kind, RowKind::Message);
+    assert_eq!(&*rows[0].body, "A message from bob was deleted");
+    assert_eq!(rows[0].kind, RowKind::Deleted);
 }
 
 #[test]

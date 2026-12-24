@@ -399,15 +399,7 @@ pub fn read_session_meta(path: &std::path::Path) -> std::io::Result<Option<Vec<u
 pub fn write_session_meta(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        // Write beside the file and rename over it, so a crash never leaves half a file.
-        let mut temporary = path.to_path_buf().into_os_string();
-        temporary.push(".tmp");
-        let temporary = std::path::PathBuf::from(temporary);
-        std::fs::write(&temporary, bytes)?;
-        std::fs::rename(&temporary, path)
+        crate::private_file::replace(path, bytes)
     }
     #[cfg(target_arch = "wasm32")]
     {

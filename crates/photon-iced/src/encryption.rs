@@ -23,6 +23,7 @@ use photon_api::encryption::ChangedIdentities;
 use photon_api::frontend::EncryptionView;
 use photon_api::streamer::HIDDEN;
 use photon_api::strings::MessageId;
+use photon_api::verification_ended::cancelled_words;
 
 /// The core's table of on-screen text: `C::text` of `photon_api::strings::StringsApi`.
 pub type Words = fn(MessageId) -> &'static str;
@@ -252,12 +253,22 @@ impl EncryptionArea {
         .width(Fit.max(520));
         // While a new key shows, writing it down is the only thing to do.
         let status = self.vm.status.as_ref().filter(|_| self.new_key.is_none());
-        match status {
-            Some(status) => panel
-                .push(keys.view(status.recovery == RecoveryStatus::Enabled))
-                .boxed(),
-            None => panel.boxed(),
-        }
+        let panel = match status {
+            Some(status) => panel.push(keys.view(status.recovery == RecoveryStatus::Enabled)),
+            None => panel,
+        };
+        panel.extend(self.reset_opener()).boxed()
+    }
+
+    /// The way out for someone who cannot restore: only then is it any use.
+    fn reset_opener(&self) -> Option<Element<'_, Message>> {
+        let stuck = self
+            .vm
+            .status
+            .as_ref()
+            .is_some_and(|status| status.recovery == RecoveryStatus::Incomplete);
+        (stuck && self.new_key.is_none() && self.vm.recovery.busy.is_none())
+            .then(crate::identity_reset::opener)
     }
 
     fn verification(&self) -> Element<'_, Message> {
@@ -439,7 +450,10 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
                 vec![CompareEmoji, Cancel],
             ),
             VerificationState::Ready { .. } => (
-                vec!["Neither side offers a comparison this build can do.".to_owned()],
+                vec![
+                    format!("{who} cannot compare emoji, the one way Photon can verify."),
+                    "Cancel, update the app there or use another one, and start again.".to_owned(),
+                ],
                 vec![Cancel],
             ),
             VerificationState::Waiting => (
@@ -484,17 +498,10 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
                 (vec!["This session is verified.".to_owned()], vec![Start])
             }
             VerificationState::Done => (vec![format!("{who} is verified.")], vec![Start]),
-            VerificationState::Cancelled { reason, by_us } => {
-                let by = if *by_us {
-                    "You cancelled".to_owned()
-                } else {
-                    format!("{who} cancelled")
-                };
-                (
-                    vec![format!("{by} the verification: {reason}")],
-                    vec![Start],
-                )
-            }
+            VerificationState::Cancelled { reason, by_us } => (
+                cancelled_words(session, *reason, *by_us).to_vec(),
+                vec![Start],
+            ),
         };
     // A step in flight takes no further step until it ends.
     if verification.busy {

@@ -34,6 +34,25 @@ pub enum Block {
     },
     /// A line across the message.
     Rule,
+    Table(Table),
+}
+
+/// Text in rows and columns. Never empty.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Table {
+    /// Every row has as many cells as the first. A heading's cells are bold.
+    pub rows: Arc<[Arc<[TableCell]>]>,
+}
+
+/// The text of one place in a [`Table`], which may be none.
+pub type TableCell = Arc<[TextRun]>;
+
+impl Table {
+    /// The most columns a table has.
+    pub const MAX_COLUMNS: usize = 30;
+    /// The most cells a table has, so that a short message cannot ask a GUI for very many. A
+    /// larger table is one paragraph for each row.
+    pub const MAX_CELLS: usize = 1_000;
 }
 
 /// A block of code, to draw in a fixed-width font as it was written.
@@ -103,6 +122,11 @@ impl FormattedBody {
                             walk(item, each);
                         }
                     }
+                    Block::Table(table) => {
+                        for cell in table.rows.iter().flat_map(|row| row.iter()) {
+                            cell.iter().for_each(&mut *each);
+                        }
+                    }
                     Block::Code(_) | Block::Rule => {}
                 }
             }
@@ -112,6 +136,14 @@ impl FormattedBody {
 }
 
 // Message text, addresses and spoiler reasons stay out of logs.
+impl fmt::Debug for Table {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Table")
+            .field("rows", &self.rows.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for FormattedBody {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FormattedBody")

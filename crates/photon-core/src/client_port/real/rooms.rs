@@ -15,6 +15,7 @@ use photon_client::ModerationError;
 use photon_client::RoomMember;
 use photon_client::RoomPage;
 use photon_client::SpaceRoomsError;
+use photon_client::ask_to_join;
 use photon_client::banned_members;
 use photon_client::join_room;
 use photon_client::look_up_room;
@@ -40,6 +41,7 @@ use photon_client::set_room_notify;
 use photon_client::set_pinned;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
+use photon_client::take_back_request;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -588,6 +590,34 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            ask_to_join(&signed_in, &address, &via, reason)
+                .await
+                .map_err(|error| map_join("Asking to join the room", address, &error))
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            take_back_request(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_join("Taking back the request", room_id, &error))
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -608,11 +638,15 @@ impl RoomsPort for RealPort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
-            photon_client::mark_room_read(&signed_in, &room_id)
+            photon_client::mark_room_read(&signed_in, &room_id, private)
                 .await
                 .map_err(|error| map_mark("Marking the room read", error))
         })
