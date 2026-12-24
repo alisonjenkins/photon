@@ -16,10 +16,13 @@ use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
 mod account_notify;
+mod ask_for_key;
 mod attachment;
 pub mod auth;
+mod bots;
 mod call_alerts;
 mod call_reactions;
+mod call_trust;
 mod call_members;
 mod chat_history;
 mod create_room;
@@ -99,11 +102,15 @@ pub mod verification;
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };
+pub use ask_for_key::KeyAsked;
+pub use ask_for_key::ask_for_key;
 pub use attachment::{content_type, is_image};
 pub use auth::{
-    CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
-    retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
+    CarriedOver, OAuthSignInRequest, PasswordCredentials, PhoneSignInError, PhoneSignInRequest,
+    PhoneStep, carry_over_room_keys,
+    retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_in_with_phone, sign_out,
 };
+pub use call_trust::{CallTrustError, TrustWatch, call_device_trust};
 pub use call_reactions::{
     CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,
     react_in_call,
@@ -139,6 +146,7 @@ pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
+pub use bots::room_bots;
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};

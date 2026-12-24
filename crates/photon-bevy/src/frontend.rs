@@ -364,8 +364,10 @@ impl Frontend for BevyFrontend {
             UserAction::AcceptIdentity
             | UserAction::CloseRoom
             | UserAction::FindServer
+            | UserAction::SignInWithPhone
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
+            | UserAction::ArrangeSpaces
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::MarkAllRead
@@ -382,6 +384,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VotePoll
             | UserAction::EndPoll
             | UserAction::CreatePoll
+            | UserAction::TakeScreenshot
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ShowPastCalls
@@ -411,6 +414,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::AskForKey
             | UserAction::EditRoom
             | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify

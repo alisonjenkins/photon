@@ -15,6 +15,7 @@ use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::awake::StayAwake;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 use serde::{Deserialize, Serialize};
 
 use crate::call::cut_off::KeptCall;
@@ -44,6 +45,7 @@ pub const DEVICES: &str = "devices";
 pub const SPEAKER: &str = "speaker";
 /// The row that turns the check of the devices before a call on and off.
 pub const DEVICE_CHECK: &str = "device_check";
+const VOICE_PLACES: &str = "voice-places";
 const EVEN_LOUDNESS: &str = "even-loudness";
 const KEEP_AWAKE: &str = "keep-awake";
 const TALKING_MUTED: &str = "talking-muted";
@@ -57,6 +59,7 @@ const OWN_CAMERA: &str = "show-own-camera";
 const WITHOUT_VIDEO: &str = "show-without-video";
 const CAMERA_QUALITY: &str = "camera-quality";
 const SHARE_QUALITY: &str = "share-quality";
+const LOW_BANDWIDTH: &str = "low-bandwidth";
 
 /// Whether Photon encodes the video it sends. In a browser, the browser does.
 const SENDS_VIDEO_ITSELF: bool = cfg!(not(target_arch = "wasm32"));
@@ -253,6 +256,25 @@ impl Setting for KeptAwake {
     const KEY: &'static str = "keep_awake";
 }
 
+/// The switch for hearing people from where they are on screen.
+fn voice_places_row(on: bool) -> Row {
+    Row::toggle(VOICE_PLACES, "Hear people from where they are on screen", on).hint(
+        "Voices on the left of the call come more from the left, and those on the right from \
+         the right. Best with headphones or two speakers.",
+    )
+}
+
+/// Whether voices come from where people are on screen.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptVoicePlaces {
+    as_on_screen: bool,
+}
+
+impl Setting for KeptVoicePlaces {
+    const KEY: &'static str = "voice_places";
+}
+
 /// Whether the user is told when they talk while muted. Off until asked for, as it keeps the
 /// microphone open.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -336,6 +358,24 @@ struct KeptQuality {
 
 impl Setting for KeptQuality {
     const KEY: &'static str = "call_quality";
+}
+
+/// Whether calls use as little data as they can.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptLowBandwidth {
+    on: bool,
+}
+
+impl Setting for KeptLowBandwidth {
+    const KEY: &'static str = "call_low_bandwidth";
+}
+
+fn low_bandwidth_row(on: bool) -> Row {
+    Row::toggle(LOW_BANDWIDTH, "Low bandwidth", on).hint(
+        "For a slow or metered connection. Other people's cameras stop, yours is sent very \
+         small and your screen share at 720p. Sound and the shares you watch go on.",
+    )
 }
 
 /// The choices of how the camera and a shared screen are sent.
@@ -463,6 +503,8 @@ pub struct CallsPage {
     talking_muted: OverhearChoice,
     /// The switch the call audio follows. Set once by the frontend, or there is none.
     even_loudness: Mutex<Option<EvenLoudness>>,
+    /// The places the call audio follows. Set once by the frontend, or there are none.
+    voice_places: Mutex<Option<VoicePlaces>>,
     /// What every call's camera and share follow.
     quality: Arc<VideoQualityControl>,
 }
@@ -482,6 +524,7 @@ impl CallsPage {
             awake: KeepAwake::default(),
             talking_muted: OverhearChoice::default(),
             even_loudness: Mutex::default(),
+            voice_places: Mutex::default(),
             quality: Arc::default(),
         };
         page.show(false);
@@ -668,6 +711,23 @@ impl CallsPage {
         audio.clone()
     }
 
+    pub(crate) fn use_voice_places(&self, audio: VoicePlaces) {
+        *self.voice_places.lock().unwrap_or_else(PoisonError::into_inner) = Some(audio);
+        self.show_again();
+    }
+
+    fn call_voice_places(&self) -> Option<VoicePlaces> {
+        let audio = self.voice_places.lock().unwrap_or_else(PoisonError::into_inner);
+        audio.clone()
+    }
+
+    /// Where each person is on screen now, from -1 on the left to 1 on the right.
+    pub(crate) fn place_voices(&self, places: &[(photon_api::UserId, f32)]) {
+        if let Some(audio) = self.call_voice_places() {
+            audio.place(places.iter().map(|(user, place)| (user.as_str().to_owned(), *place)));
+        }
+    }
+
     /// Keep the screen on through calls with `desktop`, and show the switch for it.
     pub(crate) fn use_stay_awake(&self, desktop: Arc<dyn StayAwake>) {
         self.awake.use_desktop(desktop);
@@ -724,6 +784,9 @@ impl CallsPage {
                     gpu_jpeg_decode: *on,
                 })
             }
+            (LOW_BANDWIDTH, Edit::Toggle(on)) if SENDS_VIDEO_ITSELF => {
+                settings.set(&KeptLowBandwidth { on: *on })
+            }
             (CAMERA_QUALITY | SHARE_QUALITY, Edit::Choose(index)) if SENDS_VIDEO_ITSELF => {
                 let mut kept = settings.value::<KeptQuality>().unwrap_or_default();
                 let (listed, picked) = if row == CAMERA_QUALITY {
@@ -738,6 +801,9 @@ impl CallsPage {
                 settings.set(&KeptCheck {
                     before_joining: *on,
                 })
+            }
+            (VOICE_PLACES, Edit::Toggle(on)) if self.call_voice_places().is_some() => {
+                settings.set(&KeptVoicePlaces { as_on_screen: *on })
             }
             (EVEN_LOUDNESS, Edit::Toggle(on)) if self.call_loudness().is_some() => {
                 settings.set(&KeptLoudness { even: *on })
@@ -780,6 +846,9 @@ impl CallsPage {
         if SENDS_VIDEO_ITSELF {
             let kept = settings.value::<KeptQuality>().unwrap_or_default();
             self.quality.set(kept.camera, kept.share);
+            let low = settings.value::<KeptLowBandwidth>().unwrap_or_default().on;
+            self.quality.set_low_bandwidth(low);
+            rows.push(low_bandwidth_row(low));
             rows.extend(quality_rows(kept));
         }
         rows.extend(start_rows(
@@ -797,6 +866,11 @@ impl CallsPage {
         if self.awake.is_offered() {
             rows.push(keep_awake_row(awake));
         }
+        if let Some(audio) = self.call_voice_places() {
+            let on = settings.value::<KeptVoicePlaces>().unwrap_or_default().as_on_screen;
+            audio.turn(on);
+            rows.push(voice_places_row(on));
+        }
         if let Some(audio) = self.call_loudness() {
             let even = settings.value::<KeptLoudness>().unwrap_or_default().even;
             audio.set(even);
@@ -813,6 +887,7 @@ impl CallsPage {
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
     settings.keep::<super::hidden_reactions::HiddenReactions>();
+    settings.keep::<KeptVoicePlaces>();
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();
@@ -827,6 +902,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptTalkingMuted>();
     settings.keep::<KeptTiles>();
     settings.keep::<VideoPrefs>();
+    settings.keep::<KeptLowBandwidth>();
     settings.keep::<KeptQuality>();
 }
 
