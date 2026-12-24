@@ -107,6 +107,7 @@ use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::past_calls::PastCallsMsg;
 use crate::own_picture::OwnPictureMsg;
+use crate::phone_sign_in::PhoneSignInMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsMsg;
@@ -183,6 +184,7 @@ mod moderation;
 mod own_picture;
 mod past_calls;
 mod people;
+mod phone_sign_in;
 mod picture_menu;
 mod pictures;
 mod pins;
@@ -369,6 +371,8 @@ pub enum Message {
     PastCalls(PastCallsMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
+    /// Something on the card that signs this window in with a phone.
+    PhoneSignIn(PhoneSignInMsg),
     /// Something on the menu of a picture, or a picture on its way to the clipboard.
     PictureMenu(PictureMenuMsg),
     /// Something about pinned messages.
@@ -864,6 +868,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Panels(message) => self.panels(message),
             Message::PastCalls(message) => self.past_calls(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
+            Message::PhoneSignIn(message) => self.phone_sign_in(message),
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::Polls(message) => self.polls(message),
@@ -939,7 +944,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn cancel_sso(&self) -> Task<Message> {
-        tracing::info!("cancelling single sign-on");
+        tracing::info!("cancelling the sign-in");
         self.core.cancel_sign_in();
         Task::none()
     }
@@ -1111,6 +1116,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_link());
+        tasks.push(self.follow_phone_sign_in());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());

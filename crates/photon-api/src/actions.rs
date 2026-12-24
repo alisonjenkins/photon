@@ -44,7 +44,9 @@ user_actions! {
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
     SignInSso,
-    /// Stop a single sign-on that waits on the browser.
+    /// Sign in with a QR code that a phone scans.
+    SignInWithPhone,
+    /// Stop a sign-in that waits on the browser or a phone.
     CancelSignIn,
     /// Sign out of the account.
     SignOut,

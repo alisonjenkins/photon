@@ -65,6 +65,7 @@ mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod phone_sign_in;
 pub mod photo_details;
 mod pins;
 mod playing;
@@ -215,6 +216,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    phone_sign_in: Arc<phone_sign_in::PhoneShared>,
     pins: Arc<pins::PinsShared>,
     saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
@@ -373,6 +375,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            phone_sign_in: Arc::new(phone_sign_in::PhoneShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
             saved: Arc::new(saved::SavedShared::new()),

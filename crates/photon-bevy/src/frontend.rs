@@ -364,6 +364,7 @@ impl Frontend for BevyFrontend {
             UserAction::AcceptIdentity
             | UserAction::CloseRoom
             | UserAction::FindServer
+            | UserAction::SignInWithPhone
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
             | UserAction::FilterRooms
