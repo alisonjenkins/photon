@@ -1483,6 +1483,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.key_check(KeyCheckMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
+        } else if self.gui.room_info.is_space() {
+            return self.room_info(RoomInfoMsg::Close);
         } else if self.gui.link_device.is_open() {
             return self.link_device(LinkMsg::Close);
         } else if self.gui.sessions.is_open() {

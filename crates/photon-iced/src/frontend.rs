@@ -515,6 +515,9 @@ impl IcedFrontend {
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys, &self.key_check));
         }
+        if let Some(card) = self.room_info.card(&self.pictures) {
+            return Some(card);
+        }
         if let Some(card) = self.link_device.card() {
             return Some(card);
         }

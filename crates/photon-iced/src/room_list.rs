@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::alignment::Vertical::Center;
-use iced::widget::{Space, column, container, mouse_area, row, scrollable, text};
+use iced::widget::{Space, column, container, mouse_area, row, scrollable, text, tooltip};
 use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font};
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
@@ -45,6 +45,7 @@ use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_filter;
 use crate::removed;
+use crate::room_info::RoomInfoMsg;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
 use crate::past_calls::CALLS;
@@ -52,6 +53,9 @@ use crate::past_calls::PastCallsMsg;
 use crate::search::MENTIONS;
 use crate::search::SearchMsg;
 use crate::shell::Message;
+
+/// The button that opens the settings of the space shown, for a test to press.
+pub const SPACE_SETTINGS: &str = "room-list-space-settings";
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
 #[derive(Debug)]
@@ -271,10 +275,13 @@ impl RoomListArea {
         )
         .width(Fill)
         .padding([6, 8]);
-        let heading = row![
-            heading,
-            room_filter::view(&self.nav, self.picking_filter, &self.marking)
-        ]
+        let heading = row![heading]
+            .extend(self.space().map(space_settings))
+            .push(room_filter::view(
+                &self.nav,
+                self.picking_filter,
+                &self.marking,
+            ))
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
         if let Some(removed) = removed::view(&self.removed) {
@@ -320,6 +327,22 @@ impl RoomListArea {
         }
         scrollable(list).boxed()
     }
+}
+
+/// The button beside a space's name that opens its settings.
+fn space_settings(space: &RoomId) -> Element<'static, Message> {
+    let press = focusable_button(
+        crate::icons::icon(Icon::Settings, 14.0, look::TEXT_3),
+        Message::RoomInfo(RoomInfoMsg::Space(space.clone())),
+    )
+    .padding([6, 8])
+    .style(look::ghost);
+    let words = container(text("Space settings").size(look::size::SMALL))
+        .padding([4, 8])
+        .style(look::raised);
+    container(tooltip(press, words).position(tooltip::Position::Bottom))
+        .id(SPACE_SETTINGS)
+        .boxed()
 }
 
 /// One row's pieces, gathered to draw it.
