@@ -323,6 +323,8 @@ impl H264Decoder {
                         .is_some_and(|s| s.width != sps.width() || s.height != sps.height());
                     if changed {
                         self.session = None;
+                        // Pictures of the old size went with the surfaces that held them.
+                        surfaces.clear();
                     }
                     self.sps = Some(sps);
                 }
@@ -398,6 +400,9 @@ impl H264Decoder {
         // which is why the offset the parser reports, measured over the unescaped payload,
         // has to be translated before it is used.
         let bit_offset = escaped_bit_offset(nal, header.header_bits);
+        if u16::try_from(bit_offset).is_err() {
+            return Err(Status::detected("the slice header is too long for the driver"));
+        }
         let mut slice = slice_parameters(&header, session, nal.len(), bit_offset);
         let buffers = [
             Buffer::new(
