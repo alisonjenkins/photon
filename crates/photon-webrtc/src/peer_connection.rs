@@ -3229,6 +3229,45 @@ mod tests {
         assert_eq!(unwrap_red_primary(&[0xEF, 0x00]), None);
     }
 
+    /// What the track `mid` received so far, one report of its loss included.
+    fn audio_ingress(mid: Mid, timestamp: Instant) -> str0m::stats::MediaIngressStats {
+        str0m::stats::MediaIngressStats {
+            mid,
+            rid: None,
+            bytes: 2_000,
+            packets: 25,
+            firs: 0,
+            plis: 0,
+            nacks: 1,
+            rtt: None,
+            loss: Some(0.02),
+            jitter: 0,
+            timestamp,
+            remote: None,
+        }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_link_has_no_jitter_until_a_report_measured_it() {
+        let mut pc = create_peer_connection("link-test-pc".to_string());
+        let mid = Mid::from("0");
+        pc.audio_mid = Some(mid);
+        let mut stats = audio_ingress(mid, Instant::now());
+        pc.ingress_stats.insert(mid, stats.clone());
+        let links = inbound_links(&pc);
+        let link = links.get(&mid.to_string()).expect("the audio track");
+        assert_eq!(link.bytes, 2_000);
+        assert_eq!(link.health.packet_loss_pct, Some(2.0));
+        assert!(link.health.jitter_ms.is_some());
+
+        stats.loss = None;
+        pc.ingress_stats.insert(mid, stats);
+        let links = inbound_links(&pc);
+        let link = links.get(&mid.to_string()).expect("the audio track");
+        assert_eq!(link.health.jitter_ms, None, "no report has measured it yet");
+    }
+
     /// `transport_stats_snapshot` must carry every real number str0m gave it through
     /// unchanged (bytes, packets, RTCP counters, the peer's own loss/RTT/jitter
     /// measurements) and must resolve `kind` from the tracks this side actually
@@ -3284,38 +3323,7 @@ mod tests {
                 remote: None,
             },
         );
-        pc.ingress_stats.insert(
-            audio_mid,
-            str0m::stats::MediaIngressStats {
-                mid: audio_mid,
-                rid: None,
-                bytes: 2_000,
-                packets: 25,
-                firs: 0,
-                plis: 0,
-                nacks: 1,
-                rtt: None,
-                loss: Some(0.02),
-                jitter: 0,
-                timestamp: now,
-                remote: None,
-            },
-        );
-
-        let links = inbound_links(&pc);
-        let link = links.get(&audio_mid.to_string()).expect("the audio track");
-        assert_eq!(link.bytes, 2_000);
-        assert_eq!(link.health.packet_loss_pct, Some(2.0));
-        assert!(link.health.jitter_ms.is_some());
-        if let Some(stats) = pc.ingress_stats.get_mut(&audio_mid) {
-            stats.loss = None;
-        }
-        let unmeasured = inbound_links(&pc);
-        let link = unmeasured.get(&audio_mid.to_string()).expect("the audio track");
-        assert_eq!(link.health.jitter_ms, None, "no report has measured it yet");
-        if let Some(stats) = pc.ingress_stats.get_mut(&audio_mid) {
-            stats.loss = Some(0.02);
-        }
+        pc.ingress_stats.insert(audio_mid, audio_ingress(audio_mid, now));
 
         let snapshot = transport_stats_snapshot(&pc);
 
