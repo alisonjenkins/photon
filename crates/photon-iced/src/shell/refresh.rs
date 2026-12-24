@@ -5,6 +5,10 @@
 //! line to `refresh` and its own method, each at its sorted place, so lanes that add areas
 //! touch different lines.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use iced::Task;
 use iced::time::Instant;
 use photon_api::Frontend;
 use photon_api::PhotonCore;
@@ -29,6 +33,7 @@ use photon_api::rooms::RoomOpenState;
 use photon_api::settings::Appearance;
 
 use super::Held;
+use super::Message;
 use super::Shell;
 use crate::timeline::Covers;
 
