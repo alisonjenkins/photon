@@ -133,6 +133,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.calls.follow_room(None);
         self.ringing.clear();
         self.cut_off.forget();
+        self.call_log.forget();
         self.ringing.offer_cut_off(None);
         self.outgoing.over();
         drop(self.device_check.close());
@@ -186,6 +187,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.calls.follow_room(None);
                 self.ringing.clear();
                 self.cut_off.forget();
+                self.call_log.forget();
                 self.ringing.offer_cut_off(None);
                 self.outgoing.over();
                 drop(self.device_check.close());
