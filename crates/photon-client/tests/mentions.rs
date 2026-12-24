@@ -192,3 +192,45 @@ fn a_mention_in_markdown_is_a_link_whatever_its_name() {
         json!({ "user_ids": ["@alex:example.org"] })
     );
 }
+
+/// `body` as sent with its first `#General` linked to `href`.
+fn linking(body: &str, href: &str) -> Value {
+    let start = body.find("#General").unwrap();
+    let link = Mention {
+        target: MentionTarget::RoomLink(href.to_owned()),
+        start,
+        end: start + "#General".len(),
+    };
+    content(body, &[link])
+}
+
+#[test]
+fn a_room_link_links_the_name_and_notifies_nobody() {
+    let sent = linking(
+        "**see** #General",
+        "https://matrix.to/#/!a:b.org?via=b.org&via=c.org",
+    );
+    assert_eq!(sent["body"], "**see** #General");
+    let html = sent["formatted_body"].as_str().unwrap();
+    assert!(
+        html.starts_with("<strong>see</strong> <a href=\"https://matrix.to/#/!a:b.org?via=b.org&amp;via=c.org\">")
+            && html.ends_with(">#General</a>"),
+        "{html}"
+    );
+    assert_eq!(sent["m.mentions"], json!({}));
+    let alone = linking("#General", "https://matrix.to/#/%23general:b.org");
+    assert_eq!(alone["format"], "org.matrix.custom.html", "{alone}");
+}
+
+#[test]
+fn a_room_link_that_leads_elsewhere_stays_plain_text() {
+    for href in [
+        "https://example.org/",
+        "https://matrix.to/#/@bob:b.org",
+        "javascript:alert(1)",
+        "",
+    ] {
+        let sent = linking("#General", href);
+        assert!(sent.get("formatted_body").is_none(), "{sent}");
+    }
+}

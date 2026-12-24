@@ -22,6 +22,18 @@ just             # every other recipe
 `just dev-hot` runs the Bevy GUI with hot patching. `just dev-hot-follow` runs the desktop client,
 `photon-iced`, and rebuilds and restarts it as `main` moves.
 
+### Mute from a key while another window has the keyboard
+
+`photon-iced --toggle-mute` and `photon-iced --toggle-deafen` press that button in the Photon that
+is already running. Bind them to keys in the desktop's own settings; in niri's `config.kdl`:
+
+```kdl
+binds {
+    Mod+Shift+M { spawn "photon-iced" "--toggle-mute"; }
+    Mod+Shift+D { spawn "photon-iced" "--toggle-deafen"; }
+}
+```
+
 ## Layout
 
 | Path | What |

@@ -67,6 +67,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        self.forward("Reading who is invited", move |port| {
+            port.invited_members(room_id)
+        })
+    }
+
     fn moderate(
         &self,
         room_id: String,

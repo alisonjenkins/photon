@@ -76,6 +76,8 @@ pub struct CallReactionsVm {
     pub own_hand: bool,
     /// At most one for each person.
     pub shown: Arc<[ShownReaction]>,
+    /// Whose emoji the user chose not to see.
+    pub hidden: Arc<[UserId]>,
     /// Why the last press did nothing, until the next one.
     pub failure: Option<ReactionFailure>,
 }
@@ -97,6 +99,12 @@ impl CallReactionsVm {
             .iter()
             .find(|shown| &shown.user == user)
             .map(|shown| &shown.emoji)
+    }
+
+    /// Whether the user chose not to see the emoji of `user`.
+    #[must_use]
+    pub fn hides(&self, user: &UserId) -> bool {
+        self.hidden.contains(user)
     }
 }
 
@@ -128,6 +136,10 @@ pub trait CallReactionsApi: Sized {
         call: &Call<Joined>,
         emoji: CallEmoji,
     ) -> BoxFuture<()>;
+
+    /// Hide the emoji that `user` sends, in this call and later ones, or show them again. Only
+    /// this user sees a difference, and a raised hand shows either way.
+    fn hide_call_reactions(&self, user: &UserId, hidden: bool);
 }
 
 #[cfg(test)]

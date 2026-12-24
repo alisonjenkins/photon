@@ -3,6 +3,7 @@
 //! show between messages.
 
 use emojis::SkinTone;
+use photon_api::accent::Accent;
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,7 @@ pub const PAGE: PageInfo = PageInfo {
     order: 20,
 };
 
+const ACCENT: &str = "accent";
 const COMPACT: &str = "compact";
 const DELETED: &str = "deleted";
 const ENTER_SENDS: &str = "enter-sends";
@@ -54,6 +56,9 @@ const TONES: [(SkinTone, &str); 6] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearancePrefs {
+    /// The colour of buttons, selections and highlights.
+    #[serde(with = "accent_id")]
+    pub accent: Accent,
     /// Messages take as little room as they can.
     pub compact: bool,
     /// Show that a message was deleted.
@@ -77,6 +82,7 @@ pub struct AppearancePrefs {
 impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
+            accent: Accent::default(),
             compact: Appearance::default().compact,
             show_deleted: true,
             name_colours: Appearance::default().name_colours,
@@ -116,6 +122,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
     SIZES
         .get(prefs.size())
         .map_or_else(Appearance::default, |(text_size, _)| Appearance {
+            accent: prefs.accent,
             text_size: *text_size,
             compact: prefs.compact,
             name_colours: prefs.name_colours,
@@ -158,6 +165,16 @@ impl SettingsPage for AppearancePrefs {
                 self.size(),
             )
             .hint("Buttons, pictures and spacing grow with the text."),
+            Row::choice(
+                ACCENT,
+                "Accent colour",
+                Accent::ALL.map(Accent::label),
+                Accent::ALL
+                    .iter()
+                    .position(|accent| *accent == self.accent)
+                    .unwrap_or(0),
+            )
+            .hint("The colour of buttons, selections and highlights."),
             Row::toggle(COMPACT, "Compact messages", self.compact)
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
             Row::toggle(NAME_COLOURS, "Colour people's names", self.name_colours)
@@ -192,6 +209,11 @@ impl SettingsPage for AppearancePrefs {
                 .map_or(Applied::NotMine, |(size, _)| {
                     Applied::of(&mut self.text_size, *size)
                 }),
+            (ACCENT, Edit::Choose(index)) => Accent::ALL
+                .get(*index)
+                .map_or(Applied::NotMine, |accent| {
+                    Applied::of(&mut self.accent, *accent)
+                }),
             (COMPACT, Edit::Toggle(compact)) => Applied::of(&mut self.compact, *compact),
             (NAME_COLOURS, Edit::Toggle(on)) => Applied::of(&mut self.name_colours, *on),
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
@@ -204,6 +226,23 @@ impl SettingsPage for AppearancePrefs {
             (UNKNOWN, Edit::Toggle(show)) => Applied::of(&mut self.show_unknown, *show),
             _ => Applied::NotMine,
         }
+    }
+}
+
+/// An accent is kept by its id. One this version does not know is Photon's own colour, so
+/// that the page's other choices still count.
+mod accent_id {
+    use photon_api::accent::Accent;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+    pub(super) fn serialize<S: Serializer>(accent: &Accent, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(accent.id())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Accent, D::Error> {
+        let id = String::deserialize(from)?;
+        Ok(Accent::of_id(&id).unwrap_or_default())
     }
 }
 

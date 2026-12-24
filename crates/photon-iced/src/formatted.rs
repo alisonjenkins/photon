@@ -242,7 +242,7 @@ fn words<'a>(
                 spans.push(
                     span(spoiler_label(spoiler))
                         .color(look::TEXT_2)
-                        .background(look::color(tokens::SELECTED_ROW))
+                        .background(look::color(tokens::BADGE))
                         .padding([0, 4])
                         .link(Press::Reveal(spoiler.index)),
                 );
@@ -314,7 +314,7 @@ fn piece<'a>(run: &TextRun, heading: bool) -> text::Span<'a, Press> {
 
 fn quote_bar(theme: &iced::Theme) -> rule::Style {
     rule::Style {
-        color: look::ACCENT,
+        color: look::accent(theme),
         ..rule::default(theme)
     }
 }

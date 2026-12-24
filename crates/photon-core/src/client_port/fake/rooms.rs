@@ -13,6 +13,7 @@ use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Reacted;
 use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
@@ -24,6 +25,14 @@ use super::*;
 use crate::client_port::RoomsPort;
 
 impl FakePort {
+    /// Deliver `reacted` with the next poll, as sync does when someone reacts.
+    pub fn deliver_reacted(&self, reacted: Reacted) {
+        self.reacted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reacted);
+    }
+
     /// Deliver `removed` with the next poll, as sync does when someone removes the account.
     pub fn deliver_removed(&self, removed: Removed) {
         self.removed
@@ -95,6 +104,19 @@ impl RoomsPort for FakePort {
                 .banned(&room_id)
                 .await
                 .map_err(|error| map_error("Reading who is banned", error))
+        })
+    }
+
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .invited_members(&room_id)
+                .await
+                .map_err(|error| map_error("Reading who is invited", error))
         })
     }
 
@@ -317,6 +339,13 @@ impl RoomsPort for FakePort {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         self.client.notified_message(room_id, mention)
+    }
+
+    fn poll_reacted(&self) -> Option<Reacted> {
+        self.reacted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
     }
 
     fn event_near(
