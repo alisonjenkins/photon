@@ -3,6 +3,8 @@
 
 mod support;
 
+use photon_client::Decryption;
+use photon_client::ItemBody;
 use photon_client::RoomPowers;
 use photon_client::RoomSummary;
 use photon_client::fake::FakeClient;
@@ -113,4 +115,15 @@ fn someone_without_the_power_is_not_offered_to_pin() {
     click(&mut shell, "Random");
     open_menu(&mut shell);
     assert!(!shows(&shell, PIN));
+}
+
+#[test]
+fn a_pin_sent_in_the_clear_has_the_chats_mark() {
+    assert!(!shows(&opened(&rooms(), &["$m4"]), "⚠ Not encrypted"));
+    let mut clear = message_from_bob("clear", "no secrets");
+    if let ItemBody::Event(event) = &mut clear.body {
+        event.decryption = Decryption::SentInClear;
+    }
+    let shell = opened(&rooms().with_history(GENERAL, vec![clear]), &["$clear"]);
+    assert!(shows(&shell, "Bob: no secrets") && shows(&shell, "⚠ Not encrypted"));
 }

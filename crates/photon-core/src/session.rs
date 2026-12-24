@@ -15,6 +15,7 @@ use photon_client::SignInRefusal;
 
 use crate::client_port::{AccountInfo, ClientPortError};
 use crate::events::Events;
+use crate::playing::Playing;
 use crate::request_ui_wake;
 use crate::settings::sections::account::AccountPage;
 use crate::sign_out::SignOutShared;
@@ -32,6 +33,7 @@ pub struct SessionShared {
     replacing: AtomicBool,
     events: Arc<Events>,
     account: Arc<AccountPage>,
+    playing: Arc<Playing>,
     sign_out: Arc<SignOutShared>,
 }
 
@@ -39,6 +41,7 @@ impl SessionShared {
     pub fn new(
         events: Arc<Events>,
         account: Arc<AccountPage>,
+        playing: Arc<Playing>,
         sign_out: Arc<SignOutShared>,
     ) -> Self {
         Self {
@@ -48,6 +51,7 @@ impl SessionShared {
             replacing: AtomicBool::new(false),
             events,
             account,
+            playing,
             sign_out,
         }
     }
@@ -58,6 +62,7 @@ impl SessionShared {
 
     pub fn show(&self, state: SessionState, user: Option<UserSummary>) {
         self.account.user(user.as_ref());
+        self.playing.user(user.as_ref().map(|user| user.user_id.clone()));
         self.sign_out.session(&state);
         self.vm.publish(SessionVm { state, user });
     }

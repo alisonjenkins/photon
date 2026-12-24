@@ -92,6 +92,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
+        self.forget_drafts();
         self.keys.forget();
         self.identity_reset.close();
         self.leave.clear();
@@ -100,6 +101,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
+        self.invite_block.clear();
         self.people.forget();
         self.pins.close();
         self.forward.close();
@@ -112,9 +114,12 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.events.snoozer().forget_rooms();
         self.room_menu.close();
         self.explore.close();
+        self.export.close();
         self.search.clear();
         self.sessions.close();
         self.new_sessions.clear();
+        // Before the account is let go: its status goes first.
+        let sign_out = self.playing.sign_out();
         self.forget_presence();
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
@@ -125,8 +130,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.ringing.clear();
         self.cut_off.forget();
         self.ringing.offer_cut_off(None);
+        self.outgoing.over();
         drop(self.device_check.close());
-        let attempt = self.port.sign_out();
+        let attempt = sign_out.unwrap_or_else(|| self.port.sign_out());
         Box::pin(
             async move {
                 let result = attempt.await;
@@ -144,6 +150,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.forget_drafts();
                 self.keys.forget();
                 self.identity_reset.close();
                 self.leave.clear();
@@ -152,6 +159,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
+                self.invite_block.clear();
                 self.people.forget();
                 self.pins.close();
                 self.forward.close();
@@ -164,6 +172,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.events.snoozer().forget_rooms();
                 self.room_menu.close();
                 self.explore.close();
+                self.export.close();
                 self.search.clear();
                 self.sessions.close();
                 self.new_sessions.clear();
@@ -171,6 +180,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.ringing.clear();
                 self.cut_off.forget();
                 self.ringing.offer_cut_off(None);
+                self.outgoing.over();
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();
