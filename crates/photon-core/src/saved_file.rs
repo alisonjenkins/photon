@@ -23,9 +23,15 @@ pub type OpenFile = dyn Fn(&Path) -> io::Result<()> + Send + Sync;
 /// # Errors
 /// The folder cannot be made or written, or every variant up to "(999)" is taken.
 pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
-    let (mut file, path) = create_new(dir, name)?;
-    file.write_all(bytes)?;
-    Ok(path)
+    write_as(dir, name, bytes, 0o644)
+}
+
+/// [`write_new`], for a file only this computer's user may read.
+///
+/// # Errors
+/// As [`write_new`].
+pub fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    write_as(dir, name, bytes, 0o600)
 }
 
 /// An empty file in `dir` under `name`, or the first free variant of it, open to write, and
@@ -34,6 +40,18 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
 /// # Errors
 /// As [`write_new`].
 pub fn create_new(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    create_as(dir, name, 0o644)
+}
+
+fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
+    let (mut file, path) = create_as(dir, name, mode)?;
+    file.write_all(bytes)?;
+    Ok(path)
+}
+
+/// Unix takes `mode` for the new file; other systems have no such thing.
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn create_as(dir: &Path, name: &str, mode: u32) -> io::Result<(File, PathBuf)> {
     std::fs::create_dir_all(dir)?;
     for n in 0..=MAX_VARIANTS {
         let path = dir.join(variant(name, n));
@@ -42,7 +60,7 @@ pub fn create_new(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o644);
+            options.mode(mode);
         }
         match options.open(&path) {
             Ok(file) => return Ok((file, path)),
