@@ -80,7 +80,7 @@ use photon_types::scaled_dimensions;
 use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
-use super::video_quality::{SendLimits, VideoQuality, VideoQualityControl};
+use super::video_quality::{FRAMERATE, SendLimits, VideoQuality, VideoQualityControl};
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
 
@@ -148,6 +148,15 @@ impl VideoProfile {
             return None;
         }
         looked.checked_add(self.frame_interval())
+    }
+
+    /// When the next picture may be sent after one at `sent`, for a user who picked fewer than
+    /// the capture gives; `None` where every picture is sent.
+    fn spaced_from(limits: SendLimits, sent: Instant) -> Option<Instant> {
+        if limits.framerate >= FRAMERATE {
+            return None;
+        }
+        sent.checked_add(Duration::from_secs(1).checked_div(limits.framerate)?)
     }
 
     /// When the last picture is sent again if no new one comes, `intervals` frame intervals
@@ -1000,7 +1009,7 @@ impl VideoStage {
             width: size.0,
             height: size.1,
             bitrate_kbps: self.profile.limits.bitrate_kbps,
-            max_framerate: self.profile.max_framerate,
+            max_framerate: self.profile.limits.framerate,
         };
         match self.encoders.video_encoder(config) {
             Ok(encoder) => {
@@ -1169,6 +1178,8 @@ fn run_video(
     let mut wake_at: Option<Instant> = None;
     // When the last picture is sent again if no new one has come. `None`: never.
     let mut repeat_at: Option<Instant> = None;
+    // When the last new picture was sent.
+    let mut sent_at: Option<Instant> = None;
     loop {
         let fresh = wake_at.map_or_else(
             || queue.pop().map_or(Popped::Closed, Popped::Item),
@@ -1204,11 +1215,21 @@ fn run_video(
             wake_at = profile.next_look(started);
             continue;
         };
+        let limits = shared.quality.limits(stage.profile.track);
+        // Too soon for the rate picked: the newest picture waits here until it is time.
+        if unsent.is_some()
+            && let Some(due) = sent_at.and_then(|at| VideoProfile::spaced_from(limits, at))
+            && started < due
+        {
+            wake_at = Some(due);
+            continue;
+        }
         stage.use_codec(encodable(writer.video_codec(stage.profile.track)));
-        stage.use_limits(shared.quality.limits(stage.profile.track));
+        stage.use_limits(limits);
         let asked = writer.take_keyframe_request(stage.profile.track);
         let out = match unsent.take() {
             Some(frame) => {
+                sent_at = Some(started);
                 let out = stage.push(frame, started, asked, preview);
                 // Counted from when the picture was done with, not from when it came: a
                 // repeat follows a silence, never a slow encode.
@@ -2240,6 +2261,42 @@ mod tests {
         assert_eq!(
             stats.outbound_video.first().map(|v| v.bitrate_target_kbps),
             Some(500)
+        );
+    }
+
+    /// A share of text is sent large but not often, and the last change is never left out.
+    #[test]
+    fn a_share_of_text_leaves_out_pictures_that_come_too_soon() {
+        let _gate = bind_gate();
+        let quality = Arc::new(VideoQualityControl::default());
+        quality.set(VideoQuality::Standard, VideoQuality::Text);
+        let choices = CallChoices {
+            quality,
+            ..CallChoices::default()
+        };
+        let pipeline = MediaPipeline::start_following(fake(), None, None, choices).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sink = pipeline.screen_sink();
+        let started = Instant::now();
+        for _ in 0..30 {
+            sink(jpeg(2560, 1440).into());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        sink(jpeg(1280, 720).into());
+        let last = Some((TrackKind::Screen, (1280, 720)));
+        while lock(&recorder.announced).last().copied() != last {
+            assert!(started.elapsed() < Duration::from_secs(5), "the last was lost");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // One at the start and one for each 100 ms after it, a repeat or two at the most.
+        let most = started.elapsed().as_millis() / 100 + 3;
+        let sent = lock(&recorder.written).len();
+        assert!(u128::try_from(sent).unwrap() <= most, "{sent} sent, not {most}");
+        assert_eq!(
+            lock(&recorder.announced).first().map(|(_, size)| *size),
+            Some((2560, 1440))
         );
     }
 
