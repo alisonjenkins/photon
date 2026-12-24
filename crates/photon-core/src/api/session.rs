@@ -99,6 +99,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.people.forget();
         self.pins.close();
         self.forward.close();
+        self.text_file.close();
         self.join.close();
         self.room_info.close();
         self.mark_all_read.clear();
@@ -141,6 +142,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.people.forget();
                 self.pins.close();
                 self.forward.close();
+                self.text_file.close();
                 self.join.close();
                 self.room_info.close();
                 self.mark_all_read.clear();

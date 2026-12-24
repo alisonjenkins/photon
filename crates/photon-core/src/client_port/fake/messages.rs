@@ -333,6 +333,7 @@ impl MessagesPort for FakePort {
         media: Media,
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        self.log_request("fetch_media");
         let client = self.client.clone();
         Box::pin(async move {
             client

@@ -96,6 +96,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::ViewSource => Ok("message_source"),
+        UserAction::ReadFile => Ok("fetch_media"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::InvitePerson => Ok("invite_user"),

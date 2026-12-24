@@ -194,7 +194,7 @@ impl<P> Core<P> {
 
     /// The media behind `key`: the open room's own, with its thumbnail and decryption, or
     /// else plain media, which is what avatars are.
-    fn media_of(&self, key: &MediaKey) -> Media {
+    pub(crate) fn media_of(&self, key: &MediaKey) -> Media {
         self.timeline
             .media_for(key.as_str())
             .unwrap_or_else(|| Media::plain(key.as_str()))

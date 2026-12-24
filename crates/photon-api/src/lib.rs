@@ -64,6 +64,7 @@ pub mod streamer;
 pub mod strings;
 pub mod style;
 pub mod sync;
+pub mod text_file;
 pub mod timeline;
 pub mod vault;
 pub mod voice;

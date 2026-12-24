@@ -51,6 +51,7 @@ use crate::source::SourceApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::text_file::TextFileApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
@@ -113,6 +114,7 @@ pub trait PhotonCore:
     + LinksApi
     + EmojiApi
     + SyncApi
+    + TextFileApi
     + CommandsApi
     + DeviceCheckApi
     + RingingApi
@@ -167,6 +169,7 @@ impl<T> PhotonCore for T where
         + LinksApi
         + EmojiApi
         + SyncApi
+        + TextFileApi
         + CommandsApi
         + DeviceCheckApi
         + RingingApi

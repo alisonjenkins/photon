@@ -138,6 +138,8 @@ user_actions! {
     PastePicture,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Read a text file in the chat, without saving it.
+    ReadFile,
     /// View a picture full size.
     ViewPicture,
     /// Copy a message's permalink.

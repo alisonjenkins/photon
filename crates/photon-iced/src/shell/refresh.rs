@@ -73,6 +73,7 @@ pub(super) struct Shown {
     settings: Seen,
     sign_out: Seen,
     source: Seen,
+    text_file: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -147,6 +148,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_settings();
         self.show_sign_out();
         self.show_source();
+        self.show_text_file();
         self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
@@ -263,6 +265,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.source.moved(version) {
             self.gui.source.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed a message's source");
+        }
+    }
+
+    fn show_text_file(&mut self) {
+        let card = self.core.text_file();
+        let version = card.version();
+        if self.shown.text_file.moved(version) {
+            self.gui.text_file.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed a text file");
         }
     }
 

@@ -83,6 +83,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::source::SourceArea;
 use crate::switcher::SwitcherArea;
+use crate::text_file::TextFileArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
@@ -145,6 +146,7 @@ pub struct IcedFrontend {
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
     pub(crate) switcher: SwitcherArea,
+    pub(crate) text_file: TextFileArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
@@ -197,6 +199,7 @@ impl IcedFrontend {
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
             switcher: SwitcherArea::default(),
+            text_file: TextFileArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
@@ -412,6 +415,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.source.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.text_file.card() {
             return Some(card);
         }
         if let Some(card) = self.join.card(&self.pictures) {
@@ -917,6 +923,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // View source in the message's action menu.
         UserAction::ViewSource => control("timeline.view_source"),
+        // Read beside a text file in a message.
+        UserAction::ReadFile => control("timeline.read_file"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),

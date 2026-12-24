@@ -89,6 +89,7 @@ pub mod store_lock;
 mod streamer;
 pub mod strings;
 pub mod sync;
+mod text_file;
 pub mod thread;
 pub mod timeline;
 mod typing;
@@ -180,6 +181,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     source: Arc<source::SourceShared>,
+    text_file: Arc<text_file::TextFileShared>,
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
     ignore: Arc<ignore::IgnoreShared>,
@@ -258,6 +260,7 @@ impl<P> Core<P> {
             watch: watch_calm::WatchShared::default(),
             sign_out,
             source: Arc::new(source::SourceShared::new()),
+            text_file: Arc::new(text_file::TextFileShared::new()),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
