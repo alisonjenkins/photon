@@ -380,10 +380,11 @@ impl<P> Core<P> {
         self
     }
 
-    /// The core timing the sounds' repeat gap, ringing calls and the waits between restarts of a
-    /// failed sync by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap, ringing calls, the wait for someone who left a
+    /// direct call and the waits between restarts of a failed sync by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
