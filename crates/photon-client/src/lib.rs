@@ -26,6 +26,7 @@ mod devices;
 mod diff;
 mod dm;
 mod edit_room;
+mod edits;
 mod error;
 mod event_near;
 #[cfg(feature = "fake")]
@@ -110,6 +111,7 @@ pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
+pub use edits::MessageVersion;
 pub use find_server::{FindServerError, FoundServer, find_server};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,

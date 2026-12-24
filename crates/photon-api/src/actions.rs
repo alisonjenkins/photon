@@ -189,6 +189,8 @@ user_actions! {
     ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
+    /// Hear nobody and mute the microphone in one press, or undo it.
+    ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Record the call's sound to a file.
@@ -222,6 +224,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// See what an edited message said before.
+    SeeEdits,
     /// See the JSON a message came as.
     ViewSource,
     /// Change the open room's name, topic or picture.
