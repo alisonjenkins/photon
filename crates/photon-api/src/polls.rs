@@ -40,6 +40,9 @@ pub struct PollAnswerRow {
     pub mine: bool,
     /// Its votes; `None` while the poll keeps them back.
     pub votes: Option<AnswerVotes>,
+    /// Who picked it, in words: "You, Bob and 2 others voted for this". `None` while nobody
+    /// did, and while the poll keeps its votes back.
+    pub who: Option<Arc<str>>,
 }
 
 /// The votes for one answer.

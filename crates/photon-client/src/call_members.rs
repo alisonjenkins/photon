@@ -2,7 +2,12 @@
 //!
 //! Decided overnight, review: a room event handler for state events wakes the reader, and the
 //! reader then reads the store. The SDK runs handlers after a sync response is saved, so the
-//! store already holds the event that woke it. Nothing is asked of the homeserver.
+//! store already holds the event that woke it.
+//!
+//! Only someone joined to the room counts as in its call: the call's keys go to everyone listed
+//! here, and a membership left behind by someone who left the room, or was removed from it,
+//! still stands in the room's state. The member list is fetched once if the store's is not
+//! complete; nothing else is asked of the homeserver.
 //!
 //! Known gap: a sticky `org.matrix.msc4143.rtc.member` event is not room state, so it reaches
 //! neither the store's state nor this reader. The homeserver's room state, read before this
@@ -17,8 +22,10 @@ use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use matrix_sdk::ruma::events::room::member::MembershipState;
+use matrix_sdk::ruma::{OwnedRoomId, RoomId, UserId};
 use serde_json::Value;
+use std::collections::HashMap;
 use tokio::sync::Mutex;
 
 /// Why the call memberships could not be read.
@@ -29,6 +36,9 @@ pub enum CallMemberReadError {
     #[error("reading the room's call memberships from the store failed: {0}")]
     Store(String),
 }
+
+/// The type of the event that says who is in a room.
+const ROOM_MEMBER: &str = "m.room.member";
 
 /// The call membership state events of one room, and a wake for each sync that changes them.
 /// Drop it to stop watching.
@@ -60,7 +70,7 @@ impl CallMemberWatch {
                 client.add_room_event_handler(room_id, move |raw: Raw<AnySyncStateEvent>| {
                     let wake = wake.clone();
                     async move {
-                        if is_membership(&raw) {
+                        if changes_who_is_in_the_call(&raw) {
                             // The watch was dropped; its handler goes with it.
                             let _ = wake.unbounded_send(());
                         }
@@ -77,7 +87,8 @@ impl CallMemberWatch {
     }
 
     /// The room's call membership state events in the store, as JSON (`type`, `state_key`,
-    /// `sender`, `origin_server_ts`, `content`). A room the client does not know has none.
+    /// `sender`, `origin_server_ts`, `content`), of people joined to the room. A room the client
+    /// does not know has none.
     ///
     /// # Errors
     /// [`CallMemberReadError`] when the room id is not valid or the store cannot be read.
@@ -89,7 +100,8 @@ impl CallMemberWatch {
         room_memberships(&room).await
     }
 
-    /// Waits for the next sync that carries a call membership event for the room. Several that
+    /// Waits for the next sync that carries a call membership event for the room, or somebody
+    /// joining or leaving the room itself. Several that
     /// arrived since the last call count as one. `false` once no more can come.
     pub async fn changed(&self) -> bool {
         let mut wakes = self.wakes.lock().await;
@@ -101,8 +113,8 @@ impl CallMemberWatch {
     }
 }
 
-/// The call membership state events of `room` in the store, as JSON; see
-/// [`CallMemberWatch::events`].
+/// The call membership state events of `room` in the store whose senders are joined to it, as
+/// JSON; see [`CallMemberWatch::events`].
 pub async fn room_memberships(room: &Room) -> Result<Vec<Value>, CallMemberReadError> {
     let mut events = Vec::new();
     for event_type in store_types() {
@@ -112,7 +124,63 @@ pub async fn room_memberships(room: &Room) -> Result<Vec<Value>, CallMemberReadE
             .map_err(|error| CallMemberReadError::Store(error.to_string()))?;
         events.extend(stored.iter().filter_map(as_json));
     }
+    only_joined(room, &mut events).await?;
     Ok(events)
+}
+
+/// Drops the events whose sender is not joined to `room`, or not known to be.
+async fn only_joined(room: &Room, events: &mut Vec<Value>) -> Result<(), CallMemberReadError> {
+    // Leaving a call empties its membership; those need no member list to be read.
+    if events.iter().any(stands)
+        && !room.are_members_synced()
+        && let Err(error) = room.sync_members().await
+    {
+        tracing::warn!(%error, "the room's members could not be fetched; call members not known to be in the room are left out");
+    }
+    let mut joined: HashMap<String, bool> = HashMap::new();
+    for event in events.iter().filter(|event| stands(event)) {
+        let Some(sender) = sender(event) else {
+            continue;
+        };
+        if !joined.contains_key(sender) {
+            let is_joined = is_joined(room, sender).await?;
+            joined.insert(sender.to_owned(), is_joined);
+        }
+    }
+    let before = events.len();
+    events.retain(|event| {
+        !stands(event)
+            || sender(event).is_some_and(|sender| joined.get(sender).copied().unwrap_or(false))
+    });
+    let left_out = before.saturating_sub(events.len());
+    if left_out > 0 {
+        tracing::debug!(left_out, "call memberships of people not in the room are left out");
+    }
+    Ok(())
+}
+
+/// Whether `user_id` is joined to `room`, as the store has it.
+async fn is_joined(room: &Room, user_id: &str) -> Result<bool, CallMemberReadError> {
+    let Ok(user_id) = UserId::parse(user_id) else {
+        return Ok(false);
+    };
+    let member = room
+        .get_member_no_sync(&user_id)
+        .await
+        .map_err(|error| CallMemberReadError::Store(error.to_string()))?;
+    Ok(member.is_some_and(|member| *member.membership() == MembershipState::Join))
+}
+
+/// Whether a membership event says its sender is in the call, rather than that they left it.
+fn stands(event: &Value) -> bool {
+    event
+        .get("content")
+        .and_then(Value::as_object)
+        .is_some_and(|content| !content.is_empty())
+}
+
+fn sender(event: &Value) -> Option<&str> {
+    event.get("sender").and_then(Value::as_str)
 }
 
 /// The store keys to read. Ruma reads `m.call.member` as an alias of the MSC3401 type, so the
@@ -127,10 +195,11 @@ fn store_types() -> Vec<StateEventType> {
     types
 }
 
-fn is_membership(raw: &Raw<AnySyncStateEvent>) -> bool {
+fn changes_who_is_in_the_call(raw: &Raw<AnySyncStateEvent>) -> bool {
     matches!(
         raw.get_field::<String>("type"),
-        Ok(Some(event_type)) if MEMBERSHIP_EVENT_TYPES.contains(&event_type.as_str())
+        Ok(Some(event_type)) if event_type == ROOM_MEMBER
+            || MEMBERSHIP_EVENT_TYPES.contains(&event_type.as_str())
     )
 }
 

@@ -10,7 +10,7 @@ use homeserver::USER_ID;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use photon_client::{
     AuthKind, DeviceSignOut, DeviceTrust, DevicesError, PasswordCredentials, SignedIn,
-    account_devices, rename_device, sign_in_with_password, sign_out_device,
+    account_devices, rename_device, sign_in_with_password, sign_out_devices,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::{Value, json};
@@ -56,6 +56,10 @@ async fn wants(server: &MatrixMockServer, flows: Value) {
         })
         .mount(server.server())
         .await;
+}
+
+fn old() -> String {
+    "OLD".to_owned()
 }
 
 fn password_flow() -> Value {
@@ -111,7 +115,8 @@ async fn a_password_server_asks_for_it_and_takes_only_the_right_one() {
     let (server, session) = signed_in(&dir).await;
     wants(&server, password_flow()).await;
 
-    let end = |password| sign_out_device(&session, "OLD", password);
+    let both = ["OLD".to_owned(), "OLDER".to_owned()];
+    let end = |password| sign_out_devices(&session, &both, password);
     assert_eq!(
         end(None).await.expect("asked"),
         DeviceSignOut::NeedsPassword
@@ -132,7 +137,7 @@ async fn a_password_server_asks_for_it_and_takes_only_the_right_one() {
         .expect("a delete")
         .body_json()
         .expect("json");
-    assert_eq!(last.get("devices"), Some(&json!(["OLD"])));
+    assert_eq!(last.get("devices"), Some(&json!(["OLD", "OLDER"])));
     assert_eq!(last.pointer("/auth/session"), Some(&json!("uia")));
     assert_eq!(last.pointer("/auth/identifier/user"), Some(&json!(USER_ID)));
 }
@@ -142,7 +147,7 @@ async fn a_server_that_wants_another_proof_is_not_sent_the_password() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (server, session) = signed_in(&dir).await;
     wants(&server, json!([{ "stages": ["m.login.sso"] }])).await;
-    let end = sign_out_device(&session, "OLD", Some(PASSWORD)).await;
+    let end = sign_out_devices(&session, &[old()], Some(PASSWORD)).await;
     assert_eq!(end.expect("answered"), DeviceSignOut::NotOffered);
 }
 
@@ -153,9 +158,17 @@ async fn an_account_from_the_web_sign_in_goes_to_the_servers_page() {
     server.oauth().mock_server_metadata().ok().mount().await;
     session.session.meta.auth_kind = AuthKind::Oidc;
 
-    let end = sign_out_device(&session, "OLD", None).await;
+    let end = sign_out_devices(&session, &[old()], None).await;
     let page = format!(
         "{}/account?action=org.matrix.session_end&device_id=OLD",
+        server.uri()
+    );
+    assert_eq!(end.expect("answered"), DeviceSignOut::OnWebsite(page));
+
+    // The page about one session is no use for two; the list of them is.
+    let end = sign_out_devices(&session, &[old(), "OLDER".to_owned()], None).await;
+    let page = format!(
+        "{}/account?action=org.matrix.sessions_list",
         server.uri()
     );
     assert_eq!(end.expect("answered"), DeviceSignOut::OnWebsite(page));
@@ -175,10 +188,10 @@ async fn a_refusal_is_an_error_unless_the_server_names_its_page() {
         })))
         .mount(server.server())
         .await;
-    let end = sign_out_device(&session, "OLD", None).await;
+    let end = sign_out_devices(&session, &[old()], None).await;
     assert!(matches!(end, Err(DevicesError::SignOut(_))), "{end:?}");
 
     server.oauth().mock_server_metadata().ok().mount().await;
-    let end = sign_out_device(&session, "OLD", None).await;
+    let end = sign_out_devices(&session, &[old()], None).await;
     assert!(matches!(end, Ok(DeviceSignOut::OnWebsite(_))), "{end:?}");
 }
