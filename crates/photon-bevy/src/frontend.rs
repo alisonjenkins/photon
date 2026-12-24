@@ -390,6 +390,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
+            | UserAction::PlayCallSound
             | UserAction::AnswerCall
             | UserAction::DeclineCall
             | UserAction::RingPerson
@@ -412,6 +413,7 @@ impl Frontend for BevyFrontend {
             | UserAction::IgnorePerson
             | UserAction::MutePerson
             | UserAction::ManageSessions
+            | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::RenameSession
             | UserAction::EndSession
@@ -728,6 +730,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            flow: photon_api::share::ShareFlow::Running,
         };
         gui.screen_share().show_share(Some(&share));
         gui.screen_share()

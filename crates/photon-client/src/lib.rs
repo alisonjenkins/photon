@@ -39,6 +39,7 @@ mod http;
 mod identity_changes;
 pub mod identity_reset;
 mod ignore;
+mod invite_block;
 mod invite_user;
 mod invites;
 mod key_backfill;
@@ -134,6 +135,7 @@ pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
 };
 pub use ignore::{IgnoreError, ignored_people, set_ignored};
+pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use event_near::{EventNearError, event_near};

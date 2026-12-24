@@ -128,8 +128,10 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
+        | UserAction::PlayCallSound
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
+        | UserAction::PauseShare
         | UserAction::PickEmoji
         | UserAction::FixSpelling
         | UserAction::LearnWord
