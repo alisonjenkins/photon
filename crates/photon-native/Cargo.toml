@@ -77,10 +77,11 @@ photon-network = { workspace = true }
 # The desktop portal's file chooser for attaching a file (files.rs), and its screenshots (screenshot.rs). async-io, not tokio: xcap
 # turns async-io on for the same ashpd, and ashpd refuses both at once.
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser", "screenshot"] }
-# Asks the desktop to keep the screen on in a call (awake.rs). The same zbus notify-rust and
+# Asks the desktop to keep the screen on in a call (awake.rs), and takes the call's keys from
+# other programs (outside_keys.rs). The same zbus notify-rust and
 # ashpd already build. zbus 6 has no blocking API: awake.rs drives each call with zbus::block_on
 # on zbus's own runtime (`default-rt`), which is the runtime those crates use too.
-zbus = { version = "6", default-features = false, features = ["default-rt"] }
+zbus = { version = "6", default-features = false, features = ["default-rt", "service"] }
 # The icon in the desktop's tray (tray.rs). Pure Rust, over the zbus 5 that notify-rust and ashpd
 # still build.
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }

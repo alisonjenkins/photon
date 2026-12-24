@@ -30,6 +30,8 @@ pub mod idle;
 pub mod links;
 pub mod logging;
 pub mod memory;
+#[cfg(target_os = "linux")]
+pub mod music;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
@@ -40,6 +42,8 @@ pub mod notify;
 pub mod otlp;
 #[cfg(target_os = "linux")]
 pub mod obs;
+#[cfg(target_os = "linux")]
+pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod real;
 pub mod running;
