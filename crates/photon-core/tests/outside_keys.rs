@@ -6,6 +6,7 @@ mod support;
 
 use photon_api::RoomId;
 use photon_api::calls::CallApi as _;
+use photon_api::ringing::CallKind;
 use photon_core::outside_keys::CallKey;
 use support::{block_on, settle, signed_in_call_core};
 
@@ -15,7 +16,8 @@ fn each_press_flips_the_call_and_does_nothing_without_one() {
     assert!(!core.calls().press(CallKey::Mute), "no call is up");
 
     let room = RoomId::new("!room:example.org");
-    let joined = block_on(core.join(&session, core.idle_call(), room)).expect("the call joins");
+    let joined = block_on(core.join(&session, core.idle_call(), room, CallKind::Video))
+        .expect("the call joins");
     let after = |key| {
         assert!(core.calls().press(key));
         settle();

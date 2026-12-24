@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+#[cfg(feature = "bin")]
 use photon_core::outside_keys::CallKey;
 use photon_iced::launch::{Backend, Launch, LaunchError};
 
@@ -106,6 +107,7 @@ fn an_unknown_argument_is_named() {
     );
 }
 
+#[cfg(feature = "bin")]
 #[test]
 fn a_call_key_is_pressed_only_when_it_is_all_that_was_asked() {
     let key = |args: &[&str]| {

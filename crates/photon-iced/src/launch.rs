@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+#[cfg(feature = "bin")]
 use photon_core::outside_keys::CallKey;
 
 /// Which back-end the core runs on.
@@ -51,6 +52,7 @@ pub enum LaunchError {
 
 /// The call key this run is to press in the Photon that is running, when that is all it was
 /// asked to do.
+#[cfg(feature = "bin")]
 #[must_use]
 pub fn call_key(args: &[String]) -> Option<CallKey> {
     match args {
