@@ -34,6 +34,7 @@ use crate::store_lock::StoreLockError;
 mod calls;
 mod devices;
 mod encryption;
+mod identity_reset;
 mod messages;
 mod profiles;
 mod receipts;
@@ -112,6 +113,8 @@ struct Live {
     call_reactions: photon_client::CallReactionWatch,
     /// The newest message each room notified about, from the first sync on.
     notified: photon_client::Notified,
+    /// An identity reset that waits for the user to prove who asks.
+    identity_reset: Option<Arc<photon_client::identity_reset::PendingReset>>,
     /// Older messages are being read into the search index.
     #[cfg(not(target_arch = "wasm32"))]
     indexing: Option<search::StopsIndexing>,
@@ -220,6 +223,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_alerts,
         call_reactions,
         notified: _,
+        identity_reset,
         #[cfg(not(target_arch = "wasm32"))]
         indexing,
         #[cfg(not(target_arch = "wasm32"))]
@@ -227,6 +231,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
     } = live;
     drop((
         watch,
+        identity_reset,
         sync_status,
         encryption,
         rooms,
@@ -375,6 +380,7 @@ impl Inner {
             watch,
             sync: Arc::new(sync),
             sync_status,
+            identity_reset: None,
             encryption,
             rooms: None,
             verification: None,
