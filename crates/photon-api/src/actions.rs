@@ -199,6 +199,8 @@ user_actions! {
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
+    /// Play a sound into the call for everyone to hear.
+    PlayCallSound,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
@@ -215,6 +217,8 @@ user_actions! {
     ToggleObsShare,
     /// Step to the next share audio source.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    PauseShare,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
     /// Show or fold the chat in a call.

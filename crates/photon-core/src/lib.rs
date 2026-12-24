@@ -34,6 +34,7 @@ mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
+mod invite_block;
 mod join;
 mod keep_awake;
 mod kept_drafts;
@@ -184,6 +185,7 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    outgoing: Arc<call::outgoing::OutgoingCall>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
@@ -219,6 +221,7 @@ pub struct Core<P> {
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
     keymap: Arc<keymap::KeymapShared>,
@@ -322,6 +325,7 @@ impl<P> Core<P> {
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
@@ -356,6 +360,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
             keymap,

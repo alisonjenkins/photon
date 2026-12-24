@@ -23,6 +23,7 @@ mod export;
 mod identity_reset;
 mod ignore;
 mod invite;
+mod invite_block;
 mod forward;
 mod find_server;
 mod join;

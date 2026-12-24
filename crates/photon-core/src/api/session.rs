@@ -99,6 +99,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
+        self.invite_block.clear();
         self.people.forget();
         self.pins.close();
         self.forward.close();
@@ -128,6 +129,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.ringing.clear();
         self.cut_off.forget();
         self.ringing.offer_cut_off(None);
+        self.outgoing.over();
         drop(self.device_check.close());
         let attempt = sign_out.unwrap_or_else(|| self.port.sign_out());
         Box::pin(
@@ -158,6 +160,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
+                self.invite_block.clear();
                 self.people.forget();
                 self.pins.close();
                 self.forward.close();
@@ -178,6 +181,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.ringing.clear();
                 self.cut_off.forget();
                 self.ringing.offer_cut_off(None);
+                self.outgoing.over();
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();

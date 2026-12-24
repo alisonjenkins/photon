@@ -989,12 +989,15 @@ impl<C: PhotonCore> Shell<C> {
         let was_open = self.gui.settings_area().is_open();
         self.edit_setting(message);
         let opened = !was_open && self.gui.settings_area().is_open();
-        let index = if opened {
-            self.search_index(C::read_search_index)
+        let read = if opened {
+            Task::batch([
+                self.search_index(C::read_search_index),
+                self.read_invite_block(),
+            ])
         } else {
             Task::none()
         };
-        Task::batch([index, self.take_events()])
+        Task::batch([read, self.take_events()])
     }
 
     fn timeline_acted(
@@ -1141,6 +1144,13 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::PlaySound(sound) => {
+                let Some(call) = &self.joined else {
+                    tracing::debug!(?sound, "sound ignored: no call is up");
+                    return Task::none();
+                };
+                self.core.play_to_call(call, sound);
+            }
             CallBarMsg::PushToTalk(on) => {
                 self.gui.call_area().close_bar_menu();
                 return self.set_push_to_talk(on);
@@ -1150,6 +1160,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
+            | CallBarMsg::TogglePauseShare
             | CallBarMsg::ToggleFollowTab
             | CallBarMsg::ToggleObsShare => {}
         }
@@ -1178,6 +1189,13 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.start_screen_share(call);
                 }
             }
+            CallBarMsg::TogglePauseShare => {
+                let paused = vm
+                    .local_share
+                    .as_ref()
+                    .is_some_and(|share| share.flow == photon_api::share::ShareFlow::Paused);
+                self.core.set_share_paused(call, !paused);
+            }
             CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
             CallBarMsg::ToggleFollowTab => {
                 let on = vm
@@ -1200,6 +1218,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::React(_)
+            | CallBarMsg::PlaySound(_)
             | CallBarMsg::Profile(_)
             | CallBarMsg::PushToTalk(_)
             | CallBarMsg::Start(_) => {}
@@ -1338,6 +1357,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.ask_sign_out();
                     self.refresh();
                 }
+                Event::BlockInvites(block) => tasks.push(self.block_invites(block)),
                 Event::OpenServerPage(what) => tasks.push(self.find_server_page(what)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
@@ -1703,6 +1723,7 @@ impl<C: PhotonCore> Shell<C> {
             // frames or drops them.
             None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
+            Some(TimelineRequest::Pictures) => return self.load_pictures(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
                     return Task::none();
@@ -1872,6 +1893,7 @@ impl<C: PhotonCore> Shell<C> {
             self.index_messages(),
             self.read_kept_drafts(),
             self.read_ignored(),
+            self.read_invite_block(),
             self.wait_status_end(),
         ])
     }
