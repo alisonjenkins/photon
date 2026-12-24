@@ -184,6 +184,14 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the room", move |port| port.create_room(room))
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the space", move |port| port.create_space(space))
+    }
+
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         self.forward("Starting the direct message", move |port| {
             port.start_dm(user_id)

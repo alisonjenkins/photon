@@ -11,7 +11,7 @@ use iced::{Element, Fit};
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::people::PeopleVm;
-use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
+use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsFailure, RoomsVm};
 
 use crate::explore::ExploreMsg;
 use crate::focusable_button::focusable_button;
@@ -28,14 +28,13 @@ use crate::shell::Message;
 pub const NAME_FIELD: &str = "create-room-name";
 pub const USER_FIELD: &str = "start-dm-user";
 
-const PRIVATE: &str = "Private: invite only, end-to-end encrypted";
-const PUBLIC: &str = "Public: anyone can join; not encrypted";
-
 /// What the dialogs react to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DialogMsg {
     /// Open the create-room dialog.
     OpenCreateRoom,
+    /// Open the create-room dialog for a space.
+    OpenCreateSpace,
     /// Open the start-chat dialog.
     OpenStartDm,
     /// Text typed into the room name.
@@ -49,6 +48,8 @@ pub enum DialogMsg {
     PickPerson(UserId),
     /// Send the open dialog: its button, or Enter in a field.
     Submit,
+    /// The space asked for was made, or not.
+    SpaceMade(Result<RoomId, RoomsFailure>),
     /// Close the open dialog without sending it.
     Cancel,
 }
@@ -61,10 +62,54 @@ struct RoomForm {
     privacy: RoomPrivacy,
 }
 
+impl RoomForm {
+    fn request(&self) -> NewRoom {
+        NewRoom {
+            name: self.name.clone(),
+            topic: self.topic.clone(),
+            privacy: self.privacy,
+            invite: Vec::new(),
+        }
+    }
+}
+
+/// What the create card says for a room, or for a space.
+struct Words {
+    title: &'static str,
+    name: &'static str,
+    topic: &'static str,
+    private: &'static str,
+    public: &'static str,
+    submit: &'static str,
+    busy: &'static str,
+}
+
+const ROOM: Words = Words {
+    title: "Create a room",
+    name: "Room name",
+    topic: "What the room is about",
+    private: "Private: invite only, end-to-end encrypted",
+    public: "Public: anyone can join; not encrypted",
+    submit: "Create room",
+    busy: "Creating the room...",
+};
+
+const SPACE: Words = Words {
+    title: "Create a space",
+    name: "Space name",
+    topic: "What the space is for",
+    private: "Private: invite only",
+    public: "Public: anyone can find and join it",
+    submit: "Create space",
+    busy: "Creating the space...",
+};
+
 /// The dialog that is open, with what was typed into it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Open {
     CreateRoom(RoomForm),
+    /// The same form, for a space.
+    CreateSpace(RoomForm),
     StartDm(PeoplePicker),
 }
 
@@ -72,6 +117,7 @@ enum Open {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     CreateRoom(NewRoom),
+    CreateSpace(NewRoom),
     StartDm(String),
 }
 
@@ -94,17 +140,32 @@ impl DialogsArea {
             (DialogMsg::OpenCreateRoom, _) => {
                 self.open = Some(Open::CreateRoom(RoomForm::default()));
             }
+            (DialogMsg::OpenCreateSpace, _) => {
+                self.open = Some(Open::CreateSpace(RoomForm::default()));
+            }
             (DialogMsg::OpenStartDm, _) => self.open = Some(Open::StartDm(PeoplePicker::default())),
             (DialogMsg::Cancel, _) => self.open = None,
-            (DialogMsg::Name(value), Some(Open::CreateRoom(form))) => form.name = value,
-            (DialogMsg::Topic(value), Some(Open::CreateRoom(form))) => form.topic = value,
-            (DialogMsg::Privacy(value), Some(Open::CreateRoom(form))) => form.privacy = value,
+            (
+                DialogMsg::Name(value),
+                Some(Open::CreateRoom(form) | Open::CreateSpace(form)),
+            ) => form.name = value,
+            (
+                DialogMsg::Topic(value),
+                Some(Open::CreateRoom(form) | Open::CreateSpace(form)),
+            ) => form.topic = value,
+            (
+                DialogMsg::Privacy(value),
+                Some(Open::CreateRoom(form) | Open::CreateSpace(form)),
+            ) => form.privacy = value,
             (DialogMsg::User(value), Some(Open::StartDm(person))) => person.edit(value),
             (DialogMsg::PickPerson(user), Some(Open::StartDm(_))) => {
                 return Some(Request::StartDm(user.to_string()));
             }
             (DialogMsg::Submit, Some(Open::CreateRoom(_))) => {
                 return self.create_request().map(Request::CreateRoom);
+            }
+            (DialogMsg::Submit, Some(Open::CreateSpace(form))) => {
+                return Some(Request::CreateSpace(form.request()));
             }
             (DialogMsg::Submit, Some(Open::StartDm(person))) => {
                 return person.submit().map(Request::StartDm);
@@ -115,7 +176,8 @@ impl DialogsArea {
                 | DialogMsg::Privacy(_)
                 | DialogMsg::User(_)
                 | DialogMsg::PickPerson(_)
-                | DialogMsg::Submit,
+                | DialogMsg::Submit
+                | DialogMsg::SpaceMade(_),
                 _,
             ) => {}
         }
@@ -150,12 +212,7 @@ impl DialogsArea {
         let Some(Open::CreateRoom(form)) = &self.open else {
             return None;
         };
-        Some(NewRoom {
-            name: form.name.clone(),
-            topic: form.topic.clone(),
-            privacy: form.privacy,
-            invite: Vec::new(),
-        })
+        Some(form.request())
     }
 
     /// The start-chat dialog's text as typed, while that dialog is open.
@@ -175,7 +232,8 @@ impl DialogsArea {
         pictures: &Pictures,
     ) -> Option<Element<'a, Message>> {
         let card = match self.open.as_ref()? {
-            Open::CreateRoom(form) => create_card(form, &rooms.create),
+            Open::CreateRoom(form) => create_card(form, &ROOM, &rooms.create),
+            Open::CreateSpace(form) => create_card(form, &SPACE, &rooms.create),
             Open::StartDm(person) => start_dm_card(person, &rooms.start_dm, pictures),
         };
         Some(
@@ -231,7 +289,11 @@ const fn dialog(message: DialogMsg) -> Message {
     Message::Dialog(message)
 }
 
-fn create_card<'a>(form: &'a RoomForm, activity: &'a Activity) -> Element<'a, Message> {
+fn create_card<'a>(
+    form: &'a RoomForm,
+    words: &'static Words,
+    activity: &'a Activity,
+) -> Element<'a, Message> {
     let selected = Some(form.privacy);
     let privacy = |label, value| {
         focusable_radio(label, value, selected, |value| {
@@ -239,20 +301,20 @@ fn create_card<'a>(form: &'a RoomForm, activity: &'a Activity) -> Element<'a, Me
         })
     };
     column![
-        text("Create a room").size(20),
+        text(words.title).size(20),
         text("Name"),
-        text_input("Room name", &form.name)
+        text_input(words.name, &form.name)
             .id(NAME_FIELD)
             .on_input(|value| dialog(DialogMsg::Name(value)))
             .on_submit(dialog(DialogMsg::Submit)),
         text("Topic (optional)"),
-        text_input("What the room is about", &form.topic)
+        text_input(words.topic, &form.topic)
             .on_input(|value| dialog(DialogMsg::Topic(value)))
             .on_submit(dialog(DialogMsg::Submit)),
-        privacy(PRIVATE, RoomPrivacy::Private),
-        privacy(PUBLIC, RoomPrivacy::Public),
-        buttons("Create room"),
-        status(activity, "Creating the room..."),
+        privacy(words.private, RoomPrivacy::Private),
+        privacy(words.public, RoomPrivacy::Public),
+        buttons(words.submit),
+        status(activity, words.busy),
     ]
     .spacing(8)
     .boxed()

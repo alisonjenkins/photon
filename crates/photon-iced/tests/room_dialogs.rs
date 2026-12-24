@@ -3,6 +3,7 @@
 
 mod support;
 
+use photon_api::navigation::NavigationApi;
 use photon_api::navigation::RailEntry;
 use photon_api::rooms::{RoomPrivacy, RoomsApi};
 use photon_client::fake::Operation;
@@ -251,7 +252,7 @@ fn shift_tab_walks_the_chat_card_backwards() {
 }
 
 #[test]
-fn tab_reaches_the_room_list_buttons() {
+fn tab_reaches_the_create_buttons_of_the_rail_and_the_room_list() {
     let shell = signed_in();
 
     let mut keys = Keyboard::new();
@@ -266,6 +267,7 @@ fn tab_reaches_the_room_list_buttons() {
     assert_eq!(
         pressed,
         vec![
+            Message::Dialog(DialogMsg::OpenCreateSpace),
             Message::Dialog(DialogMsg::OpenCreateRoom),
             Message::Dialog(DialogMsg::OpenStartDm),
         ]
@@ -327,4 +329,47 @@ fn a_friend_is_found_by_name_and_a_click_starts_the_chat() {
 
     click(&mut shell, "Start chat");
     assert!(!shows(&shell, "Robin"), "the last search is still shown");
+}
+
+/// Press the plus under the spaces.
+fn press_new_space(shell: &mut Shell<FakeCore>) {
+    let messages: Vec<Message> = {
+        let mut ui = iced_test::simulator(shell.view());
+        let pressed = ui.click(iced_test::selector::id(photon_iced::rail::NEW_SPACE));
+        assert!(pressed.is_ok(), "the rail has no button for a new space");
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        send(shell, message);
+    }
+}
+
+#[test]
+fn creating_a_space_turns_the_rail_to_it_and_closes_the_card() {
+    let mut shell = signed_in();
+    press_new_space(&mut shell);
+    assert!(shows(&shell, "Create a space"));
+    assert!(
+        !shows(&shell, "Private: invite only, end-to-end encrypted"),
+        "a space is not encrypted"
+    );
+    dialog(&mut shell, DialogMsg::Name("Work".to_owned()));
+    click(&mut shell, "Create space");
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(!shows(&shell, "Create a space"), "the card stays open");
+    let nav = shell.core().navigation().snapshot();
+    assert_eq!(&*nav.title, "Work");
+    assert!(matches!(nav.shown, RailEntry::Space(_)));
+}
+
+#[test]
+fn a_refused_space_says_why_and_keeps_what_was_typed() {
+    let mut shell = signed_in();
+    press_new_space(&mut shell);
+    click(&mut shell, "Create space");
+    assert!(shows(&shell, "Create a space"));
+    let failure = shell.core().rooms().snapshot().create.failure.clone();
+    let failure = failure.map(|failure| failure.to_string());
+    assert!(failure.is_some_and(|words| shows(&shell, &words)));
 }

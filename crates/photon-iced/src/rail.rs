@@ -9,14 +9,16 @@ use std::sync::Arc;
 
 use iced::Widget as _;
 use iced::alignment::Vertical::Top;
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{button, column, container, row, text, tooltip};
 use iced::{Background, Border, Color, Element, Shrink, Theme};
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem};
 use photon_api::style;
 
+use crate::dialogs::DialogMsg;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -24,6 +26,9 @@ use crate::media::round_picture;
 use crate::mentions::initial;
 use crate::room_list::pill_style;
 use crate::shell::Message;
+
+/// The button that makes a space, for a test to press.
+pub const NEW_SPACE: &str = "rail-new-space";
 
 /// The spaces rail as the iced GUI draws it.
 #[derive(Debug, Default)]
@@ -57,8 +62,25 @@ impl RailArea {
             .fold(column![].spacing(6).width(Shrink), |rail, item| {
                 rail.push(icon(item, item.entry == self.nav.shown, pictures))
             })
+            .push(new_space())
             .boxed()
     }
+}
+
+/// The button under the spaces that makes another.
+fn new_space() -> Element<'static, Message> {
+    let press = focusable_button(
+        container(crate::icons::icon(Icon::Plus, 18.0, look::TEXT_2)).center(ICON),
+        Message::Dialog(DialogMsg::OpenCreateSpace),
+    )
+    .padding(0)
+    .style(|theme, status| icon_style(theme, status, false));
+    let words = container(text("Create a space").size(look::size::SMALL))
+        .padding([4, 8])
+        .style(look::raised);
+    container(tooltip(press, words).position(tooltip::Position::Right))
+        .id(NEW_SPACE)
+        .boxed()
 }
 
 /// What an icon shows: `@` for People, `#` for Home, the space's initial otherwise.

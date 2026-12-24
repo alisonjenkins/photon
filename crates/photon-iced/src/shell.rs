@@ -1836,7 +1836,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         let first_field = match message {
-            DialogMsg::OpenCreateRoom => {
+            DialogMsg::OpenCreateRoom | DialogMsg::OpenCreateSpace => {
                 Some((NAME_FIELD, self.core.rooms().snapshot().create.busy))
             }
             DialogMsg::OpenStartDm => {
@@ -1844,6 +1844,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             _ => None,
         };
+        if let DialogMsg::SpaceMade(result) = message {
+            return self.space_made(result.is_ok());
+        }
         if let DialogMsg::User(typed) = &message {
             let typed = typed.clone();
             let _ = self.gui.dialogs_area().update(message);
@@ -1869,11 +1872,27 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("creating a room");
                 Task::perform(self.core.create_room(session, room), Message::DialogDone)
             }
+            Request::CreateSpace(space) => {
+                tracing::info!("creating a space");
+                Task::perform(self.core.create_space(session, space), |result| {
+                    Message::Dialog(DialogMsg::SpaceMade(result))
+                })
+            }
             Request::StartDm(user_id) => {
                 tracing::info!("starting a direct message");
                 Task::perform(self.core.start_dm(session, user_id), Message::DialogDone)
             }
         }
+    }
+
+    /// Show how making a space ended. The core turns the rail to one that was made.
+    fn space_made(&mut self, made: bool) -> Task<Message> {
+        if made {
+            self.gui.dialogs_area().close();
+        }
+        self.drain();
+        self.refresh();
+        Task::none()
     }
 
     /// Show how the dialog's request ended; a made room or chat closes the card and opens.

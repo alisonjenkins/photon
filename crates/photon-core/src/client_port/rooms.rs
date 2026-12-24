@@ -119,6 +119,17 @@ pub trait RoomsPort {
         })
     }
 
+    /// Create the space `space` with the signed-in account and return its id. It reaches the
+    /// room list like a room.
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(space);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Creating a space",
+            })
+        })
+    }
+
     /// Open a direct message with `user_id` and return its room id: the room the account
     /// already has with them, or a new encrypted one that invites them.
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
@@ -481,6 +492,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).create_room(room)
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).create_space(space)
     }
 
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {

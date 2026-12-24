@@ -6,7 +6,7 @@
 mod homeserver;
 
 use photon_client::{
-    CreateRoomError, NewRoom, PasswordCredentials, RoomPrivacy, SignedIn, create_room,
+    CreateRoomError, NewRoom, PasswordCredentials, RoomPrivacy, SignedIn, create_room, create_space,
     sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
@@ -82,5 +82,43 @@ async fn a_refused_request_is_reported() {
     assert!(
         matches!(error, CreateRoomError::Request { .. }),
         "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_space_is_created_unencrypted_and_only_its_admins_write_in_it() {
+    let server = homeserver::password_homeserver("syt_room_access", "ROOMDEV").await;
+    Mock::given(method("POST"))
+        .and(path("/_matrix/client/v3/createRoom"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "room_id": "!work:example.org" })),
+        )
+        .expect(1)
+        .mount(server.server())
+        .await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let session = signed_in(&server, &dir.path().join("store")).await;
+
+    let space = NewRoom {
+        name: "Work".into(),
+        ..NewRoom::default()
+    };
+    let space_id = create_space(&session, &space).await.expect("created");
+
+    assert_eq!(space_id, "!work:example.org");
+    let requests = server.server().received_requests().await.expect("recorded");
+    let sent = requests
+        .iter()
+        .find(|request| request.url.path().ends_with("/createRoom"))
+        .expect("a request");
+    let sent: serde_json::Value = serde_json::from_slice(&sent.body).expect("json");
+    assert_eq!(
+        sent,
+        json!({
+            "name": "Work",
+            "preset": "private_chat",
+            "creation_content": { "type": "m.space" },
+            "power_level_content_override": { "events_default": 100, "invite": 50 },
+        })
     );
 }

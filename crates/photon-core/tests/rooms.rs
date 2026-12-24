@@ -14,10 +14,12 @@ use photon_client::{Membership as PortMembership, RoomKind as PortKind, RoomSumm
 use photon_api::contract::leave::leave_contract;
 use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
 use photon_api::leave::{LeaveApi, LeaveVm};
+use photon_api::navigation::{NavigationApi, RailEntry};
 use photon_api::rooms::{
     CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsApi, RoomsFailure,
     RoomsVm, UnreadBadge,
 };
+use photon_api::spaces::SpacesApi;
 use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn, SignedOut};
 use photon_api::{ListDiff, Observable, ObservableList, RoomId, UserId};
 use photon_core::{Core, FakeCore, FakePort};
@@ -797,4 +799,52 @@ fn opening_a_room_watches_who_is_in_its_call_and_an_invite_does_not() {
         *watched.0.lock().unwrap_or_else(PoisonError::into_inner),
         vec![JOINED.to_owned()]
     );
+}
+
+/// What the rail shows once the list caught up.
+fn rail_shown(core: &FakeCore, session: &Session<SignedIn>) -> RailEntry {
+    core.poll_room_list(session);
+    core.navigation().snapshot().shown.clone()
+}
+
+fn space(name: &str) -> NewRoom {
+    NewRoom {
+        name: name.to_owned(),
+        ..NewRoom::default()
+    }
+}
+
+#[test]
+fn the_rail_turns_to_a_new_space_once_the_list_has_it() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    let made = block_on(core.create_space(&session, space("  Work ")));
+    let made = made.expect("the space is created");
+
+    assert_eq!(core.navigation().snapshot().shown, RailEntry::Home);
+    assert_eq!(rail_shown(&core, &session), RailEntry::Space(made));
+    assert_eq!(&*core.navigation().snapshot().title, "Work");
+}
+
+#[test]
+fn the_rail_stays_where_the_user_turned_it_while_a_new_space_arrives() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    block_on(core.create_space(&session, space("Work"))).expect("the space is created");
+    core.show_rail_entry(RailEntry::People);
+
+    assert_eq!(rail_shown(&core, &session), RailEntry::People);
+}
+
+#[test]
+fn a_space_needs_a_name() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    let made = block_on(core.create_space(&session, space(" ")));
+    assert_eq!(made, Err(RoomsFailure::MissingName));
+    assert!(!core.rooms().snapshot().create.busy);
 }

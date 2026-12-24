@@ -48,6 +48,8 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// A space just made, to show once the list has it.
+    awaited: Option<RoomId>,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -128,12 +130,22 @@ impl RoomsShared {
             .unwrap_or_default()
     }
 
+    /// Show the rooms of `space`, now or once it is on the rail, unless another entry is picked
+    /// first.
+    pub fn show_space_once_listed(&self, space: RoomId) {
+        let mut state = self.lock();
+        state.awaited = Some(space);
+        self.publish_nav(&self.list.snapshot(), &mut state);
+        drop(state);
+    }
+
     /// Show `entry`'s rooms, when it is on the rail.
     pub fn show_rail_entry(&self, entry: RailEntry) {
         let mut state = self.lock();
         let rows = self.list.snapshot();
         if navigation::on_rail(&rows, &entry) && state.shown != entry {
             state.shown = entry;
+            state.awaited = None;
             self.publish_nav(&rows, &mut state);
         }
         drop(state);
@@ -146,6 +158,7 @@ impl RoomsShared {
         let next = navigation::moved(&rows, &state.shown, down);
         if state.shown != next {
             state.shown = next;
+            state.awaited = None;
             self.publish_nav(&rows, &mut state);
         }
         drop(state);
@@ -203,6 +216,11 @@ impl RoomsShared {
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
         let before = self.nav.snapshot();
+        let awaited = state.awaited.clone().map(RailEntry::Space);
+        if let Some(entry) = awaited.filter(|entry| navigation::on_rail(rows, entry)) {
+            state.shown = entry;
+            state.awaited = None;
+        }
         // Reading a room takes it out of Unread, but not from under the pointer.
         let kept = navigation::open_room(&state.vm.open).filter(|open| {
             before.filter == state.filter
@@ -659,7 +677,7 @@ pub fn port_room(room: NewRoom) -> photon_client::NewRoom {
 }
 
 /// The dialog's room with its text trimmed, or why it cannot be asked for: a blank name.
-fn checked_room(room: NewRoom) -> Result<NewRoom, RoomsFailure> {
+pub fn checked_room(room: NewRoom) -> Result<NewRoom, RoomsFailure> {
     let name = room.name.trim();
     if name.is_empty() {
         return Err(RoomsFailure::MissingName);
@@ -682,7 +700,7 @@ fn checked_user(user_id: &str) -> Result<String, RoomsFailure> {
 }
 
 /// End the activity `pick` chooses, begun a moment ago, with `failure`, never asking the port.
-fn refused(
+pub fn refused(
     shared: &RoomsShared,
     pick: fn(&mut RoomsVm) -> &mut Activity,
     failure: RoomsFailure,

@@ -1985,6 +1985,20 @@ impl FakeClient {
     /// [`FakeError::SignedOut`] when nobody is signed in.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn create_room(&self, room: &NewRoom) -> Result<RoomSummary, FakeError> {
+        self.create(room, RoomKind::Room)
+    }
+
+    /// Make a space of `space`, which reaches the list like a room.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn create_space(&self, space: &NewRoom) -> Result<RoomSummary, FakeError> {
+        let children = Vec::new();
+        self.create(space, RoomKind::Space { children })
+    }
+
+    fn create(&self, room: &NewRoom, kind: RoomKind) -> Result<RoomSummary, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::CreateRoom)?;
         Self::signed_in(&state, Operation::CreateRoom)?;
@@ -2004,10 +2018,10 @@ impl FakeClient {
                 name.to_owned()
             },
             room_id,
-            encrypted: room.privacy == RoomPrivacy::Private,
+            encrypted: kind == RoomKind::Room && room.privacy == RoomPrivacy::Private,
             unread: UnreadCounts::default(),
             membership: Membership::Joined,
-            kind: RoomKind::Room,
+            kind,
         };
         state.timelines.insert(summary.room_id.clone(), Vec::new());
         state.rooms.push(summary.clone());

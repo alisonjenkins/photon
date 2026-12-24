@@ -211,7 +211,7 @@ impl fmt::Display for RoomsFailure {
             Self::OwnUserId => {
                 f.write_str("A direct message needs someone other than you. Enter their user id.")
             }
-            Self::MissingName => f.write_str("Give the room a name."),
+            Self::MissingName => f.write_str("Give it a name."),
             Self::MissingUserId => {
                 f.write_str("Enter the user id of the person to chat with, like @name:example.org.")
             }
@@ -400,7 +400,7 @@ mod tests {
                 "nobody is not a Matrix user id",
             ),
             (RoomsFailure::OwnUserId, "someone other than you"),
-            (RoomsFailure::MissingName, "Give the room a name."),
+            (RoomsFailure::MissingName, "Give it a name."),
             (
                 RoomsFailure::MissingUserId,
                 "Enter the user id of the person to chat with, like @name:example.org.",

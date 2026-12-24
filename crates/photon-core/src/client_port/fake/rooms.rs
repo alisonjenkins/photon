@@ -424,6 +424,24 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("create_space");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let created = client
+                .create_space(&space)
+                .await
+                .map_err(|error| map_error("Creating the space", error))?;
+            let room_id = created.room_id.clone();
+            diffs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push_back(vec![ListDiff::PushBack { value: created }]);
+            Ok(room_id)
+        })
+    }
+
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);

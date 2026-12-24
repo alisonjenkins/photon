@@ -490,15 +490,17 @@ impl RoomsPort for RealPort {
             let signed_in = inner.signed_in()?;
             create_room(&signed_in, &room)
                 .await
-                .map_err(|error| match error {
-                    CreateRoomError::InvalidUserId { user_id, .. } => {
-                        ClientPortError::InvalidUserId { user_id }
-                    }
-                    CreateRoomError::Request { .. } => ClientPortError::Failed {
-                        operation: "Creating the room",
-                        source: cause(&error),
-                    },
-                })
+                .map_err(|error| not_created(error, "Creating the room"))
+        })
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::create_space(&signed_in, &space)
+                .await
+                .map_err(|error| not_created(error, "Creating the space"))
         })
     }
 
@@ -698,6 +700,18 @@ fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
     match error {
         RoomMarkError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
         RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
+            operation,
+            source: cause(&error),
+        },
+    }
+}
+
+fn not_created(error: CreateRoomError, operation: &'static str) -> ClientPortError {
+    match error {
+        CreateRoomError::InvalidUserId { user_id, .. } => {
+            ClientPortError::InvalidUserId { user_id }
+        }
+        CreateRoomError::Request { .. } => ClientPortError::Failed {
             operation,
             source: cause(&error),
         },
