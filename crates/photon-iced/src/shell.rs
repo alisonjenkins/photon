@@ -89,6 +89,7 @@ use crate::identity_reset::IdentityResetMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
+use crate::key_check::KeyCheckMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
 use crate::link_device::LinkMsg;
@@ -136,6 +137,7 @@ use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
+use crate::thread_list::ThreadListMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
@@ -169,6 +171,7 @@ mod join;
 mod jump;
 mod kept_drafts;
 mod jump_date;
+mod key_check;
 mod keys;
 mod leave;
 mod link_device;
@@ -208,6 +211,7 @@ mod spelling;
 mod status_end;
 mod suggestions;
 mod switcher;
+mod thread_list;
 mod typed;
 mod unsent;
 mod visibility;
@@ -327,6 +331,8 @@ pub enum Message {
     JumpDate(JumpDateMsg),
     /// The drafts of the last launch came back, or those of this one are to be kept.
     KeptDrafts(KeptDraftsMsg),
+    /// Checking the recovery key, or the line that asks for it.
+    KeyCheck(KeyCheckMsg),
     /// Changing the recovery key or exporting the room keys.
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
@@ -447,6 +453,8 @@ pub enum Message {
     TalkKey(TalkKeyMsg),
     /// Wait for a person to come online and be told, or stop waiting.
     TellWhenOnline { user: UserId, on: bool },
+    /// Something about the list of the open room's threads.
+    ThreadList(ThreadListMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -559,6 +567,8 @@ pub struct Shell<C> {
     background: Option<iced::widget::image::Handle>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
+    /// The look, in the accent the user chose.
+    theme: iced::Theme,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
     /// The gate's token between steps.
@@ -703,6 +713,7 @@ impl<C: PhotonCore> Shell<C> {
             session,
             background: None,
             shown: Shown::default(),
+            theme: crate::look::theme(),
             sign_out: SignOutWait::default(),
             gate: GateArea::default(),
             vault: None,
@@ -830,6 +841,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Jump(message) => self.jump(message),
             Message::JumpDate(message) => self.jump_date(message),
             Message::KeptDrafts(message) => self.kept_drafts(message),
+            Message::KeyCheck(message) => self.key_check(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::LinkDevice(message) => self.link_device(message),
@@ -890,6 +902,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
+            Message::ThreadList(message) => self.thread_list(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -1036,6 +1049,11 @@ impl<C: PhotonCore> Shell<C> {
         );
         if message == EncryptionMsg::Toggle {
             self.close_keys_form();
+            self.close_key_check();
+        }
+        if message == EncryptionMsg::KeyWrittenDown {
+            // Best checked at once, while a slip costs nothing.
+            self.gui.key_check.ask();
         }
         let closes = message == EncryptionMsg::Toggle && self.gui.encryption_area().is_open();
         let request = self.gui.encryption_area().update(message);
@@ -1438,6 +1456,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.identity_reset(IdentityResetMsg::Cancel);
         } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
             return self.keys(KeysMsg::Cancel);
+        } else if self.gui.encryption_area().is_open() && self.gui.key_check.asks() {
+            return self.key_check(KeyCheckMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
         } else if self.gui.link_device.is_open() {
@@ -1829,6 +1849,10 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::HideReactions(user, hidden) => {
+                self.core.hide_call_reactions(&user, hidden);
+                return Task::none();
+            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {
@@ -2189,6 +2213,12 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn scale_factor(&self) -> f32 {
         self.core.appearance().snapshot().scale()
+    }
+
+    /// Photon's look, in the accent the user chose.
+    #[must_use]
+    pub fn theme(&self) -> iced::Theme {
+        self.theme.clone()
     }
 
     #[must_use]

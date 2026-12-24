@@ -377,6 +377,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
+            | UserAction::ArchiveRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -385,6 +386,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace
+            | UserAction::JoinListedRooms
             | UserAction::Forward
             | UserAction::JoinRoom
             | UserAction::AskToJoin
@@ -397,7 +399,9 @@ impl Frontend for BevyFrontend {
             | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
+            | UserAction::HideCallReactions
             | UserAction::PushToTalk
+            | UserAction::ListThreads
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomFiles
@@ -426,6 +430,8 @@ impl Frontend for BevyFrontend {
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::CheckRecoveryKey
+            | UserAction::PutOffKeyCheck
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys

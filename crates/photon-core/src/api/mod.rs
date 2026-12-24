@@ -31,6 +31,7 @@ mod join_requests;
 mod jump;
 mod kept_drafts;
 mod jump_date;
+mod key_check;
 mod keymap;
 mod keys;
 mod leave;
@@ -66,5 +67,6 @@ mod spelling;
 mod status_end;
 mod streamer;
 mod strings;
+mod thread_list;
 mod voice;
 

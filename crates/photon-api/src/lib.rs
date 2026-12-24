@@ -3,6 +3,7 @@
 //! This crate depends on `photon-types` only: no async runtime, no GUI toolkit, no
 //! Matrix SDK. GUIs depend on it and never on `photon-core`.
 
+pub mod accent;
 pub mod account_notify;
 pub mod actions;
 pub mod call_reactions;
@@ -39,6 +40,7 @@ pub mod join_requests;
 pub mod jump;
 pub mod kept_drafts;
 pub mod jump_date;
+pub mod key_check;
 pub mod keymap;
 pub mod keymap_search;
 pub mod keys;
@@ -89,6 +91,7 @@ pub mod streamer;
 pub mod strings;
 pub mod style;
 pub mod sync;
+pub mod thread_list;
 pub mod timeline;
 pub mod vault;
 pub mod verification_ended;

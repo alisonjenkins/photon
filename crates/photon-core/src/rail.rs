@@ -92,9 +92,16 @@ fn reachable<'a>(rooms: &'a [RoomRow], space_id: &'a str) -> HashSet<&'a str> {
     seen
 }
 
-/// The rows `entry` shows, in room-list order. Spaces are never rows.
+/// The rows `entry` shows, in room-list order. Spaces and archived rooms are never rows.
 #[must_use]
 pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
+    let mut rows = rooms_of(rooms, entry);
+    rows.retain(|room| !room.archived);
+    rows
+}
+
+/// The rooms under `entry`, archived ones too, in room-list order.
+fn rooms_of<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
     let chats = rooms.iter().filter(|room| is_listed_chat(room));
     match entry {
         RailEntry::People => chats.filter(|room| room.kind == RoomKind::Direct).collect(),
@@ -134,7 +141,7 @@ pub fn filtered_rooms<'a>(
         (RailEntry::Home, filter) if filter != RoomFilter::All => {
             return every_chat(rooms, filter, kept);
         }
-        _ => visible_rooms(rooms, entry),
+        _ => rooms_of(rooms, entry),
     };
     rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
     rows
@@ -177,6 +184,9 @@ pub fn in_order(rows: &mut [&RoomRow], sort: RoomSort) {
 }
 
 fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
+    if room.archived {
+        return filter == RoomFilter::Archived;
+    }
     let invited = room.membership == Membership::Invited;
     match filter {
         RoomFilter::All => true,
@@ -184,6 +194,7 @@ fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
         RoomFilter::People => room.kind == RoomKind::Direct,
         RoomFilter::Favourites => room.tag == RoomTag::Favourite,
         RoomFilter::Mentions => invited || room.mentions > 0,
+        RoomFilter::Archived => false,
     }
 }
 

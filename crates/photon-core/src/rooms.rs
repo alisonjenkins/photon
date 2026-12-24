@@ -37,6 +37,7 @@ use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
 use crate::sections::unfolded;
+use crate::settings::sections::notifications::NotificationPrefs;
 use crate::tray::TrayShared;
 use crate::visits::Visits;
 use crate::{Core, request_ui_wake};
@@ -132,6 +133,24 @@ impl RoomsShared {
         if !on_screen && state.missed.insert(room.to_string()) {
             self.publish_rooms(&mut state);
         }
+    }
+
+    /// The rooms the account is in that a message can link to, and their names: no direct
+    /// chats, which nobody else could open, and no spaces.
+    pub fn linkable(&self) -> Vec<(RoomId, Arc<str>)> {
+        self.lock()
+            .rooms
+            .iter()
+            .filter(|summary| {
+                summary.membership == PortMembership::Joined && summary.kind == PortKind::Room
+            })
+            .map(|summary| {
+                (
+                    RoomId::new(summary.room_id.as_str()),
+                    summary.display_name.trim().into(),
+                )
+            })
+            .collect()
     }
 
     /// Whether `room` is a direct chat.
@@ -703,6 +722,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             PortTag::Favourite => RoomTag::Favourite,
             PortTag::LowPriority => RoomTag::LowPriority,
         },
+        archived: summary.marks.archived,
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {
@@ -864,6 +884,23 @@ pub fn parse_room_id(text: &str) -> Result<RoomId, RoomsFailure> {
     }
 }
 
+impl<P: RoomsPort> Core<P> {
+    /// Tell of the reactions to the user's messages since the last call, if they want that:
+    /// not of one in the room they are `reading`, where it shows.
+    fn tell_reactions(&self, reading: Option<&str>) {
+        while let Some(reacted) = self.port.poll_reacted() {
+            let prefs = self.settings.value::<NotificationPrefs>();
+            if !prefs.unwrap_or_default().reactions || reading == Some(reacted.room_id.as_str()) {
+                continue;
+            }
+            let Some(room) = self.rooms.name_of(&reacted.room_id) else {
+                continue;
+            };
+            self.events.notify(self.reacted.heard(reacted, &room));
+        }
+    }
+}
+
 impl<P: RoomsPort> RoomsApi for Core<P> {
     fn room_list(&self) -> &ObservableList<RoomRow> {
         self.rooms.list()
@@ -917,6 +954,7 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if mentioned {
             self.events.play(SoundId::Mention);
         }
+        self.tell_reactions(reading.as_deref());
         self.tell_removals();
     }
 

@@ -102,6 +102,10 @@ pub trait FindServerApi: Sized {
 
     /// Ask for the server again. An answer still on its way is dropped.
     fn forget_server(&self);
+
+    /// The server that somebody last signed in to on this device, to offer it again; `None`
+    /// before the first sign-in. Reads it anew each time, so ask only when the form opens.
+    fn last_server(&self) -> Option<Arc<str>>;
 }
 
 #[cfg(test)]

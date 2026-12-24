@@ -9,6 +9,7 @@ use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::drafts::DraftEdit;
 use photon_api::drafts::DraftsApi;
+use photon_api::drafts::MentionTarget;
 use photon_api::kept_drafts::KeptDraftsApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
@@ -90,6 +91,25 @@ fn what_was_written_comes_back_with_its_reply_and_its_room_is_marked() {
     assert_eq!(core.reply(&composer(ROOM)), Some(answered));
     assert_eq!(&*core.draft(&thread()).text, "in the thread");
     assert!(drafted(&core, ROOM) && drafted(&core, OTHER));
+}
+
+#[test]
+fn a_room_picked_into_a_draft_is_still_a_link_after_a_restart() {
+    let client = client();
+    let (core, session) = launch(&client);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    write(&core, &composer(ROOM), "#");
+    drop(core.mention_caret(&session, &composer(ROOM), 1));
+    let other = MentionTarget::OtherRoom(RoomId::new(OTHER));
+    core.pick_mention(&composer(ROOM), &other)
+        .expect("the room is offered");
+    let sent = core.outgoing_mentions(&composer(ROOM));
+    assert_eq!(sent.len(), 1);
+    assert!(keep(&core, &session));
+
+    let (core, _session) = launch(&client);
+    assert_eq!(core.outgoing_mentions(&composer(ROOM)), sent);
 }
 
 #[test]

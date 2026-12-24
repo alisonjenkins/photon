@@ -32,6 +32,7 @@ use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
 use crate::kept_drafts::KeptDraftsApi;
 use crate::jump_date::JumpDateApi;
+use crate::key_check::KeyCheckApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
@@ -71,6 +72,7 @@ use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
@@ -114,6 +116,7 @@ pub trait PhotonCore:
     + ForwardApi
     + JoinApi
     + JoinRequestsApi
+    + KeyCheckApi
     + KeymapApi
     + KeysApi
     + MediaApi
@@ -150,6 +153,7 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + ThreadListApi
     + CommandsApi
     + DeleteSeveralApi
     + DeviceCheckApi
@@ -188,6 +192,7 @@ impl<T> PhotonCore for T where
         + ForwardApi
         + JoinApi
         + JoinRequestsApi
+        + KeyCheckApi
         + KeymapApi
         + KeysApi
         + MediaApi
@@ -224,6 +229,7 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + ThreadListApi
         + CommandsApi
         + DeleteSeveralApi
         + DeviceCheckApi

@@ -36,6 +36,7 @@ use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
 use photon_client::chat_history;
+use photon_client::invited_members;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
@@ -95,6 +96,10 @@ impl RoomsPort for RealPort {
             .as_ref()?
             .notified
             .message(room_id, mention)
+    }
+
+    fn poll_reacted(&self) -> Option<photon_client::Reacted> {
+        self.inner.live().as_mut()?.reacted.try_next()
     }
 
     fn poll_removed(&self) -> Option<photon_client::Removed> {
@@ -327,6 +332,19 @@ impl RoomsPort for RealPort {
             banned_members(&signed_in, &room_id)
                 .await
                 .map_err(|error| moderation_error(&error, "Reading who is banned", room_id))
+        })
+    }
+
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            invited_members(&signed_in, &room_id)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading who is invited", room_id))
         })
     }
 
@@ -748,6 +766,16 @@ impl RoomsPort for RealPort {
             photon_client::set_room_tag(&signed_in, &room_id, tag)
                 .await
                 .map_err(|error| map_mark("Moving the room in the list", error))
+        })
+    }
+
+    fn set_room_archived(&self, room_id: String, archived: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_room_archived(&signed_in, &room_id, archived)
+                .await
+                .map_err(|error| map_mark("Archiving the room", error))
         })
     }
 
