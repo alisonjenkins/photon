@@ -2354,10 +2354,11 @@ pub(crate) mod tests {
         assert!(!shows(&area, jump::SHOW_LATEST), "another room starts at its newest");
     }
 
-    /// How far the timeline in `ui` is scrolled up from its newest message.
-    fn from_newest(ui: &mut Ui<'_>) -> f32 {
-        struct Offset(f32);
-        impl Operation for Offset {
+    /// How tall everything in `ui`'s timeline is, and how far it is scrolled up from the newest
+    /// message.
+    fn scrolled(ui: &mut Ui<'_>) -> (f32, f32) {
+        struct Scrolled(f32, f32);
+        impl Operation for Scrolled {
             fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
                 operate(self);
             }
@@ -2370,12 +2371,17 @@ pub(crate) mod tests {
                 translation: Vector,
                 _state: &mut dyn operation::Scrollable,
             ) {
-                self.0 = content.height - bounds.height - translation.y;
+                self.0 = content.height;
+                self.1 = content.height - bounds.height - translation.y;
             }
         }
-        let mut offset = Offset(f32::NAN);
-        ui.operate(&mut offset);
-        offset.0
+        let mut found = Scrolled(f32::NAN, f32::NAN);
+        ui.operate(&mut found);
+        (found.0, found.1)
+    }
+
+    fn from_newest(ui: &mut Ui<'_>) -> f32 {
+        scrolled(ui).1
     }
 
     /// How far up `area` is once it has been scrolled up by 600 pixels and `then` shows in its
@@ -2554,10 +2560,8 @@ pub(crate) mod tests {
     }
 
     /// How tall everything in `ui`'s timeline is.
-    fn content_height(area: &TimelineArea, ui: &mut Ui<'_>) -> f32 {
-        let mut finder = FindLine::within(area.scroll_id());
-        ui.operate(&mut operation::black_box(&mut finder));
-        finder.sizes.map_or(0.0, |(_, content)| content)
+    fn content_height(ui: &mut Ui<'_>) -> f32 {
+        scrolled(ui).0
     }
 
     #[test]
@@ -2581,11 +2585,11 @@ pub(crate) mod tests {
         loaded.hold_ready("mxc://example.org/cat", PictureSize::Thumbnail);
 
         let mut ui = drawn(&area, &loading, 300.0);
-        let was = content_height(&area, &mut ui);
+        let was = content_height(&mut ui);
         let mut ui = ui.rebuild(area.view(&loaded, say));
-        let is = content_height(&area, &mut ui);
+        let is = content_height(&mut ui);
         assert!((is - was).abs() > 1.0, "the picture's row keeps its old height");
-        let fresh = content_height(&area, &mut drawn(&area, &loaded, 300.0));
+        let fresh = content_height(&mut drawn(&area, &loaded, 300.0));
         assert!((is - fresh).abs() < 0.01, "{is} tall, yet {fresh} when first drawn");
     }
 
@@ -2795,7 +2799,7 @@ pub(crate) mod tests {
     fn a_compact_message_is_one_line_with_no_picture() {
         let mut area = area_with(vec![reacted("e1", &[]), row_with("", false)]);
         let pictures = Pictures::default();
-        let height = |area: &TimelineArea| content_height(area, &mut drawn(area, &pictures, 60.0));
+        let height = |area: &TimelineArea| content_height(&mut drawn(area, &pictures, 60.0));
         let roomy = height(&area);
         assert!(shows(&area, "A"), "no picture to leave out");
         area.show_compact(true);
