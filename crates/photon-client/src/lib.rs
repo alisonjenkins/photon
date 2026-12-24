@@ -21,6 +21,7 @@ pub mod auth;
 mod call_alerts;
 mod call_reactions;
 mod call_members;
+mod chat_history;
 mod create_room;
 mod devices;
 mod diff;
@@ -47,6 +48,8 @@ mod markdown;
 mod media;
 mod mention_names;
 mod join;
+mod join_requests;
+mod kept_drafts;
 mod mentions;
 mod moderation;
 mod new_devices;
@@ -64,8 +67,10 @@ mod presence;
 mod profile;
 mod public_rooms;
 pub mod recovery;
+mod removed;
 mod room_access;
 mod room_info;
+mod room_rules;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod room_keys;
 mod room_marks;
@@ -76,6 +81,7 @@ mod send_queue;
 mod server_page;
 mod session;
 mod session_watch;
+mod sign_in_refusal;
 mod slow_join;
 mod source;
 mod space_rooms;
@@ -104,13 +110,14 @@ pub use call_alerts::{
     decline_call, ring_person, RINGS_FOR,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
+pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
 pub use devices::{
     AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,
     sign_out_devices,
 };
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
-pub use dm::{StartDmError, dm_target, start_dm};
+pub use dm::{StartDmError, dm_target, start_dm, start_group_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
 pub use edits::MessageVersion;
@@ -132,6 +139,8 @@ pub use leave::{LeaveError, leave_room};
 pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
+pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
+pub use join_requests::JoinRequest;
 pub use join::{
     FoundRoom, JoinError, JoinRequests, RoomEntry, ask_to_join, join_room, look_up_room, take_back_request,
 };
@@ -146,6 +155,8 @@ pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
+pub use removed::Removed;
+pub use removed::RemovedWatch;
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;
@@ -165,6 +176,7 @@ pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
+pub use room_rules::RoomLevels;
 pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, set_room_tag};
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
@@ -179,6 +191,7 @@ pub use search::{
 };
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
+pub use sign_in_refusal::SignInRefusal;
 pub use source::MessageSource;
 pub use server_page::ServerPageError;
 pub use server_page::ServerPageFor;
