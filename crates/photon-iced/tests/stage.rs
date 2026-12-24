@@ -276,13 +276,11 @@ fn a_tile_moves_past_the_one_beside_it_from_its_card() {
 
     let mut area = area(&["alice", "bob"]);
     area.stage_update(StageMsg::ToggleMenu(alice()));
-    let _ = area.view();
     assert!(!shows(&area, EARLIER), "the first tile has nobody before it");
     let pressed = click(&area, LATER);
     let [Message::Stage(moved)] = &pressed[..] else {
         panic!("the button moves the tile, not {pressed:?}");
     };
     area.stage_update(moved.clone());
-    let _ = area.view();
     assert!(shows(&area, EARLIER) && !shows(&area, LATER));
 }
