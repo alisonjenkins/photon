@@ -1260,7 +1260,7 @@ async fn a_large_file_is_shown_going_up_once_for_each_percent() {
         .expect("opens");
     handle
         .sender()
-        .send_file("large.bin", vec![0; 8_000_000], None)
+        .send_file("large.bin", vec![0; 8_000_000], None, None)
         .await
         .expect("queued");
 
