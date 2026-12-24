@@ -368,8 +368,10 @@ impl Frontend for BevyFrontend {
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::MarkAllRead
+            | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
@@ -394,8 +396,10 @@ impl Frontend for BevyFrontend {
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
+            | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
@@ -490,8 +494,10 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 1] =
-        [(Chord::SearchMessages, UserAction::SearchMessages)];
+    const DESKTOP_ONLY: [(Chord, UserAction); 2] = [
+        (Chord::SearchMessages, UserAction::SearchMessages),
+        (Chord::ToggleDeafen, UserAction::ToggleDeafen),
+    ];
 
     #[test]
     fn every_keymap_chord_is_the_way_in_to_some_action() {
