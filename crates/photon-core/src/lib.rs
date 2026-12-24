@@ -108,6 +108,7 @@ mod vault;
 pub mod verify_user;
 pub mod voice;
 mod voice_messages;
+mod voice_recording;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -176,7 +177,7 @@ pub struct Core<P> {
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
     emoji: emoji::EmojiShared,
-    replies: replies::ReplyStore,
+    replies: Arc<replies::ReplyStore>,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
@@ -302,7 +303,7 @@ impl<P> Core<P> {
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
             emoji: emoji::EmojiShared::default(),
-            replies: replies::ReplyStore::default(),
+            replies: Arc::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),

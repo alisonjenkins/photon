@@ -102,6 +102,7 @@ pub mod video;
 pub mod visibility;
 pub mod voice;
 pub mod voice_messages;
+pub mod voice_recording;
 pub mod watch;
 pub mod windows;
 

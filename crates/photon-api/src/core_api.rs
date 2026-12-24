@@ -61,6 +61,7 @@ use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
 use crate::voice_messages::VoiceMessagesApi;
+use crate::voice_recording::VoiceRecordingApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -119,6 +120,7 @@ pub trait PhotonCore:
     + VaultApi
     + VoiceApi
     + VoiceMessagesApi
+    + VoiceRecordingApi
     + JumpApi
     + JumpDateApi
     + LeaveApi
@@ -180,6 +182,7 @@ impl<T> PhotonCore for T where
         + VaultApi
     + VoiceApi
     + VoiceMessagesApi
+    + VoiceRecordingApi
         + JumpApi
         + JumpDateApi
         + LeaveApi

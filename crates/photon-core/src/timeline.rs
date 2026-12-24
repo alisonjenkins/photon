@@ -724,6 +724,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         self.close_thread();
         if self.timeline.vm().snapshot().room.as_ref().map(RoomId::as_str) != room {
             self.media.voice.stop();
+            self.media.recorder.stop();
         }
         self.timeline.show_room(room, unread);
         self.sync_powers();
@@ -810,6 +811,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 bytes: file.bytes,
                 caption: file.caption.filter(|caption| !caption.trim().is_empty()),
                 in_reply_to: file.in_reply_to.map(|id| id.to_string()),
+                voice: None,
             },
         );
         Box::pin(

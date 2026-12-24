@@ -146,6 +146,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Record a voice message, stop, send it or discard it.
+    RecordVoice,
     /// Save a file or picture from the timeline.
     SaveFile,
     /// Play a voice message, pause it, or move to another place in it.

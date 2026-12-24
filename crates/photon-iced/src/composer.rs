@@ -38,6 +38,8 @@ use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
 use crate::polls::PollsMsg;
+use crate::voice_recording::RECORD;
+use crate::voice_recording::VoiceRecordingMsg;
 use crate::shell::Message;
 use crate::suggestions::suggestion_key;
 
@@ -404,9 +406,10 @@ impl ComposerArea {
         });
     }
 
-    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
+    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys,
+    /// `records` that a voice message can be started.
     #[must_use]
-    pub fn view(&self, suggesting: bool) -> Element<'_, Message> {
+    pub fn view(&self, suggesting: bool, records: bool) -> Element<'_, Message> {
         if self.draft.is_none() {
             return Column::<Element<'_, Message>>::new().boxed();
         }
@@ -466,8 +469,18 @@ impl ComposerArea {
         )
         .padding([8, 12])
         .style(look::secondary);
+        // Next to the field, which grows into its place: a second press then hits no other
+        // button.
+        let record = records.then(|| {
+            focusable_button(
+                text(RECORD).size(look::size::SMALL),
+                Message::VoiceRecording(VoiceRecordingMsg::Record),
+            )
+            .padding([8, 12])
+            .style(look::secondary)
+        });
         let mut lines = lines.push(
-            row![editor, attach, poll]
+            row![editor, record, attach, poll]
                 .spacing(8)
                 .align_y(iced::Center)
                 .boxed(),
@@ -970,7 +983,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let shows = |area: &ComposerArea, text: &str| {
-            iced_test::simulator(area.view(false)).find(text).is_ok()
+            iced_test::simulator(area.view(false, false)).find(text).is_ok()
         };
         assert!(!shows(&area, "Sending…"));
         area.sending();
@@ -1027,7 +1040,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view(false));
+        let mut ui = iced_test::simulator(area.view(false, false));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -1189,7 +1202,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view(false));
+        let mut ui = iced_test::simulator(area.view(false, false));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"

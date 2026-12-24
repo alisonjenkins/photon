@@ -132,6 +132,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::CopyMessages
+        | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
         | UserAction::ShowShortcuts
