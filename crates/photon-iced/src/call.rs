@@ -47,6 +47,7 @@ impl CallView for CallArea {
             self.stage.reset();
             self.bar_menu = None;
         }
+        self.stage.show_notices(&call.unsupported);
         self.stage.show_volumes(&call.volumes);
         self.stage.set_own_camera(call.own_camera.clone());
     }

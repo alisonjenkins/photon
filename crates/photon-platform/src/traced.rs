@@ -354,6 +354,15 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         self.inner.active_speakers()
     }
 
+    fn locked_media(
+        &self,
+    ) -> Vec<(
+        crate::call_media::ParticipantId,
+        crate::call_media::TrackKind,
+    )> {
+        self.inner.locked_media()
+    }
+
     fn weak_links(
         &self,
     ) -> Vec<(

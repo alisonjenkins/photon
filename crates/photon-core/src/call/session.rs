@@ -514,6 +514,14 @@ where
         media.active_speakers()
     }
 
+    /// The tracks that arrive and cannot be decrypted now; empty without a media session.
+    #[must_use]
+    pub fn locked_media(&self) -> Vec<(ParticipantId, photon_platform::call_media::TrackKind)> {
+        self.media
+            .as_ref()
+            .map_or_else(Vec::new, MediaSession::locked_media)
+    }
+
     /// Whose connection the media reports as poor or lost; empty without a media session.
     #[must_use]
     pub fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {

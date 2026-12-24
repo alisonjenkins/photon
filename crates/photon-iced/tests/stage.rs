@@ -199,3 +199,40 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
     });
     assert!(shows(&area, "alice"));
 }
+
+#[test]
+fn a_tile_says_why_its_person_has_no_picture_or_sound() {
+    use photon_api::calls::{UnsupportedTrack, UnsupportedVm};
+
+    let mut area = area(&["alice", "bob"]);
+    let notice = |track, words: &str| UnsupportedVm {
+        user: alice(),
+        track,
+        notice: Arc::from(words),
+    };
+    let mut call = CallVm {
+        status: CallStatus::Connected,
+        participants: [alice(), UserId::new("@bob:example.org")]
+            .map(|user| ParticipantRow {
+                user,
+                speaking: false,
+                microphone_muted: false,
+                music: false,
+                connection: photon_api::calls::LinkQuality::Fine,
+            })
+            .into(),
+        ..CallVm::default()
+    };
+    call.unsupported = Arc::from([notice(UnsupportedTrack::Microphone, "No key yet")]);
+    area.show_call(&call);
+    assert!(shows(&area, "No key yet"));
+
+    // Her share never showed a picture, so it has no tile of its own to say so.
+    call.unsupported = Arc::from([notice(UnsupportedTrack::Screen, "Screen has no key")]);
+    area.show_call(&call);
+    assert!(shows(&area, "Screen has no key"));
+
+    call.unsupported = Arc::from([]);
+    area.show_call(&call);
+    assert!(!shows(&area, "Screen has no key"));
+}

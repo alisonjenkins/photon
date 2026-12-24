@@ -1376,6 +1376,9 @@ async fn signal_processing_loop(
     // The subscriber's diagnostics, where decoded inbound audio is counted; taken once
     // here so the media thread does not lock the connection per frame.
     let diagnostics = subscriber.lock().ok().map(|pc| Arc::clone(&pc.diagnostics));
+    if let Some(diagnostics) = &diagnostics {
+        router.follow_locked(Arc::clone(&diagnostics.locked));
+    }
     tokio::task::spawn_blocking(move || {
         let _guard = transport_events_span.enter();
         process_transport_events(

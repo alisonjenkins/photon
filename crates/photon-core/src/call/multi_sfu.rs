@@ -247,6 +247,20 @@ impl MediaSession for MultiSession {
             .unwrap_or_default()
     }
 
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        let mut found = self.home.locked_media();
+        found.retain(|(participant, _)| self.links.is_on(participant, None));
+        for (key, session) in self.links.sessions() {
+            found.extend(
+                session
+                    .locked_media()
+                    .into_iter()
+                    .filter(|(participant, _)| self.links.is_on(participant, Some(&key))),
+            );
+        }
+        found
+    }
+
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         let mut found = self.home.weak_links();
         found.retain(|(participant, _)| self.links.is_on(participant, None));

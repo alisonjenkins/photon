@@ -11,6 +11,7 @@ use photon_types::MediaTrackKey;
 use crate::audio_pipeline::{
     InboundAudioCounters, InboundAudioSnapshot, OutboundAudioCounters, OutboundAudioSnapshot,
 };
+use crate::locked_tracks::LockedTracks;
 
 /// How long after a receiver asks for a keyframe one may leave and still count as the answer.
 ///
@@ -323,6 +324,8 @@ pub struct PcDiagnostics {
     inbound: Mutex<HashMap<String, Arc<InboundVideoCounters>>>,
     outbound_audio: Mutex<HashMap<MediaTrackKey, Arc<OutboundAudioCounters>>>,
     inbound_audio: Mutex<HashMap<String, Arc<InboundAudioCounters>>>,
+    /// The inbound tracks whose newest frames no key opened.
+    pub locked: Arc<LockedTracks>,
 }
 
 impl PcDiagnostics {

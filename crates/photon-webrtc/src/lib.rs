@@ -4,6 +4,7 @@ pub mod engine;
 pub mod error;
 pub mod keyframe_needs;
 pub mod livekit;
+pub mod locked_tracks;
 pub mod peer_connection;
 pub mod stun;
 pub mod video_pipeline;

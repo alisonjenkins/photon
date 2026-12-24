@@ -6,6 +6,7 @@
 //! drains the media session's reports on each tick (spec 017, T024), and the call's view
 //! model carries them as `CallVm::unsupported`.
 
+use super::locked_media::LockedMedia;
 use photon_api::UserId;
 use photon_api::calls::{UnsupportedTrack, UnsupportedVm};
 use photon_platform::call_media::{
@@ -62,40 +63,45 @@ pub fn notice_for(media: &UnsupportedMedia, display_name: Option<&str>) -> Unsup
     }
 }
 
-/// The notices the call UI shows, oldest first. The same participant, track and reason is
-/// kept once however often the platform reports it.
+/// The notices the call UI shows, oldest first.
+///
+/// The same participant, track and reason is kept once however often the platform reports it.
+/// Beside them is the media whose key has not come, which follows what the platform says now.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct UnsupportedNotices(Vec<UnsupportedNotice>);
+pub struct UnsupportedNotices {
+    known: Vec<UnsupportedNotice>,
+    locked: LockedMedia,
+}
 
 impl UnsupportedNotices {
     /// Add `notice`; returns whether it was new.
     pub fn record(&mut self, notice: UnsupportedNotice) -> bool {
-        let known = self.0.iter().any(|n| {
+        let known = self.known.iter().any(|n| {
             n.participant == notice.participant
                 && n.track == notice.track
                 && n.reason == notice.reason
         });
         if !known {
-            self.0.push(notice);
+            self.known.push(notice);
         }
         !known
     }
 
     #[must_use]
     pub fn notices(&self) -> &[UnsupportedNotice] {
-        &self.0
+        &self.known
     }
 
     /// Drop everything for `participant`, for when they leave or change their setup.
     pub fn clear_participant(&mut self, participant: &ParticipantId) {
-        self.0.retain(|n| &n.participant != participant);
+        self.known.retain(|n| &n.participant != participant);
     }
 
     /// Keep only the notices of devices still in the call; returns whether any went.
     pub fn retain_present(&mut self, present: &[ParticipantId]) -> bool {
-        let before = self.0.len();
-        self.0.retain(|n| present.contains(&n.participant));
-        self.0.len() != before
+        let before = self.known.len();
+        self.known.retain(|n| present.contains(&n.participant));
+        self.locked.retain_present(present) | (self.known.len() != before)
     }
 
     /// Record each of `reports`, named by user id; returns whether any was new.
@@ -105,10 +111,20 @@ impl UnsupportedNotices {
             .fold(false, |new, media| self.record(notice_for(media, None)) | new)
     }
 
+    /// Replace the tracks whose key has not come; returns whether they changed.
+    pub fn follow_locked(&mut self, locked: LockedMedia) -> bool {
+        if locked == self.locked {
+            return false;
+        }
+        tracing::info!(?locked, "the call's media without a key changed");
+        self.locked = locked;
+        true
+    }
+
     /// The notices as the view model shows them.
     #[must_use]
     pub fn vms(&self) -> Vec<UnsupportedVm> {
-        self.0
+        self.known
             .iter()
             .map(|notice| UnsupportedVm {
                 user: UserId::new(notice.participant.user_id.as_str()),
@@ -120,6 +136,7 @@ impl UnsupportedNotices {
                 },
                 notice: notice.message().into(),
             })
+            .chain(self.locked.vms())
             .collect()
     }
 }

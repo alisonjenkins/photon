@@ -42,6 +42,7 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
+use super::locked_media::LockedMedia;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
@@ -279,10 +280,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);
-                    changed |= unsupported
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .record_all(&session.take_unsupported_media());
+                    changed |= notices_changed(&session, &unsupported);
                     if changed {
                         report(&session, &controls);
                     }
@@ -605,6 +603,22 @@ async fn hear<P: ParticipantsPort, T: ToDevicePort>(
         Either::Right((Either::Left((event, _)), _)) => Heard::Key(event),
         Either::Right((Either::Right(((), _)), _)) => Heard::Tick,
     }
+}
+
+/// Reads what media cannot be shown or opened, and says whether that changed.
+fn notices_changed<M, G, S>(
+    session: &CallSession<M, G, S>,
+    notices: &Mutex<UnsupportedNotices>,
+) -> bool
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let reports = session.take_unsupported_media();
+    let locked = LockedMedia::new(session.locked_media());
+    let mut notices = notices.lock().unwrap_or_else(PoisonError::into_inner);
+    notices.record_all(&reports) | notices.follow_locked(locked)
 }
 
 /// The next key event; waits forever once the feed has ended.
