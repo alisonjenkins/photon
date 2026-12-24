@@ -1,5 +1,5 @@
 #![recursion_limit = "256"]
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 #![cfg(not(target_arch = "wasm32"))]
 //! The rooms a space holds: their order, their names, and what each change sends.
 
@@ -158,7 +158,7 @@ async fn a_change_writes_the_child_and_keeps_what_else_it_says() {
     }
     let written = alice.written().await;
     let [ordered, removed, added] = written.as_slice() else {
-        unreachable!("three writes, not {written:?}");
+        panic!("three writes, not {written:?}");
     };
     let content = json!({"via": ["example.org"], "order": "c", "suggested": true});
     assert_eq!(*ordered, (TEAM.to_owned(), content));

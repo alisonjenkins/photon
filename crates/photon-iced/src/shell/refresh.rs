@@ -62,7 +62,6 @@ pub(super) struct Shown {
     profile: Seen,
     ringing: Seen,
     room_info: Seen,
-    space_rooms: Seen,
     room_menu: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
@@ -74,6 +73,7 @@ pub(super) struct Shown {
     settings: Seen,
     sign_out: Seen,
     source: Seen,
+    space_rooms: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,

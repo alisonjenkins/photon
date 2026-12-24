@@ -99,7 +99,7 @@ impl SpaceRoomsShared {
             Ok(read) => {
                 open.vm.may_change = read.may_change;
                 open.places = read.children.iter().map(|child| child.order.clone()).collect();
-                open.vm.rooms = read.children.into_iter().map(room).collect();
+                open.vm.rooms = read.children.iter().map(room).collect();
             }
             Err(error) => {
                 tracing::warn!(%error, "the space's rooms were not read");
@@ -156,7 +156,9 @@ impl SpaceRoomsShared {
         open.vm.saving = true;
         open.vm.save_failed = false;
         let space = open.vm.space.clone();
-        self.publish(state);
+        let shown = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(shown));
         Some(Change {
             generation,
             space,
@@ -195,7 +197,7 @@ impl SpaceRoomsShared {
         open.vm.save_failed = true;
         if let Ok(read) = answer {
             open.places = read.children.iter().map(|child| child.order.clone()).collect();
-            open.vm.rooms = read.children.into_iter().map(room).collect();
+            open.vm.rooms = read.children.iter().map(room).collect();
         }
         self.publish(state);
     }
@@ -210,7 +212,7 @@ impl SpaceRoomsShared {
     }
 }
 
-fn room(child: photon_client::SpaceChild) -> SpaceRoom {
+fn room(child: &photon_client::SpaceChild) -> SpaceRoom {
     let name = child.name.as_deref().map(str::trim);
     SpaceRoom {
         name: Arc::from(
@@ -281,7 +283,7 @@ fn between(above: &str, below: Option<&str>) -> Option<String> {
             .filter(|_| bounded)
             .map(|below| below.as_bytes().get(index).copied());
         // `above` has ended: anything from the first character up sorts after it.
-        let low_value = low.map_or(u16::from(FIRST).saturating_sub(1), u16::from);
+        let low_value = low.map_or_else(|| u16::from(FIRST).saturating_sub(1), u16::from);
         let high_value = match high {
             None => u16::from(LAST).saturating_add(1),
             Some(Some(high)) => u16::from(high),

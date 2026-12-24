@@ -34,7 +34,7 @@ fn opened(may_change: bool) -> (FakeCore, Session<SignedIn>, FakeClient) {
     let mut client = fake_client();
     for name in ["a", "b", "c", "garden", "chat"] {
         let mut room = room_summary(id(name).as_str());
-        room.display_name = name.to_owned();
+        name.clone_into(&mut room.display_name);
         if name == "chat" {
             room.kind = RoomKind::Direct;
         }

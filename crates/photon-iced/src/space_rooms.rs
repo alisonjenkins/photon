@@ -116,11 +116,11 @@ impl SpaceRoomsArea {
             lines.push(words("There are no rooms in this space yet."));
         }
         let may = list.may_change && !list.saving;
-        let last = list.rooms.len().saturating_sub(1);
+        let bottom = list.rooms.len().saturating_sub(1);
         lines.extend(list.rooms.iter().enumerate().map(|(at, room)| {
             let moves = [
                 (at > 0).then(|| (Icon::ChevronUp, "Move up", SpaceChange::Up(room.room.clone()))),
-                (at < last)
+                (at < bottom)
                     .then(|| (Icon::ChevronDown, "Move down", SpaceChange::Down(room.room.clone()))),
             ];
             let mut line = about(room, pictures);
@@ -213,7 +213,7 @@ fn move_button<'a>(
     const PADDING: f32 = 5.0;
     let Some((shape, label, change)) = button else {
         return iced::widget::Space::new()
-            .width(ACROSS + 2.0 * PADDING)
+            .width(2.0f32.mul_add(PADDING, ACROSS))
             .boxed();
     };
     let press = focusable_button(

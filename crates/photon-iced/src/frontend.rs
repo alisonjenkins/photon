@@ -133,7 +133,6 @@ pub struct IcedFrontend {
     /// The cards of the calls that ring, over everything else.
     pub(crate) ringing: RingingArea,
     pub(crate) room_info: RoomInfoArea,
-    pub(crate) space_rooms: SpaceRoomsArea,
     pub(crate) room_list: RoomListArea,
     /// The core's on-screen text.
     pub(crate) say: Words,
@@ -146,6 +145,7 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    pub(crate) space_rooms: SpaceRoomsArea,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.

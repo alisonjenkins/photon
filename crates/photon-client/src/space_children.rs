@@ -83,7 +83,7 @@ pub async fn space_children(
         let room = room.filter(|room| room.state() == RoomState::Joined);
         let (name, avatar) = match &room {
             Some(room) => (
-                room.display_name().await.ok().and_then(named),
+                room.display_name().await.ok().and_then(|name| named(&name)),
                 room.avatar_url().map(|url| url.to_string()),
             ),
             None => (None, None),
@@ -243,8 +243,8 @@ async fn servers(room: &Room) -> Result<Vec<OwnedServerName>, SpaceChildrenError
     Ok(route)
 }
 
-fn named(name: RoomDisplayName) -> Option<String> {
-    (name != RoomDisplayName::Empty).then(|| name.to_string())
+fn named(name: &RoomDisplayName) -> Option<String> {
+    (*name != RoomDisplayName::Empty).then(|| name.to_string())
 }
 
 fn parsed(room_id: &str) -> Result<matrix_sdk::ruma::OwnedRoomId, SpaceChildrenError> {
