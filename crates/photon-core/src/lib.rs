@@ -58,6 +58,7 @@ mod reactors;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod quick_reactions;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
@@ -161,6 +162,7 @@ pub struct Core<P> {
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
     emoji: emoji::EmojiShared,
+    quick_reactions: Observable<Arc<[Arc<str>]>>,
     replies: replies::ReplyStore,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
@@ -240,6 +242,10 @@ impl<P> Core<P> {
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
+            quick_reactions: Observable::new(
+                quick_reactions::QuickReactions::default().offered(&[]),
+                request_ui_wake,
+            ),
             settings,
             speakers,
             startup: settings::sections::startup::StartupPage::default(),
@@ -313,10 +319,12 @@ impl<P> Core<P> {
     /// instead of only in memory.
     #[must_use]
     pub fn with_recent_emoji_file(self, file: std::path::PathBuf) -> Self {
-        Self {
+        let core = Self {
             emoji: emoji::EmojiShared::in_file(file),
             ..self
-        }
+        };
+        core.offer_quick_reactions();
+        core
     }
 
     /// The core with `settings` as its settings service, instead of an in-memory one. The
@@ -340,6 +348,7 @@ impl<P> Core<P> {
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
+        core.offer_quick_reactions();
         core.show_time_as_chosen();
         core
     }

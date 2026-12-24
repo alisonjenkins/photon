@@ -149,7 +149,7 @@ impl EmojiShared {
     }
 
     /// The recent emoji that are still emoji, newest first.
-    fn recent(&self) -> Vec<&'static Emoji> {
+    pub fn recent(&self) -> Vec<&'static Emoji> {
         self.recent
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

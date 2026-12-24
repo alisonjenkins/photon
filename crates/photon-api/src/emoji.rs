@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use crate::observable::Observable;
+
 /// What a run of results is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EmojiSection {
@@ -164,6 +166,9 @@ pub trait EmojiApi: Sized {
     /// `glyph` was reacted with from the picker: it comes first among the recent emoji, which
     /// the core keeps between launches. Not an emoji: nothing changes.
     fn emoji_used(&self, glyph: &str);
+
+    /// The reactions that a message offers in one press, as the user chose them.
+    fn quick_reactions(&self) -> &Observable<Arc<[Arc<str>]>>;
 
     /// The `:` just typed before byte `caret` of `text` may close a name, as in `:arrow_up:`:
     /// the emoji to put over it, if so.

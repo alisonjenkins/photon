@@ -60,6 +60,7 @@ pub(super) struct Shown {
     people: Seen,
     pins: Seen,
     profile: Seen,
+    quick_reactions: Seen,
     ringing: Seen,
     room_info: Seen,
     room_menu: Seen,
@@ -137,6 +138,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_pins();
         self.show_profile();
         self.show_call_reactions();
+        self.show_quick_reactions();
         self.show_ringing();
         self.show_room_info();
         self.show_room_menu();
@@ -168,6 +170,15 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    /// Offer the reactions the user chose on the messages' action bars.
+    fn show_quick_reactions(&mut self) {
+        let quick = self.core.quick_reactions();
+        if self.shown.quick_reactions.moved(quick.version()) {
+            let offered = std::sync::Arc::clone(&quick.snapshot());
+            self.gui.timeline_area().offer_reactions(offered);
         }
     }
 

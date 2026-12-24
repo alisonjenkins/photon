@@ -68,9 +68,6 @@ use crate::shell::Message;
 use crate::trust;
 use crate::unsent;
 
-/// The reactions a message's action bar offers, one press each.
-pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
-
 /// The box a message's picture is drawn inside, in logical pixels.
 pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
 
@@ -277,6 +274,8 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
+    /// The reactions a message's action bar offers, one press each.
+    reactions: Arc<[Arc<str>]>,
     /// Counts the timelines shown, so each one still near its top asks for older history.
     shown: u64,
 }
@@ -440,6 +439,11 @@ impl TimelineArea {
         let gap = if self.compact { 0 } else { 6 };
         self.thread_lines
             .place(&self.thread.rows, &[], &self.open_folds, gap, |_| false);
+    }
+
+    /// Offer `reactions` on a message's action bar.
+    pub fn offer_reactions(&mut self, reactions: Arc<[Arc<str>]>) {
+        self.reactions = reactions;
     }
 
     /// Draw messages compactly from now on, or with their pictures and name lines.
@@ -749,6 +753,7 @@ let look = Look {
             pins: &self.pins,
             say,
             compact: self.compact,
+            reactions: &self.reactions,
         };
         if self.thread_root().is_some() {
             return self.thread_view(look);
@@ -1457,6 +1462,8 @@ struct Look<'a> {
     pins: &'a PinsArea,
     say: Words,
     compact: bool,
+    /// The reactions an action bar offers, one press each.
+    reactions: &'a [Arc<str>],
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
@@ -1832,12 +1839,12 @@ impl RowParts for RowLines<'_> {
         // quick actions, so keyboard focus stays on it as the bar opens.
         let mut quick = iced::widget::Row::new().spacing(0);
         if self.bar_open {
-            for key in QUICK_REACTIONS {
+            for key in self.look.reactions {
                 let press = Message::Timeline(TimelineMsg::React {
                     event: event.clone(),
-                    key: Arc::from(key),
+                    key: Arc::clone(key),
                 });
-                quick = quick.push(bar_button(text(key).size(look::size::BODY).boxed(), press));
+                quick = quick.push(bar_button(text(&**key).size(look::size::BODY).boxed(), press));
             }
             let more = Message::Timeline(TimelineMsg::PickEmoji(event.clone()));
             quick = quick.push(bar_button(
@@ -2428,6 +2435,7 @@ pub(crate) mod tests {
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
                 compact: false,
+                reactions: &[],
                 pictures,
                 pins: &area.pins,
                 say,
@@ -2507,7 +2515,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact };
+            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, reactions: &area.reactions };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
@@ -2653,7 +2661,8 @@ pub(crate) mod tests {
     #[test]
     fn the_quick_reactions_show_once_the_bar_is_opened() {
         let mut area = area_with(vec![reacted("e1", &[])]);
-        assert!(!shows(&area, "😂"), "the bar shows before it is opened");
+        area.offer_reactions([Arc::from("🚀"), Arc::from("👀")].into());
+        assert!(!shows(&area, "🚀"), "the bar shows before it is opened");
         assert_eq!(
             click(&area, ACTIONS_LABEL),
             vec![Message::Timeline(TimelineMsg::ToggleActions(Arc::from(
@@ -2664,11 +2673,11 @@ pub(crate) mod tests {
             area.update(TimelineMsg::ToggleActions(Arc::from("item-e1"))),
             None
         );
-        for key in QUICK_REACTIONS {
+        for key in ["🚀", "👀"] {
             assert_eq!(click(&area, key), vec![react("e1", key)], "{key}");
         }
         let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
-        assert!(!shows(&area, "😂"), "a second press does not close the bar");
+        assert!(!shows(&area, "🚀"), "a second press does not close the bar");
     }
 
     /// Where the text `label` is drawn in `area`, when it is.

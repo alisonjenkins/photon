@@ -4,6 +4,7 @@ use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
 use crate::present::HiddenNotices;
+use crate::quick_reactions::QuickReactions;
 use crate::settings::{Applied, Setting, SettingsPage, SettingsService};
 
 /// The page's place in the list.
@@ -29,7 +30,7 @@ const SIZES: [(u16, &str); 6] = [
 ];
 
 /// What the appearance page keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearancePrefs {
     /// Messages take as little room as they can.
@@ -38,6 +39,8 @@ pub struct AppearancePrefs {
     pub show_joins: bool,
     /// Show people changing their name or picture.
     pub show_profile_changes: bool,
+    /// The reactions a message offers in one press.
+    pub quick_reactions: QuickReactions,
     /// In percent of the usual.
     pub text_size: u16,
 }
@@ -48,6 +51,7 @@ impl Default for AppearancePrefs {
             compact: Appearance::default().compact,
             show_joins: true,
             show_profile_changes: true,
+            quick_reactions: QuickReactions::default(),
             text_size: Appearance::default().text_size,
         }
     }
@@ -55,7 +59,7 @@ impl Default for AppearancePrefs {
 
 impl AppearancePrefs {
     /// Which of [`SIZES`] is used: the nearest, for a file that names another.
-    fn size(self) -> usize {
+    fn size(&self) -> usize {
         SIZES
             .iter()
             .enumerate()
@@ -75,6 +79,14 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
         })
 }
 
+/// Which reactions a message offers in one press.
+pub fn quick_reactions(settings: &SettingsService) -> QuickReactions {
+    settings
+        .value::<AppearancePrefs>()
+        .unwrap_or_default()
+        .quick_reactions
+}
+
 /// The changes in a room that `settings` leave out.
 pub fn hidden(settings: &SettingsService) -> HiddenNotices {
     let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
@@ -92,7 +104,7 @@ impl SettingsPage for AppearancePrefs {
     const PAGE: PageInfo = PAGE;
 
     fn rows(&self) -> Vec<Row> {
-        vec![
+        let mut rows = vec![
             Row::choice(
                 TEXT_SIZE,
                 "Text size",
@@ -109,7 +121,9 @@ impl SettingsPage for AppearancePrefs {
                 "Show name and picture changes",
                 self.show_profile_changes,
             ),
-        ]
+        ];
+        rows.extend(self.quick_reactions.rows());
+        rows
     }
 
     fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
@@ -122,7 +136,7 @@ impl SettingsPage for AppearancePrefs {
             (COMPACT, Edit::Toggle(compact)) => Applied::of(&mut self.compact, *compact),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
-            _ => Applied::NotMine,
+            _ => self.quick_reactions.apply(row, edit),
         }
     }
 }
