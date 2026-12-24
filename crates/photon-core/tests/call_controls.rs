@@ -424,6 +424,50 @@ async fn unmuting_captures_and_publishes_again() {
     assert_eq!(rig.log.audio_frames.load(Ordering::SeqCst), 2);
 }
 
+/// The microphone opened last gives a frame of `level`.
+fn give(rig: &Rig, level: f32) {
+    let sink = rig.log.mic_sink.lock().unwrap().clone().unwrap();
+    sink(AudioFrame {
+        sample_rate: 48_000,
+        channels: 1,
+        data: vec![level; 480],
+        timestamp_us: 0,
+    });
+}
+
+#[tokio::test]
+async fn a_microphone_that_gives_only_silence_is_told_until_it_is_muted_or_heard() {
+    let (mut h, rig) = joined_call().await;
+    let at = Duration::from_secs;
+    let sent = rig.log.audio_frames.load(Ordering::SeqCst);
+    assert!(!h.controls.check_microphone(false, at(1)));
+    give(&rig, 0.0);
+    assert!(h.controls.check_microphone(false, at(10)), "it changed");
+    assert!(h.status().microphone_silent);
+    assert_eq!(rig.log.audio_frames.load(Ordering::SeqCst), sent + 1, "still sent");
+
+    h.send(CallControlRequest::SetMuted(true)).await;
+    assert!(!h.status().microphone_silent, "at once");
+    h.controls.check_microphone(false, at(11));
+    h.send(CallControlRequest::SetMuted(false)).await;
+    h.controls.check_microphone(false, at(12));
+    give(&rig, 0.0);
+    h.controls.check_microphone(false, at(20));
+    assert!(h.status().microphone_silent);
+    give(&rig, 0.1);
+    assert!(h.controls.check_microphone(false, at(21)));
+    assert!(!h.status().microphone_silent);
+}
+
+#[tokio::test]
+async fn silence_behind_other_voice_processing_may_be_its_gate_and_is_not_told() {
+    let (mut h, rig) = joined_call().await;
+    h.controls.check_microphone(true, Duration::from_secs(1));
+    give(&rig, 0.0);
+    h.controls.check_microphone(true, Duration::from_secs(10));
+    assert!(!h.status().microphone_silent);
+}
+
 #[tokio::test]
 async fn deafening_mutes_too_and_undoing_it_puts_the_microphone_back() {
     let (mut h, rig) = joined_call().await;

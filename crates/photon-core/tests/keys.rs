@@ -161,3 +161,44 @@ fn an_export_that_ends_after_sign_out_says_nothing() {
     block_on(export.expect("started"));
     assert_eq!(*core.keys().snapshot(), KeysVm::default());
 }
+
+/// A file that starts as an export does, which is all the fake client asks.
+fn export(folder: &tempfile::TempDir) -> std::path::PathBuf {
+    let file = folder.path().join("from-element.txt");
+    std::fs::write(&file, "-----BEGIN MEGOLM SESSION DATA-----\n").expect("written");
+    file
+}
+
+#[test]
+fn an_import_says_how_many_keys_it_brought_or_why_none() {
+    let client = client();
+    let (core, token) = signed_in_core(&client);
+    let folder = tempfile::tempdir().expect("temp dir");
+    let file = export(&folder);
+    let import = |file: &std::path::Path, passphrase| {
+        if let Some(work) = core.import_room_keys(&token, file.to_owned(), key(passphrase)) {
+            block_on(work);
+        }
+        notice(&core)
+    };
+
+    let brought = Some(KeysNotice::Imported { new: 1, total: 1 });
+    assert_eq!(import(&file, "pass"), brought);
+    assert_eq!(import(&file, "wrong"), Some(KeysNotice::WrongPassphrase));
+    assert_eq!(import(&file, ""), Some(KeysNotice::FilePassphraseMissing));
+    let other = folder.path().join("nothing.txt");
+    assert_eq!(import(&other, "pass"), Some(KeysNotice::NotAnExport));
+    client.fail_next(Operation::ImportRoomKeys, "secret-internal-detail");
+    assert_eq!(import(&file, "pass"), Some(KeysNotice::ImportFailed));
+}
+
+#[test]
+fn an_import_waits_for_what_runs() {
+    let (core, token) = signed_in_core(&client());
+    let folder = tempfile::tempdir().expect("temp dir");
+    let file = export(&folder);
+    let first = core.import_room_keys(&token, file.clone(), key("pass"));
+    assert_eq!(core.keys().snapshot().busy, Some(KeysBusy::Importing));
+    assert!(core.import_room_keys(&token, file, key("pass")).is_none());
+    block_on(first.expect("started"));
+}

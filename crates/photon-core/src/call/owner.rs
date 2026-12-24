@@ -289,6 +289,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= controls
                         .overhear(status.overhears_muted(), others_talking)
                         .await;
+                    let upstream = status.voice().upstream().is_some();
+                    changed |= controls.check_microphone(upstream, keys.now());
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);

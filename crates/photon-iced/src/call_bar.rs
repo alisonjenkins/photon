@@ -486,8 +486,19 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let toggle = CallBarMsg::ToggleMicrophone;
     let says = |words| keys.with_keys(words, Action::ToggleMicrophone);
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
-    if call.mute.microphone_muted {
+    if call.talking_muted {
+        tip(
+            control(Icon::MicOff, "Muted!", toggle, Style::End),
+            says("You are talking, but nobody hears you. Unmute"),
+        )
+    } else if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
+    } else if call.microphone_silent {
+        tip(
+            control(Icon::Mic, "No sound", toggle, Style::End),
+            "Your microphone gives only silence. It may be switched off, or the wrong one: \
+             pick another under Devices.",
+        )
     } else if let Some(voice) = talk {
         let words = format!(
             "Hold {} to talk. Press to mute.",
