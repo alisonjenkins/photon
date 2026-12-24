@@ -181,7 +181,7 @@ impl ComposerView for ComposerArea {
 
 impl ComposerArea {
     /// Send on Enter from now on, or add a line and leave sending to Ctrl+Enter.
-    pub fn enter_sends(&mut self, sends: bool) {
+    pub const fn enter_sends(&mut self, sends: bool) {
         self.enter_breaks = !sends;
     }
 
@@ -657,6 +657,7 @@ mod tests {
     use iced::keyboard::key::Physical;
 
     use super::*;
+    use crate::suggestions::SuggestionKey;
     use photon_api::timeline::TimelineError;
 
     fn insert(at: usize, text: &str) -> DraftEdit {
