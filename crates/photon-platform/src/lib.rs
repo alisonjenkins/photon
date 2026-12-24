@@ -21,6 +21,7 @@ pub mod encoded_share;
 pub mod fake;
 pub mod idle;
 pub mod local_actor;
+pub mod loudness;
 pub mod maybe_send;
 pub mod network;
 pub mod screen;
