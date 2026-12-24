@@ -75,6 +75,7 @@ pub fn outgoing_file(id: &DraftId, attachment: &DraftAttachment) -> FileToSend {
         bytes: attachment.bytes.to_vec(),
         caption: None,
         thread_root: thread_root(id),
+        in_reply_to: None,
     }
 }
 
