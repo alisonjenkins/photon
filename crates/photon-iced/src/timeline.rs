@@ -598,6 +598,12 @@ impl TimelineArea {
         TimelineRequest::Pictures
     }
 
+    /// Show the covered picture `key` of `row`.
+    fn show_picture(&mut self, row: &str, key: Arc<str>) -> TimelineRequest {
+        self.hidden_pictures.show(row);
+        TimelineRequest::ShowPicture { key }
+    }
+
     /// Ask on a card whether to delete `event`, or delete it at once while Shift is held.
     fn ask_delete(
         &mut self,
@@ -692,10 +698,7 @@ impl TimelineArea {
             TimelineMsg::ToggleLong(row) => {
                 return self.toggle_long(row);
             }
-            TimelineMsg::ShowPicture { row, key } => {
-                self.hidden_pictures.show(&row);
-                return Some(TimelineRequest::ShowPicture { key });
-            }
+            TimelineMsg::ShowPicture { row, key } => return Some(self.show_picture(&row, key)),
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
                 self.menu = None;
@@ -1088,6 +1091,20 @@ let look = Look {
             || self.covers.as_ref().is_some_and(|covers| covers.covers(row))
     }
 
+    /// What shows the picture of `row`, if it is covered.
+    fn uncover(&self, row: &TimelineRow) -> Option<Message> {
+        let Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = &row.attachment
+        else {
+            return None;
+        };
+        self.covered(row).then(|| {
+            Message::Timeline(TimelineMsg::ShowPicture {
+                row: Arc::clone(&row.id),
+                key: Arc::clone(key),
+            })
+        })
+    }
+
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
     /// action bar, its picture's state, and whether it is a long message shown whole.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
@@ -1141,7 +1158,7 @@ let look = Look {
             hide: None,
             copy: None,
             avatar: None,
-            covered: self.covered(message),
+            uncover: self.uncover(message),
             look,
             links: Vec::new(),
             open_long: self.open_long.contains(&message.id),
@@ -1739,8 +1756,8 @@ struct RowLines<'a> {
     readers: Option<Element<'a, Message>>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
-    /// Its picture is covered.
-    covered: bool,
+    /// What shows the row's picture, while it is covered.
+    uncover: Option<Message>,
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
@@ -1962,14 +1979,10 @@ impl RowParts for RowLines<'_> {
             }
             return;
         }
-        if self.covered {
-            let show = TimelineMsg::ShowPicture {
-                row: Arc::clone(self.id),
-                key: Arc::clone(key),
-            };
+        if let Some(show) = self.uncover.take() {
             let words = text(show_label(name)).size(look::size::SMALL);
             self.push(
-                focusable_button(words, Message::Timeline(show))
+                focusable_button(words, show)
                     .padding([4, 10])
                     .style(look::secondary)
                     .boxed(),
