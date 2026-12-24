@@ -112,3 +112,28 @@ fn a_new_account_is_made_on_the_servers_own_page() {
         "the new account is not signed in"
     );
 }
+
+#[test]
+fn the_server_of_the_last_sign_in_is_offered_again() {
+    let client = client().with_last_homeserver("https://matrix.example.org/");
+    let mut shell = shell(client);
+    assert!(shows(&shell, "matrix.example.org"));
+    click(&mut shell, "Continue");
+    assert!(shows(&shell, "Sign in to matrix.example.org"));
+}
+
+#[test]
+fn an_offered_server_can_be_replaced_and_stays_replaced() {
+    let mut shell = shell(client().with_last_homeserver("https://matrix.example.org/"));
+    let _ = shell.update(Message::SignIn(Field::Homeserver, String::new()));
+    assert!(!shows(&shell, "matrix.example.org"));
+    let _ = shell.update(Message::SignIn(Field::Homeserver, "other.org".to_owned()));
+    click(&mut shell, "Continue");
+    assert!(shows(&shell, "Sign in to other.org"));
+}
+
+#[test]
+fn nothing_is_offered_before_the_first_sign_in() {
+    let mut shell = shell(client());
+    assert_eq!(shell.gui().sign_in_area().typed_server(), "");
+}

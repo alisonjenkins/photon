@@ -112,3 +112,21 @@ fn clearing_keeps_the_remembered_homeserver() {
         "clear forgot the remembered homeserver"
     );
 }
+
+#[test]
+fn a_port_gives_back_the_homeserver_of_the_last_sign_in() {
+    use photon_core::client_port::{RealPort, RealPortConfig, SessionPort};
+
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = SessionMetaFile::new(dir.path().join("session.json"));
+    file.remember_homeserver(HOMESERVER)
+        .expect("the homeserver is remembered");
+    let port = RealPort::new(RealPortConfig {
+        secrets: std::sync::Arc::new(photon_platform::fake::FakeSecretStore::default()),
+        store: dir.path().join("store"),
+        device_name: "Photon".to_owned(),
+        session_file: Some(file),
+    })
+    .expect("a port");
+    assert_eq!(port.last_homeserver().as_deref(), Some(HOMESERVER));
+}

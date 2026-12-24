@@ -202,6 +202,7 @@ struct State {
     password: Option<(String, String)>,
     oauth_user: String,
     /// The homeserver every server's name leads to.
+    last_homeserver: Option<String>,
     server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
@@ -337,6 +338,7 @@ impl FakeClient {
             state: Arc::new(Mutex::new(State {
                 password: None,
                 oauth_user: "@oauth:example.org".to_owned(),
+                last_homeserver: None,
                 server: find_server::everything(),
                 session: None,
                 saved: None,

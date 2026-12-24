@@ -86,6 +86,13 @@ impl SignInArea {
         self.server.clone_from(server);
     }
 
+    /// Offer `server`, the last one signed in to, unless something is typed already.
+    pub fn offer_server(&mut self, server: &str) {
+        if self.homeserver.is_empty() {
+            server.clone_into(&mut self.homeserver);
+        }
+    }
+
     /// What was typed to find the homeserver from.
     #[must_use]
     pub fn typed_server(&self) -> String {

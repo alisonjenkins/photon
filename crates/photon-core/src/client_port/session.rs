@@ -26,6 +26,12 @@ pub trait SessionPort {
         })
     }
 
+    /// The address of the homeserver that somebody last signed in to here, kept after a
+    /// sign-out. `None` when there is none.
+    fn last_homeserver(&self) -> Option<String> {
+        None
+    }
+
     /// Sign in with a password. The caller owns the password and drops it after this call.
     fn sign_in_password(
         &self,
@@ -79,6 +85,10 @@ impl<T: SessionPort + ?Sized> SessionPort for std::sync::Arc<T> {
         server: String,
     ) -> BoxFuture<'static, Result<photon_client::FoundServer, ClientPortError>> {
         (**self).find_server(server)
+    }
+
+    fn last_homeserver(&self) -> Option<String> {
+        (**self).last_homeserver()
     }
 
     fn sign_in_password(

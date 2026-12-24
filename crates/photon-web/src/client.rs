@@ -20,7 +20,7 @@ use photon_platform::BoxFuture;
 use photon_platform::local_actor::{LocalActor, LocalFuture};
 
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, EncryptionPort, IdentitiesUpdate, MessagesPort, OpenedRoom, PasswordSignIn,
+    AccountInfo, ClientPortError, EncryptionPort, IdentitiesUpdate, MessagesPort, OpenedRoom, PasswordSignIn, SessionPort,
     RealPort, RoomsPort, SsoSignIn, ThreadUpdate, ThreadsPort, TimelineUpdate, TypingPort,
     TypingUpdate, VerificationCommand, VerificationUpdate,
 };
@@ -57,17 +57,21 @@ fn locked<T>(queue: &Mutex<VecDeque<T>>) -> std::sync::MutexGuard<'_, VecDeque<T
 pub struct WebClientPort {
     actor: LocalActor<RealPort>,
     inbox: Arc<Inbox>,
+    /// The homeserver of the last sign-in before the page opened.
+    last_homeserver: Option<String>,
 }
 
 impl WebClientPort {
     /// Move `port` onto the page's event loop. Call it on the page's thread.
     #[must_use]
     pub fn start(port: RealPort) -> Self {
+        let last_homeserver = port.last_homeserver();
         Self {
             actor: LocalActor::start(port, |future: LocalFuture| {
                 wasm_bindgen_futures::spawn_local(future);
             }),
             inbox: Arc::default(),
+            last_homeserver,
         }
     }
 

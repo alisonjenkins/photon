@@ -34,4 +34,9 @@ impl<P: SessionPort> FindServerApi for Core<P> {
     fn forget_server(&self) {
         let _ = self.find_server.show(FindServerVm::Asking);
     }
+
+    fn last_server(&self) -> Option<Arc<str>> {
+        let address = self.port.last_homeserver()?;
+        Wanted::read(&address).map(|wanted| wanted.name())
+    }
 }
