@@ -85,6 +85,8 @@ user_actions! {
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
     MarkRoomUnread,
+    /// Copy a link to a room of the list.
+    CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Look for people by name, to chat with or invite.
@@ -185,6 +187,8 @@ user_actions! {
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
+    /// Play a sound into the call for everyone to hear.
+    PlayCallSound,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.

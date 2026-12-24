@@ -370,6 +370,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
@@ -385,6 +386,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
+            | UserAction::PlayCallSound
             | UserAction::AnswerCall
             | UserAction::DeclineCall
             | UserAction::RingPerson

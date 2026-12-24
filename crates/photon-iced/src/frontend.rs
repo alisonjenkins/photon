@@ -888,6 +888,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Copy on the bar that shows while messages are being picked.
         UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
+        UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
@@ -909,6 +910,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RaiseHand => control("call_bar.hand"),
         UserAction::RingPerson => control("profile.ring_in"),
         UserAction::ReactInCall => control("call_bar.react"),
+        UserAction::PlayCallSound => control("call_bar.soundboard"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
