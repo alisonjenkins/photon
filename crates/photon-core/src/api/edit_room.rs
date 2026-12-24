@@ -39,5 +39,7 @@ fn port_edit(edit: RoomEdit) -> photon_client::RoomEdit {
         RoomEdit::Topic(topic) => photon_client::RoomEdit::Topic(topic),
         RoomEdit::Picture(bytes) => photon_client::RoomEdit::Picture(bytes),
         RoomEdit::NoPicture => photon_client::RoomEdit::NoPicture,
+        RoomEdit::Joins(choice) => photon_client::RoomEdit::Joins(choice),
+        RoomEdit::Reads(who) => photon_client::RoomEdit::Reads(who),
     }
 }

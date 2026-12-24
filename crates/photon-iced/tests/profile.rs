@@ -4,7 +4,11 @@
 
 mod support;
 
+use photon_api::profiles::ProfileDraftField;
+use photon_api::profiles::ProfileSaveFailure;
+use photon_api::status_end::StatusEnd;
 use photon_iced::cards::CardsMsg;
+use photon_iced::profile::ProfileMsg;
 use photon_iced::shell::Message;
 use serde_json::{Value, json};
 use support::{click, client, message_from_bob, room, send, shell, shows};
@@ -200,6 +204,24 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
 }
 
 #[test]
+fn a_card_rings_its_person_into_the_call_that_is_running() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    let offer = photon_api::ring_in::RingIn::Offered.label();
+    assert!(!shows(&shell, offer), "no call is up");
+    send(&mut shell, Message::CloseProfile);
+    click(&mut shell, "Video call");
+    support::settle_shows(&mut shell, "In the call.");
+    click(&mut shell, "Bob");
+    assert!(shows(&shell, offer));
+
+    // The ringing is not run: it lasts for half a minute.
+    let bob = photon_api::UserId::new("@bob:example.org");
+    let _ringing = shell.update(Message::RingPerson(bob));
+    assert!(shows(&shell, photon_api::ring_in::RingIn::Ringing.label()));
+}
+
+#[test]
 fn waiting_for_someone_to_come_online_starts_and_stops_on_their_card() {
     let mut shell = signed_in_in_general();
     click(&mut shell, "Bob");
@@ -218,4 +240,55 @@ fn waiting_for_someone_to_come_online_starts_and_stops_on_their_card() {
 
     send(&mut shell, ask(false));
     assert!(shows(&shell, "Tell me when they come online"));
+}
+
+/// What `task` answers with, without the tasks that answer starts.
+fn answer(task: iced::Task<Message>) -> Message {
+    use iced::futures::StreamExt as _;
+    use iced_test::runtime::{Action, task as tasks};
+    let stream = tasks::into_stream(task).unwrap_or_else(|| panic!("a task"));
+    let messages = stream.filter_map(|action| async move {
+        match action {
+            Action::Output(message) => Some(message),
+            _ => None,
+        }
+    });
+    let runtime = tokio::runtime::Runtime::new().unwrap_or_else(|error| panic!("{error}"));
+    runtime
+        .block_on(async { std::pin::pin!(messages).next().await })
+        .unwrap_or_else(|| panic!("no answer"))
+}
+
+#[test]
+fn a_status_is_saved_with_the_day_it_goes_away() {
+    let mut shell = shell(client());
+    support::sign_in(&mut shell);
+    send(
+        &mut shell,
+        Message::OpenProfile(photon_api::UserId::new(support::USER)),
+    );
+    click(&mut shell, "Edit profile");
+    assert!(shows(&shell, "✓ When I change it"));
+    let words = "On holiday".to_owned();
+    let typed = ProfileMsg::Field(ProfileDraftField::StatusText, words.clone());
+    send(&mut shell, Message::Profile(typed));
+    click(&mut shell, "On the day I'm back");
+    click(&mut shell, "Save");
+    assert!(
+        shows(&shell, &ProfileSaveFailure::NotADayAhead.to_string()),
+        "no day was typed, and nothing says so"
+    );
+
+    let back = StatusEnd::BackOn("2199-01-04".to_owned());
+    send(&mut shell, Message::Profile(ProfileMsg::StatusEnds(back)));
+    let saved = answer(shell.update(Message::Profile(ProfileMsg::Save)));
+    // The wait is not run: it lasts until that day, and a test runs a task to its end.
+    let _wait = shell.update(saved);
+    let _ = shell.update(Message::CoreChanged);
+
+    assert!(shows(&shell, &words), "the card does not show the status");
+    assert!(
+        shows(&shell, "Clears Friday 4 January 2199, 00:00"),
+        "the card does not say when the status goes"
+    );
 }

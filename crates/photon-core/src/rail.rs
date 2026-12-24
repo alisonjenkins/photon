@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use photon_api::RoomId;
-use photon_api::navigation::RoomFilter;
+use photon_api::navigation::{RoomFilter, RoomSort};
 pub use photon_api::navigation::{RailEntry, RailUnread};
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{Membership, RoomKind, RoomRow};
@@ -132,12 +132,42 @@ pub fn filtered_rooms<'a>(
 ) -> Vec<&'a RoomRow> {
     let mut rows = match (entry, filter) {
         (RailEntry::Home, filter) if filter != RoomFilter::All => {
-            rooms.iter().filter(|room| is_listed_chat(room)).collect()
+            return every_chat(rooms, filter, kept);
         }
         _ => visible_rooms(rooms, entry),
     };
     rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
     rows
+}
+
+/// Every chat `filter` lets through, whichever spaces it is in, and the `kept` one.
+#[must_use]
+pub fn every_chat<'a>(
+    rooms: &'a [RoomRow],
+    filter: RoomFilter,
+    kept: Option<&RoomId>,
+) -> Vec<&'a RoomRow> {
+    rooms
+        .iter()
+        .filter(|room| is_listed_chat(room))
+        .filter(|room| kept == Some(&room.id) || lets_through(filter, room))
+        .collect()
+}
+
+/// Put `rows`, which are in room-list order, in the order of `sort`.
+pub fn in_order(rows: &mut [&RoomRow], sort: RoomSort) {
+    match sort {
+        RoomSort::Newest => {}
+        RoomSort::Name => rows.sort_by_cached_key(|row| {
+            let kept = match row.tag {
+                _ if row.membership == Membership::Invited => 0,
+                RoomTag::Favourite => 1,
+                RoomTag::None => 2,
+                RoomTag::LowPriority => 3,
+            };
+            (kept, row.name.to_lowercase())
+        }),
+    }
 }
 
 fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
@@ -154,8 +184,18 @@ fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
 /// The unread state over the rooms `entry` shows, for the rail's badge.
 #[must_use]
 pub fn rail_unread(rooms: &[RoomRow], entry: &RailEntry) -> RailUnread {
+    unread_over(visible_rooms(rooms, entry))
+}
+
+/// The unread state over every room, for the tray icon.
+#[must_use]
+pub fn unread_everywhere(rooms: &[RoomRow]) -> RailUnread {
+    unread_over(rooms.iter().filter(|room| !is_space(room)))
+}
+
+fn unread_over<'r>(rooms: impl IntoIterator<Item = &'r RoomRow>) -> RailUnread {
     let (mut counts, mut mentions, mut unread) = (0_u32, 0_u32, false);
-    for room in visible_rooms(rooms, entry) {
+    for room in rooms {
         counts = counts.saturating_add(badge_count(room.unread));
         mentions = mentions.saturating_add(room.mentions);
         unread |= is_unread(room);
