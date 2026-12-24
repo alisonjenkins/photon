@@ -13,13 +13,12 @@
 use iced::Widget as _;
 use iced::widget::{Column, Row, column, text, text_input};
 use iced::{Element, Fit};
-use photon_api::encryption::{
-    BackupStatus, DirectPerson, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy,
-    RecoveryKey, RecoveryStatus, VerificationCommand, VerificationSession, VerificationState,
-    VerifyWith,
-};
 use photon_api::UserId;
 use photon_api::encryption::ChangedIdentities;
+use photon_api::encryption::{
+    DirectPerson, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy, RecoveryKey,
+    RecoveryStatus, VerificationCommand, VerificationSession, VerificationState, VerifyWith,
+};
 use photon_api::frontend::EncryptionView;
 use photon_api::streamer::HIDDEN;
 use photon_api::strings::MessageId;
@@ -626,14 +625,7 @@ fn status_lines(say: Words, status: &EncryptionStatus) -> Vec<String> {
         RecoveryStatus::Enabled => say(MessageId::RecoveryEnabled),
     }
     .to_owned();
-    let backup = match &status.backup {
-        BackupStatus::Disabled => say(MessageId::BackupOff).to_owned(),
-        BackupStatus::Enabled {
-            version: Some(version),
-        } => format!("Key backup: on (version {version})."),
-        BackupStatus::Enabled { version: None } => say(MessageId::BackupOn).to_owned(),
-        BackupStatus::Restoring { .. } => say(MessageId::BackupDownloading).to_owned(),
-    };
+    let backup = status.backup.words();
     let history = match status.older_history {
         OlderHistory::Unknown => say(MessageId::OlderChecking),
         OlderHistory::Available => say(MessageId::OlderReadable),
