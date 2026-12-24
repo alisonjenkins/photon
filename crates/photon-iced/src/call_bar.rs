@@ -412,6 +412,7 @@ pub fn view<'a>(
         .push(crate::soundboard::board(
             menu == Some(BarMenu::Soundboard),
             call.mute.microphone_muted,
+            &call.own_sounds,
         ))
         .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(key_tip(

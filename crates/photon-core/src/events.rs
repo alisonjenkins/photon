@@ -213,6 +213,12 @@ impl Events {
         self.push(Event::PlaySound { sound, volume });
     }
 
+    /// How loud the soundboard goes out to the others, as a factor of the sound as made.
+    pub(crate) fn board_gain(&self) -> f32 {
+        let prefs = self.gates().settings.value::<SoundPrefs>();
+        prefs.unwrap_or_default().board_gain()
+    }
+
     /// Whether Photon's own Do Not Disturb or the quiet hours silence `sound` now.
     fn held_quiet(&self, sound: SoundId) -> bool {
         // The sounds of a call the user is in tell them what happens in it.
