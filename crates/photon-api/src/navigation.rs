@@ -82,16 +82,19 @@ pub enum RoomFilter {
     Favourites,
     /// Rooms where someone mentioned the user, and invites.
     Mentions,
+    /// The rooms the user archived, which no other filter lists.
+    Archived,
 }
 
 impl RoomFilter {
     /// The filters in the order a picker lists them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::All,
         Self::Unread,
         Self::People,
         Self::Favourites,
         Self::Mentions,
+        Self::Archived,
     ];
 
     /// What a picker calls it.
@@ -103,6 +106,7 @@ impl RoomFilter {
             Self::People => "People",
             Self::Favourites => "Favourites",
             Self::Mentions => "Mentions",
+            Self::Archived => "Archived",
         }
     }
 }
@@ -161,6 +165,15 @@ pub enum RoomStep {
     PreviousUnread,
     /// The nearest room below with unread messages.
     NextUnread,
+}
+
+/// A move through the rooms opened since sign-in, as a browser moves through pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Visit {
+    /// To the room that was open before.
+    Back,
+    /// To the room [`Self::Back`] came from.
+    Forward,
 }
 
 /// One row of the room switcher.
@@ -222,6 +235,12 @@ pub trait NavigationApi: Sized {
     /// when there is none that way. With no room open (or one not shown) Next starts at the
     /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
     fn step_room(&self, step: RoomStep) -> Option<RoomId>;
+
+    /// Go `visit` through the rooms opened since sign-in and say which room that is, or `None`
+    /// when there is none that way. Rooms no longer in the list are passed over. The GUI opens
+    /// it through `RoomsApi::open_room`, which keeps its place among them; opening any other
+    /// room forgets those that were ahead.
+    fn visit_room(&self, visit: Visit) -> Option<RoomId>;
 
     /// The room switcher's rows as they stand now for `query`, the text typed in it. Each word
     /// typed must be in the room's name or its space's; case does not matter. A direct chat

@@ -519,6 +519,12 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
         true
     }
 
+    /// Whether the user paused `track`: no new picture may go out on it. The last one may be
+    /// sent again. Never blocks.
+    fn paused(&self, _track: TrackKind) -> bool {
+        false
+    }
+
     /// Tell the transport the size `track`'s encoder now produces, so what it announces to
     /// the far end matches what it sends. Called from the encoder's thread before frames of
     /// that size are written, repeatedly and with the same value: implementations must
@@ -690,6 +696,13 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         Vec::new()
     }
 
+    /// The other devices' tracks that arrive and cannot be decrypted now, in no set order. A
+    /// key that is only a moment late, as every join has, is not reported. Empty when the
+    /// transport cannot tell.
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        Vec::new()
+    }
+
     /// The devices whose connection the SFU rates as poor or lost, this one included, in no
     /// set order. Empty when the transport does not report it.
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
@@ -823,6 +836,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         (**self).active_speakers()
+    }
+
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        (**self).locked_media()
     }
 
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {

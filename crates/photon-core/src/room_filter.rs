@@ -16,6 +16,7 @@ enum SavedFilter {
     People,
     Favourites,
     Mentions,
+    Archived,
 }
 
 /// [`RoomSort`] as its file names it.
@@ -49,6 +50,7 @@ pub fn kept_in(settings: &SettingsService) -> (RoomFilter, RoomSort) {
         SavedFilter::People => RoomFilter::People,
         SavedFilter::Favourites => RoomFilter::Favourites,
         SavedFilter::Mentions => RoomFilter::Mentions,
+        SavedFilter::Archived => RoomFilter::Archived,
     };
     let sort = match kept.sort {
         SavedSort::Newest => RoomSort::Newest,
@@ -73,6 +75,7 @@ impl<P> Core<P> {
             RoomFilter::People => SavedFilter::People,
             RoomFilter::Favourites => SavedFilter::Favourites,
             RoomFilter::Mentions => SavedFilter::Mentions,
+            RoomFilter::Archived => SavedFilter::Archived,
         };
         self.keep_choice(|kept| kept.filter = filter);
     }

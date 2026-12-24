@@ -55,6 +55,7 @@ impl<C: PhotonCore> Shell<C> {
     /// One page of the side panel shows at a time.
     fn close_other_pages(&self) {
         self.core.close_members();
+        self.core.close_room_files();
         self.core.close_room_info();
     }
 
