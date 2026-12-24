@@ -135,6 +135,7 @@ use crate::sign_in::FindServerMsg;
 use crate::sign_out::SignOutMsg;
 use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
+use crate::space_folders::SpaceFoldersMsg;
 use crate::space_rooms::SpaceRoomsMsg;
 use crate::spelling::SpellingMsg;
 use crate::stage::StageMsg;
@@ -216,6 +217,7 @@ mod shortcuts;
 mod side;
 mod sign_out;
 mod source;
+mod space_folders;
 mod space_rooms;
 mod spelling;
 mod status_end;
@@ -450,6 +452,8 @@ pub enum Message {
     SignedOut(Handoff<SignedOutAgain>),
     /// Something about a message's source.
     Source(SourceMsg),
+    /// Something about the folders of spaces.
+    SpaceFolders(SpaceFoldersMsg),
     /// The rooms of the space whose settings are open.
     SpaceRooms(SpaceRoomsMsg),
     /// Something about a misspelled word.
@@ -914,6 +918,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Source(message) => self.source(message),
+            Message::SpaceFolders(message) => self.space_folders(message),
             Message::SpaceRooms(message) => self.space_rooms(message),
             Message::Spelling(message) => self.spelling(message),
             Message::Stage(message) => self.stage(message),
@@ -1464,6 +1469,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.edits(EditsMsg::Close);
         } else if self.gui.source.is_open() {
             return self.source(SourceMsg::Close);
+        } else if self.gui.space_folders.is_open() {
+            self.gui.space_folders.set_open(false);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.export.is_open() {
@@ -1603,6 +1610,8 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::Screenshot => self.take_screenshot(),
+            ComposerMsg::ScreenshotTaken { draft, taken } => self.screenshot_taken(&draft, taken),
             ComposerMsg::Quote { event, selected } => self.quote(&event, &selected),
             ComposerMsg::PasteAsText => self.paste_as_text(),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
@@ -1898,6 +1907,8 @@ impl<C: PhotonCore> Shell<C> {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
             }
+            StageMsg::CallWindow => return self.gui.call_area().toggle_call_window(),
+            StageMsg::Focused(id) => return self.gui.call_area().free_call_window(id),
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {
@@ -2343,6 +2354,7 @@ impl<C: PhotonCore> Shell<C> {
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
+            self.held_call_window(),
             iced::event::listen_with(receipts::window_focus),
             iced::event::listen_with(crate::send_files::dropped),
             iced::event::listen_with(crate::typed::key),

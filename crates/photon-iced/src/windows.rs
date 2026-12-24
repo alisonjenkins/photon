@@ -114,6 +114,10 @@ pub struct Windows {
     /// The screen the main window fills while it is full screen.
     main_screen: Option<FrameTarget>,
     popped: Vec<Popped>,
+    /// The small window with the whole call in it, while it is open.
+    call: Option<Id>,
+    /// Whether that window is still held at the size it opened at.
+    call_held: bool,
     /// The last time the shell was told of: calm is judged against it, so drawing needs no clock.
     now: Option<Instant>,
 }
@@ -135,6 +139,34 @@ impl Windows {
     #[must_use]
     pub fn main(&self) -> Option<Id> {
         self.main.map(|(id, _)| id)
+    }
+
+    /// The small window with the whole call in it, while it is open.
+    #[must_use]
+    pub const fn call(&self) -> Option<Id> {
+        self.call
+    }
+
+    /// Records that window `id` shows the call.
+    pub const fn open_call(&mut self, id: Id) {
+        self.call = Some(id);
+        self.call_held = true;
+    }
+
+    /// Whether the call's small window is open and still held at the size it opened at.
+    #[must_use]
+    pub const fn call_held(&self) -> bool {
+        self.call.is_some() && self.call_held
+    }
+
+    /// Window `id` is on screen: whether it is the call's, held at one size until now.
+    pub fn free_call(&mut self, id: Id) -> bool {
+        self.call == Some(id) && std::mem::take(&mut self.call_held)
+    }
+
+    /// Takes the call's small window away: the id to close, if it was open.
+    pub const fn close_call(&mut self) -> Option<Id> {
+        self.call.take()
     }
 
     /// Whether `target` has a window of its own.
@@ -232,7 +264,12 @@ impl Windows {
     /// Forgets every window and ends the main window's full screen.
     pub fn clear(&mut self) -> Ended {
         Ended {
-            close: self.popped.drain(..).map(|popped| popped.id).collect(),
+            close: self
+                .popped
+                .drain(..)
+                .map(|popped| popped.id)
+                .chain(self.call.take())
+                .collect(),
             leave_fullscreen: self.end_main_fullscreen(),
         }
     }
