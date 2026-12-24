@@ -3,8 +3,10 @@
 use crate::Core;
 use crate::call_reactions::HandMove;
 use crate::client_port::CallsPort;
+use crate::settings::sections::hidden_reactions::HiddenReactions;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::call_reactions::CallEmoji;
 use photon_api::call_reactions::CallReactionsApi;
 use photon_api::call_reactions::CallReactionsVm;
@@ -38,7 +40,10 @@ impl<P: CallsPort> CallReactionsApi for Core<P> {
     fn poll_call_reactions(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>> {
         let call = self.calls.vm().snapshot();
         self.call_reactions
-            .follow(joined_room(&call), &session.user().user_id);
+            .follow(joined_room(&call), &session.user().user_id, || {
+                let kept = self.settings.value::<HiddenReactions>();
+                kept.unwrap_or_default().people
+            });
         while let Some(reaction) = self.port.poll_call_reaction() {
             self.call_reactions.heard(reaction);
         }
@@ -72,6 +77,20 @@ impl<P: CallsPort> CallReactionsApi for Core<P> {
             }
             .instrument(tracing::info_span!("call.reactions")),
         ))
+    }
+
+    fn hide_call_reactions(&self, user: &UserId, hidden: bool) {
+        let mut kept = self.settings.value::<HiddenReactions>().unwrap_or_default();
+        if hidden {
+            kept.people.insert(user.to_string());
+        } else {
+            kept.people.remove(user.as_str());
+        }
+        tracing::info!(hidden, "a person's emoji in calls were hidden or shown again");
+        if let Err(error) = self.settings.set(&kept) {
+            tracing::warn!(%error, "whose emoji are hidden was not kept; it holds until the next start");
+        }
+        self.call_reactions.hide(kept.people);
     }
 
     fn raise_hand(

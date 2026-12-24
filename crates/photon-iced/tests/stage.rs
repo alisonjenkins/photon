@@ -11,7 +11,9 @@ use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
 use photon_iced::call::CallArea;
 use photon_iced::shell::Message;
-use photon_iced::stage::{Slot, StageMsg, VOLUME_BUTTON, VolumeChange};
+use photon_api::call_reactions::CallReactionsVm;
+use photon_api::frontend::CallReactionsView as _;
+use photon_iced::stage::{HIDE_REACTIONS, SHOW_REACTIONS, Slot, StageMsg, VOLUME_BUTTON, VolumeChange};
 
 fn area(names: &[&str]) -> CallArea {
     let mut area = CallArea::default();
@@ -224,4 +226,21 @@ fn people_without_video_leave_the_stage_when_the_setting_says_so() {
     });
     assert!(!shows(&area, "alice"));
     assert!(shows(&area, "bob"));
+}
+
+fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
+    let mut area = area(&["alice"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert_eq!(
+        click(&area, HIDE_REACTIONS),
+        [Message::Stage(StageMsg::HideReactions(alice(), true))]
+    );
+    area.show_call_reactions(&CallReactionsVm {
+        hidden: std::iter::once(alice()).collect(),
+        ..CallReactionsVm::default()
+    });
+    assert_eq!(
+        click(&area, SHOW_REACTIONS),
+        [Message::Stage(StageMsg::HideReactions(alice(), false))]
+    );
 }

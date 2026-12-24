@@ -175,6 +175,8 @@ user_actions! {
     ReactInCall,
     /// Play a sound into the call for everyone to hear.
     PlayCallSound,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
