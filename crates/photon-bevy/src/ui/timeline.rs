@@ -286,6 +286,9 @@ impl RowParts for Mirror<'_> {
     /// The VR GUI says nothing of it; the desktop client marks the message.
     fn trust(&mut self, _issue: core::TrustIssue) {}
 
+    /// The VR GUI does not show who read a message; the desktop client does.
+    fn readers(&mut self, _readers: &photon_api::readers::ReadersRow) {}
+
     fn quote(&mut self, quote: &str, _quoted: Option<&EventId>) {
         self.row.quote = Some(quote.to_owned());
     }

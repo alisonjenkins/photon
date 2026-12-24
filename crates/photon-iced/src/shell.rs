@@ -80,11 +80,13 @@ use crate::explore::ExploreMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
+use crate::identity_reset::IdentityResetMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::report::ReportMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
@@ -139,6 +141,7 @@ mod emoji_suggestions;
 mod explore;
 mod forward;
 mod fullscreen;
+mod identity_reset;
 mod idle;
 use idle::IdleNews;
 mod ignore;
@@ -159,6 +162,7 @@ mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
+mod report;
 mod call_reactions;
 mod ringing;
 mod room_filter;
@@ -260,6 +264,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Resetting the account's identity.
+    IdentityReset(IdentityResetMsg),
     /// Something about who is ignored.
     Ignore(IgnoreMsg),
     /// The mouse or a key moved in a window, at this time: its hidden controls come back.
@@ -312,6 +318,8 @@ pub enum Message {
     Quit,
     /// A failed read receipt may be due to go again.
     ReceiptDue,
+    /// Something about reporting a message.
+    Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
     /// Something about which rooms the list shows.
@@ -718,6 +726,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Forward(message) => self.forward(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::IdentityReset(message) => self.identity_reset(message),
             Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
@@ -744,6 +753,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
+            Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
@@ -1237,6 +1247,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.report.is_open() {
+            return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
         } else if self.gui.forward.is_open() {
@@ -1253,6 +1265,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
+        } else if self.gui.identity_reset.is_open() {
+            return self.identity_reset(IdentityResetMsg::Cancel);
         } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
             return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {

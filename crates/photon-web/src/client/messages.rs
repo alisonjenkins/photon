@@ -113,6 +113,17 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Reporting a message", move |port| {
+            port.report_message(room_id, event_id, reason)
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,
