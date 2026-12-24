@@ -32,7 +32,10 @@ pub fn html(body: &str, mentions: Vec<Verbatim>) -> Option<String> {
     let kept = with_addresses(body, mentions);
     let marked = Marked::new(body, kept)?;
     let mut writer = Writer::new(&marked);
-    let parser = Parser::new_ext(&marked.source, Options::ENABLE_STRIKETHROUGH);
+    let parser = Parser::new_ext(
+        &marked.source,
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES,
+    );
     for event in parser {
         writer.take(event);
     }
@@ -336,8 +339,19 @@ mod tests {
     }
 
     #[test]
+    fn a_table_becomes_html() {
+        assert_eq!(
+            of("| a | b |\n|---|---|\n| 1 | *2* |"),
+            "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody>\n<tr><td>1</td>\
+             <td><em>2</em></td></tr>\n</tbody></table>"
+        );
+    }
+
+    #[test]
     fn plain_words_stay_plain() {
         for body in [
+            "yes | no",
+            "a | b\nc | d",
             "hello",
             "hello\nthere\n\nand again",
             "5 * 3 * 2",
