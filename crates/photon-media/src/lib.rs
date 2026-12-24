@@ -7,6 +7,7 @@ pub mod camera;
 pub mod captured_frame;
 pub mod device_enumeration;
 pub mod device_holders;
+pub mod even_loudness;
 pub mod fake_camera;
 pub mod fake_mic;
 pub mod mjpeg;

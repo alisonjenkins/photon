@@ -113,6 +113,8 @@ impl MessagesPort for HeldOpens {
     }
 }
 
+impl photon_core::client_port::IdentityResetPort for HeldOpens {}
+
 impl EncryptionPort for HeldOpens {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         unused()

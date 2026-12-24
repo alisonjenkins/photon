@@ -39,6 +39,8 @@ impl SessionPort for AnyPort {
     }
 }
 
+impl photon_core::client_port::IdentityResetPort for AnyPort {}
+
 impl EncryptionPort for AnyPort {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         Box::pin(async { Err(ClientPortError::NotSignedIn) })
