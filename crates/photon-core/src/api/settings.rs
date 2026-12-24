@@ -27,6 +27,32 @@ use photon_api::settings::SettingsVm;
 use crate::snooze::Snoozer;
 use crate::sounds::own::OwnSounds;
 
+impl<P> Core<P> {
+    /// Take `edit` of a row of the privacy page that is more than a stored value; whether it
+    /// was one.
+    fn edit_privacy(&self, row: &str, edit: &Edit) -> bool {
+        match edit {
+            Edit::Action(_) if row == privacy_page::LOCK_NOW => {
+                self.events.lock().lock();
+            }
+            Edit::Choose(choice) if row == privacy_page::LOCK_AFTER => {
+                let Some((after, _)) = LockAfter::ALL.get(*choice) else {
+                    return false;
+                };
+                self.events.lock().lock_after(*after);
+            }
+            Edit::Action(action) => {
+                let Some(surface) = privacy_page::surface_of(action) else {
+                    return false;
+                };
+                self.events.push(Event::Open(surface));
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 impl<P> SettingsApi for Core<P> {
     fn settings(&self) -> &Observable<SettingsVm> {
         self.settings.vm()
@@ -87,23 +113,7 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(Event::OpenServerPage(what));
             return Ok(());
         }
-        if page == privacy_page::PAGE.id && row == privacy_page::LOCK_NOW {
-            self.events.lock().lock();
-            return Ok(());
-        }
-        if page == privacy_page::PAGE.id
-            && row == privacy_page::LOCK_AFTER
-            && let Edit::Choose(choice) = &edit
-            && let Some((after, _)) = LockAfter::ALL.get(*choice)
-        {
-            self.events.lock().lock_after(*after);
-            return Ok(());
-        }
-        if page == privacy_page::PAGE.id
-            && let Edit::Action(action) = edit
-            && let Some(surface) = privacy_page::surface_of(action)
-        {
-            self.events.push(Event::Open(surface));
+        if page == privacy_page::PAGE.id && self.edit_privacy(row, &edit) {
             return Ok(());
         }
         if page == appearance_page::PAGE.id {
