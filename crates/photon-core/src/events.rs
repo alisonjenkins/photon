@@ -296,6 +296,8 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::OpenServerPage(_) => "open-server-page",
         Event::SaveDiagnostics => "save-diagnostics",
         Event::ClearSearchIndex => "clear-search-index",
+        Event::ShowWindow => "show-window",
+        Event::Quit => "quit",
         Event::Copy(_) => "copy",
     }
 }
