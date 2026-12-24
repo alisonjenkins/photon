@@ -14,6 +14,8 @@ pub enum Icon {
     AtSign,
     ChevronUp,
     Hand,
+    Headphones,
+    HeadphonesOff,
     MessageSquare,
     Mic,
     MicOff,
@@ -45,6 +47,12 @@ impl Icon {
             }
             Self::Smile => {
                 r#"<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>"#
+            }
+            Self::Headphones => {
+                r#"<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>"#
+            }
+            Self::HeadphonesOff => {
+                r#"<path d="M21 14h-1.343"/><path d="M9.128 3.47A9 9 0 0 1 21 12v3.343"/><path d="m2 2 20 20"/><path d="M20.414 20.414A2 2 0 0 1 19 21h-1a2 2 0 0 1-2-2v-3"/><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 2.636-6.364"/>"#
             }
             Self::MessageSquare => {
                 r#"<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>"#
@@ -102,11 +110,13 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: &[Self] = &[
         Self::AtSign,
         Self::ChevronUp,
         Self::Hand,
         Self::MessageSquare,
+        Self::Headphones,
+        Self::HeadphonesOff,
         Self::Mic,
         Self::MicOff,
         Self::MonitorUp,
