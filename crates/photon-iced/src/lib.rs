@@ -48,6 +48,7 @@ pub mod layout;
 pub mod keys;
 pub mod leave;
 pub mod link_warning;
+pub mod long_message;
 pub mod look;
 pub mod media;
 pub mod muted;
