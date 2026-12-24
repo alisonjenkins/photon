@@ -58,10 +58,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.link_warning.close();
                 Task::none()
             }
-            LinkWarningMsg::Open => match self.gui.link_warning.close() {
-                Some(href) => self.open_link(&href),
-                None => Task::none(),
-            },
+            LinkWarningMsg::Open => self
+                .gui
+                .link_warning
+                .close()
+                .map_or_else(Task::none, |href| self.open_link(&href)),
         }
     }
 
