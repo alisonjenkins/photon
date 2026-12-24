@@ -17,6 +17,7 @@ use std::time::Duration;
 use subtle::ConstantTimeEq as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 
 use super::token::WhipToken;
 
@@ -239,14 +240,23 @@ pub async fn bind(port: u16) -> std::io::Result<Vec<TcpListener>> {
     Ok(listeners)
 }
 
+/// The most connections [`serve`] holds at once. OBS uses one at a time.
+pub const MAX_CONNECTIONS: usize = 16;
+
+/// How long [`serve`] waits after a failed accept: the usual cause, no file descriptors left,
+/// does not pass at once.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(200);
+
 /// Accept connections on `listener` until the task is dropped, answering each with
-/// [`serve_connection`].
+/// [`serve_connection`]. A connection above [`MAX_CONNECTIONS`] is closed unanswered.
 pub async fn serve(listener: TcpListener, token: Arc<WhipToken>, sessions: Arc<dyn WhipSessions>) {
+    let places = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(accepted) => accepted,
             Err(error) => {
                 tracing::warn!(%error, "WHIP endpoint accept failed");
+                tokio::time::sleep(ACCEPT_PAUSE).await;
                 continue;
             }
         };
@@ -255,12 +265,17 @@ pub async fn serve(listener: TcpListener, token: Arc<WhipToken>, sessions: Arc<d
             tracing::warn!(%peer, "WHIP connection from off this machine refused");
             continue;
         }
+        let Ok(place) = Arc::clone(&places).try_acquire_owned() else {
+            tracing::debug!("too many WHIP connections; one closed");
+            continue;
+        };
         let token = Arc::clone(&token);
         let sessions = Arc::clone(&sessions);
         tokio::spawn(async move {
             if let Err(error) = serve_connection(stream, &token, &*sessions).await {
                 tracing::debug!(%error, "WHIP connection ended early");
             }
+            drop(place);
         });
     }
 }
@@ -289,8 +304,13 @@ pub async fn serve_connection(
             ));
         }
     };
-    stream.write_all(&response.to_bytes()).await?;
-    stream.shutdown().await
+    let answer = async {
+        stream.write_all(&response.to_bytes()).await?;
+        stream.shutdown().await
+    };
+    tokio::time::timeout(READ_TIMEOUT, answer)
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "WHIP answer not read"))?
 }
 
 async fn read_request(

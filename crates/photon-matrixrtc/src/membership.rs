@@ -5,6 +5,8 @@
 //! sending is in [`crate::membership_send`]. Decided overnight, review: one [`Membership`]
 //! type for all four event types, with the wire form kept in [`Membership::form`].
 
+use std::collections::HashMap;
+
 use base64::Engine as _;
 use photon_platform::call_media::SfuAddress;
 use serde_json::Value;
@@ -354,6 +356,31 @@ pub struct IgnoredCounts {
     pub expired: usize,
     pub no_livekit_focus: usize,
     pub malformed: usize,
+    /// Past [`MAX_DEVICES_PER_PERSON`].
+    pub too_many: usize,
+}
+
+/// How many live memberships one person has in a call.
+///
+/// Everybody in the call sends keys to each of them and shows it. Devices that went away without
+/// leaving count until they expire, so this is well above what somebody uses at once.
+pub const MAX_DEVICES_PER_PERSON: usize = 16;
+
+/// `members` with only the newest [`MAX_DEVICES_PER_PERSON`] of each person, in the same order.
+fn limit_devices(members: Vec<Membership>) -> Vec<Membership> {
+    let mut newest_first: Vec<(usize, Membership)> = members.into_iter().enumerate().collect();
+    // The state key settles a tie, so the same ones are kept each time.
+    newest_first.sort_by(|(_, a), (_, b)| {
+        (b.created_ts_ms, &b.state_key).cmp(&(a.created_ts_ms, &a.state_key))
+    });
+    let mut counts = HashMap::<String, usize>::new();
+    newest_first.retain(|(_, member)| {
+        let count = counts.entry(member.user_id.clone()).or_default();
+        *count = count.saturating_add(1);
+        *count <= MAX_DEVICES_PER_PERSON
+    });
+    newest_first.sort_by_key(|(place, _)| *place);
+    newest_first.into_iter().map(|(_, member)| member).collect()
 }
 
 /// The live memberships among some state events, plus what was ignored.
@@ -366,7 +393,8 @@ pub struct ActiveMembers {
 /// The memberships live at `now_ms`.
 ///
 /// Leaves, expired memberships, memberships without a
-/// `livekit` transport and malformed events are left out; the last three are counted. Events
+/// `livekit` transport, malformed events and those past [`MAX_DEVICES_PER_PERSON`] are left out;
+/// all but the leaves are counted. Events
 /// of other types are skipped without counting.
 #[must_use]
 pub fn active_members(events: &[StateEvent<'_>], now_ms: u64) -> ActiveMembers {
@@ -391,8 +419,12 @@ pub fn active_members(events: &[StateEvent<'_>], now_ms: u64) -> ActiveMembers {
             Ok(Parsed::Joined(m)) => members.push(m),
         }
     }
+    let live = members.len();
+    let members = limit_devices(members);
+    ignored.too_many = live.saturating_sub(members.len());
     tracing::debug!(
         members = members.len(),
+        too_many = ignored.too_many,
         expired = ignored.expired,
         no_livekit_focus = ignored.no_livekit_focus,
         malformed = ignored.malformed,
