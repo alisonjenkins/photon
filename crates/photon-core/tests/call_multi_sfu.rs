@@ -217,6 +217,10 @@ impl MediaSession for Session {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.at(|sfu| sfu.keys.retain(|(of, _, _)| of != participant));
+    }
+
     fn stats(&self) -> TransportStats {
         self.at(|sfu| TransportStats {
             call: CallStats {
@@ -596,6 +600,16 @@ async fn each_server_gets_the_keys_and_names_of_its_own_people_only() {
         vec![(carol(), 0, vec![3; 16]), (carol(), 1, vec![4; 16])]
     );
     assert!(world.at(FAR, |sfu| sfu.keys.is_empty()));
+
+    // Out of the call: no server keeps their keys, nor is given them when it comes back.
+    call.forget_frame_keys(&carol());
+    world.at(AWAY, |sfu| {
+        assert!(sfu.keys.is_empty());
+        sfu.epoch += 1;
+    });
+    pass(Duration::from_secs(4)).await;
+    assert!(world.at(AWAY, |sfu| sfu.keys.is_empty()));
+    assert!(world.at(HOME, |sfu| sfu.keys.iter().all(|(of, _, _)| *of == bob())));
 }
 
 #[tokio::test(start_paused = true)]
