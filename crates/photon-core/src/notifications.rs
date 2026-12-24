@@ -126,6 +126,8 @@ fn body_of(kind: NotificationKind) -> String {
         NotificationKind::Call => CALLED.to_owned(),
         // Announced by the wait for them; the room list never says it.
         NotificationKind::Online => CAME_ONLINE.to_owned(),
+        // Told by who removed the user; the room list never says it.
+        NotificationKind::Removed => crate::removed::REMOVED.to_owned(),
     }
 }
 

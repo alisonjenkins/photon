@@ -75,6 +75,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ReportMessage => Ok("report_message"),
         UserAction::MarkAllRead | UserAction::MarkRoomRead => Ok("mark_room_read"),
         UserAction::MarkRoomUnread => Ok("mark_room_unread"),
+        UserAction::CopyRoomLink => Ok("room_permalink"),
         UserAction::TagRoom => Ok("set_room_tag"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
@@ -85,6 +86,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AnswerCall => Ok("join_call"),
         UserAction::DeclineCall => Ok("decline_call"),
         UserAction::RaiseHand => Ok("raise_hand"),
+        UserAction::RingPerson => Ok("ring_person"),
         UserAction::ReactInCall => Ok("send_call_reaction"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
@@ -98,25 +100,30 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ViewSource => Ok("message_source"),
         UserAction::ReadFile => Ok("fetch_media"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
-        UserAction::InvitePerson => Ok("invite_user"),
+        UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
         UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
+        UserAction::AcceptSession => Ok("accept_new_devices"),
         UserAction::RenameSession => Ok("rename_device"),
-        UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::EndSession => Ok("sign_out_devices"),
         UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
+        UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
+        | UserAction::CloseRoom
         | UserAction::CheckDevices
+        | UserAction::ToggleDeafen
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -126,6 +133,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickSpace
         | UserAction::FilterRooms
         | UserAction::SortRooms
+        | UserAction::HideSpaces
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::CopyMessages
@@ -360,6 +368,7 @@ mod tests {
                 UserAction::MarkAllRead,
                 UserAction::MarkRoomRead,
                 UserAction::MarkRoomUnread,
+                UserAction::CopyRoomLink,
                 UserAction::TagRoom,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
@@ -381,18 +390,22 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::RingPerson,
                 UserAction::RaiseHand,
                 UserAction::ReactInCall,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
+                UserAction::SeeEdits,
                 UserAction::ViewSource,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
                 UserAction::InvitePerson,
+                UserAction::AnswerJoinRequest,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
                 UserAction::MutePerson,
                 UserAction::ManageSessions,
+                UserAction::AcceptSession,
                 UserAction::RenameSession,
                 UserAction::EndSession,
                 UserAction::OpenServerPage,
@@ -400,6 +413,7 @@ mod tests {
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
                 UserAction::ExportRoomKeys,
+                UserAction::ImportRoomKeys,
                 UserAction::ResetIdentity
             ]
         );
