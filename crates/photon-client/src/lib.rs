@@ -50,6 +50,7 @@ mod notified;
 mod people;
 mod permalink;
 mod polls;
+mod origin;
 mod pins;
 mod presence;
 mod profile;

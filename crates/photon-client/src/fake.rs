@@ -894,6 +894,7 @@ impl FakeClient {
                     ItemContent::Text { body } => Some(PinnedWords {
                         sender: event.sender.clone(),
                         text: body.clone(),
+                        decryption: event.decryption.clone(),
                     }),
                     _ => None,
                 }),

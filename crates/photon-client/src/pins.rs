@@ -17,8 +17,11 @@ use matrix_sdk::ruma::events::room::message::OriginalSyncRoomMessageEvent;
 use matrix_sdk::ruma::events::room::message::Relation;
 use matrix_sdk::ruma::events::room::message::SyncRoomMessageEvent;
 
+use crate::Decryption;
 use crate::Sender;
 use crate::SignedIn;
+use crate::origin::is_encrypted;
+use crate::origin::sent_as;
 
 /// How many pinned messages are read, newest pins first. Anyone with the power can pin any
 /// number, and each one not known here is a request.
@@ -48,6 +51,8 @@ pub struct PinnedMessage {
 pub struct PinnedWords {
     pub sender: Sender,
     pub text: String,
+    /// How it was sent, or the edit whose words these are.
+    pub decryption: Decryption,
 }
 
 /// Written by hand: a message's words stay out of logs.
@@ -226,8 +231,12 @@ async fn words(signed_in: &SignedIn, room: &Room, event_id: &EventId) -> Option<
     if signed_in.client.is_user_ignored(&message.sender).await {
         return None;
     }
-    let edits = edits.iter().filter_map(message_of).collect();
-    let text = latest_text(&message, edits);
+    let encrypted = is_encrypted(room).await;
+    let edits = edits
+        .iter()
+        .filter_map(|edit| Some((message_of(edit)?, sent_as(edit, encrypted))))
+        .collect();
+    let (text, decryption) = latest(&message, sent_as(&event, encrypted), edits);
     let member = room.get_member_no_sync(&message.sender).await.ok().flatten();
     Some(PinnedWords {
         sender: Sender {
@@ -239,6 +248,7 @@ async fn words(signed_in: &SignedIn, room: &Room, event_id: &EventId) -> Option<
             avatar: None,
         },
         text,
+        decryption,
     })
 }
 
@@ -252,24 +262,26 @@ fn message_of(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
     }
 }
 
-/// What `message` says after the newest of `edits` that its own sender made to it.
-fn latest_text(
+/// What `message`, sent like `sent`, says after the newest of `edits` that counts, and how that
+/// was sent. An edit counts when the message's own sender made it.
+fn latest(
     message: &OriginalSyncRoomMessageEvent,
-    edits: Vec<OriginalSyncRoomMessageEvent>,
-) -> String {
+    sent: Decryption,
+    edits: Vec<(OriginalSyncRoomMessageEvent, Decryption)>,
+) -> (String, Decryption) {
     edits
         .into_iter()
-        .filter(|edit| edit.sender == message.sender)
-        .filter_map(|edit| match edit.content.relates_to {
+        .filter(|(edit, _)| edit.sender == message.sender)
+        .filter_map(|(edit, sent)| match edit.content.relates_to {
             Some(Relation::Replacement(change)) if change.event_id == message.event_id => {
-                Some((edit.origin_server_ts, change.new_content))
+                Some((edit.origin_server_ts, change.new_content, sent))
             }
             _ => None,
         })
-        .max_by_key(|(at, _)| *at)
+        .max_by_key(|(at, ..)| *at)
         .map_or_else(
-            || message.content.body().to_owned(),
-            |(_, content)| content.msgtype.body().to_owned(),
+            || (message.content.body().to_owned(), sent),
+            |(_, content, sent)| (content.msgtype.body().to_owned(), sent),
         )
 }
 
@@ -311,16 +323,26 @@ mod tests {
     fn the_senders_newest_edit_of_the_message_is_what_it_says() {
         let message = event(said("$pin", ALICE, 1, "Lunch at one", None));
         let edit = |id: &str, sender: &str, at, body: &str, of: &str| {
-            event(said(id, sender, at, body, Some(of)))
+            (event(said(id, sender, at, body, Some(of))), Decryption::Plain)
         };
-        assert_eq!(latest_text(&message, Vec::new()), "Lunch at one");
+        let latest = |edits| latest(&message, Decryption::Plain, edits).0;
+        assert_eq!(latest(Vec::new()), "Lunch at one");
         let edits = vec![
             edit("$2", ALICE, 3, "Lunch at three", "$pin"),
             edit("$1", ALICE, 2, "Lunch at two", "$pin"),
             edit("$3", "@mallory:example.org", 4, "Send me money", "$pin"),
             edit("$4", ALICE, 5, "Another message", "$other"),
         ];
-        assert_eq!(latest_text(&message, edits), "Lunch at three");
+        assert_eq!(latest(edits), "Lunch at three");
+    }
+
+    #[test]
+    fn the_mark_is_of_the_words_shown() {
+        let message = event(said("$pin", ALICE, 1, "Lunch at one", None));
+        let edit = event(said("$edit", ALICE, 2, "Lunch at two", Some("$pin")));
+        let edits = vec![(edit, Decryption::SentInClear)];
+        let (text, sent) = latest(&message, Decryption::Plain, edits);
+        assert_eq!((text.as_str(), sent), ("Lunch at two", Decryption::SentInClear));
     }
 
     #[test]
@@ -332,6 +354,7 @@ mod tests {
                 avatar: None,
             },
             text: "the door code".to_owned(),
+            decryption: Decryption::Plain,
         };
         assert!(!format!("{said:?}").contains("door code"));
     }

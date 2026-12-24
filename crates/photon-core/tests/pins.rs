@@ -12,6 +12,9 @@ use photon_api::pins::UNREADABLE_PIN;
 use photon_api::session::Session;
 use photon_api::session::SessionApi;
 use photon_api::session::SignedIn;
+use photon_api::timeline::TrustIssue;
+use photon_client::Decryption;
+use photon_client::ItemBody;
 use photon_client::RoomPowers;
 use photon_client::RoomSummary;
 use photon_client::fake::FakeClient;
@@ -126,4 +129,21 @@ fn signing_out_forgets_the_pins() {
     assert!(follow(&core, &session, GAMES));
     let _ = block_on(core.sign_out(session));
     assert!(core.pinned().snapshot().is_none());
+}
+
+#[test]
+fn a_pin_sent_in_the_clear_is_marked_as_the_chat_marks_it() {
+    let mut clear = message_from_other("clear", "No secrets");
+    if let ItemBody::Event(event) = &mut clear.body {
+        event.decryption = Decryption::SentInClear;
+    }
+    let items = vec![message_from_other("rules", "House rules"), clear];
+    let client = fake_client().with_room(room_summary(GAMES), items);
+    let (core, session) = signed_in_core(&client);
+    for event in ["$rules", "$clear"] {
+        block_on(client.set_pinned(GAMES, event, true)).expect("pinned");
+    }
+    assert!(follow(&core, &session, GAMES));
+    let marks: Vec<_> = pinned(&core).messages.iter().map(|pin| pin.trust).collect();
+    assert_eq!(marks, [Some(TrustIssue::NotEncrypted), None]);
 }
