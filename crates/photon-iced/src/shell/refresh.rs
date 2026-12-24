@@ -50,6 +50,7 @@ pub(super) struct Shown {
     call_prefs: Seen,
     call_reactions: Seen,
     camera_effects: Seen,
+    connection: Seen,
     /// The choice of pictures, the room list, the timeline and the files page.
     covers: Seen<(u64, u64, u64, u64)>,
     device_check: Seen,
@@ -146,6 +147,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_frames();
         self.show_call_prefs();
         self.show_camera_effects();
+        self.show_connection();
         self.show_device_check();
         self.show_drafted_rooms();
         self.show_encryption();
@@ -217,6 +219,17 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    /// Read the connection of whoever's card is open on the stage, and show it there.
+    fn show_connection(&mut self) {
+        self.core.watch_connection(self.gui.call().open_card());
+        let connection = self.core.connection();
+        if self.shown.connection.moved(connection.version()) {
+            self.gui
+                .call()
+                .show_connection(connection.snapshot().as_ref().as_ref());
         }
     }
 
@@ -478,6 +491,7 @@ impl<C: PhotonCore> Shell<C> {
         let nav = self.core.navigation();
         if self.shown.nav.moved(nav.version()) {
             self.gui.show_nav(&nav.snapshot());
+            self.show_room_spaces();
         }
     }
 
@@ -587,6 +601,7 @@ impl<C: PhotonCore> Shell<C> {
         let version = panel.version();
         if self.shown.room_info.moved(version) {
             self.gui.room_info.show(panel.snapshot().as_ref().as_ref());
+            self.show_room_spaces();
             tracing::debug!(version, "showed the room panel");
         }
     }
@@ -634,6 +649,7 @@ impl<C: PhotonCore> Shell<C> {
         let rows = list.snapshot();
         let shown = rooms.snapshot();
         self.gui.room_list().show_rooms(&rows, &shown);
+        self.show_room_spaces();
         let open = match &shown.open {
             RoomOpenState::Open { room } => Some(room.as_str()),
             _ => None,
