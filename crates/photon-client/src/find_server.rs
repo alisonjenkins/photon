@@ -52,8 +52,9 @@ pub async fn find_server(server: &str) -> Result<FoundServer, FindServerError> {
 }
 
 /// Find the homeserver of `server`, a server name such as `example.org` or an address such as
-/// `https://matrix.example.org`, and ask it how one signs in. Nothing is kept on this device.
-/// Every request goes through `proxy`.
+/// `https://matrix.example.org`, and ask it how one signs in.
+///
+/// Every request goes through `proxy`. Nothing is kept on this device.
 ///
 /// A way to sign in that the homeserver does not answer about counts as not offered.
 ///
