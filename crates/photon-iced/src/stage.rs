@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use iced::window;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
@@ -54,7 +55,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    const fn user(&self) -> &UserId {
+    pub(crate) const fn user(&self) -> &UserId {
         match self {
             Self::Video(target) => &target.user,
             Self::Person(user) => user,
@@ -87,6 +88,10 @@ pub enum StageMsg {
     /// Take this screen's window full screen, or out of it: the main window's, when the
     /// screen has none of its own.
     Fullscreen(FrameTarget),
+    /// Open the small window with the whole call in it, or close it.
+    CallWindow,
+    /// This window has the focus: if it is the small call window, let it be resized.
+    Focused(window::Id),
 }
 
 /// A volume for the core to apply to one person.
@@ -188,14 +193,14 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            // Whose emoji are hidden is the core's.
+            // Whose emoji are hidden is the core's; verifying is the encryption area's.
             StageMsg::HideReactions(..)
-            | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
-            // Verifying is the encryption area's.
-            StageMsg::Verify(_)
+            | StageMsg::Verify(_)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
-            | StageMsg::Fullscreen(_) => None,
+            | StageMsg::Fullscreen(_)
+            | StageMsg::CallWindow
+            | StageMsg::Focused(_) => None,
         }
     }
 
@@ -223,6 +228,38 @@ impl Stage {
         if self.pinned.as_ref() == Some(slot) {
             self.pinned = None;
         }
+    }
+
+    /// The one cell the small call window shows, of `slots`: the user's pick, else a shared
+    /// screen, else whoever speaks or spoke last. This user's own camera only when it is all
+    /// there is.
+    #[must_use]
+    pub fn small_focus(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<Slot> {
+        if let Some(pinned) = self.pinned.as_ref().filter(|pin| slots.contains(pin)) {
+            return Some(pinned.clone());
+        }
+        let screen = slots
+            .iter()
+            .find(|slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen));
+        if let Some(screen) = screen {
+            return Some(screen.clone());
+        }
+        let own = |slot: &&Slot| matches!(slot, Slot::Video(t) if self.mirrored(t));
+        let others: Vec<Slot> = slots.iter().filter(|slot| !own(slot)).cloned().collect();
+        let mut last = self.last_speaker.borrow_mut();
+        let shown = speaker_slot(&others, people, last.as_ref())
+            .or_else(|| others.first().cloned());
+        if shown.is_some() {
+            last.clone_from(&shown);
+        }
+        drop(last);
+        shown.or_else(|| slots.first().cloned())
+    }
+
+    /// How a speaking person's tile shows it.
+    #[must_use]
+    pub const fn look(&self) -> SpeakingLook {
+        self.look
     }
 
     /// How far `target`'s picture is zoomed.
@@ -290,6 +327,11 @@ impl Stage {
     /// What is known about each other person in the call.
     pub fn show_trust(&mut self, trust: &CallTrustVm) {
         self.trust.clone_from(trust);
+    }
+
+    /// What is known about `user`.
+    pub(crate) fn trust_of(&self, user: &UserId) -> Option<CallTrust> {
+        self.trust.of(user)
     }
 
     #[must_use]
@@ -459,7 +501,7 @@ fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
 /// The tile for `slot`: a person's name, whether they speak, whether their microphone is off,
 /// whether they send music and how their connection holds up; on their face, not on their
 /// screen, their raised hand and the emoji they sent.
-fn tile_vm(
+pub(crate) fn tile_vm(
     slot: &Slot,
     people: &[ParticipantRow],
     reactions: &CallReactionsVm,
@@ -645,9 +687,8 @@ impl Stage {
     ) -> Element<'a, StageMsg> {
         let tile = TileVm {
             unsupported: self.notice(slot, frames),
-            ..tile_vm(slot, people, &self.reactions)
+            ..tile_vm(slot, people, &self.reactions, self.trust_of(slot.user()))
         };
-        let tile = tile_vm(slot, people, &self.reactions, self.trust.of(slot.user()));
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
             Slot::Video(target) => frames.picture(target).map(|picture| {

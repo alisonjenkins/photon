@@ -133,7 +133,7 @@ impl BackgroundPick {
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
 /// nothing in the bar can act.
-const fn is_up(status: &CallStatus) -> bool {
+pub(crate) const fn is_up(status: &CallStatus) -> bool {
     matches!(
         status,
         CallStatus::Connected | CallStatus::Reconnecting { .. }
@@ -450,6 +450,22 @@ pub fn view<'a>(
         .center_x(Fill)
         .boxed(),
     )
+    .boxed()
+}
+
+/// The controls the small call window keeps: the microphone, the camera and Leave.
+pub(crate) fn small<'a>(
+    call: &CallVm,
+    voice: Option<&VoiceVm>,
+    keys: &KeymapVm,
+) -> Element<'a, Message> {
+    let leave = control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End);
+    row![
+        mic(call, voice, keys),
+        camera_control(call, keys),
+        key_tip(leave, keys, Action::JoinOrLeaveCall),
+    ]
+    .spacing(6)
     .boxed()
 }
 
