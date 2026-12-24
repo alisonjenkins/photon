@@ -32,6 +32,7 @@ pub mod join;
 pub mod jump;
 pub mod jump_date;
 pub mod keymap;
+pub mod keymap_search;
 pub mod keys;
 pub mod leave;
 pub mod links;
