@@ -180,6 +180,7 @@ mod report;
 mod call_reactions;
 mod ring_in;
 mod ringing;
+mod removed;
 mod room_filter;
 mod room_info;
 mod room_menu;
@@ -262,6 +263,8 @@ pub enum Message {
     DialogDone(Result<RoomId, RoomsFailure>),
     /// Do not go back into the call Photon closed in.
     DismissCutOffCall,
+    /// The user read about a room they were removed from.
+    DismissRemoved(RoomId),
     /// A task ended with nothing to report.
     Done,
     /// Something about how a message was edited.
@@ -764,6 +767,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
             Message::DismissCutOffCall => self.dismiss_cut_off_call(),
+            Message::DismissRemoved(room) => self.dismiss_removed(&room),
             Message::Done => Task::none(),
             Message::Edits(message) => self.edits(message),
             Message::EmojiPicker(message) => self.pick_emoji(message),

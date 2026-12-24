@@ -54,6 +54,7 @@ pub mod readers;
 pub mod polls;
 pub mod pins;
 pub mod profiles;
+pub mod removed;
 pub mod report;
 pub mod ring_in;
 pub mod ringing;
