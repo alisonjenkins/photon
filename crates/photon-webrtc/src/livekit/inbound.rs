@@ -6,9 +6,10 @@
 //! bug).
 //!
 //! The decoders may be in another process, and may be slow or gone for a while. Audio is
-//! decoded as it arrives; video has a thread of its own behind a bounded queue, so a decoder
-//! stuck on a picture never holds up anyone's voice.
+//! decoded as it arrives; every video track has a thread of its own behind a bounded queue, so
+//! a decoder stuck on a picture never holds up anyone's voice, nor anyone else's video.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -25,9 +26,9 @@ use crate::livekit::room::ShareSubscriptions;
 use crate::livekit::video_router::{RemoteVideoRouter, Stream};
 use crate::video_pipeline::is_keyframe;
 
-/// Video packets waiting for the decoder: a few seconds of everyone's video. Beyond that the
-/// picture would only fall further behind.
-const VIDEO_QUEUE: usize = 256;
+/// Packets of one video track waiting for its decoder: a few seconds of video. Beyond that
+/// the picture would only fall further behind.
+const VIDEO_QUEUE: usize = 128;
 /// Failures of one video track between two log lines about it.
 const VIDEO_FAILURE_REPORT_EVERY: u64 = 100;
 
@@ -183,10 +184,12 @@ struct VideoPacket {
     slot: Option<FrameSlot>,
 }
 
-/// Everyone's video: the near end of the queue to the decode thread, which ends when this is
-/// dropped.
+/// Everyone's video: the near ends of the queues to the decode threads, which end when this is
+/// dropped. A thread for each mid, so that nobody waits for a picture that is slow to decode;
+/// mids are reused, so there are only ever as many as tracks were shown at once.
 pub struct InboundVideo {
-    queue: SyncSender<VideoPacket>,
+    worker: VideoWorker,
+    queues: HashMap<String, SyncSender<VideoPacket>>,
     router: Arc<RemoteVideoRouter>,
     needs: Arc<KeyframeNeeds>,
     /// How often each mid has been announced. The SFU reuses mids, and the next sender must
@@ -198,40 +201,46 @@ pub struct InboundVideo {
 }
 
 impl InboundVideo {
-    /// Start the decode thread.
-    ///
-    /// # Errors
-    ///
-    /// When the system has no thread to give.
-    pub fn start(
+    pub fn new(
         decoders: Arc<dyn RemoteDecoders>,
         router: Arc<RemoteVideoRouter>,
         subscriptions: ShareSubscriptions,
         needs: Arc<KeyframeNeeds>,
-    ) -> std::io::Result<Self> {
-        let (queue, packets) = sync_channel(VIDEO_QUEUE);
-        let worker = VideoWorker {
-            decoders,
-            router: Arc::clone(&router),
-            subscriptions,
-            needs: Arc::clone(&needs),
-            tracks: HashMap::new(),
-            watch: DecodeWatch::default(),
-        };
-        let span = tracing::Span::current();
-        std::thread::Builder::new()
-            .name("photon-video-in".to_owned())
-            .spawn(move || {
-                let _entered = span.enter();
-                worker.run(&packets);
-            })?;
-        Ok(Self {
-            queue,
+    ) -> Self {
+        Self {
+            worker: VideoWorker {
+                decoders,
+                router: Arc::clone(&router),
+                subscriptions,
+                needs: Arc::clone(&needs),
+                track: None,
+                watch: DecodeWatch::default(),
+            },
+            queues: HashMap::new(),
             router,
             needs,
             senders: HashMap::new(),
             behind: HashSet::new(),
-        })
+        }
+    }
+
+    /// The queue to the decode thread of `mid`, started now if need be.
+    fn queue(&mut self, mid: &str) -> std::io::Result<&SyncSender<VideoPacket>> {
+        match self.queues.entry(mid.to_owned()) {
+            Entry::Occupied(queue) => Ok(queue.into_mut()),
+            Entry::Vacant(place) => {
+                let (queue, packets) = sync_channel(VIDEO_QUEUE);
+                let worker = self.worker.another();
+                let span = tracing::Span::current();
+                std::thread::Builder::new()
+                    .name("photon-video-in".to_owned())
+                    .spawn(move || {
+                        let _entered = span.enter();
+                        worker.run(&packets);
+                    })?;
+                Ok(place.insert(queue))
+            }
+        }
     }
 
     /// `mid` was announced, and what comes on it next is a new sender's.
@@ -258,8 +267,17 @@ impl InboundVideo {
             slot: self.router.slot_for_mid(&mid),
             mid,
         };
+        let queue = match self.queue(&packet.mid) {
+            Ok(queue) => queue,
+            Err(error) => {
+                // Tried again at the next packet.
+                tracing::error!(mid = packet.mid, %error, "no thread to decode a video track on");
+                self.router.count_inbound(&packet.mid, true, false);
+                return;
+            }
+        };
         if let Err(TrySendError::Full(packet) | TrySendError::Disconnected(packet)) =
-            self.queue.try_send(packet)
+            queue.try_send(packet)
         {
             tracing::warn!(
                 mid = packet.mid,
@@ -296,17 +314,29 @@ enum Outcome {
     NoDecoder,
 }
 
-/// The decode thread.
+/// The decode thread of one mid.
 struct VideoWorker {
     decoders: Arc<dyn RemoteDecoders>,
     router: Arc<RemoteVideoRouter>,
     subscriptions: ShareSubscriptions,
     needs: Arc<KeyframeNeeds>,
-    tracks: HashMap<String, VideoTrack>,
+    track: Option<VideoTrack>,
     watch: DecodeWatch,
 }
 
 impl VideoWorker {
+    /// One for another mid.
+    fn another(&self) -> Self {
+        Self {
+            decoders: Arc::clone(&self.decoders),
+            router: Arc::clone(&self.router),
+            subscriptions: self.subscriptions.clone(),
+            needs: Arc::clone(&self.needs),
+            track: None,
+            watch: DecodeWatch::default(),
+        }
+    }
+
     fn run(mut self, packets: &Receiver<VideoPacket>) {
         while let Ok(packet) = packets.recv() {
             let outcome = self.decode(&packet);
@@ -332,8 +362,8 @@ impl VideoWorker {
     /// for another codec silently decodes nothing.
     fn track(&mut self, packet: &VideoPacket) -> Option<&mut VideoTrack> {
         let known = self
-            .tracks
-            .get(&packet.mid)
+            .track
+            .as_ref()
             .is_some_and(|track| track.sender == packet.sender && track.codec == packet.codec);
         if !known {
             self.watch.forget(&packet.mid);
@@ -346,16 +376,15 @@ impl VideoWorker {
                     tracing::warn!(mid, ?codec, %error, "a remote video track cannot be shown");
                 })
                 .ok();
-            let track = VideoTrack {
+            self.track = Some(VideoTrack {
                 sender: packet.sender,
                 codec: packet.codec,
                 decoder,
                 shown: 0,
                 failed: 0,
-            };
-            self.tracks.insert(packet.mid.clone(), track);
+            });
         }
-        self.tracks.get_mut(&packet.mid)
+        self.track.as_mut()
     }
 
     /// Decode one packet into the slot the GUI draws from.
@@ -457,7 +486,9 @@ mod tests {
 
     impl WatchedTrack {
         fn see(&self, packet: &PlaintextMedia) {
-            if let Some(allow) = &self.allow {
+            if let Some(allow) = &self.allow
+                && packet.as_bytes().get(1) != Some(&AT_ONCE)
+            {
                 let _ = allow.lock().unwrap().recv();
             }
             let _ = self.seen.send((self.number, packet.as_bytes().to_vec()));
@@ -532,8 +563,7 @@ mod tests {
     fn video(decoders: Arc<Watched>) -> (InboundVideo, Arc<KeyframeNeeds>) {
         let needs = Arc::new(KeyframeNeeds::default());
         let router = Arc::new(RemoteVideoRouter::default());
-        let video =
-            InboundVideo::start(decoders, router, subscriptions(), Arc::clone(&needs)).unwrap();
+        let video = InboundVideo::new(decoders, router, subscriptions(), Arc::clone(&needs));
         (video, needs)
     }
 
@@ -541,9 +571,27 @@ mod tests {
         PlaintextMedia::from_decrypted(bytes.to_vec())
     }
 
+    /// As the second byte: decoded without waiting to be allowed.
+    const AT_ONCE: u8 = 5;
     /// VP8 calls an even first byte a keyframe.
     const KEYFRAME: u8 = 0;
     const DELTA: u8 = 1;
+
+    /// One person's video may be slow to decode.
+    #[test]
+    fn nobody_waits_for_somebody_elses_video() {
+        let (allow, allowed) = channel();
+        let (decoders, seen) = watched(Some(allowed));
+        let (mut video, _) = video(decoders);
+        let mut show = |mid: &str, bytes: &[u8]| {
+            video.show(mid.to_owned(), VideoCodec::Vp8, packet(bytes));
+        };
+        show("3", &[KEYFRAME]);
+        show("4", &[KEYFRAME, AT_ONCE]);
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME, AT_ONCE]);
+        drop(allow);
+        assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME]);
+    }
 
     /// A mid announced again carries another sender, whose packets must not meet the last
     /// one's decoder. The other mids keep theirs.
@@ -645,7 +693,10 @@ mod tests {
             Ok(Box::new(self.track(stream)))
         }
 
-        fn audio(&self, stream: Option<&str>) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
+        fn audio(
+            &self,
+            stream: Option<&str>,
+        ) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
             Ok(Box::new(self.track(stream)))
         }
     }
@@ -722,8 +773,7 @@ mod tests {
         dropped("TR_m");
         let needs = Arc::new(KeyframeNeeds::default());
         let mut video =
-            InboundVideo::start(decoders.clone(), Arc::clone(&router), subscriptions, needs)
-                .unwrap();
+            InboundVideo::new(decoders.clone(), Arc::clone(&router), subscriptions, needs);
         for _ in 0..2 {
             video.show("0".to_owned(), VideoCodec::Vp8, packet(&[KEYFRAME]));
         }

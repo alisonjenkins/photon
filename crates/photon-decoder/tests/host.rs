@@ -3,11 +3,13 @@
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
+    clippy::indexing_slicing,
     clippy::panic,
     clippy::unwrap_used
 )]
 
 use std::io;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -31,6 +33,12 @@ const CRASH: &[u8] = b"crash";
 const LIE: &[u8] = b"lie";
 const HANG: &[u8] = b"hang";
 const BROKEN: &[u8] = b"broken";
+/// Takes a second, and is a picture after a keyframe.
+const SLOW: &[u8] = b"slow";
+/// Takes a second, and is refused.
+const SLOW_BROKEN: &[u8] = b"slow and broken";
+/// Is decoded once the test says so.
+const WAIT: &[u8] = b"wait";
 #[cfg(unix)]
 const LEND: &[u8] = b"lend";
 
@@ -43,6 +51,10 @@ struct Seen {
     returned: Vec<(usize, u32)>,
     /// How many of the next spawns fail.
     refuse_spawns: usize,
+    /// Told when a [`WAIT`] packet has arrived, and what lets it go on.
+    waiting: Option<(Sender<()>, Receiver<()>)>,
+    /// The clock that slow packets move on.
+    clock: Option<Arc<Mutex<Instant>>>,
 }
 
 /// A sandbox whose children do what the packet says.
@@ -105,6 +117,15 @@ impl DecoderLink for FakeLink {
         if packet == KEYFRAME {
             self.with_picture.push(track);
         }
+        if packet == SLOW || packet == SLOW_BROKEN {
+            let clock = self.sandbox.seen(|seen| seen.clock.clone()).unwrap();
+            *clock.lock().unwrap() += Duration::from_secs(1);
+        }
+        if packet == WAIT {
+            let (arrived, go_on) = self.sandbox.seen(|seen| seen.waiting.take()).unwrap();
+            arrived.send(()).unwrap();
+            go_on.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
         self.next = Some(match packet {
             CRASH => Err(LinkError::Closed),
             HANG => Err(LinkError::TimedOut),
@@ -114,7 +135,7 @@ impl DecoderLink for FakeLink {
                 picture: lent(seq),
             }),
             LIE => Ok(Reply::Nothing { seq: seq + 1 }),
-            BROKEN => Ok(Reply::Refused {
+            BROKEN | SLOW_BROKEN => Ok(Reply::Refused {
                 seq,
                 refusal: Refusal::Packet,
             }),
@@ -209,6 +230,7 @@ impl Bench {
         let sandbox = FakeSandbox::default();
         let now = Arc::new(Mutex::new(Instant::now()));
         let clock = Arc::clone(&now);
+        sandbox.seen(|seen| seen.clock = Some(Arc::clone(&now)));
         let host = DecoderHost::with_clock(Arc::new(sandbox.clone()), kind, move || {
             *clock.lock().unwrap()
         });
@@ -536,6 +558,82 @@ fn crashes_and_packets_that_were_not_decoded_are_counted() {
     let stats = bench.host.stats();
     assert_eq!((stats.children, stats.crashes), (2, 1));
     assert_eq!((stats.packets, stats.dropped), (4, 2));
+}
+
+/// Everyone else waits for a track in the shared child, so one that takes all the time
+/// leaves it. Refused packets count like any other.
+#[test]
+fn a_track_that_takes_all_the_time_gets_its_own_child_and_is_then_paused() {
+    let bench = Bench::new();
+    let (mut slow, mut good) = (bench.track(), bench.track());
+    assert!(shows(&mut good, KEYFRAME));
+    for _ in 0..7 {
+        assert_eq!(slow.state(), TrackState::Shared);
+        assert!(matches!(
+            slow.decode(SLOW_BROKEN),
+            Err(SandboxError::Refused(_))
+        ));
+    }
+    assert_eq!(slow.state(), TrackState::Alone);
+    assert_eq!(bench.sandbox.seen(|seen| seen.forgotten.clone()), [0]);
+    assert!(shows(&mut good, DELTA), "the child it left goes on");
+    assert_eq!(bench.spawned(), 1);
+
+    for _ in 0..7 {
+        assert_eq!(slow.state(), TrackState::Alone);
+        let _ = slow.decode(SLOW_BROKEN);
+    }
+    assert!(matches!(slow.state(), TrackState::Paused { .. }));
+    assert_eq!(bench.sandbox.seen(|seen| seen.running), 1);
+
+    bench.pass(RETRY_WAITS[0]);
+    assert!(shows(&mut slow, KEYFRAME));
+}
+
+#[test]
+fn publishing_again_does_not_give_a_slow_stream_more_time() {
+    let bench = Bench::new();
+    for _ in 0..4 {
+        let mut slow = bench.host.track_of(TrackCodec::Vp8, Some("camera"));
+        let _ = slow.decode(SLOW_BROKEN);
+        let _ = slow.decode(SLOW_BROKEN);
+    }
+    let slow = bench.host.track_of(TrackCodec::Vp8, Some("camera"));
+    assert_eq!(slow.state(), TrackState::Alone);
+}
+
+/// The ordinary case: a few milliseconds of each frame.
+#[test]
+fn an_ordinary_track_is_never_moved() {
+    let bench = Bench::new();
+    let mut track = bench.track();
+    assert!(shows(&mut track, KEYFRAME));
+    for _ in 0..200 {
+        assert!(shows(&mut track, SLOW));
+        bench.pass(Duration::from_secs(2));
+    }
+    assert_eq!(track.state(), TrackState::Shared);
+}
+
+#[test]
+fn nobody_waits_for_a_track_that_is_alone() {
+    let bench = Bench::new();
+    let mut slow = bench.track();
+    let _ = slow.decode(LIE);
+    assert_eq!(slow.state(), TrackState::Alone);
+    let mut good = bench.track();
+
+    bench.pass(Duration::from_secs(5));
+    let (arrived, is_there) = channel();
+    let (go_on, may_go_on) = channel();
+    bench
+        .sandbox
+        .seen(|seen| seen.waiting = Some((arrived, may_go_on)));
+    let waiting = std::thread::spawn(move || slow.decode(WAIT).is_err());
+    is_there.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(shows(&mut good, KEYFRAME));
+    go_on.send(()).unwrap();
+    assert!(waiting.join().unwrap(), "it still awaits its keyframe");
 }
 
 #[cfg(unix)]

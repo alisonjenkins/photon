@@ -1416,19 +1416,12 @@ async fn signal_processing_loop(
     tokio::task::spawn_blocking(move || {
         let _guard = transport_events_span.enter();
         let audio = InboundAudio::new(Arc::clone(&decoders), subscriptions.clone());
-        let video = InboundVideo::start(
+        let video = InboundVideo::new(
             decoders,
             Arc::clone(&router),
             subscriptions.clone(),
             keyframe_needs,
         );
-        let video = match video {
-            Ok(video) => video,
-            Err(error) => {
-                tracing::error!(%error, "no thread to decode video on; nothing is received");
-                return;
-            }
-        };
         process_transport_events(
             &transport_event_rx,
             &rid,
