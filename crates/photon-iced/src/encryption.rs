@@ -493,12 +493,6 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
                 vec![Start],
             ),
         };
-                (
-                    vec![format!("{by} the verification: {reason}")],
-                    vec![Start],
-                )
-            }
-        };
     // A step in flight takes no further step until it ends.
     if verification.busy {
         return (lines, Vec::new());
