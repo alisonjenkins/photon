@@ -285,6 +285,21 @@ impl RoomsPort for FakePort {
         self.client.notified_message(room_id, mention)
     }
 
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("event_near");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .event_near(&room_id, unix_ms)
+                .await
+                .map_err(|error| map_error("Finding a day", error))
+        })
+    }
+
     fn open_room_at(
         &self,
         room_id: String,
@@ -530,14 +545,18 @@ impl RoomsPort for FakePort {
         })
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Marking the room read";
         self.log_request("mark_room_read");
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);
         Box::pin(async move {
             client
-                .mark_read(&room_id)
+                .mark_read(&room_id, private)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await

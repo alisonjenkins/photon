@@ -64,6 +64,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// The id of the first event of `room_id` at `unix_ms` or after it, or else the last before it.
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let _ = (room_id, unix_ms);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Finding a day",
+            })
+        })
+    }
+
     /// Load newer events into `room_id`'s timeline, opened with [`Self::open_room_at`]. The
     /// items arrive through [`Self::poll_timeline`]; this resolves `true` once the newest event
     /// of the room is reached.
@@ -374,9 +388,13 @@ pub trait RoomsPort {
     }
 
     /// Mark `room_id` read to its end, whether or not it is open. Its counts and mark clear
-    /// through [`Self::poll_room_list`].
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop(room_id);
+    /// through [`Self::poll_room_list`]. A `private` receipt tells nobody else in the room.
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, private);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Marking a room read",
@@ -457,6 +475,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).open_room_at(room_id, event_id)
     }
 
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).event_near(room_id, unix_ms)
+    }
+
     fn paginate_forward(
         &self,
         room_id: String,
@@ -520,8 +546,12 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).decline_invite(room_id)
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).mark_room_read(room_id)
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_read(room_id, private)
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
