@@ -16,6 +16,8 @@ use photon_api::call_trust::CallTrust;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
 use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
+use photon_api::connection::ConnectionVm;
+use photon_api::connection::MEASURING;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -137,6 +139,8 @@ pub struct Stage {
     notices: Arc<[UnsupportedVm]>,
     /// What is known about each other person, for the tiles and cards.
     trust: CallTrustVm,
+    /// How the person whose card is open reaches this device.
+    connection: Option<ConnectionVm>,
 }
 
 impl Stage {
@@ -188,6 +192,25 @@ impl Stage {
             | StageMsg::Verify(_)
             | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
+    }
+
+    /// Whose card is open.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.menu.as_ref()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.connection = connection.cloned();
+    }
+
+    /// How `user` reaches this device, in the card's words.
+    fn connection_lines(&self, user: &UserId) -> Vec<String> {
+        self.connection
+            .as_ref()
+            .filter(|connection| &connection.user == user)
+            .map_or_else(|| vec![MEASURING.to_owned()], ConnectionVm::lines)
     }
 
     /// Lets go of the pin on `slot`, if that is what is pinned.
@@ -744,6 +767,12 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
+        let lines = self.connection_lines(user).into_iter().map(|line| {
+            text(line)
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed()
+        });
         let mut card = column![card].spacing(6);
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Camera
@@ -767,7 +796,8 @@ impl Stage {
         .style(if hides { look::selected_row } else { look::ghost });
         let rows = [card.boxed(), reactions.boxed()]
             .into_iter()
-            .chain(self.trust_row(user));
+            .chain(self.trust_row(user))
+            .chain(lines);
         let card = opaque(
             container(column(rows).spacing(4))
                 .padding([6, 10])

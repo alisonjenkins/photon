@@ -2699,6 +2699,75 @@ pub fn transport_stats_snapshot(pc: &PeerConnectionInner) -> TransportStatsSnaps
     }
 }
 
+/// How one track travels, by the receiver reports of the side it arrives at.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TrackLink {
+    pub bytes: u64,
+    pub health: crate::video_pipeline::LinkHealth,
+}
+
+/// The connection's own round trip, whatever it carries.
+fn connection_rtt(pc: &PeerConnectionInner) -> Option<Duration> {
+    let stats = pc.peer_stats.as_ref()?;
+    stats
+        .rtt
+        .or_else(|| stats.selected_candidate_pair.as_ref()?.current_round_trip_time)
+}
+
+/// How each of our own tracks on `pc` reaches the far side.
+#[must_use]
+pub fn outbound_links(pc: &PeerConnectionInner) -> Vec<(MediaTrackKey, TrackLink)> {
+    let connection = connection_rtt(pc);
+    pc.send_mids
+        .iter()
+        .filter_map(|(key, mid)| {
+            let stats = pc.egress_stats.get(mid)?;
+            let clock = if mid_kind(pc, *mid) == Some("audio") {
+                AUDIO_CLOCK_HZ
+            } else {
+                VIDEO_CLOCK_HZ
+            };
+            let link = TrackLink {
+                bytes: stats.bytes,
+                health: crate::video_pipeline::LinkHealth::from_rtcp(
+                    stats.loss,
+                    stats.rtt.or(connection),
+                    stats.remote.as_ref().map(|remote| remote.jitter),
+                    clock,
+                ),
+            };
+            Some((*key, link))
+        })
+        .collect()
+}
+
+/// How every inbound track of `pc` arrives, by `mid`. The round trip is the track's own where
+/// the sender reports it, and otherwise the connection's.
+#[must_use]
+pub fn inbound_links(pc: &PeerConnectionInner) -> HashMap<String, TrackLink> {
+    let connection = connection_rtt(pc);
+    pc.ingress_stats
+        .values()
+        .map(|stats| {
+            let clock = if mid_kind(pc, stats.mid) == Some("audio") {
+                AUDIO_CLOCK_HZ
+            } else {
+                VIDEO_CLOCK_HZ
+            };
+            let link = TrackLink {
+                bytes: stats.bytes,
+                health: crate::video_pipeline::LinkHealth::from_rtcp(
+                    stats.loss,
+                    stats.rtt.or(connection),
+                    Some(stats.jitter),
+                    clock,
+                ),
+            };
+            (stats.mid.to_string(), link)
+        })
+        .collect()
+}
+
 /// Lock the PC handle, recovering from poisoned locks.
 ///
 /// A poisoned lock means a previous holder panicked — we recover the
@@ -3226,6 +3295,11 @@ mod tests {
                 remote: None,
             },
         );
+
+        let links = inbound_links(&pc);
+        let link = links.get(&audio_mid.to_string()).expect("the audio track");
+        assert_eq!(link.bytes, 2_000);
+        assert_eq!(link.health.packet_loss_pct, Some(2.0));
 
         let snapshot = transport_stats_snapshot(&pc);
 

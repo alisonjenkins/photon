@@ -215,11 +215,26 @@ pub struct OutboundAudioStats {
     pub capture_overruns: u64,
 }
 
+/// How one of our own tracks reaches the SFU, by the reports the SFU sends back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OutboundLink {
+    pub kind: TrackKind,
+    /// Media bytes sent since the track began.
+    pub bytes_sent: u64,
+    pub jitter_ms: Option<f32>,
+    pub packet_loss_pct: Option<f32>,
+    pub rtt_ms: Option<f32>,
+}
+
 /// Counters per inbound track. The three frame counts let a reader see which stage lost a
 /// frame; missing and wrong keys are separate faults.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboundTrackStats {
     pub participant: ParticipantId,
+    /// `None` when the transport does not know yet what the track carries.
+    pub kind: Option<TrackKind>,
+    /// Media bytes that arrived since the track began. `None` when nobody counts them.
+    pub bytes_received: Option<u64>,
     pub frames_received: u64,
     pub frames_decrypted: u64,
     pub frames_decoded: u64,
@@ -230,6 +245,8 @@ pub struct InboundTrackStats {
     pub fps_shown: Option<f32>,
     pub jitter_ms: Option<f32>,
     pub packet_loss_pct: Option<f32>,
+    /// The round trip to the SFU that sends the track.
+    pub rtt_ms: Option<f32>,
     /// Audio only: playback ran dry.
     pub playout_underruns: Option<u64>,
 }
@@ -262,6 +279,8 @@ pub struct CallStats {
 pub struct TransportStats {
     pub outbound_video: Vec<OutboundVideoStats>,
     pub outbound_audio: Vec<OutboundAudioStats>,
+    /// Empty when the transport does not report it.
+    pub outbound_links: Vec<OutboundLink>,
     pub inbound: Vec<InboundTrackStats>,
     pub call: CallStats,
 }

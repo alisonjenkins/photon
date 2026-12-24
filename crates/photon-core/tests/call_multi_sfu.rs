@@ -315,6 +315,8 @@ impl MediaSession for Session {
 fn inbound_of(participant: &ParticipantId) -> InboundTrackStats {
     InboundTrackStats {
         participant: participant.clone(),
+        kind: None,
+        bytes_received: None,
         frames_received: 1,
         frames_decrypted: 1,
         frames_decoded: 1,
@@ -324,6 +326,7 @@ fn inbound_of(participant: &ParticipantId) -> InboundTrackStats {
         fps_shown: None,
         jitter_ms: None,
         packet_loss_pct: None,
+        rtt_ms: None,
         playout_underruns: None,
     }
 }
