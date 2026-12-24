@@ -602,7 +602,7 @@ fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
         .map(|(label, message)| tool(label, message))
 }
 
-fn tool<'a>(label: &'a str, message: Message) -> Element<'a, Message> {
+fn tool(label: &str, message: Message) -> Element<'_, Message> {
     focusable_button(text(label).size(look::size::SMALL), message)
         .padding([8, 12])
         .style(look::secondary)
