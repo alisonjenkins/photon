@@ -52,6 +52,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CallApi", "show_tile_sights", Gui(LOOP)),
     ("CallApi", "watch", Gui(SHOWN)),
     ("CallApi", "watch_activity", Gui(LOOP)),
+    ("CallLogApi", "clear_past_calls", User(&[ShowPastCalls])),
+    ("CallLogApi", "past_calls", User(&[ShowPastCalls])),
     ("CallReactionsApi", "call_reactions", Gui(SHOWN)),
     ("CallReactionsApi", "hide_call_reactions", User(&[HideCallReactions])),
     ("CallReactionsApi", "poll_call_reactions", Gui(LOOP)),

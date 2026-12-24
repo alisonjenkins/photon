@@ -191,6 +191,8 @@ user_actions! {
     /// List the messages that mention the user, from every room.
     ShowMentions,
     // Calls and sharing.
+    /// List the calls of the past, to call back from.
+    ShowPastCalls,
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
     /// Check the microphone, camera and speaker before joining a call.
