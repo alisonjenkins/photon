@@ -1,0 +1,92 @@
+//! Finding an account's homeserver from its server's name, and how one signs in there.
+
+use matrix_sdk::Client;
+use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::Prompt;
+use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
+
+/// A homeserver that answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundServer {
+    /// Its address, which every sign-in takes.
+    pub homeserver: String,
+    /// It takes a username and password.
+    pub password: bool,
+    /// It has a sign-in page of its own, for the user's browser.
+    pub sso: bool,
+    /// That page can make a new account.
+    pub sign_up: bool,
+}
+
+/// Why no homeserver was found.
+#[derive(Debug, thiserror::Error)]
+pub enum FindServerError {
+    #[error("no homeserver answers for {server}")]
+    NotFound {
+        server: String,
+        #[source]
+        source: Box<matrix_sdk::ClientBuildError>,
+    },
+    /// The server's name was looked up securely, and it named an address that is not.
+    #[error("{server} names a homeserver without encryption")]
+    NotSecure { server: String },
+}
+
+/// Find the homeserver of `server`, a server name such as `example.org` or an address such as
+/// `https://matrix.example.org`, and ask it how one signs in. Nothing is kept on this device.
+///
+/// A way to sign in that the homeserver does not answer about counts as not offered.
+///
+/// # Errors
+/// [`FindServerError::NotFound`] when no homeserver answers, and [`FindServerError::NotSecure`]
+/// when the one named would be sent the password in the clear.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "find_server", skip_all)]
+pub async fn find_server(server: &str) -> Result<FoundServer, FindServerError> {
+    let client = Client::builder()
+        .server_name_or_homeserver_url(server)
+        .build()
+        .await
+        .map_err(|source| FindServerError::NotFound {
+            server: server.to_owned(),
+            source: Box::new(source),
+        })?;
+    let homeserver = client.homeserver();
+    if homeserver.scheme() != "https" && !server.starts_with("http://") {
+        return Err(FindServerError::NotSecure {
+            server: server.to_owned(),
+        });
+    }
+    let password = match client.matrix_auth().get_login_types().await {
+        Ok(answer) => answer
+            .flows
+            .iter()
+            .any(|flow| matches!(flow, LoginType::Password(_))),
+        Err(error) => {
+            tracing::info!(%error, "the homeserver lists no sign-in types");
+            false
+        }
+    };
+    let page = client.oauth().server_metadata().await;
+    if let Err(error) = &page {
+        tracing::info!(%error, "the homeserver has no sign-in page");
+    }
+    let found = FoundServer {
+        homeserver: homeserver.to_string(),
+        password,
+        sso: page.is_ok(),
+        sign_up: page.is_ok_and(|page| page.prompt_values_supported.contains(&Prompt::Create)),
+    };
+    tracing::info!(
+        password = found.password,
+        sso = found.sso,
+        sign_up = found.sign_up,
+        "homeserver found"
+    );
+    Ok(found)
+}

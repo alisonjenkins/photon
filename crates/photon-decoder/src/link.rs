@@ -1,0 +1,122 @@
+//! The seam between the shared host and one operating system's sandbox.
+
+use std::fmt;
+use std::io;
+use std::time::Duration;
+
+use thiserror::Error;
+
+use crate::wire::{Layers, MediaKind, Reply, Request, SetupStep, WireError};
+
+/// Starts confined decoder children. One implementation per operating system.
+pub trait DecoderSandbox: Send + Sync {
+    /// Start a child for `kind` and wait until it reports that it is confined.
+    ///
+    /// # Errors
+    ///
+    /// [`SpawnError`] when no confined child is running afterwards. There is nothing to fall
+    /// back to: without a child, nothing is decoded.
+    fn spawn(&self, kind: MediaKind) -> Result<Started, SpawnError>;
+}
+
+/// A child that is confined and waiting.
+pub struct Started {
+    pub link: Box<dyn DecoderLink>,
+    pub layers: Layers,
+}
+
+/// The line to one running child. Dropping it ends the child.
+pub trait DecoderLink: Send {
+    /// Put `packet` in the shared buffer and send `request`. Never waits for the child.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`]; the child is of no more use after any of them.
+    fn send(&mut self, request: Request, packet: &[u8]) -> Result<(), LinkError>;
+
+    /// Wait up to `patience` for the child's next reply.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::send`].
+    fn receive(&mut self, patience: Duration) -> Result<Reply, LinkError>;
+
+    /// A private copy of the first `len` bytes of the output part of the shared buffer. A
+    /// copy, so that what was checked is what is used even if the child keeps writing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::send`].
+    fn output(&mut self, len: u32) -> Result<Vec<u8>, LinkError>;
+
+    /// Stop the child, if it has not stopped by itself, and say how it ended.
+    fn end(&mut self) -> ChildEnd;
+}
+
+/// How a child ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildEnd {
+    Exited {
+        code: i32,
+    },
+    Signalled {
+        signal: i32,
+    },
+    /// It made a system call that decoding does not need. Either our list is missing one, or
+    /// a packet took the decoder over.
+    ForbiddenCall,
+    /// The system would not say.
+    Unknown,
+}
+
+impl fmt::Display for ChildEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exited { code } => write!(f, "exited with code {code}"),
+            Self::Signalled { signal } => write!(f, "was ended by signal {signal}"),
+            Self::ForbiddenCall => f.write_str("was stopped at a forbidden system call"),
+            Self::Unknown => f.write_str("ended in an unknown way"),
+        }
+    }
+}
+
+/// Why the line to a child failed.
+#[derive(Debug, Error)]
+pub enum LinkError {
+    #[error("the decoder child closed its end")]
+    Closed,
+    #[error("the decoder child did not answer in time")]
+    TimedOut,
+    #[error("the decoder child sent a message it cannot have meant")]
+    Malformed(#[from] WireError),
+    #[error("the shared buffer or the socket failed")]
+    Io(#[from] io::Error),
+}
+
+/// Why no confined child is running.
+#[derive(Debug, Error)]
+pub enum SpawnError {
+    #[error("could not create the socket and buffer shared with the decoder child")]
+    Channel(#[source] io::Error),
+    #[error("could not start the decoder child")]
+    Start(#[source] io::Error),
+    #[error("the decoder child could not be confined: {step:?} failed")]
+    Setup {
+        step: SetupStep,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the decoder child {end} before it was ready")]
+    NotReady {
+        end: ChildEnd,
+        #[source]
+        source: LinkError,
+    },
+    #[error("the decoder child's first message was {0:?}")]
+    WrongGreeting(Reply),
+    /// It reported that it is running without the layers it must have.
+    #[error("the decoder child is not confined enough: {0:?}")]
+    Unconfined(Layers),
+    #[error("the thread that starts decoder children is gone")]
+    NoStarter,
+}

@@ -21,6 +21,7 @@ pub use devices::SignOutBy;
 mod identity_reset;
 pub use identity_reset::ResetBy;
 mod search;
+mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
@@ -54,6 +55,7 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     AcceptIdentity,
+    FindServer,
     SignInPassword,
     SignInOauth,
     Restore,
@@ -200,6 +202,8 @@ struct Failure {
 struct State {
     password: Option<(String, String)>,
     oauth_user: String,
+    /// The homeserver every server's name leads to.
+    server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
     rooms: Vec<RoomSummary>,
@@ -334,6 +338,7 @@ impl FakeClient {
             state: Arc::new(Mutex::new(State {
                 password: None,
                 oauth_user: "@oauth:example.org".to_owned(),
+                server: find_server::everything(),
                 session: None,
                 saved: None,
                 rooms: Vec::new(),
@@ -1889,7 +1894,8 @@ impl FakeClient {
     }
 
     /// Append the file `filename` from the signed-in user, already `Sent`: a picture when the
-    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI.
+    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI. With
+    /// `in_reply_to` it answers that message.
     ///
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added.
@@ -1900,9 +1906,10 @@ impl FakeClient {
         filename: &str,
         bytes: &[u8],
         caption: Option<&str>,
+        in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, None, None)
+        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)
     }
 
     /// Append the file `filename` from the signed-in user to the thread at `root`, already
