@@ -18,6 +18,8 @@ use super::index::{
     BATCH, PAGE_HITS, PAGE_READS, SearchMessagesError, matches, message_of, name_in, thread_root,
 };
 use super::{SearchHit, SearchPage, SearchQuery, SearchScope};
+use crate::origin::is_encrypted;
+use crate::origin::sent_as;
 use crate::valid_edit::is_valid_edit;
 
 /// One reaction, and what it is to.
@@ -164,7 +166,7 @@ async fn hit(
     {
         return Ok(None);
     }
-    let says = newest(client, room, &event, &message).await?;
+    let (said, says) = newest(client, room, event, &message).await?;
     let text = says.msgtype.body();
     if !matches(query, &message, &says) || !query.words.iter().all(|words| words.are_in(text)) {
         return Ok(None);
@@ -176,30 +178,32 @@ async fn hit(
         sender: name_in(&given.room, &given.by).await,
         sent_ms: given.sent_ms,
         text: text.to_owned(),
+        decryption: sent_as(&said, is_encrypted(&given.room).await),
         reaction: Some(given.key.clone()),
     }))
 }
 
-/// What `message`, read from `event`, says now, with its author's newest edit.
+/// What `message`, read from `event`, says now, with its author's newest edit, and the event that
+/// says it.
 async fn newest(
     client: &Client,
     room: &RoomId,
-    event: &TimelineEvent,
+    event: TimelineEvent,
     message: &OriginalSyncRoomMessageEvent,
-) -> Result<RoomMessageEventContentWithoutRelation, SearchMessagesError> {
+) -> Result<(TimelineEvent, RoomMessageEventContentWithoutRelation), SearchMessagesError> {
     let edits = events(client)
         .await?
         .find_event_relations(room, &message.event_id, Some(&[RelationType::Replacement]))
         .await
         .map_err(unread)?;
     let newest = edits
-        .iter()
+        .into_iter()
         .map(|(edit, _)| edit)
-        .filter(|edit| is_valid_edit(event, edit))
-        .filter_map(message_of)
-        .max_by_key(|edit| edit.origin_server_ts);
-    Ok(match newest.and_then(|edit| edit.content.relates_to) {
-        Some(Relation::Replacement(edit)) => edit.new_content,
-        _ => message.content.clone().into(),
+        .filter(|edit| is_valid_edit(&event, edit))
+        .filter_map(|edit| Some((message_of(&edit)?, edit)))
+        .max_by_key(|(edit, _)| edit.origin_server_ts);
+    Ok(match newest.map(|(edit, event)| (event, edit.content.relates_to)) {
+        Some((edited, Some(Relation::Replacement(edit)))) => (edited, edit.new_content),
+        _ => (event, message.content.clone().into()),
     })
 }

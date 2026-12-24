@@ -16,6 +16,7 @@ use crate::observable::Observable;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
+use crate::timeline::TrustIssue;
 
 /// The text that asks for the user's mentions. The space ends the filter, so that a word can be
 /// typed after it.
@@ -99,6 +100,8 @@ pub struct HitRow {
     pub reaction: Option<Arc<str>>,
     /// It is a reply in a thread.
     pub in_thread: bool,
+    /// Why the message may not be from who it says, or was not private.
+    pub trust: Option<TrustIssue>,
     /// The part of the message around the first match, on one line.
     pub text: Arc<[HitText]>,
 }

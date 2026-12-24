@@ -1,3 +1,5 @@
+use photon_api::timeline::TrustIssue;
+use photon_client::Decryption;
 use photon_client::Sender;
 
 use super::*;
@@ -81,6 +83,7 @@ fn hit(event: &str, text: &str) -> SearchHit {
         },
         sent_ms: NOW,
         text: text.to_owned(),
+        decryption: Decryption::Plain,
         reaction: None,
     }
 }
@@ -199,6 +202,20 @@ fn an_answer_lists_the_messages_and_more_adds_to_them() {
     assert_eq!(events(&shared), ["$1", "$2", "$3"]);
     assert!(!vm(&shared).more);
     assert_eq!(shared.ask_more(), None);
+}
+
+#[test]
+fn a_message_that_was_not_encrypted_is_marked() {
+    let shared = open();
+    let mut clear = hit("$1", "big lunch");
+    clear.decryption = Decryption::SentInClear;
+    let found = SearchPage {
+        hits: vec![clear, hit("$2", "big lunch")],
+        next: None,
+    };
+    shared.answered(ask(&shared, "lunch"), Ok(found), &rooms());
+    let marks: Vec<_> = vm(&shared).hits.iter().map(|row| row.trust).collect();
+    assert_eq!(marks, [Some(TrustIssue::NotEncrypted), None]);
 }
 
 #[test]

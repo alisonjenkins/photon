@@ -32,6 +32,7 @@ use photon_client::SearchQuery;
 
 use crate::client_port::ClientPortError;
 use crate::local_time::Clock;
+use crate::present::doubt_about;
 use crate::recent_emoji;
 use crate::request_ui_wake;
 use crate::settings::sections::time::TimePrefs;
@@ -570,6 +571,7 @@ fn row(
         )),
         reaction: hit.reaction.as_deref().map(reaction_shown),
         in_thread: hit.thread_root.is_some(),
+        trust: doubt_about(&hit.decryption),
         text: found::excerpt(&hit.text, &query.words),
     }
 }
