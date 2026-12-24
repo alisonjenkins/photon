@@ -117,6 +117,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let lock = Arc::clone(self.events.lock());
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
+        self.removed.clear();
         shared.show(SessionState::SigningOut, None);
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
@@ -174,6 +175,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();
+                self.removed.clear();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;

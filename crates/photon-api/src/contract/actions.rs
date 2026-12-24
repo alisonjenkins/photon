@@ -104,7 +104,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ViewSource => Ok("message_source"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
-        UserAction::InvitePerson => Ok("invite_user"),
+        UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
         UserAction::MutePerson => Ok("change_account_notify"),
@@ -120,6 +120,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
+        | UserAction::CloseRoom
         | UserAction::CheckDevices
         | UserAction::ToggleDeafen
         | UserAction::OpenSettings
@@ -400,6 +401,7 @@ mod tests {
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
                 UserAction::InvitePerson,
+                UserAction::AnswerJoinRequest,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
                 UserAction::MutePerson,

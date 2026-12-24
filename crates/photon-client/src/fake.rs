@@ -28,6 +28,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
+    JoinRequest,
     JoinRequests,
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
@@ -298,6 +299,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// Who asks to join each room.
+    asking: HashMap<String, Vec<JoinRequest>>,
     /// The rooms this account asked to join, and what it said.
     requests: Vec<(String, Option<String>)>,
     /// The newest message each room notified about, and its newest mention, by whether it is one.
@@ -405,6 +408,7 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                asking: HashMap::new(),
                 requests: Vec::new(),
                 notified: HashMap::new(),
                 invited: Vec::new(),
@@ -885,6 +889,8 @@ impl FakeClient {
                 chosen: state.room_notify.get(room_id).copied(),
                 usual: NotifyMode::All,
             },
+            requests: state.asking.get(room_id).cloned().unwrap_or_default(),
+            may_refuse: room.powers.moderate,
             may_invite: !state.no_invites.iter().any(|id| id == room_id),
             may: RoomEditPowers {
                 name: room.powers.edit_room,
@@ -1048,8 +1054,16 @@ impl FakeClient {
         if joined || state.invited.contains(&invite) {
             return Ok(Invited::AlreadyThere);
         }
+        if let Some(asking) = state.asking.get_mut(room_id) {
+            asking.retain(|person| person.user_id != user_id);
+        }
         state.invited.push(invite);
         Ok(Invited::Sent)
+    }
+
+    /// Have these people ask to join `room_id`.
+    pub fn set_asking(&self, room_id: &str, people: Vec<JoinRequest>) {
+        self.state().asking.insert(room_id.to_owned(), people);
     }
 
     /// Ban these people from `room_id`.
@@ -1151,7 +1165,10 @@ impl FakeClient {
             .moderated
             .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
         let State {
-            members, banned, ..
+            asking,
+            members,
+            banned,
+            ..
         } = &mut *state;
         let members = members.entry(room_id.to_owned()).or_default();
         let banned = banned.entry(room_id.to_owned()).or_default();
@@ -1159,6 +1176,9 @@ impl FakeClient {
         match moderation {
             Moderation::Remove { .. } => {
                 at.map(|at| members.remove(at));
+                if let Some(asking) = asking.get_mut(room_id) {
+                    asking.retain(|person| person.user_id != user_id);
+                }
             }
             Moderation::Ban { .. } => banned.extend(at.map(|at| members.remove(at))),
             Moderation::Unban => banned.retain(|member| member.user_id != user_id),
@@ -2835,7 +2855,8 @@ impl FakeClient {
         Ok(key)
     }
 
-    /// Write a stand-in for the room keys to `path`. It does not hold the passphrase.
+    /// Write a stand-in for the room keys to `path`. It does not hold the passphrase. The
+    /// session has one key in each room, so an export of `room` counts one.
     ///
     /// # Errors
     /// [`FakeError`] when scripted, or nobody is signed in.
@@ -2844,17 +2865,25 @@ impl FakeClient {
         &self,
         path: &std::path::Path,
         _passphrase: &str,
-    ) -> Result<(), FakeError> {
+        room: Option<&str>,
+    ) -> Result<usize, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::ExportRoomKeys)?;
         Self::signed_in(&state, Operation::ExportRoomKeys)?;
+        let keys = state
+            .rooms
+            .iter()
+            .filter(|known| room.is_none_or(|room| known.room_id == room))
+            .count();
         drop(state);
         std::fs::write(path, "-----BEGIN MEGOLM SESSION DATA-----\n").map_err(|error| {
             FakeError::Scripted {
                 operation: Operation::ExportRoomKeys,
                 message: error.to_string(),
             }
-        })
+        })?;
+        // An account without rooms still has the keys of those it left.
+        Ok(if room.is_none() { keys.max(1) } else { keys })
     }
 }
 

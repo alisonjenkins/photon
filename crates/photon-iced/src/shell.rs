@@ -145,6 +145,7 @@ mod app_lock;
 mod asked;
 mod attach;
 mod camera_effects;
+mod close_room;
 mod commands;
 mod device_check;
 mod diagnostics;
@@ -181,6 +182,7 @@ mod report;
 mod call_reactions;
 mod ring_in;
 mod ringing;
+mod removed;
 mod room_filter;
 mod room_info;
 mod room_menu;
@@ -193,6 +195,7 @@ mod shortcuts;
 mod side;
 mod sign_out;
 mod source;
+mod status_end;
 mod suggestions;
 mod switcher;
 mod typed;
@@ -264,6 +267,8 @@ pub enum Message {
     DialogDone(Result<RoomId, RoomsFailure>),
     /// Do not go back into the call Photon closed in.
     DismissCutOffCall,
+    /// The user read about a room they were removed from.
+    DismissRemoved(RoomId),
     /// A task ended with nothing to report.
     Done,
     /// Something about how a message was edited.
@@ -767,6 +772,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
             Message::DismissCutOffCall => self.dismiss_cut_off_call(),
+            Message::DismissRemoved(room) => self.dismiss_removed(&room),
             Message::Done => Task::none(),
             Message::Edits(message) => self.edits(message),
             Message::EmojiPicker(message) => self.pick_emoji(message),
@@ -1828,6 +1834,7 @@ impl<C: PhotonCore> Shell<C> {
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
             self.read_ignored(),
+            self.wait_status_end(),
         ])
     }
 
@@ -1903,33 +1910,6 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.refresh();
         Task::none()
-    }
-
-    /// Hand `message` to the profile editor, and save the edits a Save asks for, one after
-    /// another, stopping at the first the core refuses.
-    fn edit_profile(&mut self, message: ProfileMsg) -> Task<Message> {
-        let edits = self.gui.profile_area_mut().update(message);
-        if edits.is_empty() {
-            return Task::none();
-        }
-        let Held::SignedIn(session) = &self.session else {
-            tracing::debug!("profile edit ignored: nobody is signed in");
-            return Task::none();
-        };
-        tracing::info!(fields = edits.len(), "saving profile");
-        let saves: Vec<_> = edits
-            .into_iter()
-            .map(|edit| self.core.save_profile(session, edit))
-            .collect();
-        Task::perform(
-            async move {
-                for save in saves {
-                    save.await?;
-                }
-                Ok(())
-            },
-            |result| Message::Profile(ProfileMsg::Saved(result)),
-        )
     }
 
     /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.

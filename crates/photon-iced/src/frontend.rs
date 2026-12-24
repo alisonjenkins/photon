@@ -844,6 +844,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SortRooms => control("room_list.sort"),
         UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
+        // A line of the open room's menu in the list.
+        UserAction::CloseRoom => control("room_menu.close_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
         // Report in the message's action menu, then Send report on the card.
@@ -996,6 +998,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
+        // Let in or Refuse under the person, on the room panel.
+        UserAction::AnswerJoinRequest => control("room_info.answer"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
