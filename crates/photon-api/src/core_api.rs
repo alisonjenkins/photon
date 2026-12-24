@@ -6,6 +6,7 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
@@ -48,6 +49,7 @@ use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
+use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
@@ -65,6 +67,7 @@ use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
+use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
@@ -107,6 +110,7 @@ pub trait PhotonCore:
     + ChatLogApi
     + ShareApi
     + SettingsApi
+    + SmallerApi
     + SoundsApi
     + EditsApi
     + SourceApi
@@ -126,6 +130,7 @@ pub trait PhotonCore:
     + PeopleApi
     + PictureEditApi
     + PollsApi
+    + PhoneSignInApi
     + PinsApi
     + ExploreApi
     + SavedApi
@@ -165,6 +170,7 @@ pub trait PhotonCore:
     + RingInApi
     + RingingApi
     + AccountNotifyApi
+    + CallLogApi
     + CallReactionsApi
 {
 }
@@ -185,6 +191,7 @@ impl<T> PhotonCore for T where
         + ChatLogApi
         + ShareApi
         + SettingsApi
+        + SmallerApi
         + SoundsApi
         + EditsApi
         + SourceApi
@@ -204,6 +211,7 @@ impl<T> PhotonCore for T where
         + PeopleApi
         + PictureEditApi
         + PollsApi
+        + PhoneSignInApi
         + PinsApi
         + ExploreApi
         + SavedApi
@@ -243,6 +251,7 @@ impl<T> PhotonCore for T where
         + RingInApi
         + RingingApi
         + AccountNotifyApi
+        + CallLogApi
         + CallReactionsApi
 {
 }

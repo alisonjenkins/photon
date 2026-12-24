@@ -70,6 +70,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
+        UserAction::SignInWithPhone => Ok("sign_in_with_phone"),
         UserAction::SignOut => Ok("sign_out"),
         UserAction::LeaveRoom => Ok("leave_room"),
         UserAction::ReportMessage => Ok("report_message"),
@@ -156,6 +157,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::HideCallReactions
         | UserAction::RoomBack
         | UserAction::RoomForward
+        | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
@@ -378,6 +380,7 @@ mod tests {
                 UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
+                UserAction::SignInWithPhone,
                 UserAction::SignOut,
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,

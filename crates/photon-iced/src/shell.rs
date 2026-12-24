@@ -55,6 +55,7 @@ use photon_api::session::SignInFailed;
 use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
 use photon_api::session::SignedOutAgain;
+use photon_api::timeline::EDITS_LEFT;
 use photon_api::timeline::TimelineError;
 use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
@@ -104,8 +105,10 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
+use crate::past_calls::PastCallsMsg;
 use crate::own_picture::OwnPictureMsg;
 use crate::picture_edit::PictureEditMsg;
+use crate::phone_sign_in::PhoneSignInMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsMsg;
@@ -180,8 +183,10 @@ mod links;
 mod members;
 mod moderation;
 mod own_picture;
+mod past_calls;
 mod people;
 mod picture_edit;
+mod phone_sign_in;
 mod picture_menu;
 mod pictures;
 mod pins;
@@ -364,8 +369,12 @@ pub enum Message {
     OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// Something on the card of past calls.
+    PastCalls(PastCallsMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
+    /// Something on the card that signs this window in with a phone.
+    PhoneSignIn(PhoneSignInMsg),
     /// Something on the menu of a picture, or a picture on its way to the clipboard.
     PictureMenu(PictureMenuMsg),
     /// Something about pinned messages.
@@ -859,7 +868,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenRoom(room) => self.pick_room(room),
             Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
+            Message::PastCalls(message) => self.past_calls(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
+            Message::PhoneSignIn(message) => self.phone_sign_in(message),
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::Polls(message) => self.polls(message),
@@ -935,7 +946,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn cancel_sso(&self) -> Task<Message> {
-        tracing::info!("cancelling single sign-on");
+        tracing::info!("cancelling the sign-in");
         self.core.cancel_sign_in();
         Task::none()
     }
@@ -1107,6 +1118,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_link());
+        tasks.push(self.follow_phone_sign_in());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
@@ -1449,6 +1461,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.export(ExportMsg::Close);
         } else if self.gui.jump_date.is_open() {
             return self.jump_date(JumpDateMsg::Close);
+        } else if self.gui.past_calls.is_open() {
+            self.gui.past_calls.close();
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
         } else if self.gui.timeline_area().saved.is_open() {
@@ -1796,7 +1810,11 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("deleting a message");
                 let deleted = self.core.redact(session, &event, &cap, &reason);
                 return Task::perform(deleted, |result| Message::TimelineActed {
-                    failed: "Deleting the message failed. The log has details.",
+                    failed: if result == Err(TimelineError::EditsLeft) {
+                        EDITS_LEFT
+                    } else {
+                        "Deleting the message failed. The log has details."
+                    },
                     result,
                 });
             }

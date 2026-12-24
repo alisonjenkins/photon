@@ -47,6 +47,7 @@ use photon_iced::saved::SavedMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::link_device::LinkMsg;
+use photon_iced::phone_sign_in::PhoneSignInMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
@@ -294,7 +295,8 @@ impl GuiHarness for Iced {
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
             | UserAction::SearchMessages
-            | UserAction::ShowMentions => {
+            | UserAction::ShowMentions
+            | UserAction::ShowPastCalls => {
                 self.signed_in_shell()?;
             }
             UserAction::ReportMessage => {
@@ -535,7 +537,7 @@ impl GuiHarness for Iced {
                     support::click(self.shell()?, OLD_QUOTE);
                 }
             }
-            UserAction::SignInPassword | UserAction::SignInSso => {
+            UserAction::SignInPassword | UserAction::SignInSso | UserAction::SignInWithPhone => {
                 self.signed_out_shell()?;
                 self.type_server()?;
                 support::click(self.shell()?, "Continue");
@@ -559,6 +561,10 @@ impl GuiHarness for Iced {
             }
             UserAction::SignInSso => {
                 self.click("Sign in with SSO")?;
+            }
+            UserAction::SignInWithPhone => {
+                // Asked, but not run on: it would wait for a phone.
+                let _ = self.shell()?.update(Message::PhoneSignIn(PhoneSignInMsg::Start));
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
             UserAction::ReportMessage => self.click(photon_iced::report::SEND)?,
@@ -601,6 +607,9 @@ impl GuiHarness for Iced {
             }
             UserAction::ShowMentions => {
                 support::click(self.shell()?, photon_iced::search::MENTIONS);
+            }
+            UserAction::ShowPastCalls => {
+                support::click(self.shell()?, photon_iced::past_calls::CALLS);
             }
             // The search waits for a pause in the typing, so what the typing starts is run.
             UserAction::FindPeople => {
@@ -832,6 +841,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "FindServer",
         "SignInPassword",
         "SignInSso",
+        "SignInWithPhone",
         "OpenRoom",
         "LeaveRoom",
         "ReportMessage",

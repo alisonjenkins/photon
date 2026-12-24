@@ -7,17 +7,30 @@ use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
 
-/// Some of the messages were not deleted; the cause is in the core's log.
+/// What was not deleted; the cause is in the core's log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SomeNotDeleted;
+pub enum SomeNotDeleted {
+    /// Every message is deleted, and what some were edited to may still be on the homeserver.
+    Edits,
+    /// Some of the messages.
+    Messages,
+}
 
 impl SomeNotDeleted {
-    pub const TEXT: &str = "Some of the messages could not be deleted. The log has details.";
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Edits => {
+                "The messages are deleted, but edits of some may still be on the server."
+            }
+            Self::Messages => "Some of the messages could not be deleted. The log has details.",
+        }
+    }
 }
 
 impl fmt::Display for SomeNotDeleted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(Self::TEXT)
+        f.write_str(self.text())
     }
 }
 
