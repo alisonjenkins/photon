@@ -58,6 +58,19 @@ impl RoomAction {
             Self::ChangeRoles => "Change roles and what they may do",
         }
     }
+
+    /// Whether it is about messages or calls, which a space has none of.
+    #[must_use]
+    pub const fn needs_a_chat(self) -> bool {
+        matches!(
+            self,
+            Self::SendMessages
+                | Self::JoinCalls
+                | Self::MentionEveryone
+                | Self::Pin
+                | Self::RemoveMessages
+        )
+    }
 }
 
 /// Who may do something.

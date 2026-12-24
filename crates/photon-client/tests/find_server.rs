@@ -40,6 +40,24 @@ async fn a_homeserver_with_its_own_page_offers_it_and_new_accounts_there() {
     assert!(!found.password);
     assert!(found.sso);
     assert!(found.sign_up);
+    assert!(!found.phone, "it keeps no codes");
+}
+
+#[tokio::test]
+async fn a_homeserver_that_keeps_codes_offers_the_phone() {
+    let server = MatrixMockServer::new().await;
+    let versions = server.mock_versions();
+    versions
+        .with_feature("org.matrix.msc4108", true)
+        .ok()
+        .mount()
+        .await;
+    let found = find_server(&server.uri()).await.expect("found");
+    assert!(!found.phone, "it has no page that allows the device");
+
+    server.oauth().mock_server_metadata().ok().mount().await;
+    let found = find_server(&server.uri()).await.expect("found");
+    assert!(found.phone);
 }
 
 #[tokio::test]

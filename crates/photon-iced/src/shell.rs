@@ -107,6 +107,7 @@ use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::past_calls::PastCallsMsg;
 use crate::own_picture::OwnPictureMsg;
+use crate::phone_sign_in::PhoneSignInMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsMsg;
@@ -144,6 +145,7 @@ use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
 use crate::typed::TypedMsg;
+use crate::unreadable::UnreadableMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
@@ -184,6 +186,7 @@ mod moderation;
 mod own_picture;
 mod past_calls;
 mod people;
+mod phone_sign_in;
 mod picture_menu;
 mod pictures;
 mod pins;
@@ -195,6 +198,7 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_reactions;
+mod call_trust;
 mod ring_in;
 mod ringing;
 mod removed;
@@ -218,6 +222,7 @@ mod suggestions;
 mod switcher;
 mod thread_list;
 mod typed;
+mod unreadable;
 mod unsent;
 mod visibility;
 mod visits;
@@ -370,6 +375,8 @@ pub enum Message {
     PastCalls(PastCallsMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
+    /// Something on the card that signs this window in with a phone.
+    PhoneSignIn(PhoneSignInMsg),
     /// Something on the menu of a picture, or a picture on its way to the clipboard.
     PictureMenu(PictureMenuMsg),
     /// Something about pinned messages.
@@ -474,6 +481,8 @@ pub enum Message {
     },
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
+    /// Something about a message that will not decrypt.
+    Unreadable(UnreadableMsg),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
     /// The mouse's back or forward button, and the window it was pressed in.
@@ -865,6 +874,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Panels(message) => self.panels(message),
             Message::PastCalls(message) => self.past_calls(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
+            Message::PhoneSignIn(message) => self.phone_sign_in(message),
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::Polls(message) => self.polls(message),
@@ -915,6 +925,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::Unreadable(message) => self.unreadable(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),
@@ -940,7 +951,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn cancel_sso(&self) -> Task<Message> {
-        tracing::info!("cancelling single sign-on");
+        tracing::info!("cancelling the sign-in");
         self.core.cancel_sign_in();
         Task::none()
     }
@@ -1091,6 +1102,7 @@ impl<C: PhotonCore> Shell<C> {
         self.drain();
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
+        let trust = self.poll_call_trust();
         self.refresh();
         let check_sessions = self.alerts.take_new_session_clicked();
         let mut tasks: Vec<_> = self
@@ -1104,6 +1116,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         tasks.push(ringing);
         tasks.push(reactions);
+        tasks.push(trust);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.go_on_copying());
@@ -1112,6 +1125,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_link());
+        tasks.push(self.follow_phone_sign_in());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
@@ -1470,6 +1484,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.key_check(KeyCheckMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
+        } else if self.gui.room_info.is_space() {
+            return self.room_info(RoomInfoMsg::Close);
         } else if self.gui.link_device.is_open() {
             return self.link_device(LinkMsg::Close);
         } else if self.gui.sessions.is_open() {
@@ -1864,6 +1880,13 @@ impl<C: PhotonCore> Shell<C> {
     /// Hand a stage message to the call area, and play any volume it chose.
     fn stage(&mut self, message: StageMsg) -> Task<Message> {
         match message {
+            StageMsg::Verify(user) => {
+                // Closes the person's menu; it sets no volume.
+                self.gui
+                    .call_area()
+                    .stage_update(StageMsg::Verify(user.clone()));
+                return self.update(Message::Encryption(EncryptionMsg::VerifyChanged(user)));
+            }
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),

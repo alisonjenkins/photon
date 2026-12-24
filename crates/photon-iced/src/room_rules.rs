@@ -69,10 +69,12 @@ impl RulesArea {
         .boxed()
     }
 
-    /// The list, while it is open.
+    /// The list, while it is open. A `space`'s leaves out what only a room with messages has.
     #[must_use]
-    pub fn view(&self, panel: &RoomInfoVm) -> Option<Element<'static, Message>> {
-        let rules = panel.rules.iter().flat_map(|rule| self.rule(rule));
+    pub fn view(&self, panel: &RoomInfoVm, space: bool) -> Option<Element<'static, Message>> {
+        let rules = panel.rules.iter();
+        let rules = rules.filter(|rule| !(space && rule.action.needs_a_chat()));
+        let rules = rules.flat_map(|rule| self.rule(rule));
         self.shown
             .then(|| Column::with_children(rules).spacing(4).boxed())
     }

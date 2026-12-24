@@ -16,6 +16,7 @@ use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::unreadable::Unlock;
 
 /// What to say of a deleted message whose edits may still be there.
 pub const EDITS_LEFT: &str = "The message is deleted, but its edits may still be on the server.";
@@ -594,6 +595,8 @@ pub struct MessageActs {
     pub forward: bool,
     /// Ring the other person of a call that nobody took ([`CallBack`]).
     pub call_back: Option<CallBack>,
+    /// It will not decrypt, and this may help.
+    pub unlock: Option<Unlock>,
     /// Report it to whoever runs the homeserver ([`crate::report`]).
     pub report: bool,
 }
