@@ -8,6 +8,7 @@ use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata:
 use matrix_sdk::ruma::api::client::uiaa;
 use matrix_sdk::ruma::{DeviceId, OwnedDeviceId};
 
+use crate::server_page;
 use crate::{AuthKind, SignedIn};
 
 /// How far a session of the account can be trusted, as this one sees it.
@@ -241,20 +242,17 @@ fn takes_password(wanted: &uiaa::UiaaInfo) -> bool {
     )
 )]
 async fn account_page(signed_in: &SignedIn, devices: &[OwnedDeviceId]) -> Option<String> {
-    let metadata = signed_in
-        .client
-        .oauth()
-        .cached_server_metadata()
-        .await
-        .inspect_err(|error| tracing::info!(%error, "the homeserver names no account page"))
-        .ok()?;
     let action = match devices {
         [device] => AccountManagementActionData::DeviceDelete(DeviceDeleteData::new(device)),
         _ => AccountManagementActionData::DevicesList,
     };
-    metadata
-        .account_management_url_with_action(action)
-        .map(Into::into)
+    server_page::account_page(signed_in, action)
+        .await
+        .inspect_err(|error| {
+            tracing::info!(cause = ?std::error::Error::source(error), "the homeserver's account page is not known");
+        })
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]
