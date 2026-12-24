@@ -411,6 +411,9 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk_ui::timeline::Error,
     },
+    /// The message itself is deleted.
+    #[error("deleting the edits of {event_id} in {room_id}, which is deleted")]
+    EditsLeft { room_id: String, event_id: String },
     #[error("deleting {event_id} in {room_id}")]
     Redact {
         room_id: String,

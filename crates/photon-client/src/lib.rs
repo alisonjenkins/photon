@@ -23,6 +23,7 @@ mod call_reactions;
 mod call_members;
 mod chat_history;
 mod create_room;
+mod delete;
 mod create_space;
 mod devices;
 mod diff;

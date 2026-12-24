@@ -4,7 +4,8 @@
 //!
 //! [`CallAlerts`] starts before the first sync and hears each room, open or not. It passes on
 //! only what is meant for this account and still in time: a notification that mentions someone
-//! else, comes from an ignored person or a muted room, or has run out, stops here.
+//! else, or comes from an ignored person or a muted room, stops here. One whose time ran out
+//! before it came, as Photon was closed or offline, is passed on as a call of the past.
 //!
 //! In an encrypted room the notification can arrive a moment before the key that opens it,
 //! since keys come over their own sync. A fresh event that cannot be read in a room with a
@@ -47,6 +48,11 @@ const RETRY_READ_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
 pub enum CallAlert {
     /// Someone started a call and wants this account told.
     Started(CallNotification),
+    /// Someone rang while this device could not hear it, `sent_ms` after the Unix epoch.
+    Past {
+        call: CallNotification,
+        sent_ms: u64,
+    },
     /// `user_id`, who may be this account on another device, declined a notification.
     Declined {
         room_id: String,
@@ -179,7 +185,7 @@ async fn pass_on(
         return;
     };
     let alert = match kind_of_raw(raw) {
-        Some(Kind::Notification) => started(&event, room).await.map(CallAlert::Started),
+        Some(Kind::Notification) => started(&event, room).await,
         Some(Kind::Decline) => declined(&event, room.room_id()),
         Some(Kind::Encrypted) | None => None,
     };
@@ -190,9 +196,13 @@ async fn pass_on(
     }
 }
 
-async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
+async fn started(event: &Value, room: &Room) -> Option<CallAlert> {
     let me = room.own_user_id();
     let read = Notified::read(event, me, now_ms())?;
+    let past = read.rings_for.is_zero();
+    if past && !read.ring {
+        return None;
+    }
     let caller = UserId::parse(&read.caller).ok()?;
     let room_id = room.room_id();
     if room.cached_user_defined_notification_mode() == Some(RoomNotificationMode::Mute) {
@@ -204,7 +214,7 @@ async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
         return None;
     }
     tracing::info!(%room_id, ring = read.ring, rings_for = ?read.rings_for, "a call started");
-    Some(CallNotification {
+    let call = CallNotification {
         room_id: room_id.to_string(),
         room_name: room
             .cached_display_name()
@@ -216,6 +226,14 @@ async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
         by_name: read.by_name,
         intent: read.intent,
         rings_for: read.rings_for,
+    };
+    Some(if past {
+        CallAlert::Past {
+            call,
+            sent_ms: event.get("origin_server_ts")?.as_u64()?,
+        }
+    } else {
+        CallAlert::Started(call)
     })
 }
 
@@ -242,8 +260,8 @@ struct Notified {
 }
 
 impl Notified {
-    /// Read `event` at `now` (Unix, in ms). `None` when it is `me` who called, when it mentions
-    /// others only, or when its time ran out.
+    /// Read `event` at `now` (Unix, in ms). `None` when it is `me` who called or it mentions
+    /// others only. Nothing is left of `rings_for` once its time ran out.
     fn read(event: &Value, me: &UserId, now: u64) -> Option<Self> {
         let content = event.get("content")?;
         let caller = event.get("sender")?.as_str()?;
@@ -265,9 +283,6 @@ impl Notified {
             .saturating_add(lifetime)
             .saturating_sub(now)
             .min(lifetime);
-        if left == 0 {
-            return None;
-        }
         Some(Self {
             id: event.get("event_id")?.as_str()?.to_owned(),
             caller: caller.to_owned(),
@@ -612,9 +627,10 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_whose_time_ran_out_is_dropped() {
-        assert!(read_at(&event(), SENT + 29_999).is_some());
-        assert_eq!(read_at(&event(), SENT + 30_000), None);
+    fn a_ring_whose_time_ran_out_has_nothing_left() {
+        let left = |now| read_at(&event(), now).map(|read| read.rings_for);
+        assert_eq!(left(SENT + 29_999), Some(Duration::from_millis(1)));
+        assert_eq!(left(SENT + 30_000), Some(Duration::ZERO));
     }
 
     #[test]
