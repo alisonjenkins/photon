@@ -53,13 +53,14 @@ pub enum Membership {
     Left,
 }
 
-/// Map the SDK's room state. A knock is an invite-like pending state; a ban is a leave.
+/// Map the SDK's room state. A ban is a leave, and so is a request to join: the account is not in
+/// that room, and has no invite to accept until somebody answers.
 #[must_use]
 pub const fn map_membership(state: RoomState) -> Membership {
     match state {
         RoomState::Joined => Membership::Joined,
-        RoomState::Invited | RoomState::Knocked => Membership::Invited,
-        RoomState::Left | RoomState::Banned => Membership::Left,
+        RoomState::Invited => Membership::Invited,
+        RoomState::Knocked | RoomState::Left | RoomState::Banned => Membership::Left,
     }
 }
 

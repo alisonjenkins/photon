@@ -66,6 +66,8 @@ pub struct CallNotification {
     pub ring: bool,
     /// The chat is between two people.
     pub direct: bool,
+    /// The caller asks for this account by name, not only for the whole room.
+    pub by_name: bool,
     pub intent: CallIntent,
     /// How long from now the notification stands.
     pub rings_for: Duration,
@@ -215,6 +217,7 @@ async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
         caller: call_member(room, &caller).await,
         ring: read.ring,
         direct: is_direct(room),
+        by_name: read.by_name,
         intent: read.intent,
         rings_for: read.rings_for,
     })
@@ -237,6 +240,7 @@ struct Notified {
     id: String,
     caller: String,
     ring: bool,
+    by_name: bool,
     intent: CallIntent,
     rings_for: Duration,
 }
@@ -272,6 +276,7 @@ impl Notified {
             id: event.get("event_id")?.as_str()?.to_owned(),
             caller: caller.to_owned(),
             ring: content.get("notification_type").and_then(Value::as_str) == Some("ring"),
+            by_name: names(content, me),
             intent: match content.get("m.call.intent").and_then(Value::as_str) {
                 Some("audio") => CallIntent::Audio,
                 Some("video") => CallIntent::Video,
@@ -284,21 +289,24 @@ impl Notified {
 
 /// Whether `content` mentions `me`, by name or with the whole room.
 fn mentions(content: &Value, me: &UserId) -> bool {
-    let Some(mentions) = content.get("m.mentions") else {
-        return false;
-    };
-    mentions.get("room").and_then(Value::as_bool) == Some(true)
-        || mentions
-            .get("user_ids")
-            .and_then(Value::as_array)
-            .is_some_and(|users| users.iter().any(|user| user.as_str() == Some(me.as_str())))
+    content.pointer("/m.mentions/room").and_then(Value::as_bool) == Some(true)
+        || names(content, me)
+}
+
+/// Whether `content` mentions `me` by name.
+fn names(content: &Value, me: &UserId) -> bool {
+    content
+        .pointer("/m.mentions/user_ids")
+        .and_then(Value::as_array)
+        .is_some_and(|users| users.iter().any(|user| user.as_str() == Some(me.as_str())))
 }
 
 fn now_ms() -> u64 {
     MilliSecondsSinceUnixEpoch::now().get().into()
 }
 
-/// How long a call this account starts rings.
+/// How long a call this account starts rings, and someone it rings into a call.
+pub const RINGS_FOR: Duration = Duration::from_millis(LIFETIME_MS);
 const LIFETIME_MS: u64 = 30_000;
 
 /// Why the room was not told of a call.
@@ -336,22 +344,75 @@ pub async fn announce_call(
     room_id: &str,
     intent: CallIntent,
 ) -> Result<(), AnnounceCallError> {
+    let room = known_room(signed_in, room_id)?;
+    let ring = is_direct(&room);
+    notify(&room, None, ring, intent).await?;
+    tracing::info!(ring, "told the room of the call");
+    Ok(())
+}
+
+/// Ring `user_id`, and nobody else, into the call this device is in in `room_id`.
+///
+/// # Errors
+/// [`AnnounceCallError`]: they were not rung. The call itself is not affected.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "call.ring_person", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn ring_person(
+    signed_in: &SignedIn,
+    room_id: &str,
+    user_id: &str,
+    intent: CallIntent,
+) -> Result<(), AnnounceCallError> {
+    let user = UserId::parse(user_id).map_err(|_| AnnounceCallError::InvalidId {
+        id: user_id.to_owned(),
+    })?;
+    let room = known_room(signed_in, room_id)?;
+    notify(&room, Some(&user), true, intent).await?;
+    tracing::info!("rang someone into the call");
+    Ok(())
+}
+
+fn known_room(signed_in: &SignedIn, room_id: &str) -> Result<Room, AnnounceCallError> {
     let id = RoomId::parse(room_id).map_err(|_| AnnounceCallError::InvalidId {
         id: room_id.to_owned(),
     })?;
-    let room = signed_in
+    signed_in
         .client
         .get_room(&id)
         .ok_or_else(|| AnnounceCallError::UnknownRoom {
             room_id: room_id.to_owned(),
-        })?;
-    let membership = own_membership(&room).await?;
-    let ring = is_direct(&room);
+        })
+}
+
+/// Send the call notification to `only`, or to the whole room.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn notify(
+    room: &Room,
+    only: Option<&UserId>,
+    ring: bool,
+    intent: CallIntent,
+) -> Result<(), AnnounceCallError> {
+    let membership = own_membership(room).await?;
+    let mut content = notification(&membership, ring, intent, now_ms());
+    if let (Some(user), Some(fields)) = (only, content.as_object_mut()) {
+        fields.insert("m.mentions".to_owned(), json!({"user_ids": [user]}));
+    }
     let [event_type, ..] = NOTIFICATION_TYPES;
-    room.send_raw(event_type, notification(&membership, ring, intent, now_ms()))
+    room.send_raw(event_type, content)
         .await
         .map_err(AnnounceCallError::Request)?;
-    tracing::info!(ring, "told the room of the call");
     Ok(())
 }
 
@@ -489,6 +550,7 @@ mod tests {
                 id: "$ring".to_owned(),
                 caller: "@ana:example.org".to_owned(),
                 ring: true,
+                by_name: false,
                 intent: CallIntent::Video,
                 rings_for: Duration::from_secs(30),
             })
@@ -513,6 +575,7 @@ mod tests {
                 id: "$ring".to_owned(),
                 caller: "@ana:example.org".to_owned(),
                 ring: true,
+                by_name: true,
                 intent: CallIntent::Audio,
                 rings_for: Duration::from_secs(20),
             })

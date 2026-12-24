@@ -200,6 +200,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Copying the room's link", move |port| {
+            port.room_permalink(room_id)
+        })
+    }
+
     fn public_rooms(
         &self,
         query: String,
@@ -236,6 +245,26 @@ impl RoomsPort for WebClientPort {
         via: Vec<String>,
     ) -> BoxFuture<'static, Result<String, ClientPortError>> {
         self.forward("Joining the room", move |port| port.join_room(address, via))
+    }
+
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Asking to join the room", move |port| {
+            port.ask_to_join(address, via, reason)
+        })
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Taking back the request", move |port| {
+            port.take_back_request(room_id)
+        })
     }
 
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
