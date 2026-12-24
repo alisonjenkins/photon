@@ -9,6 +9,7 @@ mod account_notify;
 mod api;
 pub mod avatars;
 pub mod call;
+mod call_log;
 mod call_story;
 mod calls;
 pub mod camera_backgrounds;
@@ -176,6 +177,7 @@ pub struct Core<P> {
     outgoing: Arc<call::outgoing::OutgoingCall>,
     call_trust: Arc<call_trust::CallTrustShared>,
     ring_in: Arc<ring_in::RingInShared>,
+    call_log: Arc<call_log::CallLog>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
@@ -268,6 +270,10 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
+        let call_log = Arc::new(call_log::CallLog::new(
+            Arc::clone(&calls_page),
+            runtime::unix_now_ms,
+        ));
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
@@ -309,7 +315,9 @@ impl<P> Core<P> {
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
+                Arc::clone(&call_log),
             )),
+            call_log,
             rooms,
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),

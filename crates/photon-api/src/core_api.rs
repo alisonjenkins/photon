@@ -6,6 +6,7 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::call_trust::CallTrustApi;
 use crate::calls::CallApi;
@@ -136,6 +137,7 @@ pub trait PhotonCore:
     + RecordingApi
     + RingingApi
     + AccountNotifyApi
+    + CallLogApi
     + CallReactionsApi
     + CallTrustApi
 {
@@ -200,6 +202,7 @@ impl<T> PhotonCore for T where
         + RecordingApi
         + RingingApi
         + AccountNotifyApi
+        + CallLogApi
         + CallReactionsApi
         + CallTrustApi
 {

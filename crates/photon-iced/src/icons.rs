@@ -24,6 +24,7 @@ pub enum Icon {
     Music,
     MonitorX,
     Pause,
+    Phone,
     PhoneOff,
     Play,
     Plus,
@@ -79,6 +80,9 @@ impl Icon {
             }
             Self::Music => {
                 r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#
+            }
+            Self::Phone => {
+                r#"<path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/>"#
             }
             Self::PhoneOff => {
                 r#"<path d="M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272"/><path d="M22 2 2 22"/><path d="M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473"/>"#
@@ -142,6 +146,7 @@ impl Icon {
         Self::Music,
         Self::MonitorX,
         Self::Pause,
+        Self::Phone,
         Self::PhoneOff,
         Self::Play,
         Self::Plus,
@@ -190,7 +195,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_well_formed_svg() {
-        for icon in Icon::ALL {
+        for icon in Icon::ALL.iter().copied() {
             let svg = icon.svg();
             assert!(svg.starts_with("<svg "), "{icon:?}");
             assert!(svg.ends_with("</svg>"), "{icon:?}");
