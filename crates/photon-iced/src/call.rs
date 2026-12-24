@@ -21,7 +21,7 @@ use crate::call_bar::BarMenu;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
-use crate::stage::{Slot, Stage, StageMsg, VolumeChange, slots};
+use crate::stage::{Hidden, Slot, Stage, StageMsg, VolumeChange};
 use crate::tile::GpuConnector;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::fallback_name;
@@ -118,7 +118,7 @@ impl CallArea {
     /// Whether a screen share fills the stage as a watch party.
     #[must_use]
     pub fn watching(&self) -> bool {
-        let slots = slots(
+        let slots = self.stage.slots(
             &self.call.participants,
             self.frames.pictures().map(|(target, _)| target),
         );
@@ -187,6 +187,11 @@ impl CallArea {
         self.windows.set_main(id);
     }
 
+    /// The main window is gone, though the app goes on.
+    pub fn clear_main_window(&mut self) {
+        self.windows.clear_main();
+    }
+
     /// Takes `target`'s window full screen, or out of it: the pop-out's own, or else the main
     /// window, which then shows nothing but the screen. A camera fills only its own window.
     pub fn fullscreen(&mut self, target: &FrameTarget) -> Task<Message> {
@@ -237,7 +242,7 @@ impl CallArea {
     }
 
     fn zoomable_screen(&self) -> Option<FrameTarget> {
-        let slots = slots(
+        let slots = self.stage.slots(
             &self.call.participants,
             self.frames.pictures().map(|(target, _)| target),
         );
@@ -306,9 +311,14 @@ impl CallArea {
         Some(window_title(target.track, name.as_deref()))
     }
 
-    /// Take the user's call settings: how a speaking person's tile shows it.
+    /// Take the user's call settings: how a speaking person's tile shows it, and which tiles
+    /// show.
     pub const fn show_prefs(&mut self, prefs: &CallPrefs) {
         self.stage.set_look(prefs.speaking);
+        self.stage.set_hidden(Hidden {
+            own_camera: !prefs.show_own_camera,
+            without_video: !prefs.show_without_video,
+        });
     }
 
     /// The call as the core last published it.
