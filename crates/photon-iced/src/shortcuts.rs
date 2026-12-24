@@ -8,19 +8,50 @@
 
 use iced::keyboard::key::{Code, Physical};
 use iced::keyboard::{Event, Modifiers};
-use iced::widget::{Column, column, container, row, scrollable, text};
+use iced::widget::{Column, column, container, row, scrollable, text, text_input, tooltip};
 use iced::{Element, Fill, Fit, Widget as _};
 use photon_api::frontend::KeymapView;
 use photon_api::keymap::{Action, Key, KeyChord, KeymapVm, ModifierStyle};
+use photon_api::keymap_search::find_shortcuts;
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::Message;
 
 /// What the shortcuts card reacts to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShortcutsMsg {
     /// Open the card, or close it.
     Toggle,
+    /// Text typed into the search field.
+    Search(String),
+}
+
+/// The id iced knows the card's search field by.
+pub const SEARCH_FIELD: &str = "shortcuts.search";
+/// Shown when no shortcut has the words typed.
+pub const NOTHING_FOUND: &str = "No shortcut has those words.";
+
+/// `button` with the keys that also do `action` over it, while the pointer rests on it and
+/// `keymap` has any.
+#[must_use]
+pub fn with_keys<'a>(
+    button: Element<'a, Message>,
+    keymap: &KeymapVm,
+    action: Action,
+) -> Element<'a, Message> {
+    let Some(keys) = keymap.label(action) else {
+        return button;
+    };
+    tooltip(
+        button,
+        container(text(keys.to_owned()).size(look::size::SMALL))
+            .padding([4, 8])
+            .style(look::raised),
+    )
+    .position(tooltip::Position::Bottom)
+    .gap(4)
+    .boxed()
 }
 
 /// A key that went down, with the modifiers held: what the shell matches against the keymap.
@@ -139,6 +170,8 @@ pub fn action(keymap: &KeymapVm, pressed: Pressed) -> Option<Action> {
 pub struct ShortcutsArea {
     shown: KeymapVm,
     open: bool,
+    /// What is typed in the search field.
+    search: String,
 }
 
 impl KeymapView for ShortcutsArea {
@@ -159,9 +192,13 @@ impl ShortcutsArea {
         self.open
     }
 
-    pub const fn update(&mut self, message: ShortcutsMsg) {
+    pub fn update(&mut self, message: ShortcutsMsg) {
         match message {
-            ShortcutsMsg::Toggle => self.open = !self.open,
+            ShortcutsMsg::Toggle => {
+                self.open = !self.open;
+                self.search.clear();
+            }
+            ShortcutsMsg::Search(typed) => self.search = typed,
         }
     }
 
@@ -175,7 +212,8 @@ impl ShortcutsArea {
         format!("{toggle}Esc closes this card.")
     }
 
-    /// The card while it is open: each section's title, then its keys and what they do.
+    /// The card while it is open: a field that searches it, then each section's
+    /// title, with its keys and what they do.
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         if !self.open {
@@ -183,9 +221,13 @@ impl ShortcutsArea {
         }
         let close = Message::Shortcuts(ShortcutsMsg::Toggle);
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
-        for section in self.shown.help.iter() {
+        let found = find_shortcuts(&self.shown.help, &self.search);
+        if found.is_empty() {
+            lines = lines.push(text(NOTHING_FOUND).boxed());
+        }
+        for (section, rows) in found {
             lines = lines.push(text(section.title).size(18).boxed());
-            for line in section.rows.iter() {
+            for line in rows {
                 lines = lines.push(
                     row![
                         text(line.description).width(Fill),
@@ -196,9 +238,14 @@ impl ShortcutsArea {
                 );
             }
         }
+        let search = text_input("Search shortcuts", self.search.clone())
+            .id(SEARCH_FIELD)
+            .on_input(|typed| Message::Shortcuts(ShortcutsMsg::Search(typed)))
+            .style(look::field);
         let card = column![
             text("Keyboard shortcuts").size(24),
             text(self.hint()),
+            search,
             scrollable(lines).height(Fit.max(480)),
             focusable_button(text("Close"), close),
         ]

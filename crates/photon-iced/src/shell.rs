@@ -28,6 +28,7 @@ use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::calls::Call;
+use photon_api::calls::CallStatus;
 use photon_api::calls::Idle;
 use photon_api::calls::JoinFailed;
 use photon_api::calls::Joined;
@@ -963,6 +964,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.take_events());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
+        tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
@@ -1174,6 +1176,14 @@ impl<C: PhotonCore> Shell<C> {
         joined
     }
 
+    /// Give the call back once it ended by itself, so the next one can start.
+    fn follow_call_end(&mut self) -> Task<Message> {
+        if self.joined.is_some() && self.core.call().snapshot().status == CallStatus::Idle {
+            return self.leave_call();
+        }
+        Task::none()
+    }
+
     fn leave_call(&mut self) -> Task<Message> {
         let Some(call) = self.joined.take() else {
             tracing::debug!("leave ignored: no call is up");
@@ -1233,7 +1243,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.keymap.is_open() {
-            self.gui.keymap.update(ShortcutsMsg::Toggle);
+            return self.shortcuts(ShortcutsMsg::Toggle);
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.switcher.is_open() {
