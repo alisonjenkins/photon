@@ -147,6 +147,7 @@ fn assemble(
     );
     let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
     core.use_background_files(&background_files);
+    core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
     core.use_sound_files(Arc::new(sound_files));
     let core = Arc::new(core);
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
