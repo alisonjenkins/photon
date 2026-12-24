@@ -196,6 +196,7 @@ impl Iced {
                 },
                 ring: true,
                 direct: true,
+                by_name: false,
                 intent: CallIntent::Audio,
                 rings_for: Duration::from_mins(10),
             }));
@@ -612,6 +613,8 @@ impl GuiHarness for Iced {
             | UserAction::ToggleMemberList
             | UserAction::SetPresence
             | UserAction::TellWhenOnline
+            // It runs for as long as they ring.
+            | UserAction::RingPerson
             | UserAction::StartVerification
             | UserAction::AnswerVerification
             | UserAction::SetUpRecovery
