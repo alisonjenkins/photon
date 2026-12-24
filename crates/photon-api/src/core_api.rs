@@ -10,6 +10,7 @@ use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
+use crate::close_room::CloseRoomApi;
 use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -24,6 +25,7 @@ use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
+use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
 use crate::jump_date::JumpDateApi;
 use crate::keymap::KeymapApi;
@@ -40,6 +42,7 @@ use crate::people::PeopleApi;
 use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
+use crate::removed::RemovedApi;
 use crate::ring_in::RingInApi;
 use crate::ringing::RingingApi;
 use crate::room_info::RoomInfoApi;
@@ -56,6 +59,7 @@ use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
 use crate::spaces::SpacesApi;
+use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
@@ -95,10 +99,12 @@ pub trait PhotonCore:
     + EditsApi
     + SourceApi
     + SpacesApi
+    + StatusEndApi
     + StreamerApi
     + StringsApi
     + ForwardApi
     + JoinApi
+    + JoinRequestsApi
     + KeymapApi
     + KeysApi
     + MediaApi
@@ -128,8 +134,10 @@ pub trait PhotonCore:
     + LinksApi
     + EmojiApi
     + SyncApi
+    + CloseRoomApi
     + CommandsApi
     + DeviceCheckApi
+    + RemovedApi
     + RingInApi
     + RingingApi
     + AccountNotifyApi
@@ -157,10 +165,12 @@ impl<T> PhotonCore for T where
         + EditsApi
         + SourceApi
         + SpacesApi
+        + StatusEndApi
         + StreamerApi
         + StringsApi
         + ForwardApi
         + JoinApi
+        + JoinRequestsApi
         + KeymapApi
         + KeysApi
         + MediaApi
@@ -190,8 +200,10 @@ impl<T> PhotonCore for T where
         + LinksApi
         + EmojiApi
         + SyncApi
+        + CloseRoomApi
         + CommandsApi
         + DeviceCheckApi
+        + RemovedApi
         + RingInApi
         + RingingApi
         + AccountNotifyApi
