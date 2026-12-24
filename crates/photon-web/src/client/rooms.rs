@@ -13,6 +13,7 @@ use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::NewRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomMember;
