@@ -11,6 +11,7 @@ mod reference;
 mod send;
 mod silent;
 mod talk;
+mod tape;
 mod upstream;
 
 pub use chain::{ChainReport, VoiceChain};
@@ -19,4 +20,5 @@ pub use reference::PlayedReference;
 pub use send::{MicVoice, VoiceControl, VoiceProcessor};
 pub use silent::SilentMic;
 pub use talk::TalkGate;
+pub use tape::CallTape;
 pub use upstream::{UpstreamFinding, in_effect, upstream_note, upstream_vm};

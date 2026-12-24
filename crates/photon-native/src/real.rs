@@ -208,6 +208,7 @@ impl CallBuilder for RealCallBuilder {
             let played = Arc::clone(status.voice());
             photon_media::playback_tap::set(Some(Arc::new(move |samples, rate, channels| {
                 played.played().offer(samples, rate, channels);
+                played.tape().offer_heard(samples, rate, channels);
             })));
             run_call(parts, room_id, requests, status).await;
             photon_media::playback_tap::set(None);
