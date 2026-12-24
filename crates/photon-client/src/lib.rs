@@ -133,7 +133,7 @@ pub use moderation::{
 };
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
-pub use permalink::{PermalinkError, event_permalink};
+pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use reacted::{Reacted, ReactedWatch};
 pub use polls::NewPoll;
 pub use polls::Poll;
