@@ -704,6 +704,7 @@ impl TimelineArea {
         Some(
             iced::widget::container(card)
                 .padding(16)
+                .width(420)
                 .style(iced::widget::container::rounded_box)
                 .boxed(),
         )
