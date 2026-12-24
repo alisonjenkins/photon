@@ -119,6 +119,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
+        | UserAction::ToggleDeafen
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
