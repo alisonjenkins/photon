@@ -3,6 +3,7 @@
 //! It keeps the snapshot the core last handed over. The call bar and the room header draw from
 //! it; the stage still draws from the owner task's resources.
 
+use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::{CallVm, MissingServerVm};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
@@ -50,6 +51,9 @@ impl CallView for CallPanel {
 
     /// Not drawn: Bevy is for VR only, and new flat screens go to the desktop client.
     fn show_missing_servers(&mut self, _: &[MissingServerVm]) {}
+
+    /// Not drawn, as above.
+    fn show_call_trust(&mut self, _: &CallTrustVm) {}
 
     fn frames(&mut self) -> &mut impl FrameSink {
         &mut self.frames

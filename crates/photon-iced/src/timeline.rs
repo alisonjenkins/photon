@@ -95,6 +95,7 @@ use crate::transfers;
 use crate::trust;
 use crate::thread_list::ThreadListMsg;
 use crate::typing::typing_view;
+use crate::unreadable;
 use crate::unsent;
 
 /// The box a message's picture is drawn inside, in logical pixels.
@@ -2130,6 +2131,9 @@ impl RowParts for RowLines<'_> {
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {
+        if let (Some(unlock), Some(event)) = (actions.acts.unlock, actions.event_id) {
+            self.push(unreadable::button(unlock, event));
+        }
         // No bar on a notice or a local echo, nor in a thread, where `event` is left out.
         if self.kind != RowKind::Message {
             return;

@@ -29,7 +29,7 @@ use photon_types::{
 
 use crate::e2ee_io::EncryptionPolicy;
 use crate::engine::IoCommand;
-use crate::livekit::inbound::{InboundAudio, InboundVideo};
+use crate::livekit::inbound::{Heard, InboundAudio, InboundVideo};
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
@@ -1112,6 +1112,12 @@ impl LiveKitRoom {
         Arc::clone(&self.transport.publisher)
     }
 
+    /// The connection the others' tracks arrive on, for asking how they arrive.
+    #[must_use]
+    pub fn subscriber_connection(&self) -> crate::peer_connection::PeerConnectionHandle {
+        Arc::clone(&self.transport.subscriber)
+    }
+
     /// Where the SFU's keyframe asks (PLI/FIR) for our published video land.
     #[must_use]
     pub fn keyframe_requests(&self) -> Arc<photon_platform::call_media::KeyframeRequests> {
@@ -1829,8 +1835,7 @@ fn process_transport_events(
                     || video_router.stream_of(&mid),
                     &opus_data,
                     player.sink(),
-                    video_router.evens_loudness(&mid),
-                    video_router.audio_gain(&mid),
+                    Heard::of(&mid, video_router),
                 );
                 video_router.count_inbound(&mid, false, decoded);
                 count_decoded_audio(diagnostics, &mid, decoded);
