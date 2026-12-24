@@ -8,6 +8,7 @@
 use crate::account_notify::AccountNotifyApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
+use crate::call_trust::CallTrustApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
@@ -172,6 +173,7 @@ pub trait PhotonCore:
     + AccountNotifyApi
     + CallLogApi
     + CallReactionsApi
+    + CallTrustApi
 {
 }
 
@@ -253,5 +255,6 @@ impl<T> PhotonCore for T where
         + AccountNotifyApi
         + CallLogApi
         + CallReactionsApi
+        + CallTrustApi
 {
 }

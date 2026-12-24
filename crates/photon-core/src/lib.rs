@@ -98,6 +98,7 @@ pub mod room_step;
 pub mod room_switcher;
 pub mod background;
 mod call_reactions;
+mod call_trust;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -204,6 +205,7 @@ pub struct Core<P> {
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
+    call_trust: Arc<call_trust::CallTrustShared>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     call_log: Arc<call_log::CallLog>,
@@ -360,6 +362,7 @@ impl<P> Core<P> {
             call_reactions: Arc::default(),
             reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
+            call_trust: Arc::default(),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(

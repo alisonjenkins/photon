@@ -197,6 +197,7 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_reactions;
+mod call_trust;
 mod ring_in;
 mod ringing;
 mod removed;
@@ -1100,6 +1101,7 @@ impl<C: PhotonCore> Shell<C> {
         self.drain();
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
+        let trust = self.poll_call_trust();
         self.refresh();
         let check_sessions = self.alerts.take_new_session_clicked();
         let mut tasks: Vec<_> = self
@@ -1113,6 +1115,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         tasks.push(ringing);
         tasks.push(reactions);
+        tasks.push(trust);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.go_on_copying());
@@ -1874,6 +1877,13 @@ impl<C: PhotonCore> Shell<C> {
     /// Hand a stage message to the call area, and play any volume it chose.
     fn stage(&mut self, message: StageMsg) -> Task<Message> {
         match message {
+            StageMsg::Verify(user) => {
+                // Closes the person's menu; it sets no volume.
+                self.gui
+                    .call_area()
+                    .stage_update(StageMsg::Verify(user.clone()));
+                return self.update(Message::Encryption(EncryptionMsg::VerifyChanged(user)));
+            }
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
