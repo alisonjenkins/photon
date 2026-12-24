@@ -18,6 +18,7 @@
 //! user plays ([`RemoteVideoRouter::audio_gain`]) and who is sharing a screen.
 
 mod cameras;
+mod paused;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -29,6 +30,8 @@ use photon_platform::loudness::EvenLoudness;
 use photon_platform::voice_places::VoicePlaces;
 use photon_types::{TrackSource, VideoPicture};
 use livekit_protocol::{ParticipantInfo, UpdateSubscription};
+
+pub use paused::Stream;
 
 /// Routes decoded remote frames into one [`FrameSlot`] per (identity, camera or screen).
 #[derive(Debug, Default)]
@@ -65,9 +68,11 @@ struct Inner {
     voice_places: VoicePlaces,
     /// Nobody is heard, whatever the volumes say.
     deafened: bool,
-    /// Screen-share track sid -> whether the SFU was last told to send it. The room joins
+    /// Track sid -> whether the SFU was last told to send it. The room joins
     /// with `auto_subscribe`, so a track missing here is being sent.
-    share_subscribed: HashMap<String, bool>,
+    subscribed: HashMap<String, bool>,
+    /// The streams nothing is received of, as they kept crashing the decoder.
+    paused: paused::PausedStreams,
     /// `LiveKit` identity -> Matrix user id, for identities that are not `user:device`
     /// (MSC4195 hashes), as the call memberships give them.
     identity_users: HashMap<String, String>,
@@ -448,11 +453,12 @@ impl RemoteVideoRouter {
     }
 
     /// The subscription changes that make the SFU send a screen share, video and audio, only
-    /// while its user's share is watched ([`Self::set_share_audio_heard`]). Each change is
+    /// while its user's share is watched ([`Self::set_share_audio_heard`]), and nothing of a
+    /// stream that is paused ([`Self::pause`]). Each change is
     /// returned once: the caller sends it, and the next call reports only what moved since.
     /// At most two updates, unsubscribe first, each with its track sids sorted.
-    pub fn share_subscription_changes(&self) -> Vec<UpdateSubscription> {
-        let (drop_sids, add_sids) = share_changes(&mut self.lock());
+    pub fn subscription_changes(&self) -> Vec<UpdateSubscription> {
+        let (drop_sids, add_sids) = subscribe_changes(&mut self.lock());
         [(false, drop_sids), (true, add_sids)]
             .into_iter()
             .filter(|(_, sids)| !sids.is_empty())
@@ -474,36 +480,34 @@ impl RemoteVideoRouter {
     }
 }
 
-/// The share track sids whose SFU subscription must change, `(unsubscribe, subscribe)`,
+/// The track sids whose SFU subscription must change, `(unsubscribe, subscribe)`,
 /// recorded in `inner` as told.
-fn share_changes(inner: &mut Inner) -> (Vec<String>, Vec<String>) {
-    let shares: HashMap<&str, bool> = inner
+fn subscribe_changes(inner: &mut Inner) -> (Vec<String>, Vec<String>) {
+    let wanted: HashMap<&str, bool> = inner
         .tracks
         .iter()
-        .filter(|(_, known)| {
-            matches!(
-                known.source,
-                TrackSource::ScreenShare | TrackSource::ScreenShareAudio
-            )
-        })
         .filter_map(|(sid, known)| {
             let identity = inner.identities.get(&known.participant)?;
-            let watched = inner
-                .share_audio_heard
-                .contains(user_of(&inner.identity_users, identity));
-            Some((sid.as_str(), watched))
+            let asked_for = match known.source {
+                TrackSource::ScreenShare | TrackSource::ScreenShareAudio => inner
+                    .share_audio_heard
+                    .contains(user_of(&inner.identity_users, identity)),
+                TrackSource::Camera | TrackSource::Microphone => true,
+            };
+            let paused = inner.paused.holds(identity, known.source);
+            Some((sid.as_str(), asked_for && !paused))
         })
         .collect();
     inner
-        .share_subscribed
-        .retain(|sid, _| shares.contains_key(sid.as_str()));
+        .subscribed
+        .retain(|sid, _| wanted.contains_key(sid.as_str()));
     let mut drop_sids = Vec::new();
     let mut add_sids = Vec::new();
-    for (sid, watched) in shares {
-        let told = inner.share_subscribed.get(sid).copied().unwrap_or(true);
-        if told != watched {
-            inner.share_subscribed.insert(sid.to_owned(), watched);
-            if watched {
+    for (sid, wanted) in wanted {
+        let told = inner.subscribed.get(sid).copied().unwrap_or(true);
+        if told != wanted {
+            inner.subscribed.insert(sid.to_owned(), wanted);
+            if wanted {
                 add_sids.push(sid.to_owned());
             } else {
                 drop_sids.push(sid.to_owned());
@@ -993,7 +997,7 @@ mod tests {
 
     fn changes(router: &RemoteVideoRouter) -> Vec<(bool, Vec<String>)> {
         router
-            .share_subscription_changes()
+            .subscription_changes()
             .into_iter()
             .map(|update| (update.subscribe, update.track_sids))
             .collect()

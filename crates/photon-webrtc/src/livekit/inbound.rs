@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use photon_codec::opus_codec::DECODE_FAILURE_REPORT_EVERY;
-use photon_codec::{RemoteAudioDecoder, RemoteDecoders, RemoteVideoDecoder, VideoCodec};
+use photon_codec::{Pause, RemoteAudioDecoder, RemoteDecoders, RemoteVideoDecoder, VideoCodec};
 use photon_media::audio_playback::AudioSink;
 use photon_media::even_loudness::Leveller;
 use photon_media::panning::Panner;
@@ -22,7 +22,8 @@ use photon_platform::{FrameSlot, SlotFrame};
 use photon_types::{AudioFrame, PlaintextMedia};
 
 use crate::keyframe_needs::{DecodeWatch, KeyframeNeeds};
-use crate::livekit::video_router::RemoteVideoRouter;
+use crate::livekit::room::ShareSubscriptions;
+use crate::livekit::video_router::{RemoteVideoRouter, Stream};
 use crate::video_pipeline::is_keyframe;
 
 /// Video packets waiting for the decoder: a few seconds of everyone's video. Beyond that the
@@ -66,6 +67,7 @@ impl Heard {
 /// Everyone's audio.
 pub struct InboundAudio {
     decoders: Arc<dyn RemoteDecoders>,
+    subscriptions: ShareSubscriptions,
     tracks: HashMap<String, AudioTrack>,
 }
 
@@ -94,9 +96,10 @@ impl AudioTrack {
 }
 
 impl InboundAudio {
-    pub fn new(decoders: Arc<dyn RemoteDecoders>) -> Self {
+    pub fn new(decoders: Arc<dyn RemoteDecoders>, subscriptions: ShareSubscriptions) -> Self {
         Self {
             decoders,
+            subscriptions,
             tracks: HashMap::new(),
         }
     }
@@ -120,12 +123,14 @@ impl InboundAudio {
     pub fn play(
         &mut self,
         mid: &str,
+        stream: impl Fn() -> Option<Stream>,
         packet: &PlaintextMedia,
         player: Option<&AudioSink>,
         heard: Heard,
     ) -> bool {
         if !self.tracks.contains_key(mid) {
-            match self.decoders.audio() {
+            let name = stream().map(|stream| stream.to_string());
+            match self.decoders.audio(name.as_deref()) {
                 Ok(decoder) => {
                     let track = AudioTrack {
                         decoder,
@@ -148,6 +153,9 @@ impl InboundAudio {
         let mut frame = match track.decoder.decode(packet) {
             Ok(frame) => frame,
             Err(error) => {
+                if let Some(pause) = track.decoder.paused() {
+                    self.subscriptions.pause(stream(), pause);
+                }
                 track.failed = track.failed.saturating_add(1);
                 // Throttled: a packet that fails is usually one of a stream of them.
                 if track.failed == 1 || track.failed.is_multiple_of(DECODE_FAILURE_REPORT_EVERY) {
@@ -203,6 +211,8 @@ struct VideoPacket {
     sender: u64,
     codec: VideoCodec,
     data: PlaintextMedia,
+    /// Whose it is, looked up when it arrived for the same reason as the slot.
+    stream: Option<Stream>,
     /// Where the picture goes. Looked up when the packet arrived, so that a mid given to
     /// somebody else meanwhile does not show this sender's picture as theirs.
     slot: Option<FrameSlot>,
@@ -231,12 +241,14 @@ impl InboundVideo {
     pub fn start(
         decoders: Arc<dyn RemoteDecoders>,
         router: Arc<RemoteVideoRouter>,
+        subscriptions: ShareSubscriptions,
         needs: Arc<KeyframeNeeds>,
     ) -> std::io::Result<Self> {
         let (queue, packets) = sync_channel(VIDEO_QUEUE);
         let worker = VideoWorker {
             decoders,
             router: Arc::clone(&router),
+            subscriptions,
             needs: Arc::clone(&needs),
             tracks: HashMap::new(),
             watch: DecodeWatch::default(),
@@ -277,6 +289,7 @@ impl InboundVideo {
             sender: self.senders.get(&mid).copied().unwrap_or_default(),
             codec,
             data,
+            stream: self.router.stream_of(&mid),
             slot: self.router.slot_for_mid(&mid),
             mid,
         };
@@ -309,8 +322,11 @@ enum Outcome {
     Picture,
     /// Taken, but it completed no picture.
     Nothing,
-    /// Refused, which a new keyframe from the sender can put right.
-    Refused,
+    /// Refused, which a new keyframe from the sender can put right unless the track is
+    /// paused.
+    Refused {
+        paused: Option<Pause>,
+    },
     /// There is no decoder for the codec, and no keyframe helps.
     NoDecoder,
 }
@@ -319,6 +335,7 @@ enum Outcome {
 struct VideoWorker {
     decoders: Arc<dyn RemoteDecoders>,
     router: Arc<RemoteVideoRouter>,
+    subscriptions: ShareSubscriptions,
     needs: Arc<KeyframeNeeds>,
     tracks: HashMap<String, VideoTrack>,
     watch: DecodeWatch,
@@ -328,13 +345,19 @@ impl VideoWorker {
     fn run(mut self, packets: &Receiver<VideoPacket>) {
         while let Ok(packet) = packets.recv() {
             let outcome = self.decode(&packet);
+            if let Outcome::Refused {
+                paused: Some(pause),
+            } = outcome
+            {
+                self.subscriptions.pause(packet.stream.clone(), pause);
+            }
             let decoded = outcome == Outcome::Picture;
             self.router.count_inbound(&packet.mid, true, decoded);
             self.watch.outcome(
                 &self.needs,
                 &packet.mid,
                 decoded,
-                outcome == Outcome::Refused,
+                outcome == Outcome::Refused { paused: None },
                 || is_keyframe(packet.codec, packet.data.as_bytes()),
             );
         }
@@ -349,9 +372,10 @@ impl VideoWorker {
             .is_some_and(|track| track.sender == packet.sender && track.codec == packet.codec);
         if !known {
             self.watch.forget(&packet.mid);
+            let name = packet.stream.as_ref().map(Stream::to_string);
             let decoder = self
                 .decoders
-                .video(packet.codec)
+                .video(packet.codec, name.as_deref())
                 .inspect_err(|error| {
                     let (mid, codec) = (&packet.mid, packet.codec);
                     tracing::warn!(mid, ?codec, %error, "a remote video track cannot be shown");
@@ -408,6 +432,7 @@ impl VideoWorker {
             }
             Ok(None) => Outcome::Nothing,
             Err(error) => {
+                let paused = decoder.paused();
                 track.failed = track.failed.saturating_add(1);
                 if track.failed == 1 || track.failed.is_multiple_of(VIDEO_FAILURE_REPORT_EVERY) {
                     tracing::warn!(
@@ -419,7 +444,7 @@ impl VideoWorker {
                         "Failed to decode inbound video frame, dropping"
                     );
                 }
-                Outcome::Refused
+                Outcome::Refused { paused }
             }
         }
     }
@@ -477,6 +502,7 @@ mod tests {
         fn video(
             &self,
             codec: VideoCodec,
+            _: Option<&str>,
         ) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
             if codec == VideoCodec::Av1 {
                 return Err(RemoteDecodeError::new("no AV1 here"));
@@ -484,7 +510,7 @@ mod tests {
             Ok(Box::new(self.track()))
         }
 
-        fn audio(&self) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
+        fn audio(&self, _: Option<&str>) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
             Ok(Box::new(self.track()))
         }
     }
@@ -532,10 +558,16 @@ mod tests {
         (Arc::new(decoders), record)
     }
 
+    /// Subscriptions of nobody.
+    fn subscriptions() -> ShareSubscriptions {
+        ShareSubscriptions::for_test(Arc::default()).0
+    }
+
     fn video(decoders: Arc<Watched>) -> (InboundVideo, Arc<KeyframeNeeds>) {
         let needs = Arc::new(KeyframeNeeds::default());
         let router = Arc::new(RemoteVideoRouter::default());
-        let video = InboundVideo::start(decoders, router, Arc::clone(&needs)).unwrap();
+        let video =
+            InboundVideo::start(decoders, router, subscriptions(), Arc::clone(&needs)).unwrap();
         (video, needs)
     }
 
@@ -553,7 +585,7 @@ mod tests {
     fn a_track_is_heard_at_its_volume_and_from_its_place() {
         let (decoders, _seen) = watched(None);
         let mut track = AudioTrack {
-            decoder: decoders.audio().unwrap(),
+            decoder: decoders.audio(None).unwrap(),
             leveller: Leveller::default(),
             panner: Panner::default(),
             decoded: 0,
@@ -618,14 +650,14 @@ mod tests {
     #[test]
     fn an_announced_mid_gets_a_new_audio_decoder() {
         let (decoders, seen) = watched(None);
-        let mut audio = InboundAudio::new(decoders);
+        let mut audio = InboundAudio::new(decoders, subscriptions());
         for mid in ["3", "4"] {
-            assert!(audio.play(mid, &packet(&[0]), None, AS_SENT));
+            assert!(audio.play(mid, || None, &packet(&[0]), None, AS_SENT));
         }
         audio.forget("3");
-        assert!(audio.play("3", &packet(&[0]), None, AS_SENT));
+        assert!(audio.play("3", || None, &packet(&[0]), None, AS_SENT));
         assert!(
-            !audio.play("4", &packet(&[0, 1]), None, AS_SENT),
+            !audio.play("4", || None, &packet(&[0, 1]), None, AS_SENT),
             "a refused packet"
         );
         let numbers: Vec<_> = seen.try_iter().map(|(number, _)| number).collect();
@@ -656,6 +688,116 @@ mod tests {
         show(&[DELTA, 9]);
         assert_eq!(seen.recv_timeout(SOON).unwrap().1, [KEYFRAME, 8]);
         assert_eq!(seen.recv_timeout(SOON).unwrap().1, [DELTA, 9]);
+    }
+
+    /// Refuses everything, and is paused from the first packet on.
+    struct GivenUp(Pause);
+
+    /// Makes those, and keeps the names of the streams they are for.
+    #[derive(Default)]
+    struct GivesUp(Mutex<Vec<String>>);
+
+    impl GivesUp {
+        fn track(&self, stream: Option<&str>) -> GivenUp {
+            let name = stream.unwrap_or("nobody").to_owned();
+            self.0.lock().unwrap().push(name);
+            GivenUp(Pause { retry_at: None })
+        }
+    }
+
+    impl RemoteDecoders for GivesUp {
+        fn video(
+            &self,
+            _: VideoCodec,
+            stream: Option<&str>,
+        ) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
+            Ok(Box::new(self.track(stream)))
+        }
+
+        fn audio(&self, stream: Option<&str>) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
+            Ok(Box::new(self.track(stream)))
+        }
+    }
+
+    impl RemoteVideoDecoder for GivenUp {
+        fn decode(
+            &mut self,
+            _: &PlaintextMedia,
+            _: bool,
+        ) -> Result<Option<SlotFrame>, RemoteDecodeError> {
+            Err(RemoteDecodeError::new("paused"))
+        }
+
+        fn paused(&self) -> Option<Pause> {
+            Some(self.0)
+        }
+    }
+
+    impl RemoteAudioDecoder for GivenUp {
+        fn decode(&mut self, _: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
+            Err(RemoteDecodeError::new("paused"))
+        }
+
+        fn paused(&self) -> Option<Pause> {
+            Some(self.0)
+        }
+    }
+
+    /// What the decoder gives up on is not received any more, sound or picture.
+    #[test]
+    fn a_paused_stream_is_unsubscribed_from() {
+        use livekit_protocol::signal_request::Message;
+        use livekit_protocol::{ParticipantInfo, TrackInfo, TrackSource};
+
+        let router = Arc::new(RemoteVideoRouter::default());
+        let track = |sid: &str, source: TrackSource| TrackInfo {
+            sid: sid.to_owned(),
+            source: source.into(),
+            ..TrackInfo::default()
+        };
+        router.note_participant(&ParticipantInfo {
+            sid: "PA_a".to_owned(),
+            identity: "@a:x:A".to_owned(),
+            tracks: vec![
+                track("TR_c", TrackSource::Camera),
+                track("TR_m", TrackSource::Microphone),
+            ],
+            ..ParticipantInfo::default()
+        });
+        router.note_mid("0", Some("PA_a|TR_c"));
+        router.note_mid("1", Some("PA_a|TR_m"));
+        let (subscriptions, mut sent) = ShareSubscriptions::for_test(Arc::clone(&router));
+        let decoders = Arc::new(GivesUp::default());
+        let mut dropped = |track: &str| {
+            let request = sent.blocking_recv().unwrap().message;
+            assert!(
+                matches!(&request, Some(Message::Subscription(update))
+                    if !update.subscribe && update.track_sids == [track]),
+                "{request:?}"
+            );
+        };
+
+        let mut audio = InboundAudio::new(decoders.clone(), subscriptions.clone());
+        for _ in 0..2 {
+            audio.play(
+                "1",
+                || router.stream_of("1"),
+                &packet(&[0]),
+                None,
+                AS_SENT,
+            );
+        }
+        dropped("TR_m");
+        let needs = Arc::new(KeyframeNeeds::default());
+        let mut video =
+            InboundVideo::start(decoders.clone(), Arc::clone(&router), subscriptions, needs)
+                .unwrap();
+        for _ in 0..2 {
+            video.show("0".to_owned(), VideoCodec::Vp8, packet(&[KEYFRAME]));
+        }
+        dropped("TR_c");
+        let names = std::mem::take(&mut *decoders.0.lock().unwrap());
+        assert_eq!(names, ["Microphone of @a:x:A", "Camera of @a:x:A"]);
     }
 
     #[test]

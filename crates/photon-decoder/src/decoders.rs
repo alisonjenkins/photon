@@ -5,14 +5,14 @@ use std::sync::Arc;
 
 use photon_codec::pixel_convert::i420_to_rgba;
 use photon_codec::{
-    RemoteAudioDecoder, RemoteDecodeError, RemoteDecoders, RemoteVideoDecoder, VideoCodec,
+    Pause, RemoteAudioDecoder, RemoteDecodeError, RemoteDecoders, RemoteVideoDecoder, VideoCodec,
 };
 use photon_platform::codec as platform;
 use photon_platform::{CodecCaps, CodecImpl, DecoderError, SlotFrame, VideoDecoderFactory};
 use photon_types::{AudioFrame, PlaintextMedia, VideoFrame};
 use thiserror::Error;
 
-use crate::host::{DecoderHost, Output, SandboxError, TrackDecoder};
+use crate::host::{DecoderHost, Output, SandboxError, TrackDecoder, TrackState};
 use crate::link::DecoderSandbox;
 use crate::wire::{MediaKind, TrackCodec};
 
@@ -76,13 +76,33 @@ const fn track_codec(codec: VideoCodec) -> Result<TrackCodec, NoDecoder> {
 }
 
 impl RemoteDecoders for SandboxedDecoders {
-    fn video(&self, codec: VideoCodec) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
+    fn video(
+        &self,
+        codec: VideoCodec,
+        stream: Option<&str>,
+    ) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
         let codec = track_codec(codec).map_err(RemoteDecodeError::new)?;
-        Ok(Box::new(VideoTrack(self.video.track(codec))))
+        Ok(Box::new(VideoTrack(self.video.track_of(codec, stream))))
     }
 
-    fn audio(&self) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
-        Ok(Box::new(AudioTrack(self.audio.track(TrackCodec::Opus))))
+    fn audio(
+        &self,
+        stream: Option<&str>,
+    ) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
+        let track = self.audio.track_of(TrackCodec::Opus, stream);
+        Ok(Box::new(AudioTrack(track)))
+    }
+
+    fn retry(&self, stream: &str) {
+        self.audio.retry(stream);
+        self.video.retry(stream);
+    }
+}
+
+fn pause_of(track: &TrackDecoder) -> Option<Pause> {
+    match track.state() {
+        TrackState::Paused { retry_at } => Some(Pause { retry_at }),
+        TrackState::Shared | TrackState::Alone => None,
     }
 }
 
@@ -102,6 +122,10 @@ impl RemoteVideoDecoder for VideoTrack {
             Err(error) => Err(RemoteDecodeError::new(error)),
         }
     }
+
+    fn paused(&self) -> Option<Pause> {
+        pause_of(&self.0)
+    }
 }
 
 struct AudioTrack(TrackDecoder);
@@ -119,6 +143,10 @@ impl RemoteAudioDecoder for AudioTrack {
             data,
             timestamp_us: 0,
         })
+    }
+
+    fn paused(&self) -> Option<Pause> {
+        pause_of(&self.0)
     }
 }
 
