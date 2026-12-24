@@ -108,3 +108,21 @@ fn a_refused_removal_says_why_and_can_be_tried_again() {
     click(&mut shell, "Remove");
     assert!(shows(&shell, "Not in the room"), "the second try failed");
 }
+
+#[test]
+fn an_invited_person_is_listed_and_the_invite_taken_back_from_their_card() {
+    const ZOE: &str = "@zoe:example.org";
+    let (mut shell, server) = in_general(100);
+    server.set_invited(GENERAL, ZOE);
+    send(&mut shell, Message::CloseMembers);
+    click(&mut shell, "Members");
+    assert!(shows(&shell, "Members — 2"), "someone invited is counted");
+    assert!(shows(&shell, "Invited — 1"));
+    click(&mut shell, ZOE);
+    click(&mut shell, "Take back invite");
+    click(&mut shell, "Take back");
+    let removed = Moderation::Remove { reason: None };
+    let done = (GENERAL.to_owned(), ZOE.to_owned(), removed);
+    assert_eq!(server.moderated(), [done]);
+    assert!(!shows(&shell, "Invited — 1"));
+}

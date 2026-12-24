@@ -9,6 +9,7 @@ mod account_notify;
 mod api;
 pub mod avatars;
 pub mod call;
+mod call_log;
 mod call_story;
 mod calls;
 pub mod camera_backgrounds;
@@ -59,6 +60,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+pub mod outside_keys;
 mod online_waits;
 pub mod passphrase;
 pub mod paths;
@@ -71,6 +73,7 @@ pub mod polls;
 mod presence;
 pub mod present;
 mod private_file;
+mod reacted;
 mod reactors;
 mod readers;
 pub mod profile;
@@ -109,6 +112,7 @@ pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
 mod snooze;
+mod smaller;
 pub mod sounds;
 mod source;
 pub mod speakers;
@@ -119,6 +123,7 @@ mod streamer;
 pub mod strings;
 pub mod sync;
 pub mod thread;
+mod thread_list;
 pub mod timeline;
 mod tray;
 mod typing;
@@ -177,6 +182,7 @@ pub struct Core<P> {
     background: Arc<background::BackgroundShared>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    backup: Arc<settings::sections::backup::BackupPage>,
     spelling: spelling::Spelling,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
@@ -191,11 +197,14 @@ pub struct Core<P> {
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
+    thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
+    call_log: Arc<call_log::CallLog>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
@@ -299,6 +308,10 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
+        let call_log = Arc::new(call_log::CallLog::new(
+            Arc::clone(&calls_page),
+            runtime::unix_now_ms,
+        ));
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
@@ -312,6 +325,7 @@ impl<P> Core<P> {
             background,
             settings,
             speakers,
+            backup: Arc::default(),
             spelling: spelling::Spelling::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
@@ -338,15 +352,19 @@ impl<P> Core<P> {
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
+            thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
+                Arc::clone(&call_log),
             )),
+            call_log,
             rooms,
             sync: Arc::new(sync::SyncShared::new()),
             drafts: Arc::default(),
@@ -454,6 +472,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }
@@ -522,6 +541,14 @@ impl<P> Core<P> {
         &self.device_check
     }
 
+    /// Offer to save the settings to a file and to take them from one, through `files`.
+    pub fn use_settings_files(
+        &self,
+        files: Arc<dyn settings::sections::backup::SettingsFiles>,
+    ) {
+        self.backup.use_files(files, &self.settings);
+    }
+
     /// Offer the switch that starts Photon at login, which `desktop` keeps.
     pub fn use_start_at_login(
         &self,
@@ -539,6 +566,14 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Offer the switch that opens `matrix:` links in Photon, which `desktop` keeps.
+    pub fn use_matrix_links(
+        &self,
+        desktop: Arc<dyn photon_platform::matrix_links::MatrixLinks>,
+    ) {
+        self.startup.use_matrix_links(desktop, &self.settings);
     }
 
     /// Offer an icon in `tray`, and show it if the user switched it on before.

@@ -64,6 +64,7 @@ pub mod near_rows;
 pub mod new_sessions;
 pub mod own_picture;
 pub mod panels;
+pub mod past_calls;
 pub mod people;
 pub mod picture_menu;
 pub mod pins;
@@ -110,6 +111,7 @@ pub mod suggestions;
 pub mod switcher;
 #[cfg(feature = "test-account")]
 pub mod test_account;
+pub mod thread_list;
 pub mod tile;
 pub mod tile_chrome;
 pub mod timeline;

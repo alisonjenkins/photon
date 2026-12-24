@@ -66,6 +66,7 @@ use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
+use crate::past_calls::PastCallsArea;
 use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -95,6 +96,7 @@ use crate::source::SourceArea;
 use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
+use crate::thread_list::ThreadListArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
@@ -143,6 +145,8 @@ pub struct IcedFrontend {
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
     pub(crate) panels: PanelsArea,
+    /// The card of past calls.
+    pub(crate) past_calls: PastCallsArea,
     /// The pictures the timeline and the viewer show.
     pub(crate) pictures: Pictures,
     pub(crate) polls: PollsArea,
@@ -168,6 +172,7 @@ pub struct IcedFrontend {
     /// What can be done about a misspelled word; part of the composer, as `mentions` is.
     pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
+    pub(crate) thread_list: ThreadListArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
@@ -194,6 +199,7 @@ impl IcedFrontend {
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
             export: ExportArea::default(),
+            past_calls: PastCallsArea::default(),
             forward: ForwardArea::default(),
             identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
@@ -230,6 +236,7 @@ impl IcedFrontend {
             source: SourceArea::default(),
             spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
+            thread_list: ThreadListArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
@@ -423,6 +430,7 @@ impl IcedFrontend {
             .or_else(|| self.members.view())
             .or_else(|| self.room_files.view(&self.pictures))
             .or_else(|| self.room_info.view(&self.pictures))
+            .or_else(|| self.thread_list.view())
     }
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
@@ -486,6 +494,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.explore.card(&self.pictures) {
+            return Some(card);
+        }
+        if let Some(card) = self.past_calls.card() {
             return Some(card);
         }
         if let Some(card) = self.timeline.saved.card() {
@@ -962,6 +973,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
+        // The Calls line under it.
+        UserAction::ShowPastCalls => control("rooms.past_calls"),
         // Copy link in the message's action bar.
         // Copy on the bar that shows while messages are being picked.
         UserAction::CopyMessages => control("timeline.copy_messages"),
@@ -1007,6 +1020,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.slider"),
         ),
+        // The same card, in its second row.
+        UserAction::HideCallReactions => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.reactions"),
+        ),
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
         // On the line at the top of the window about a new sign-in.
@@ -1037,6 +1055,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditProfile => control("profile.save"),
         // The Members button above the timeline, and the list's Close.
         UserAction::ToggleMemberList => control("timeline.members"),
+        // The Threads button above the timeline, and the list's Close.
+        UserAction::ListThreads => control("timeline.threads"),
         // Pin or Unpin in the message's action menu.
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
