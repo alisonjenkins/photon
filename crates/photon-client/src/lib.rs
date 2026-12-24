@@ -101,7 +101,7 @@ pub use devices::{
     sign_out_device,
 };
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
-pub use dm::{StartDmError, dm_target, start_dm};
+pub use dm::{StartDmError, dm_target, start_dm, start_group_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
 pub use find_server::{FindServerError, FoundServer, find_server};
