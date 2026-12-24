@@ -378,13 +378,7 @@ fn a_long_paste_is_sent_whole_as_a_text_file() {
     );
     send(&mut shell, Message::Composer(ComposerMsg::Send));
     send(&mut shell, Message::CoreChanged);
-    let ItemContent::Message(message) = content(&items(&client, GENERAL)[0]).clone() else {
-        panic!("not a message");
-    };
-    let ItemBody::File(file) = message.body else {
-        panic!("not a file");
-    };
-    assert_eq!(file.filename, PASTED_TEXT_NAME);
+    assert_eq!(sent(&client), [(PASTED_TEXT_NAME.to_owned(), None)]);
 }
 
 #[test]
