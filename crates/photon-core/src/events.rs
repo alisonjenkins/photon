@@ -143,7 +143,9 @@ impl Events {
     /// in a call like the one they are in. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
-        if self.wants_notices() {
+        if self.snoozer().holds(&notice) {
+            tracing::debug!("notice held back; its room is snoozed");
+        } else if self.wants_notices() {
             self.push(Event::Notify(notice));
         }
     }
@@ -179,8 +181,6 @@ impl Events {
             tracing::debug!("notice held back; the user is in a call");
         } else if at_rest {
             tracing::debug!("notice held back; quiet hours or snoozed");
-        } else if self.snoozer().holds(&notice) {
-            tracing::debug!("notice held back; its room is snoozed");
         } else if wanted {
             return true;
         } else {
