@@ -16,6 +16,7 @@ use photon_client::Moderation;
 use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesPart;
 use photon_client::RoomPage;
 use photon_client::RoomTag;
 
@@ -170,6 +171,21 @@ impl RoomsPort for FakePort {
                 .invite_user(&room_id, &user_id)
                 .await
                 .map_err(|error| map_error("Inviting someone", error))
+        })
+    }
+
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        self.log_request("room_files");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .room_files(&room_id, from)
+                .await
+                .map_err(|error| map_error("Reading the room's files", error))
         })
     }
 
@@ -451,6 +467,24 @@ impl RoomsPort for FakePort {
                 .create_room(&room)
                 .await
                 .map_err(|error| map_error("Creating the room", error))?;
+            let room_id = created.room_id.clone();
+            diffs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push_back(vec![ListDiff::PushBack { value: created }]);
+            Ok(room_id)
+        })
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("create_space");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let created = client
+                .create_space(&space)
+                .await
+                .map_err(|error| map_error("Creating the space", error))?;
             let room_id = created.room_id.clone();
             diffs
                 .lock()

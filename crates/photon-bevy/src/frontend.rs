@@ -399,14 +399,18 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
             | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
+            | UserAction::SaveMessage
+            | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
+            | UserAction::CreateSpace
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
             | UserAction::ModeratePerson
@@ -416,6 +420,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::RenameSession
+            | UserAction::LinkDevice
             | UserAction::EndSession
             | UserAction::OpenServerPage
             | UserAction::TellWhenOnline

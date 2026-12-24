@@ -41,6 +41,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_device;
 mod link_disguise;
 mod low_light;
 pub mod links;
@@ -73,12 +74,14 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+mod qr;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod report;
 mod room_filter;
+mod room_files;
 mod room_info;
 mod room_rules;
 pub mod room_label;
@@ -87,6 +90,7 @@ pub mod room_panel;
 mod room_search;
 pub mod room_step;
 pub mod room_switcher;
+pub mod background;
 mod call_reactions;
 mod removed;
 mod ring_in;
@@ -94,6 +98,7 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod saved;
 mod search;
 mod session;
 mod sessions;
@@ -167,12 +172,14 @@ pub fn request_ui_wake() {
 pub struct Core<P> {
     port: P,
     appearance: Observable<Appearance>,
+    background: Arc<background::BackgroundShared>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     spelling: spelling::Spelling,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
+    link_device: Arc<link_device::LinkShared>,
     sessions: Arc<sessions::SessionsShared>,
     new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
@@ -198,9 +205,11 @@ pub struct Core<P> {
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
     pins: Arc<pins::PinsShared>,
+    saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
+    room_files: Arc<room_files::RoomFilesShared>,
     room_info: Arc<room_info::RoomInfoShared>,
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
@@ -272,6 +281,7 @@ impl<P> Core<P> {
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let account_notify =
             Arc::new(account_notify::AccountNotifyShared::new(Arc::clone(&settings)));
+        let background = Arc::new(background::BackgroundShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
         let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
@@ -295,6 +305,7 @@ impl<P> Core<P> {
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
+            background,
             settings,
             speakers,
             spelling: spelling::Spelling::default(),
@@ -306,6 +317,7 @@ impl<P> Core<P> {
                 Arc::clone(&playing),
                 Arc::clone(&sign_out),
             )),
+            link_device: Arc::new(link_device::LinkShared::new()),
             sessions: Arc::new(sessions::SessionsShared::new()),
             new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
@@ -341,8 +353,10 @@ impl<P> Core<P> {
             people: Arc::new(people::PeopleShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
+            saved: Arc::new(saved::SavedShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
+            room_files: Arc::new(room_files::RoomFilesShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
@@ -411,6 +425,7 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.account_notify.use_settings(Arc::clone(&settings));
+        self.background.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
@@ -464,6 +479,12 @@ impl<P> Core<P> {
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
+    }
+
+    /// Let the user choose a picture through `files` to show behind the panels, and show the one
+    /// they chose.
+    pub fn use_background_files(&self, files: &Arc<dyn background::BackgroundFiles>) {
+        self.background.use_files(files);
     }
 
     /// Let the user choose sound files of their own through `files`, and play those they chose.

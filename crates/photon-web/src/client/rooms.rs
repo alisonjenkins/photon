@@ -14,8 +14,10 @@ use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::NewRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesPart;
 use photon_client::RoomMember;
 use photon_client::RoomPage;
 use photon_core::client_port::{OpenedAt, ProfilesPort, RoomsPort};
@@ -112,6 +114,16 @@ impl RoomsPort for WebClientPort {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
     }
 
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        self.forward("Reading the room's files", move |port| {
+            port.room_files(room_id, from)
+        })
+    }
+
     fn chat_history(
         &self,
         room_id: String,
@@ -193,6 +205,14 @@ impl RoomsPort for WebClientPort {
         self.forward("Loading newer messages", move |port| {
             port.paginate_forward(room_id)
         })
+    }
+
+    fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the room", move |port| port.create_room(room))
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the space", move |port| port.create_space(space))
     }
 
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {

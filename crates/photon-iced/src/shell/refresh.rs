@@ -38,6 +38,7 @@ use super::Shell;
 pub(super) struct Shown {
     /// How large everything is drawn, to tell what a change makes of the window.
     appearance: Seen<Appearance>,
+    background: Seen,
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
@@ -57,6 +58,7 @@ pub(super) struct Shown {
     keymap: Seen,
     keys: Seen,
     leave: Seen,
+    link_device: Seen,
     mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
@@ -72,12 +74,14 @@ pub(super) struct Shown {
     removed: Seen,
     report: Seen,
     ringing: Seen,
+    room_files: Seen,
     room_info: Seen,
     room_menu: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
     /// The room list's and the rooms view-model's versions.
     rooms: Seen<(u64, u64)>,
+    saved: Seen,
     search: Seen,
     session: Seen,
     sessions: Seen,
@@ -126,6 +130,7 @@ impl<C: PhotonCore> Shell<C> {
     #[tracing::instrument(name = "iced.refresh", level = "trace", skip_all)]
     pub(super) fn refresh(&mut self) {
         self.show_appearance();
+        self.show_background();
         self.show_call();
         self.show_call_frames();
         self.show_call_prefs();
@@ -144,6 +149,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_link_device();
         self.show_report();
         self.show_mark_all_read();
         self.show_members();
@@ -159,9 +165,11 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_reactions();
         self.show_ring_in();
         self.show_ringing();
+        self.show_room_files();
         self.show_room_info();
         self.show_room_menu();
         self.show_rooms();
+        self.show_saved();
         self.show_search();
         self.show_session();
         self.show_sessions();
@@ -198,6 +206,17 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    fn show_background(&mut self) {
+        let background = self.core.background();
+        let version = background.version();
+        if self.shown.background.moved(version) {
+            let shown = background.snapshot();
+            let picture = shown.as_ref().as_ref();
+            self.background = picture
+                .map(|shown| crate::media::handle_from(shown.width, shown.height, &shown.rgba));
         }
     }
 
@@ -405,6 +424,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_link_device(&mut self) {
+        let card = self.core.link_device();
+        let version = card.version();
+        if self.shown.link_device.moved(version) {
+            self.gui.link_device.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the card that links a device");
+        }
+    }
+
     fn show_members(&mut self) {
         let members = self.core.members();
         let version = members.version();
@@ -442,6 +470,13 @@ impl<C: PhotonCore> Shell<C> {
         let end = self.core.status_end();
         if self.shown.status_end.moved(end.version()) {
             self.gui.profile.show_status_end(&end.snapshot());
+        }
+    }
+
+    fn show_saved(&mut self) {
+        let saved = self.core.saved();
+        if self.shown.saved.moved(saved.version()) {
+            self.gui.timeline_area().saved.show(&saved.snapshot());
         }
     }
 
@@ -514,6 +549,17 @@ impl<C: PhotonCore> Shell<C> {
             let call = outgoing.snapshot();
             self.gui.ringing().show_outgoing(call.as_ref().as_ref());
             tracing::debug!(version, "showed the call this user started");
+        }
+    }
+
+    fn show_room_files(&mut self) {
+        let page = self.core.room_files();
+        let version = page.version();
+        if self.shown.room_files.moved(version) {
+            let shown = page.snapshot();
+            self.gui.room_files.show(shown.as_ref().as_ref());
+            self.gui.viewer_area().show_files(shown.as_ref().as_ref());
+            tracing::debug!(version, "showed the files page");
         }
     }
 
@@ -613,6 +659,8 @@ impl<C: PhotonCore> Shell<C> {
         let version = settings.version();
         if self.shown.settings.moved(version) {
             self.gui.settings().show_settings(&settings.snapshot());
+            // The skin tone may have changed.
+            self.offer_quick_reactions();
             tracing::debug!(version, "showed settings");
         }
     }
