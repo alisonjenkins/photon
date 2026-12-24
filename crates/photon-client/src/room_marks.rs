@@ -212,7 +212,7 @@ pub async fn mark_unread_from(
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-pub(crate) async fn unread_from(room: &Room) -> Option<String> {
+pub async fn unread_from(room: &Room) -> Option<String> {
     if !room.is_marked_unread() {
         return None;
     }
@@ -263,7 +263,7 @@ async fn set_unread_from(room: &Room, event_id: Option<&str>) -> matrix_sdk::Res
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-pub(crate) async fn forget_unread_from(room: &Room) -> matrix_sdk::Result<()> {
+pub async fn forget_unread_from(room: &Room) -> matrix_sdk::Result<()> {
     if stored_unread_from(room).await.is_some() {
         set_unread_from(room, None).await?;
     }

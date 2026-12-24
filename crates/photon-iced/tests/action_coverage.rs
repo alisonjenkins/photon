@@ -518,7 +518,8 @@ impl GuiHarness for Iced {
             UserAction::MarkUnreadFrom => {
                 let event = photon_api::EventId::new("$said");
                 let shell = self.shell()?;
-                support::send(shell, Message::CoreChanged);
+                // The room starts empty, so its history shows a page at a time.
+                support::draw(shell);
                 support::send(shell, Message::UnreadFrom(event));
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,

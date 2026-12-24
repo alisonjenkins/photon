@@ -277,6 +277,8 @@ pub enum Message {
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
+    /// The homeserver took a mark that the open room is unread, or did not.
+    MarkedUnread(bool),
     /// A refresh of the member list's presences ended: show it and start the next.
     MembersPresenceRefreshed,
     /// The member list's read ended; the core has published what it found.
@@ -299,10 +301,6 @@ pub enum Message {
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Something about pinned messages.
     Pins(PinsMsg),
-    /// Mark the open room unread from this message on.
-    UnreadFrom(EventId),
-    /// The homeserver took that mark, or did not.
-    MarkedUnread(bool),
     /// Something about polls.
     Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
@@ -385,6 +383,8 @@ pub enum Message {
     },
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
+    /// Mark the open room unread from this message on.
+    UnreadFrom(EventId),
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
     /// Something in the watch party around a watched screen.
