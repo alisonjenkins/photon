@@ -46,6 +46,8 @@ pub const MICROPHONE_ON: &str = "microphone_on";
 pub const CAMERA_ON: &str = "camera_on";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
+const OWN_CAMERA: &str = "show-own-camera";
+const WITHOUT_VIDEO: &str = "show-without-video";
 
 /// [`SpeakingLook`] as its file names it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +107,27 @@ impl Default for VideoPrefs {
 
 impl Setting for VideoPrefs {
     const KEY: &'static str = "video_prefs";
+}
+
+/// Which tiles a call shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptTiles {
+    own_camera: bool,
+    without_video: bool,
+}
+
+impl Default for KeptTiles {
+    fn default() -> Self {
+        Self {
+            own_camera: true,
+            without_video: true,
+        }
+    }
+}
+
+impl Setting for KeptTiles {
+    const KEY: &'static str = "call_tiles";
 }
 
 /// The picked speaker; empty for the system default. Its name is kept so that it can be
@@ -308,6 +331,17 @@ pub fn rows(prefs: CallPrefs, held: bool, speakers: &SpeakerChoice) -> Vec<Row> 
             selected,
         )
         .hint("How a call tile shows that its person is talking."),
+        Row::toggle(OWN_CAMERA, "Show my own camera", prefs.show_own_camera)
+            .hint("Others see you either way."),
+        Row::toggle(
+            WITHOUT_VIDEO,
+            "Show people without video",
+            prefs.show_without_video,
+        )
+        .hint(
+            "When off, they are hidden while someone else has a camera or a screen on. You \
+             still hear them.",
+        ),
         devices,
     ];
     rows.extend(speaker_row(speakers));
@@ -571,6 +605,14 @@ impl CallsPage {
                 }),
                 None => return Err(unknown_row(row)),
             },
+            (OWN_CAMERA, Edit::Toggle(on)) => settings.set(&KeptTiles {
+                own_camera: *on,
+                ..settings.value::<KeptTiles>().unwrap_or_default()
+            }),
+            (WITHOUT_VIDEO, Edit::Toggle(on)) => settings.set(&KeptTiles {
+                without_video: *on,
+                ..settings.value::<KeptTiles>().unwrap_or_default()
+            }),
             (GPU_JPEG, Edit::Toggle(on)) if cfg!(target_os = "linux") => {
                 settings.set(&VideoPrefs {
                     gpu_jpeg_decode: *on,
@@ -652,16 +694,20 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
+    settings.keep::<KeptTiles>();
     settings.keep::<VideoPrefs>();
 }
 
 /// The choices kept in `settings`.
 fn prefs_in(settings: &SettingsService) -> CallPrefs {
     let look = settings.value::<CallLook>().unwrap_or_default();
+    let tiles = settings.value::<KeptTiles>().unwrap_or_default();
     let video = settings.value::<VideoPrefs>().unwrap_or_default();
     CallPrefs {
         speaking: look.speaking.into(),
         gpu_jpeg_decode: video.gpu_jpeg_decode,
+        show_own_camera: tiles.own_camera,
+        show_without_video: tiles.without_video,
     }
 }
 
