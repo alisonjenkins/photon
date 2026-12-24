@@ -49,6 +49,8 @@ pub enum ModerationStep {
     Ban,
     /// Let them join again.
     Unban,
+    /// Delete the messages of theirs that are loaded in the room.
+    DeleteMessages,
 }
 
 impl ModerationStep {
@@ -63,6 +65,7 @@ impl ModerationStep {
             Self::TakeBackInvite => "Take back invite",
             Self::Ban => "Ban from room",
             Self::Unban => "Lift ban",
+            Self::DeleteMessages => "Delete recent messages",
         }
     }
 
@@ -75,6 +78,7 @@ impl ModerationStep {
             Self::TakeBackInvite => "Take back",
             Self::Ban => "Ban",
             Self::Unban => "Unban",
+            Self::DeleteMessages => "Delete",
         }
     }
 
@@ -92,6 +96,8 @@ pub enum ModerationWarning {
     OwnRole,
     /// The person will have as much power as the user.
     Equals,
+    /// Messages are deleted, and only those loaded.
+    LoadedMessages,
 }
 
 impl ModerationWarning {
@@ -104,6 +110,9 @@ impl ModerationWarning {
             }
             Self::Equals => {
                 "You cannot undo this. They will have the same role as you, so you cannot take it away again."
+            }
+            Self::LoadedMessages => {
+                "You cannot undo this. It deletes the messages loaded here now. To reach older ones, scroll up in the room first."
             }
         }
     }
@@ -157,6 +166,8 @@ pub struct ModerationVm {
     pub standing: RoomStanding,
     /// What the user has the power to do, roles first. Empty for most people.
     pub steps: Arc<[ModerationStep]>,
+    /// How many of their messages [`ModerationStep::DeleteMessages`] would delete.
+    pub messages: usize,
     /// The step being asked about; `None` while there is no question.
     pub asking: Option<ModerationAsk>,
 }
@@ -176,6 +187,10 @@ impl ModerationVm {
             }
             ModerationStep::Ban => format!("Ban {name} from {room}?"),
             ModerationStep::Unban => format!("Let {name} join {room} again?"),
+            ModerationStep::DeleteMessages => match self.messages {
+                1 => format!("Delete {name}'s message in {room}?"),
+                messages => format!("Delete {messages} messages from {name} in {room}?"),
+            },
         }
     }
 }
@@ -226,6 +241,7 @@ mod tests {
             user: UserId::new("@bob:example.org"),
             standing: RoomStanding::Role(RoomRole::Member),
             steps: Arc::new([]),
+            messages: 4,
             asking: None,
         };
         let roles = RoomRole::ALL.map(ModerationStep::SetRole);
@@ -234,6 +250,7 @@ mod tests {
             ModerationStep::TakeBackInvite,
             ModerationStep::Ban,
             ModerationStep::Unban,
+            ModerationStep::DeleteMessages,
         ];
         let mut asked = std::collections::BTreeSet::new();
         for step in roles.into_iter().chain(others) {
@@ -249,6 +266,7 @@ mod tests {
         assert!(ModerationStep::Ban.takes_reason());
         assert!(!ModerationStep::Unban.takes_reason());
         assert!(!ModerationStep::TakeBackInvite.takes_reason());
+        assert!(!ModerationStep::DeleteMessages.takes_reason());
         assert!(!ModerationStep::SetRole(RoomRole::Admin).takes_reason());
     }
 }

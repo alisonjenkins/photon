@@ -126,7 +126,9 @@ impl ModerationArea {
         }
         let yes = focusable_button(text(asking.step.yes()), send(ModerationMsg::Confirm));
         let yes = match asking.step {
-            ModerationStep::Remove | ModerationStep::Ban => yes.style(look::danger),
+            ModerationStep::Remove
+            | ModerationStep::Ban
+            | ModerationStep::DeleteMessages => yes.style(look::danger),
             _ => yes,
         };
         let no = focusable_button(text(CANCEL), send(ModerationMsg::Drop));
@@ -158,6 +160,7 @@ mod tests {
             user: bob(),
             standing: RoomStanding::Role(RoomRole::Member),
             steps: Arc::new([ModerationStep::Remove, ModerationStep::Ban]),
+            messages: 0,
             asking,
         }
     }

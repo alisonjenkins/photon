@@ -1,9 +1,13 @@
 //! [`ModerationApi`](photon_api) for [`Core`].
 
 use crate::Core;
+use crate::client_port::MessagesPort;
 use crate::client_port::RoomsPort;
+use crate::moderation::Confirmed;
 use crate::moderation::Person;
+use crate::moderation::Work;
 use crate::rooms::failure_of;
+use photon_api::EventId;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::UserId;
@@ -16,7 +20,7 @@ use photon_api::session::SignedIn;
 use std::sync::Arc;
 use tracing::Instrument;
 
-impl<P: RoomsPort> ModerationApi for Core<P> {
+impl<P: RoomsPort + MessagesPort> ModerationApi for Core<P> {
     fn moderation(&self) -> &Observable<Option<ModerationVm>> {
         self.moderation.vm()
     }
@@ -36,6 +40,7 @@ impl<P: RoomsPort> ModerationApi for Core<P> {
         let generation = self.moderation.open(Person {
             room_name: Arc::clone(&row.name),
             is_me: user == session.user().user_id,
+            messages: self.deletable_from(&room, &user),
             room: room.clone(),
             user: user.clone(),
         })?;
@@ -61,10 +66,17 @@ impl<P: RoomsPort> ModerationApi for Core<P> {
     fn confirm_moderation(&self, _: &Session<SignedIn>, reason: &str) -> Option<BoxFuture<()>> {
         let confirmed = self.moderation.confirm(reason)?;
         let span = tracing::info_span!("moderation.step", room = %confirmed.room);
+        let moderation = match &confirmed.work {
+            Work::Moderate(moderation) => moderation.clone(),
+            Work::Delete(messages) => {
+                let deleting = self.delete_messages(messages.clone(), confirmed);
+                return Some(Box::pin(deleting.instrument(span)));
+            }
+        };
         let answer = self.port.moderate(
             confirmed.room.to_string(),
             confirmed.user.to_string(),
-            confirmed.moderation.clone(),
+            moderation.clone(),
         );
         let shared = Arc::clone(&self.moderation);
         let members = Arc::clone(&self.members);
@@ -75,7 +87,7 @@ impl<P: RoomsPort> ModerationApi for Core<P> {
                     .err()
                     .map(|error| failure_of(&error, "Changing their place in the room"));
                 if failure.is_none() {
-                    members.moderated(&confirmed.room, &confirmed.user, &confirmed.moderation);
+                    members.moderated(&confirmed.room, &confirmed.user, &moderation);
                 }
                 shared.ended(&confirmed, failure);
             }
@@ -89,5 +101,52 @@ impl<P: RoomsPort> ModerationApi for Core<P> {
 
     fn close_moderation(&self) {
         self.moderation.close();
+    }
+}
+
+impl<P: MessagesPort> Core<P> {
+    /// The messages of `user` that are loaded in `room` and that this account may delete.
+    fn deletable_from(&self, room: &RoomId, user: &UserId) -> Vec<EventId> {
+        let timeline = self.timeline.vm().snapshot();
+        if timeline.room.as_ref() != Some(room) {
+            return Vec::new();
+        }
+        timeline
+            .rows
+            .iter()
+            .filter(|row| row.sender_id == *user && row.redact.is_some())
+            .filter_map(|row| row.event_id.clone())
+            .collect()
+    }
+
+    /// Delete `messages`, one after another. One that is refused does not stop the rest, and
+    /// is among those left to try again.
+    fn delete_messages(
+        &self,
+        messages: Vec<EventId>,
+        confirmed: Confirmed,
+    ) -> BoxFuture<()> {
+        // Each request is only sent once it is awaited, so the homeserver gets one at a time.
+        let asked: Vec<_> = messages
+            .into_iter()
+            .map(|event| {
+                let room = confirmed.room.to_string();
+                (self.port.delete_message(room, event.to_string()), event)
+            })
+            .collect();
+        let shared = Arc::clone(&self.moderation);
+        Box::pin(async move {
+            let mut failure = None;
+            for (asked, event) in asked {
+                match asked.await {
+                    Ok(()) => shared.deleted(&confirmed, &event),
+                    Err(error) => {
+                        tracing::warn!(%error, %event, "message not deleted");
+                        failure = Some(failure_of(&error, "Deleting some of the messages"));
+                    }
+                }
+            }
+            shared.ended(&confirmed, failure);
+        })
     }
 }

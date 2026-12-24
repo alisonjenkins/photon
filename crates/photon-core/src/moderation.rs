@@ -10,7 +10,7 @@ use photon_api::moderation::{
     ModerationAsk, ModerationStep, ModerationVm, ModerationWarning, RoomRole, RoomStanding,
 };
 use photon_api::rooms::RoomsFailure;
-use photon_api::{Observable, RoomId, UserId};
+use photon_api::{EventId, Observable, RoomId, UserId};
 use photon_client::{MemberPowers, Moderation, Standing};
 
 use crate::profile::{Role, role};
@@ -47,6 +47,8 @@ pub struct Person {
     pub room_name: Arc<str>,
     pub user: UserId,
     pub is_me: bool,
+    /// Their messages the user may delete, of those loaded in the room.
+    pub messages: Vec<EventId>,
 }
 
 /// A step the user confirmed.
@@ -55,7 +57,25 @@ pub struct Confirmed {
     pub generation: u64,
     pub room: RoomId,
     pub user: UserId,
-    pub moderation: Moderation,
+    pub work: Work,
+}
+
+/// What the homeserver is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Work {
+    Moderate(Moderation),
+    /// Delete these messages, one after another.
+    Delete(Vec<EventId>),
+}
+
+impl Open {
+    fn steps(&self, powers: &MemberPowers) -> Vec<ModerationStep> {
+        let mut steps = steps(powers, self.person.is_me);
+        if !self.person.is_me && !self.person.messages.is_empty() {
+            steps.push(ModerationStep::DeleteMessages);
+        }
+        steps
+    }
 }
 
 impl State {
@@ -67,7 +87,8 @@ impl State {
             room_name: Arc::clone(&open.person.room_name),
             user: open.person.user.clone(),
             standing: standing(powers),
-            steps: steps(powers, open.person.is_me).into(),
+            steps: open.steps(powers).into(),
+            messages: open.person.messages.len(),
             asking: open.asking.clone(),
         })
     }
@@ -143,7 +164,7 @@ impl ModerationShared {
         let Some(powers) = open
             .powers
             .as_ref()
-            .filter(|powers| steps(powers, open.person.is_me).contains(&step))
+            .filter(|powers| open.steps(powers).contains(&step))
         else {
             tracing::debug!(?step, "moderation ignored: the step is not on offer");
             return;
@@ -166,19 +187,37 @@ impl ModerationShared {
         let open = state.open.as_mut()?;
         let powers = open.powers.as_ref()?;
         let asking = open.asking.as_mut().filter(|asking| !asking.busy)?;
-        let moderation = moderation(asking.step, powers, reason);
+        let work = moderation(asking.step, powers, reason).map_or_else(
+            || Work::Delete(open.person.messages.clone()),
+            Work::Moderate,
+        );
         asking.busy = true;
         asking.failure = None;
         let confirmed = Confirmed {
             generation,
             room: open.person.room.clone(),
             user: open.person.user.clone(),
-            moderation,
+            work,
         };
         let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
         Some(confirmed)
+    }
+
+    /// `event` was deleted for `confirmed`: trying again leaves it out.
+    pub fn deleted(&self, confirmed: &Confirmed, event: &EventId) {
+        let mut state = self.state();
+        if state.generation != confirmed.generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        open.person.messages.retain(|kept| kept != event);
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
     }
 
     /// `confirmed` ended: the person's place changes, or the question says why it did not.
@@ -198,9 +237,9 @@ impl ModerationShared {
         } else {
             open.asking = None;
             let is_me = open.person.is_me;
-            open.powers = open
-                .powers
-                .map(|powers| after(powers, is_me, &confirmed.moderation));
+            if let Work::Moderate(moderation) = &confirmed.work {
+                open.powers = open.powers.map(|powers| after(powers, is_me, moderation));
+            }
         }
         let shown = state.shown();
         drop(state);
@@ -307,8 +346,10 @@ fn steps(powers: &MemberPowers, is_me: bool) -> Vec<ModerationStep> {
 }
 
 fn warning(powers: &MemberPowers, is_me: bool, step: ModerationStep) -> Option<ModerationWarning> {
-    let ModerationStep::SetRole(role) = step else {
-        return None;
+    let role = match step {
+        ModerationStep::SetRole(role) => role,
+        ModerationStep::DeleteMessages => return Some(ModerationWarning::LoadedMessages),
+        _ => return None,
     };
     if is_me {
         return Some(ModerationWarning::OwnRole);
@@ -316,17 +357,20 @@ fn warning(powers: &MemberPowers, is_me: bool, step: ModerationStep) -> Option<M
     (level_of(role, powers.default_level) >= powers.own_level).then_some(ModerationWarning::Equals)
 }
 
-fn moderation(step: ModerationStep, powers: &MemberPowers, reason: &str) -> Moderation {
+/// What `step` asks of the homeserver about the person's place; `None` when it leaves that as it
+/// is.
+fn moderation(step: ModerationStep, powers: &MemberPowers, reason: &str) -> Option<Moderation> {
     let reason = Some(reason.trim())
         .filter(|reason| !reason.is_empty())
         .map(ToOwned::to_owned);
-    match step {
+    Some(match step {
         ModerationStep::SetRole(role) => Moderation::SetLevel(level_of(role, powers.default_level)),
         ModerationStep::Remove => Moderation::Remove { reason },
         ModerationStep::TakeBackInvite => Moderation::Remove { reason: None },
         ModerationStep::Ban => Moderation::Ban { reason },
         ModerationStep::Unban => Moderation::Unban,
-    }
+        ModerationStep::DeleteMessages => return None,
+    })
 }
 
 /// `powers` once `moderation` is done.
@@ -398,6 +442,7 @@ mod tests {
             room_name: Arc::from("A"),
             user: UserId::new(user),
             is_me: false,
+            messages: Vec::new(),
         }
     }
 
@@ -544,10 +589,10 @@ mod tests {
         opened(&shared, all(0, 100));
         let spam = confirmed(&shared, Ban, "  spam ");
         let reason = Some("spam".to_owned());
-        assert_eq!(spam.moderation, Moderation::Ban { reason });
+        assert_eq!(spam.work, Work::Moderate(Moderation::Ban { reason }));
         shared.ended(&spam, Some(RoomsFailure::SessionEnded));
         let blank = shared.confirm("  ").unwrap_or_else(|| panic!("no retry"));
-        assert_eq!(blank.moderation, Moderation::Ban { reason: None });
+        assert_eq!(blank.work, Work::Moderate(Moderation::Ban { reason: None }));
     }
 
     #[test]
