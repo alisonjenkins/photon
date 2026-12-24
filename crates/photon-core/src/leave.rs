@@ -165,7 +165,7 @@ impl LeaveShared {
         } else {
             let heirs = std::mem::take(&mut card.vm.heirs);
             let heir = heirs.iter().find(|heir| heir.user == *user);
-            card.vm.new_admin = heir.map(|heir| Arc::clone(&heir.name));
+            card.vm.new_admin = heir.cloned();
             card.vm.warning = None;
         }
         let shown = state.shown();
@@ -234,8 +234,14 @@ const HEIRS: usize = 5;
 fn heirs(mut members: Vec<RoomMember>, own: &UserId) -> Arc<[Heir]> {
     members.retain(|member| member.user_id != own.as_str());
     let name = |member: &RoomMember| {
-        let name = member.display_name.as_ref().unwrap_or(&member.user_id);
-        name.clone()
+        let name = member.display_name.as_deref().unwrap_or_default();
+        // The name goes on one line.
+        let words: Vec<&str> = name.split_whitespace().collect();
+        if words.is_empty() {
+            member.user_id.clone()
+        } else {
+            words.join(" ")
+        }
     };
     members.sort_by_cached_key(|member| {
         (

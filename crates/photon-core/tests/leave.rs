@@ -161,7 +161,7 @@ fn the_only_admin_can_make_someone_else_one_and_then_leave() {
     let people = vec![
         member(&own, None, 100),
         member("@zed:example.org", None, 0),
-        member("@bob:example.org", Some("Bob"), 0),
+        member("@bob:example.org", Some(" Bob\n"), 0),
         member("@mod:example.org", Some("Moderator"), 50),
     ];
     let client = client.with_members(GAMES, people);
@@ -183,7 +183,8 @@ fn the_only_admin_can_make_someone_else_one_and_then_leave() {
     assert!(core.confirm_leave(&session).is_none(), "it left meanwhile");
     block_on(asked);
     let done = card(&core);
-    assert_eq!(done.new_admin.as_deref(), Some("Bob"));
+    let admin = done.new_admin.expect("someone was made one");
+    assert_eq!((&*admin.name, &admin.user), ("Bob", &bob));
     assert_eq!((done.warning, done.failure.is_none()), (None, true));
     assert!(core.hand_over(&session, &bob).is_none(), "it asks for more");
     block_on(core.confirm_leave(&session).expect("it leaves")).expect("left");

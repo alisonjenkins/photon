@@ -47,7 +47,9 @@ impl LeaveWarning {
 /// Someone the only admin can make an admin before leaving.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Heir {
+    /// Shown with the name.
     pub user: UserId,
+    /// On one line.
     pub name: Arc<str>,
 }
 
@@ -65,8 +67,8 @@ pub struct LeaveVm {
     /// Who can be made an admin first, those with the most power in the room leading. Only with
     /// [`LeaveWarning::LastAdmin`], and only the first few.
     pub heirs: Arc<[Heir]>,
-    /// The name of who was made an admin from this card.
-    pub new_admin: Option<Arc<str>>,
+    /// Who was made an admin from this card.
+    pub new_admin: Option<Heir>,
     /// Someone is being made an admin.
     pub handing_over: bool,
     /// The user is in this room's call, which ends for them first.

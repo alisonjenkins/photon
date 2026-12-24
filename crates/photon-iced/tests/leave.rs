@@ -150,6 +150,8 @@ fn the_only_admin_makes_someone_an_admin_from_the_card() {
     let (mut shell, _) = in_general();
     click(&mut shell, "Leave room");
     click(&mut shell, "Bob");
+    assert!(!shows(&shell, "Bob is an admin now."), "it did not ask");
+    click(&mut shell, "Make admin");
     assert!(shows(&shell, "Bob is an admin now."));
     assert!(!shows(&shell, LAST_ADMIN), "the warning stayed");
     click(&mut shell, "Leave");

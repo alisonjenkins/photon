@@ -24,6 +24,10 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             LeaveMsg::Left(result) => self.room_left(&result),
+            LeaveMsg::PickHeir(user) => {
+                self.gui.leave.pick(user);
+                Task::none()
+            }
         };
         self.refresh();
         task

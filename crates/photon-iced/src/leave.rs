@@ -11,7 +11,9 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::RoomId;
 use photon_api::UserId;
+use photon_api::leave::Heir;
 use photon_api::leave::LeaveVm;
+use photon_api::moderation::ModerationWarning;
 use photon_api::rooms::RoomsFailure;
 
 use crate::focusable_button::focusable_button;
@@ -27,7 +29,7 @@ pub enum LeaveMsg {
     Checked,
     /// The user said yes.
     Confirm,
-    /// Make one of the people offered an admin.
+    /// Make this person, who was asked about, an admin.
     HandOver(UserId),
     /// They are an admin, or not; the core has published it.
     HandedOver,
@@ -35,6 +37,8 @@ pub enum LeaveMsg {
     Keep,
     /// The room was left, or could not be.
     Left(Result<RoomId, RoomsFailure>),
+    /// Ask before making this person an admin, or go back to the people offered.
+    PickHeir(Option<UserId>),
 }
 
 const CHECKING: &str = "Checking who else is here…";
@@ -47,12 +51,29 @@ const LEAVING: &str = "Leaving the room…";
 #[derive(Debug, Default)]
 pub struct LeaveArea {
     card: Option<LeaveVm>,
+    /// The person the user picked to make an admin, before the yes.
+    picked: Option<UserId>,
 }
 
 impl LeaveArea {
     /// Take the core's card: `None` while it is closed.
     pub fn show(&mut self, card: Option<&LeaveVm>) {
         self.card = card.cloned();
+        if self.picked_heir().is_none() {
+            self.picked = None;
+        }
+    }
+
+    /// Ask about making `user` an admin, or stop asking.
+    pub fn pick(&mut self, user: Option<UserId>) {
+        self.picked = user;
+    }
+
+    /// The person asked about, while the core still offers them.
+    fn picked_heir(&self) -> Option<&Heir> {
+        let user = self.picked.as_ref()?;
+        let heirs = &self.card.as_ref()?.heirs;
+        heirs.iter().find(|heir| heir.user == *user)
     }
 
     /// Whether the card is open.
@@ -78,11 +99,14 @@ impl LeaveArea {
         if let Some(warning) = card.warning {
             lines = lines.push(text(warning.text()).boxed());
         }
-        if let Some(name) = &card.new_admin {
-            lines = lines.push(text(format!("{name} is an admin now.")).boxed());
+        if let Some(admin) = &card.new_admin {
+            lines = lines.push(text(format!("{} is an admin now.", admin.name)).boxed());
+            lines = lines.push(user_id(admin));
         }
         if card.handing_over {
             lines = lines.push(text(HANDING_OVER).boxed());
+        } else if let Some(heir) = self.picked_heir().filter(|_| !card.busy) {
+            lines = lines.push(question(heir));
         } else if !card.busy && !card.heirs.is_empty() {
             lines = lines.push(heirs(card));
         }
@@ -113,9 +137,10 @@ impl LeaveArea {
 fn heirs(card: &LeaveVm) -> Element<'_, Message> {
     let mut names = column![text(HAND_OVER).size(look::size::SMALL)].spacing(4);
     for heir in card.heirs.iter() {
-        let pick = Message::Leave(LeaveMsg::HandOver(heir.user.clone()));
+        let pick = Message::Leave(LeaveMsg::PickHeir(Some(heir.user.clone())));
+        let who = column![text(&*heir.name).size(look::size::SMALL), user_id(heir)];
         names = names.push(
-            focusable_button(text(&*heir.name).size(look::size::SMALL), pick)
+            focusable_button(who, pick)
                 .width(iced::Fill)
                 .padding([5, 10])
                 .style(look::plain_row)
@@ -123,6 +148,31 @@ fn heirs(card: &LeaveVm) -> Element<'_, Message> {
         );
     }
     names.boxed()
+}
+
+/// The user id under a name.
+fn user_id(heir: &Heir) -> Element<'_, Message> {
+    text(heir.user.as_str())
+        .size(look::size::SMALL)
+        .color(look::TEXT_3)
+        .boxed()
+}
+
+/// Whether to make `heir` an admin, which only they could undo.
+fn question(heir: &Heir) -> Element<'_, Message> {
+    let yes = LeaveMsg::HandOver(heir.user.clone());
+    column![
+        text(format!("Make {} an admin?", heir.name)),
+        user_id(heir),
+        text(ModerationWarning::Equals.text()).size(look::size::SMALL),
+        row![
+            focusable_button(text("Make admin"), Message::Leave(yes)),
+            focusable_button(text("Back"), Message::Leave(LeaveMsg::PickHeir(None))),
+        ]
+        .spacing(8),
+    ]
+    .spacing(6)
+    .boxed()
 }
 
 #[cfg(test)]
@@ -171,6 +221,41 @@ mod tests {
         }
         assert!(!shown(&card(), CHECKING));
         assert!(!shown(&card(), ENDS_CALL));
+    }
+
+    #[test]
+    fn people_with_one_name_are_told_apart_and_asked_about_before_the_yes() {
+        let heir = |id: &str| Heir {
+            user: UserId::new(id),
+            name: Arc::from("Bob"),
+        };
+        let card = LeaveVm {
+            warning: Some(LeaveWarning::LastAdmin),
+            heirs: Arc::from([heir("@bob:example.org"), heir("@b0b:example.org")]),
+            ..card()
+        };
+        let mut area = LeaveArea::default();
+        area.show(Some(&card));
+        let sent = |area: &LeaveArea, press: &str| {
+            let view = area.card().unwrap_or_else(|| panic!("no card is drawn"));
+            let mut ui = simulator(view);
+            assert!(ui.click(press).is_ok(), "no {press:?} to press");
+            ui.into_messages().collect::<Vec<_>>()
+        };
+        assert!(shown(&card, "@bob:example.org"));
+        let other = UserId::new("@b0b:example.org");
+        let pick = LeaveMsg::PickHeir(Some(other.clone()));
+        assert_eq!(sent(&area, "@b0b:example.org"), [Message::Leave(pick)]);
+
+        area.pick(Some(other.clone()));
+        let yes = LeaveMsg::HandOver(other);
+        assert_eq!(sent(&area, "Make admin"), [Message::Leave(yes)]);
+        let back = LeaveMsg::PickHeir(None);
+        assert_eq!(sent(&area, "Back"), [Message::Leave(back)]);
+
+        area.show(None);
+        area.show(Some(&card));
+        assert!(area.picked.is_none(), "the next card starts from the list");
     }
 
     #[test]
