@@ -38,6 +38,7 @@ pub fn event_item(id: &str, content: ItemContent, decryption: Decryption) -> Tim
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }

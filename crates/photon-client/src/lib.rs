@@ -34,6 +34,7 @@ mod forward;
 mod find_server;
 mod http;
 mod identity_changes;
+pub mod identity_reset;
 mod ignore;
 mod invite_user;
 mod invites;
@@ -165,6 +166,7 @@ pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedI
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::Reactor;
+pub use timeline::Reader;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
