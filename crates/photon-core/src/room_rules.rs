@@ -68,12 +68,13 @@ mod tests {
         let levels = RoomLevels {
             own,
             everyone,
-            needed: vec![(RoomAction::Ban, level)],
+            needed: Vec::new(),
         };
-        rules(&levels, true)
-            .first()
-            .cloned()
-            .unwrap_or_else(|| panic!("the action has a rule"))
+        RoomRule {
+            action: RoomAction::Ban,
+            needs: needs(level, everyone),
+            choices: choices(RoomAction::Ban, level, &levels),
+        }
     }
 
     #[test]

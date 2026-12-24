@@ -9,6 +9,7 @@ use futures_util::future::{AbortHandle, AbortRegistration};
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::UserId;
+use photon_api::addresses::{AddressEdit, AddressFailure, RoomAddresses};
 use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
 use photon_api::invite::{InviteFailure, InviteState};
 use photon_api::room_access::WhoJoins;
@@ -16,6 +17,7 @@ use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 use photon_client::RoomDetails;
 
+use crate::addresses::client_edit;
 use crate::client_port::ClientPortError;
 use crate::moderation::level_of;
 use crate::request_ui_wake;
@@ -280,6 +282,83 @@ impl RoomInfoShared {
         self.vm.publish(Some(vm));
     }
 
+    /// Start reading the addresses of the open panel's room: the panel's generation and the
+    /// room. `None` when they are not to be read.
+    pub fn start_addresses(&self) -> Option<(u64, RoomId)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut()?;
+        if open.read.is_none() || open.vm.addresses.busy {
+            return None;
+        }
+        open.vm.addresses.busy = true;
+        open.vm.addresses.failure = None;
+        let vm = open.vm.clone();
+        drop(state);
+        let room = vm.room.clone();
+        self.vm.publish(Some(vm));
+        Some((generation, room))
+    }
+
+    /// Start making `edit` to the addresses of the open panel's room: the panel's generation,
+    /// the room, and the edit as the client takes it. `None` when nothing is to be sent.
+    pub fn start_address_edit(
+        &self,
+        edit: AddressEdit,
+    ) -> Option<(u64, RoomId, photon_client::AddressEdit)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut()?;
+        if open.vm.addresses.busy {
+            return None;
+        }
+        let read = open.vm.addresses.read.as_ref()?;
+        let edit = if open.vm.may.addresses {
+            client_edit(edit, read)
+        } else {
+            Err(AddressFailure::NotAllowed)
+        };
+        open.vm.addresses.failure = edit.as_ref().err().copied();
+        let edit = edit.ok().flatten();
+        open.vm.addresses.busy = edit.is_some();
+        let vm = open.vm.clone();
+        drop(state);
+        let room = vm.room.clone();
+        self.vm.publish(Some(vm));
+        edit.map(|edit| (generation, room, edit))
+    }
+
+    /// The addresses read for the panel opened as `generation`, after a change that ended in
+    /// `failure`, if there was one. `server` is the account's.
+    pub fn addresses_read(
+        &self,
+        generation: u64,
+        answer: Result<photon_client::RoomAddresses, ClientPortError>,
+        failure: Option<AddressFailure>,
+        server: &str,
+    ) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        let shown = &mut open.vm.addresses;
+        shown.busy = false;
+        shown.failure = failure;
+        match answer {
+            Ok(read) => shown.read = Some(addresses(&read, server)),
+            Err(error) => {
+                tracing::warn!(%error, "room addresses not read");
+                shown.failure = failure.or(Some(AddressFailure::NotRead));
+            }
+        }
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+    }
+
     /// Close the panel if it shows `room`, which is gone.
     pub fn close_room(&self, room: &RoomId) {
         let shows = self
@@ -340,6 +419,15 @@ fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
     }
 }
 
+fn addresses(read: &photon_client::RoomAddresses, server: &str) -> RoomAddresses {
+    RoomAddresses {
+        main: read.main.as_deref().map(Arc::from),
+        others: read.others.iter().map(|other| Arc::from(other.as_str())).collect(),
+        listed: read.listed,
+        server: Arc::from(server),
+    }
+}
+
 /// `edit` as the client takes it, in a room that gives `everyone` that power level.
 fn port_edit(edit: RoomEdit, everyone: i64) -> photon_client::RoomEdit {
     match edit {
@@ -376,5 +464,6 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
         joins: details.may.joins,
         reads: details.may.reads,
         rules: details.may.rules,
+        addresses: details.may.addresses,
     };
 }

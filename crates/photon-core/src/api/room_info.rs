@@ -6,6 +6,7 @@ use crate::room_info::Follow;
 use futures_util::future::Abortable;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::addresses::AddressesVm;
 use photon_api::edit_room::RoomEditPowers;
 use photon_api::invite::InviteState;
 use photon_api::room_info::RoomInfoApi;
@@ -37,6 +38,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             encrypted: None,
             access: None,
             rules: Arc::default(),
+            addresses: AddressesVm::default(),
             people: None,
             direct: row.kind == RoomKind::Direct,
             loading: true,

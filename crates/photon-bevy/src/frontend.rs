@@ -390,6 +390,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ToggleRoomInfo
             | UserAction::ViewSource
             | UserAction::EditRoom
+            | UserAction::ChangeAddresses
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ModeratePerson

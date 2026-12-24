@@ -2,6 +2,7 @@
 //! with the Bevy one by numbers. It implements `photon_api::Frontend` and draws every
 //! area; an action it does not offer yet is declined in `IcedFrontend::way_in`.
 
+pub mod addresses;
 pub mod alerts;
 pub mod asked;
 pub mod attach;

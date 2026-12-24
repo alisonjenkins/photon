@@ -23,6 +23,9 @@ pub struct RoomEditPowers {
     pub reads: bool,
     /// Which role an action needs. Each rule says to which roles it can be given.
     pub rules: bool,
+    /// The addresses it goes by, and its place in the public room list
+    /// ([`crate::addresses`]).
+    pub addresses: bool,
 }
 
 impl RoomEditPowers {

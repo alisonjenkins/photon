@@ -8,11 +8,14 @@
 use super::*;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomMember;
@@ -34,6 +37,25 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         self.forward("Reading the room's members", move |port| {
             port.room_members(room_id)
+        })
+    }
+
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        self.forward("Reading the room's addresses", move |port| {
+            port.room_addresses(room_id)
+        })
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        self.forward("Changing the room's addresses", move |port| {
+            port.change_addresses(room_id, edit)
         })
     }
 

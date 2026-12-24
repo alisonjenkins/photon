@@ -6,6 +6,7 @@
 //! `PhotonCore`, which each migration step fills in.
 
 mod account_notify;
+mod addresses;
 mod api;
 pub mod avatars;
 pub mod call;

@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use crate::addresses::AddressesVm;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
 use crate::room_access::RoomAccess;
@@ -34,6 +35,8 @@ pub struct RoomInfoVm {
     pub access: Option<RoomAccess>,
     /// Which role each action needs; empty until the room is read.
     pub rules: Arc<[RoomRule]>,
+    /// The room's addresses, once the user asks for them.
+    pub addresses: AddressesVm,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
     /// A direct chat with one person.
@@ -116,6 +119,7 @@ mod tests {
             encrypted: None,
             access: None,
             rules: Arc::default(),
+            addresses: AddressesVm::default(),
             people: None,
             direct: false,
             loading: true,

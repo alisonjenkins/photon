@@ -208,6 +208,8 @@ user_actions! {
     ViewSource,
     /// Change the open room's name, topic or picture.
     EditRoom,
+    /// Add, remove or choose the open room's addresses, or list it for anyone to find.
+    ChangeAddresses,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
     /// Invite someone to the open room.

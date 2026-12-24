@@ -343,6 +343,13 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
             }
+            UserAction::ChangeAddresses => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
+                support::click(shell, "Addresses");
+            }
             UserAction::EditRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -558,6 +565,7 @@ impl GuiHarness for Iced {
             }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
+            UserAction::ChangeAddresses => support::click(self.shell()?, "Put it in the list"),
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -668,6 +676,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ToggleRoomInfo",
         "ViewSource",
         "EditRoom",
+        "ChangeAddresses",
         "SetRoomNotify",
         "InvitePerson",
         "ModeratePerson",

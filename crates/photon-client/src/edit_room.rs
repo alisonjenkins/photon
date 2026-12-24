@@ -25,6 +25,8 @@ pub struct RoomEditPowers {
     pub reads: bool,
     /// The power level an action needs.
     pub rules: bool,
+    /// The addresses the room names.
+    pub addresses: bool,
 }
 
 /// One change to a room.
@@ -149,6 +151,7 @@ pub fn edit_powers(levels: &RoomPowerLevels, me: &UserId) -> RoomEditPowers {
         joins: may(StateEventType::RoomJoinRules),
         reads: may(StateEventType::RoomHistoryVisibility),
         rules: may(StateEventType::RoomPowerLevels),
+        addresses: may(StateEventType::RoomCanonicalAlias),
     }
 }
 

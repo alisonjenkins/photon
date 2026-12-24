@@ -22,6 +22,8 @@ use photon_api::people::PeopleVm;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 
+use crate::addresses::AddressesArea;
+use crate::addresses::AddressesMsg;
 use crate::attach::Chosen;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
@@ -77,6 +79,8 @@ pub enum RoomInfoMsg {
     Access(AccessMsg),
     /// Something about what each role may do.
     Rules(RulesMsg),
+    /// Something about the room's addresses.
+    Addresses(AddressesMsg),
     /// Open the search for someone to invite, or close it.
     Invite,
     /// Text typed into that search.
@@ -119,6 +123,8 @@ pub struct RoomInfoArea {
     access: AccessArea,
     /// The list of what each role may do.
     rules: RulesArea,
+    /// The room's addresses.
+    addresses: AddressesArea,
 }
 
 impl RoomInfoArea {
@@ -131,6 +137,7 @@ impl RoomInfoArea {
             self.choose_failure = None;
             self.access = AccessArea::default();
             self.rules = RulesArea::default();
+            self.addresses = AddressesArea::default();
         }
         self.panel = panel.cloned();
     }
@@ -213,6 +220,11 @@ impl RoomInfoArea {
     /// The list of what each role may do.
     pub const fn rules_mut(&mut self) -> &mut RulesArea {
         &mut self.rules
+    }
+
+    /// The room's addresses.
+    pub const fn addresses_mut(&mut self) -> &mut AddressesArea {
+        &mut self.addresses
     }
 
     /// The name and topic as typed, each only if this account may change it.
@@ -328,7 +340,12 @@ impl RoomInfoArea {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
         lines = lines.extend(self.access.view(panel));
+        if panel.access.is_some() {
+            let openers = row![RulesArea::opener(), AddressesArea::opener()].spacing(8);
+            lines = lines.push(openers.boxed());
+        }
         lines = lines.extend(self.rules.view(panel));
+        lines = lines.extend(self.addresses.view(panel));
         if let Some(people) = panel.people_line() {
             lines = lines.push(
                 focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
@@ -458,6 +475,7 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
 
 #[cfg(test)]
 mod tests {
+    use photon_api::addresses::AddressesVm;
     use photon_api::edit_room::RoomEditPowers;
     use photon_api::invite::InviteState;
 
@@ -474,6 +492,7 @@ mod tests {
             encrypted: Some(true),
             access: None,
             rules: Arc::default(),
+            addresses: AddressesVm::default(),
             people: Some(3),
             direct: false,
             loading: false,

@@ -58,24 +58,23 @@ impl RulesArea {
         }
     }
 
-    /// The button, and the list while it is open; nothing until the room is read.
+    /// The button that opens the list.
     #[must_use]
-    pub fn view(&self, panel: &RoomInfoVm) -> Vec<Element<'static, Message>> {
-        if panel.rules.is_empty() {
-            return Vec::new();
-        }
-        let opener = focusable_button(
+    pub fn opener() -> Element<'static, Message> {
+        focusable_button(
             text("What each role may do").size(look::size::SMALL),
             send(RulesMsg::Toggle),
         )
         .style(look::secondary)
-        .boxed();
-        let mut lines = vec![opener];
-        if self.shown {
-            let rules = panel.rules.iter().flat_map(|rule| self.rule(rule));
-            lines.push(Column::with_children(rules).spacing(4).boxed());
-        }
-        lines
+        .boxed()
+    }
+
+    /// The list, while it is open.
+    #[must_use]
+    pub fn view(&self, panel: &RoomInfoVm) -> Option<Element<'static, Message>> {
+        let rules = panel.rules.iter().flat_map(|rule| self.rule(rule));
+        self.shown
+            .then(|| Column::with_children(rules).spacing(4).boxed())
     }
 
     /// `rule` as words, or as the button that opens its roles for an account that may choose.

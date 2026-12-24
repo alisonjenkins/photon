@@ -16,6 +16,7 @@ use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
 mod account_notify;
+mod addresses;
 mod attachment;
 pub mod auth;
 mod call_alerts;
@@ -77,6 +78,9 @@ pub mod verification;
 
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
+};
+pub use addresses::{
+    AddressChange, AddressEdit, AddressError, RoomAddresses, change_addresses, room_addresses,
 };
 pub use attachment::{content_type, is_image};
 pub use auth::{

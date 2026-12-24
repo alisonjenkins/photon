@@ -25,10 +25,10 @@ use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
 use crate::{
-    AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
+    AddressChange, AddressEdit, AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
-    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomAddresses, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomLevels, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
@@ -40,6 +40,14 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     reads: Some(WhoReads::Members),
     takes_requests: true,
 };
+
+const fn no_addresses() -> RoomAddresses {
+    RoomAddresses {
+        main: None,
+        others: Vec::new(),
+        listed: false,
+    }
+}
 
 /// What a room nobody changed asks for, of an admin or of an ordinary member.
 fn new_levels(admin: bool) -> RoomLevels {
@@ -80,6 +88,8 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     AcceptIdentity,
+    ChangeAddresses,
+    RoomAddresses,
     SignInPassword,
     SignInOauth,
     Restore,
@@ -269,6 +279,8 @@ struct State {
     access: HashMap<String, RoomAccess>,
     /// The power levels of a room that is not as [`new_levels`].
     levels: HashMap<String, RoomLevels>,
+    /// The addresses of each room that has any, or is listed.
+    addresses: HashMap<String, RoomAddresses>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     /// How the homeserver has sessions signed out.
@@ -390,6 +402,7 @@ impl FakeClient {
                 topics: HashMap::new(),
                 access: HashMap::new(),
                 levels: HashMap::new(),
+                addresses: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -852,6 +865,7 @@ impl FakeClient {
                 joins: room.powers.edit_room,
                 reads: room.powers.edit_room,
                 rules: room.powers.edit_room,
+                addresses: room.powers.edit_room,
             },
         })
     }
@@ -1186,6 +1200,77 @@ impl FakeClient {
             }
         }
         Ok(())
+    }
+
+    /// The addresses of `room_id`: none, until some are added.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn room_addresses(&self, room_id: &str) -> Result<RoomAddresses, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::RoomAddresses)?;
+        Self::signed_in(&state, Operation::RoomAddresses)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        Ok(state
+            .addresses
+            .get(room_id)
+            .cloned()
+            .unwrap_or_else(no_addresses))
+    }
+
+    /// Make `edit` to the addresses of `room_id`. An address any room has is taken.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn change_addresses(
+        &self,
+        room_id: &str,
+        edit: AddressEdit,
+    ) -> Result<AddressChange, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChangeAddresses)?;
+        Self::signed_in(&state, Operation::ChangeAddresses)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        let taken = |address: &String| {
+            state
+                .addresses
+                .values()
+                .any(|room| room.main.as_ref() == Some(address) || room.others.contains(address))
+        };
+        if matches!(&edit, AddressEdit::Add(address) if taken(address)) {
+            return Ok(AddressChange::Taken);
+        }
+        let now = state
+            .addresses
+            .entry(room_id.to_owned())
+            .or_insert_with(no_addresses);
+        match edit {
+            AddressEdit::Add(address) if now.main.is_none() => now.main = Some(address),
+            AddressEdit::Add(address) => now.others.push(address),
+            AddressEdit::Remove(address) => {
+                now.main = now.main.take().filter(|main| *main != address);
+                now.others.retain(|other| *other != address);
+            }
+            AddressEdit::MakeMain(address) => {
+                now.others.retain(|other| *other != address);
+                now.others.extend(now.main.replace(address));
+            }
+            AddressEdit::List(listed) => now.listed = listed,
+        }
+        now.others.sort();
+        Ok(AddressChange::Made)
     }
 
     /// Every field of `user_id`'s profile, as given with [`Self::with_profile`].

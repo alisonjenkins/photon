@@ -9,11 +9,14 @@ use photon_platform::BoxFuture;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -240,6 +243,33 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing their place in the room",
+            })
+        })
+    }
+
+    /// The addresses of the room `room_id`.
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the room's addresses",
+            })
+        })
+    }
+
+    /// Change the addresses of the room `room_id`.
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        drop((room_id, edit));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the room's addresses",
             })
         })
     }
@@ -596,6 +626,21 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         change: NotifyChange,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).change_account_notify(change)
+    }
+
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        (**self).room_addresses(room_id)
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        (**self).change_addresses(room_id, edit)
     }
 
     fn edit_room(
