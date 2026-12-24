@@ -89,6 +89,20 @@ async fn a_default_changes_encrypted_and_other_rooms_alike() {
 }
 
 #[tokio::test]
+async fn mentions_of_everyone_can_be_turned_off() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (server, session) = signed_in(&dir.path().join("store")).await;
+    let before = account_notify(&session, None).await;
+    assert_eq!(before.everyone, Some(true));
+
+    take(&server, "PUT", r"override/\.m\.rule\.is_room_mention/enabled", 1).await;
+    change(&session, NotifyChange::Everyone(false)).await;
+    let after = account_notify(&session, None).await;
+    let everyone = Some(false);
+    assert_eq!(after, AccountNotify { everyone, ..before });
+}
+
+#[tokio::test]
 async fn a_keyword_can_be_removed_before_the_next_sync() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (server, session) = signed_in(&dir.path().join("store")).await;

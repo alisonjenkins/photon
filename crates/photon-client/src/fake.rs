@@ -21,6 +21,7 @@ pub use devices::SignOutBy;
 mod identity_reset;
 pub use identity_reset::ResetBy;
 mod search;
+mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
@@ -54,6 +55,7 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     AcceptIdentity,
+    FindServer,
     SignInPassword,
     SignInOauth,
     Restore,
@@ -196,9 +198,12 @@ struct Failure {
     remaining: Option<u32>,
 }
 
+#[allow(clippy::struct_excessive_bools, reason = "switches a test sets, each on its own")]
 struct State {
     password: Option<(String, String)>,
     oauth_user: String,
+    /// The homeserver every server's name leads to.
+    server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
     rooms: Vec<RoomSummary>,
@@ -232,6 +237,7 @@ struct State {
     dms: HashMap<String, String>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
+    downloads_stop: bool,
     /// The last typing notice this account sent in each room.
     typing_sent: HashMap<String, bool>,
     /// Who has a new identity in each room.
@@ -335,6 +341,7 @@ impl FakeClient {
             state: Arc::new(Mutex::new(State {
                 password: None,
                 oauth_user: "@oauth:example.org".to_owned(),
+                server: find_server::everything(),
                 session: None,
                 saved: None,
                 rooms: Vec::new(),
@@ -363,6 +370,7 @@ impl FakeClient {
                 next_unsent: None,
                 dms: HashMap::new(),
                 media: HashMap::new(),
+                downloads_stop: false,
                 typing_sent: HashMap::new(),
                 changed_identities: HashMap::new(),
                 unread_identities: HashSet::new(),
@@ -384,6 +392,7 @@ impl FakeClient {
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
                     groups: Some(NotifyMode::All),
+                    everyone: Some(true),
                     keywords: Vec::new(),
                 },
                 profiles: HashMap::new(),
@@ -659,6 +668,31 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownMedia {
                 key: media.key().to_owned(),
             })
+    }
+
+    /// Every watched download stops halfway from now on, or goes on to its end again.
+    pub fn stop_downloads_halfway(&self, stop: bool) {
+        self.state().downloads_stop = stop;
+    }
+
+    /// [`Self::fetch_media`] for the whole file, telling `watch` at half of it and at its end.
+    ///
+    /// # Errors
+    /// As [`Self::fetch_media`].
+    pub async fn fetch_media_watched(
+        &self,
+        media: &Media,
+        watch: crate::FetchWatch,
+    ) -> Result<Vec<u8>, FakeError> {
+        let bytes = self.fetch_media(media, MediaSize::Full).await?;
+        let total = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        watch(total / 2, Some(total));
+        let stop = self.state().downloads_stop;
+        if stop {
+            std::future::pending::<()>().await;
+        }
+        watch(total, Some(total));
+        Ok(bytes)
     }
 
     fn check(state: &mut State, operation: Operation) -> Result<(), FakeError> {
@@ -1913,7 +1947,8 @@ impl FakeClient {
     }
 
     /// Append the file `filename` from the signed-in user, already `Sent`: a picture when the
-    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI.
+    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI. With
+    /// `in_reply_to` it answers that message.
     ///
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added.
@@ -1924,9 +1959,10 @@ impl FakeClient {
         filename: &str,
         bytes: &[u8],
         caption: Option<&str>,
+        in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, None, None)
+        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)
     }
 
     /// Append the file `filename` from the signed-in user to the thread at `root`, already
