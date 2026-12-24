@@ -46,6 +46,7 @@ pub(super) struct Shown {
     encryption: Seen,
     explore: Seen,
     forward: Seen,
+    identity_reset: Seen,
     ignored: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
@@ -61,6 +62,7 @@ pub(super) struct Shown {
     people: Seen,
     pins: Seen,
     profile: Seen,
+    report: Seen,
     ringing: Seen,
     room_info: Seen,
     room_menu: Seen,
@@ -123,11 +125,13 @@ impl<C: PhotonCore> Shell<C> {
         self.show_encryption();
         self.show_explore();
         self.show_forward();
+        self.show_identity_reset();
         self.show_ignored();
         self.show_join();
         self.show_keymap();
         self.show_keys();
         self.show_leave();
+        self.show_report();
         self.show_mark_all_read();
         self.show_members();
         self.show_mentions();
@@ -149,6 +153,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sign_out();
         self.show_edits();
         self.show_source();
+        self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
         self.show_timeline();
@@ -170,6 +175,13 @@ impl<C: PhotonCore> Shell<C> {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
+    }
+
+    /// Leave the user's own details out while streamer mode hides them.
+    fn show_streamer(&mut self) {
+        let hidden = *self.core.details_hidden().snapshot();
+        self.gui.encryption.hidden = hidden;
+        self.gui.profile.hidden = hidden;
     }
 
     fn show_call(&mut self) {
@@ -260,6 +272,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_identity_reset(&mut self) {
+        let card = self.core.identity_reset();
+        let version = card.version();
+        if self.shown.identity_reset.moved(version) {
+            self.gui.identity_reset.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the identity reset");
+        }
+    }
+
     fn show_source(&mut self) {
         let card = self.core.source();
         let version = card.version();
@@ -284,6 +305,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.keymap.moved(version) {
             self.gui.keymap().show_keymap(&keymap.snapshot());
             tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    fn show_report(&mut self) {
+        let card = self.core.reporting();
+        let version = card.version();
+        if self.shown.report.moved(version) {
+            self.gui.report.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the report card");
         }
     }
 

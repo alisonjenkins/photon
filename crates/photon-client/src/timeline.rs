@@ -26,7 +26,7 @@ use matrix_sdk_ui::timeline::{
     EventSendState, EventTimelineItem, InReplyToDetails, MembershipChange, MsgLikeKind,
     RoomExt as _, Timeline, TimelineDetails, TimelineEventFocusThreadMode, TimelineEventItemId,
     TimelineEventShieldState, TimelineEventShieldStateCode, TimelineFocus, TimelineItemContent,
-    TimelineItemKind, VirtualTimelineItem,
+    TimelineItemKind, TimelineReadReceiptTracking, VirtualTimelineItem,
 };
 use tokio::sync::mpsc;
 
@@ -79,6 +79,18 @@ pub struct EventItem {
     /// The HTML of a text, notice or emote, exactly as its sender wrote it; `None` when it has
     /// only the plain body. Not safe to show: `photon_core::formatted` reads it.
     pub formatted: Option<String>,
+    /// Who has read up to this message and no further, latest first, without this account and
+    /// without its sender.
+    pub readers: Vec<Reader>,
+}
+
+/// Someone who has read up to a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reader {
+    pub user_id: String,
+    /// The name they set in this room, once they are known here.
+    pub display_name: Option<String>,
+    pub avatar: Option<Media>,
 }
 
 /// Everyone who reacted to an event with one key, such as "👍".
@@ -156,6 +168,8 @@ pub enum ItemContent {
     Sticker {
         body: String,
         media: Media,
+        /// It may be animated, as far as the sender said.
+        moves: bool,
     },
     /// A file, video or voice message, shown as a card with its name and size.
     File {
@@ -224,7 +238,10 @@ pub enum CallIntent {
 /// What a room state event other than `m.room.member` changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RoomChange {
-    Created,
+    /// `from` is the older room this one replaced, if it came from an upgrade.
+    Created {
+        from: Option<String>,
+    },
     /// `None` when the name was removed.
     Name(Option<String>),
     /// `None` when the topic was removed.
@@ -291,7 +308,15 @@ pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
         event_type: change.event_type().to_string(),
     };
     match change {
-        Any::RoomCreate(_) => RoomChange::Created,
+        Any::RoomCreate(content) => RoomChange::Created {
+            from: match content {
+                Original { content, .. } => content
+                    .predecessor
+                    .as_ref()
+                    .map(|old| old.room_id.to_string()),
+                Redacted(_) => None,
+            },
+        },
         Any::RoomName(Original { content, .. }) => {
             RoomChange::Name(Some(content.name.clone()).filter(|name| !name.is_empty()))
         }
@@ -564,6 +589,14 @@ fn moves(info: &ImageInfo) -> bool {
         .unwrap_or_else(|| info.mimetype.as_deref() == Some("image/gif"))
 }
 
+/// Whether a sticker may be animated. Many are animated WebP whose sender does not say so; one
+/// that turns out to be still shows as it is.
+fn sticker_may_move(info: &ImageInfo) -> bool {
+    let kind = info.mimetype.as_deref();
+    let can = matches!(kind, Some("image/gif" | "image/webp" | "image/apng"));
+    info.is_animated.unwrap_or(can)
+}
+
 fn pixels(value: matrix_sdk::ruma::UInt) -> Option<u32> {
     u32::try_from(u64::from(value)).ok()
 }
@@ -656,6 +689,7 @@ fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
     ItemContent::Sticker {
         body: sticker.body.clone(),
         media: Media::new(sticker.source.clone().into(), None),
+        moves: sticker_may_move(&sticker.info),
     }
 }
 
@@ -872,7 +906,25 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
         highlighted: item.is_highlighted(),
         mentions: message_mentions(item.content()),
         formatted: message_html(item.content()),
+        readers: readers(item, own_user_id),
     }
+}
+
+/// Who has read up to `item`: see [`EventItem::readers`].
+fn readers(item: &EventTimelineItem, own_user_id: &UserId) -> Vec<Reader> {
+    let mut read: Vec<_> = item
+        .read_receipts()
+        .iter()
+        .filter(|(user, _)| *user != own_user_id && *user != item.sender())
+        .collect();
+    read.sort_by_key(|(_, receipt)| std::cmp::Reverse(receipt.ts));
+    read.into_iter()
+        .map(|(user, _)| Reader {
+            user_id: user.to_string(),
+            display_name: None,
+            avatar: None,
+        })
+        .collect()
 }
 
 /// The HTML of a text, notice or emote: see [`EventItem::formatted`].
@@ -985,6 +1037,7 @@ impl TimelineHandle {
             .with_focus(TimelineFocus::Live {
                 hide_threaded_events: true,
             })
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .build()
             .await
             .map_err(|source| TimelineError::Open {
@@ -1597,6 +1650,29 @@ impl TimelineSender {
         crate::forward::forward(&self.timeline, event_id, to).await
     }
 
+    /// Report the message `event_id` to the homeserver, for `reason`.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Report`] when the
+    /// server refuses or cannot be reached.
+    #[tracing::instrument(name = "timeline.report", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn report(&self, event_id: &str, reason: Option<String>) -> Result<(), TimelineError> {
+        let parsed = EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
+            event_id: event_id.to_owned(),
+            source,
+        })?;
+        self.timeline
+            .room()
+            .report_content(parsed, reason)
+            .await
+            .map(|_| ())
+            .map_err(|source| TimelineError::Report {
+                room_id: self.room_id.clone(),
+                event_id: event_id.to_owned(),
+                source,
+            })
+    }
+
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
     ///
     /// # Errors
@@ -1626,12 +1702,15 @@ impl TimelineSender {
     /// the "new messages" line goes next time the room is opened, here and in other clients.
     /// Both go in one request. Resolves `false` when there was no event to mark.
     ///
+    /// With `private`, the receipt goes to the homeserver only: it clears the counts on this
+    /// account's devices, and nobody else is told.
+    ///
     /// # Errors
     /// [`TimelineError::MarkRead`] when the request fails.
     #[tracing::instrument(name = "timeline.mark_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
-    pub async fn mark_read(&self) -> Result<bool, TimelineError> {
+    pub async fn mark_read(&self, private: bool) -> Result<bool, TimelineError> {
         let had_events =
-            read_to_end(&self.timeline)
+            read_to_end(&self.timeline, private)
                 .await
                 .map_err(|source| TimelineError::MarkRead {
                     room_id: self.room_id.clone(),
@@ -1643,7 +1722,8 @@ impl TimelineSender {
 }
 
 /// Marks everything in `timeline`'s room read: the receipt and the `m.fully_read` marker, and
-/// the user's own unread mark. `false` when there was no event to mark.
+/// the user's own unread mark. A `private` receipt goes to the homeserver only. `false` when
+/// there was no event to mark.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -1651,17 +1731,17 @@ impl TimelineSender {
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-pub async fn read_to_end(timeline: &Timeline) -> matrix_sdk::Result<bool> {
+pub async fn read_to_end(timeline: &Timeline, private: bool) -> matrix_sdk::Result<bool> {
     let latest = timeline.latest_event_id().await;
     if let Some(latest) = latest.clone() {
+        let marker = Receipts::new().fully_read_marker(latest.clone());
+        let receipts = if private {
+            marker.private_read_receipt(latest)
+        } else {
+            marker.public_read_receipt(latest)
+        };
         // The timeline drops either part that would not move its marker forward.
-        timeline
-            .send_multiple_receipts(
-                Receipts::new()
-                    .fully_read_marker(latest.clone())
-                    .public_read_receipt(latest),
-            )
-            .await?;
+        timeline.send_multiple_receipts(receipts).await?;
     }
     // The SDK clears the unread mark only along with a receipt it sends, and a room marked
     // unread by hand has often been read to its end already.
