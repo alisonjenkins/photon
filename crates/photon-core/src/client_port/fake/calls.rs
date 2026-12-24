@@ -118,6 +118,8 @@ pub static FAKE_CAMERAS: LazyLock<[MediaDevice; 2]> = LazyLock::new(|| {
 enum ConnectionEvent {
     Lost,
     Restored,
+    /// The call is over without the user leaving it.
+    Ended,
     /// These people share a screen now.
     Sharing(Vec<String>),
 }
@@ -226,6 +228,11 @@ impl FakePort {
     /// Give the running call its connection back: it reports connected again.
     pub fn restore_call_connection(&self) {
         self.script(ConnectionEvent::Restored);
+    }
+
+    /// End the running call, as the core does with one everybody else left.
+    pub fn end_call(&self) {
+        self.script(ConnectionEvent::Ended);
     }
 
     fn script(&self, event: ConnectionEvent) {
@@ -413,6 +420,7 @@ fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
             };
         }
         ConnectionEvent::Restored => detail.call.state = CallState::Connected,
+        ConnectionEvent::Ended => detail.call.state = CallState::Idle,
         ConnectionEvent::Sharing(users) => set_sharers(detail, users),
     }
 }
@@ -556,6 +564,9 @@ async fn run_fake_call(
             }
             Input::Connection(event) => {
                 apply_connection(&mut detail, event);
+                if detail.call.state == CallState::Idle {
+                    break;
+                }
                 status.publish_detail(detail.clone());
             }
         }

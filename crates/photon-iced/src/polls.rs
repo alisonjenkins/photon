@@ -18,6 +18,7 @@ use iced::widget::progress_bar;
 use iced::widget::row;
 use iced::widget::text;
 use iced::widget::text_input;
+use iced::widget::tooltip;
 use photon_api::EventId;
 use photon_api::polls::MAX_ANSWERS;
 use photon_api::polls::MIN_ANSWERS;
@@ -57,6 +58,9 @@ pub const QUESTION_FIELD: &str = "poll-question";
 
 /// How wide a poll grows in its message.
 const WIDTH: f32 = 420.0;
+
+/// How wide the words of who voted grow.
+const WHO_WIDTH: f32 = 260.0;
 
 /// What polls react to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -342,7 +346,7 @@ fn answer_line<'a>(answer: &PollAnswerRow, event: Option<&EventId>) -> Element<'
         lines = lines.push(first.boxed());
     }
     let mine = answer.mine;
-    match event {
+    let line = match event {
         Some(event) => {
             let vote = PollsMsg::Vote {
                 event: event.clone(),
@@ -359,7 +363,23 @@ fn answer_line<'a>(answer: &PollAnswerRow, event: Option<&EventId>) -> Element<'
             .padding([6, 10])
             .style(look::raised)
             .boxed(),
+    };
+    match &answer.who {
+        Some(who) => who_voted(line, who),
+        None => line,
     }
+}
+
+/// `line`, an answer, which says who picked it while the pointer rests on it.
+fn who_voted<'a>(line: Element<'a, Message>, who: &str) -> Element<'a, Message> {
+    let card = container(text(who.to_owned()).size(look::size::SMALL))
+        .width(Fit.max(WHO_WIDTH))
+        .padding([6, 10])
+        .style(look::raised);
+    tooltip(line, card)
+        .position(tooltip::Position::Top)
+        .gap(4)
+        .boxed()
 }
 
 #[cfg(test)]
@@ -377,6 +397,7 @@ mod tests {
                 text: Arc::from("Noodles"),
                 mine: true,
                 votes,
+                who: votes.map(|_| Arc::from("You voted for this")),
             }]),
             standing: Arc::from("1 vote."),
             several: false,
