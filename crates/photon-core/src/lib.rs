@@ -36,6 +36,7 @@ mod leave;
 pub mod links;
 pub mod local_time;
 pub mod media;
+mod mark_all_read;
 mod members;
 mod mentions;
 mod moderation;
@@ -45,6 +46,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
@@ -85,6 +87,7 @@ pub mod sounds;
 mod source;
 pub mod speakers;
 pub mod store_lock;
+mod streamer;
 pub mod strings;
 pub mod sync;
 pub mod thread;
@@ -124,6 +127,7 @@ fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::appearance::AppearancePrefs>();
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
+    settings.register::<settings::sections::streamer::StreamerPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
     settings.show(telemetry_page::page(None));
 }
@@ -166,6 +170,7 @@ pub struct Core<P> {
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
+    mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     search: Arc<search::SearchShared>,
@@ -276,6 +281,7 @@ impl<P> Core<P> {
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
+            mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
@@ -298,6 +304,11 @@ impl<P> Core<P> {
             #[cfg(target_os = "linux")]
             obs_page,
         };
+        let (account, sessions) = (Arc::clone(&core.account), Arc::clone(&core.sessions));
+        core.events.streamer().tell(Box::new(move |hidden| {
+            account.hide(hidden);
+            sessions.hide(hidden);
+        }));
         (core, Session::signed_out())
     }
 

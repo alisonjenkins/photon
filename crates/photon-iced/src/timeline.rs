@@ -48,6 +48,7 @@ use crate::look;
 use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
+use crate::jump_date::JumpDateMsg;
 use crate::jump::JumpMsg;
 use crate::jump::Land;
 use crate::jump::Landing;
@@ -676,12 +677,17 @@ impl TimelineArea {
             .any(|open| **open == *row)
     }
 
-    /// The animated picture of `row`, while its actions are open.
+    /// The animated picture or sticker of `row`, while its actions are open.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
         match &row.attachment {
-            Some(Attachment::Image {
-                key, moves: true, ..
-            }) if self.bar_open(&row.id) => Some(key),
+            Some(
+                Attachment::Image {
+                    key, moves: true, ..
+                }
+                | Attachment::Sticker {
+                    key, moves: true, ..
+                },
+            ) if self.bar_open(&row.id) => Some(key),
             _ => None,
         }
     }
@@ -1227,13 +1233,17 @@ fn new_messages_rule(theme: &Theme) -> rule::Style {
     }
 }
 
-/// The line that starts a new day: its name between two rules.
+/// The line that starts a new day: its name between two rules. The name opens the card that goes
+/// to another day.
 fn day_divider<'a>(day: &str) -> Element<'a, Message> {
     row![
         rule::horizontal(1).style(hairline_rule),
-        text(day.to_owned())
-            .size(look::size::SMALL)
-            .color(look::TEXT_3),
+        focusable_button(
+            text(day.to_owned()).size(look::size::SMALL),
+            Message::JumpDate(JumpDateMsg::Open),
+        )
+        .padding([0, 4])
+        .style(look::ghost),
         rule::horizontal(1).style(hairline_rule)
     ]
     .spacing(8)
@@ -1676,7 +1686,7 @@ impl RowParts for RowLines<'_> {
 
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
-        | Attachment::Sticker { name, key }
+        | Attachment::Sticker { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
@@ -2442,6 +2452,7 @@ pub(crate) mod tests {
         sticker.attachment = Some(Attachment::Sticker {
             name: Arc::from("wave"),
             key: Arc::from("mxc://example.org/wave"),
+            moves: false,
         });
         let area = area_with(vec![sticker]);
         assert_eq!(
