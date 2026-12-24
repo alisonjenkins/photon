@@ -60,13 +60,14 @@ pub async fn sign_in_with_password(
     secrets: &dyn SecretStore,
     store: &StoreLocation,
 ) -> Result<SignedIn, PasswordSignInError> {
-    sign_in_with_password_through(
+    // Boxed, because the whole sign-in is large for what awaits it to hold.
+    Box::pin(sign_in_with_password_through(
         &ProxyChoice::System,
         credentials,
         device_display_name,
         secrets,
         store,
-    )
+    ))
     .await
 }
 
