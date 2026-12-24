@@ -71,6 +71,8 @@ user_actions! {
     FilterRooms,
     /// Order the room list by newest message or by name.
     SortRooms,
+    /// Hide the bar of spaces, or show it again.
+    HideSpaces,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
@@ -85,6 +87,8 @@ user_actions! {
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
     MarkRoomUnread,
+    /// Copy a link to a room of the list.
+    CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Look for people by name, to chat with or invite.
@@ -97,6 +101,8 @@ user_actions! {
     Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
+    /// Ask to be let in to a room that takes requests, or take the request back.
+    AskToJoin,
     /// Start a direct chat.
     StartDm,
     /// Accept an invitation.
@@ -177,12 +183,16 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Ring one more person into the call.
+    RingPerson,
     /// Raise a hand in the call, or lower it.
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
     ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
+    /// Hear nobody and mute the microphone in one press, or undo it.
+    ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Turn the camera on or off.
@@ -214,6 +224,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// See what an edited message said before.
+    SeeEdits,
     /// See the JSON a message came as.
     ViewSource,
     /// Change the open room's name, topic or picture.
@@ -258,6 +270,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Read room keys from a file another session or app saved.
+    ImportRoomKeys,
     /// Give the account a new identity, after the card says what is lost.
     ResetIdentity,
     // App.

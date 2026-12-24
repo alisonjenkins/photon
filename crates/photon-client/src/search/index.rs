@@ -24,6 +24,9 @@ use matrix_sdk::{Client, Room};
 
 use super::words;
 use super::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope};
+use crate::origin::is_encrypted;
+use crate::origin::sent_as;
+use crate::valid_edit::is_valid_edit;
 use crate::{Sender, SignedIn};
 
 /// The hits one page aims for. A page holds a few more when its last batch has several.
@@ -185,11 +188,17 @@ fn merged(streams: Vec<Peekable<FoundStream>>) -> impl Stream<Item = Result<Foun
 async fn hit(client: &Client, query: &SearchQuery, found: &Found) -> Option<SearchHit> {
     let (room_id, _, event_id) = found;
     let room = client.get_room(room_id)?;
-    let said = load(&room, event_id).await?;
+    let event = load(&room, event_id).await?;
+    let said = message_of(&event)?;
     // For an edited message the index names the newest edit; the message is the one it changes.
     let (original, content) = match &said.content.relates_to {
         Some(Relation::Replacement(edit)) => {
-            let original = load(&room, &edit.event_id).await?;
+            let edited = load(&room, &edit.event_id).await?;
+            // The index took it for one, but it may have been read again from the server.
+            if !is_valid_edit(&edited, &event) {
+                return None;
+            }
+            let original = message_of(&edited)?;
             (original, edit.new_content.clone())
         }
         _ => (said.clone(), said.content.clone().into()),
@@ -204,6 +213,7 @@ async fn hit(client: &Client, query: &SearchQuery, found: &Found) -> Option<Sear
         sender: name_in(&room, &original.sender).await,
         sent_ms: original.origin_server_ts.get().into(),
         text: content.msgtype.body().to_owned(),
+        decryption: sent_as(&event, is_encrypted(&room).await),
         reaction: None,
     })
 }
@@ -221,16 +231,12 @@ pub(super) async fn name_in(room: &Room, user: &UserId) -> Sender {
     }
 }
 
-/// The message `event_id`, from the store or, when it is not there, from the server.
-async fn load(room: &Room, event_id: &EventId) -> Option<OriginalSyncRoomMessageEvent> {
-    let event = match room.load_or_fetch_event(event_id, None).await {
-        Ok(event) => event,
-        Err(error) => {
-            tracing::debug!(%error, "a message that was found could not be read");
-            return None;
-        }
-    };
-    message_of(&event)
+/// The event `event_id`, from the store or, when it is not there, from the server.
+async fn load(room: &Room, event_id: &EventId) -> Option<TimelineEvent> {
+    room.load_or_fetch_event(event_id, None)
+        .await
+        .inspect_err(|error| tracing::debug!(%error, "a message that was found could not be read"))
+        .ok()
 }
 
 /// The message `event` is, unless it is something else, deleted or cannot be decrypted.

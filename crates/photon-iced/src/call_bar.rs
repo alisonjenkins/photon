@@ -30,6 +30,7 @@ pub enum CallBarMsg {
     Start(CallKind),
     Leave,
     ToggleMicrophone,
+    ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
@@ -349,6 +350,7 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
+    controls = controls.push(deafen(call, keys));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -391,6 +393,7 @@ pub fn view<'a>(
             keys,
             Action::DevicePicker,
         ))
+        .extend(way_back(call, open))
         .push(key_tip(
             control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End),
             keys,
@@ -417,6 +420,21 @@ pub fn view<'a>(
         .boxed(),
     )
     .boxed()
+}
+
+/// While another room is on screen, the way back to the chat of the room the call is in.
+fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Message>> {
+    let room = call
+        .room
+        .clone()
+        .filter(|room| open.is_none_or(|open| open.id != *room))?;
+    let button = icon_button(
+        Icon::MessageSquare,
+        "Call's chat",
+        Message::OpenRoom(room),
+        look::secondary,
+    );
+    Some(tip(button, "Go to the room this call is in"))
 }
 
 /// The controls of a live share: its audio, when there is a choice, and following the tab.
@@ -470,6 +488,12 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
+    } else if call.microphone_silent {
+        tip(
+            control(Icon::Mic, "No sound", toggle, Style::End),
+            "Your microphone gives only silence. It may be switched off, or the wrong one: \
+             pick another under Devices.",
+        )
     } else if let Some(voice) = talk {
         let words = format!(
             "Hold {} to talk. Press to mute.",
@@ -485,6 +509,24 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
         )
     } else {
         tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
+    }
+}
+
+/// The control that silences everybody and the microphone at once, named for its state like
+/// [`mic`]: struck through and tinted while nobody is heard.
+fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleDeafen;
+    let says = |words| keys.with_keys(words, Action::ToggleDeafen);
+    if call.mute.deafened {
+        tip(
+            control(Icon::HeadphonesOff, "Deafened", toggle, Style::Off),
+            says("Hear everyone again"),
+        )
+    } else {
+        tip(
+            control(Icon::Headphones, "Sound", toggle, Style::Quiet),
+            says("Deafen: mute everyone and your microphone"),
+        )
     }
 }
 
@@ -578,7 +620,7 @@ pub(crate) enum Style {
     On,
     /// Something the user turned off, such as a muted microphone: tinted, so it shows.
     Off,
-    /// Ends the call.
+    /// Ends the call, or needs seeing to at once: red.
     End,
 }
 

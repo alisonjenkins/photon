@@ -40,6 +40,7 @@ use crate::people::PeopleApi;
 use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
+use crate::ring_in::RingInApi;
 use crate::ringing::RingingApi;
 use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
@@ -52,6 +53,7 @@ use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
+use crate::edits::EditsApi;
 use crate::source::SourceApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
@@ -89,6 +91,7 @@ pub trait PhotonCore:
     + ShareApi
     + SettingsApi
     + SoundsApi
+    + EditsApi
     + SourceApi
     + StreamerApi
     + StringsApi
@@ -125,6 +128,7 @@ pub trait PhotonCore:
     + SyncApi
     + CommandsApi
     + DeviceCheckApi
+    + RingInApi
     + RingingApi
     + AccountNotifyApi
     + CallReactionsApi
@@ -148,6 +152,7 @@ impl<T> PhotonCore for T where
         + ShareApi
         + SettingsApi
         + SoundsApi
+        + EditsApi
         + SourceApi
         + StreamerApi
         + StringsApi
@@ -184,6 +189,7 @@ impl<T> PhotonCore for T where
         + SyncApi
         + CommandsApi
         + DeviceCheckApi
+        + RingInApi
         + RingingApi
         + AccountNotifyApi
         + CallReactionsApi
