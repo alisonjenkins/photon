@@ -28,6 +28,7 @@ mod calls;
 mod devices;
 mod drafts;
 mod encryption;
+mod identity_reset;
 mod messages;
 mod receipts;
 mod rooms;
