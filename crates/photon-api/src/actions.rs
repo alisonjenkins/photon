@@ -183,12 +183,12 @@ user_actions! {
     ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
-    /// Hide the emoji one participant sends, for the user only, or show them again.
-    HideCallReactions,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
