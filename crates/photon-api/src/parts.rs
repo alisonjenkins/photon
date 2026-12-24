@@ -12,7 +12,7 @@ use crate::calls::LinkQuality;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
-use crate::ids::{EventId, RoomId, UserId};
+use crate::ids::{EventId, RoomId, UnsentId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
 use crate::readers::ReadersRow;
@@ -70,8 +70,9 @@ pub trait RowParts {
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
     /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
-    /// Delete.
-    fn status(&mut self, status: &SendStatus);
+    /// Delete, and Cancel for one that has a `cancel` to give to
+    /// [`TimelineApi::delete_unsent`](crate::timeline::TimelineApi::delete_unsent).
+    fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>);
     /// The sender changed the text after sending it.
     fn edited(&mut self);
     fn actions(&mut self, actions: RowActions<'_>);
@@ -89,6 +90,7 @@ impl TimelineRow {
             time,
             body,
             status,
+            cancel,
             day,
             thread,
             quote,
@@ -143,7 +145,7 @@ impl TimelineRow {
             parts.thread(thread);
         }
         if let Some(status) = status {
-            parts.status(status);
+            parts.status(status, cancel.as_ref());
         }
         if *edited {
             parts.edited();
@@ -402,8 +404,10 @@ mod tests {
         fn thread(&mut self, link: &ThreadLink) {
             self.0.push(format!("thread {}", link.label));
         }
-        fn status(&mut self, status: &SendStatus) {
-            self.0.push(format!("status {}", status.label()));
+        fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>) {
+            let cancel = cancel.map(|message| format!(" cancel {message}"));
+            self.0
+                .push(format!("status {}{}", status.label(), cancel.unwrap_or_default()));
         }
         fn edited(&mut self) {
             self.0.push("edited".to_owned());
@@ -430,6 +434,7 @@ mod tests {
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: None,
@@ -476,6 +481,7 @@ mod tests {
             event_id: Some(EventId::new("$e:example.org")),
             avatar: Some(Arc::from("mxc://example.org/alice")),
             status: Some(SendStatus::Sending),
+            cancel: Some(UnsentId::new("t1")),
             day: Some(Arc::from("Tuesday")),
             thread: Some(ThreadLink {
                 root: EventId::new("$r:example.org"),
@@ -530,7 +536,7 @@ mod tests {
                 "attachment a.txt",
                 "reactions 1",
                 "thread 2 replies",
-                "status sending",
+                "status sending cancel t1",
                 "edited",
                 "actions event=true edit=true redact=true forward=true report=true",
             ]
