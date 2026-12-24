@@ -243,6 +243,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RoomsApi", "room_list", Gui(SHOWN)),
     ("RoomsApi", "rooms", Gui(SHOWN)),
     ("RoomsApi", "start_dm", User(&[StartDm])),
+    ("RoomsApi", "start_group_dm", User(&[StartDm])),
     ("RoomsApi", "start_room_list", Gui(START)),
     ("SavedApi", "close_saved_list", Gui("the list's Close button or Escape")),
     ("SavedApi", "open_saved_list", User(&[ListSaved])),
