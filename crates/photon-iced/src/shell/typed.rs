@@ -1,0 +1,82 @@
+//! Typing or pasting with no text field focused: it goes to the composer, which takes the
+//! focus for what follows.
+
+use iced::Task;
+use iced::keyboard::Modifiers;
+use iced::keyboard::key::Code;
+use iced::widget::text_editor::Action;
+use iced::widget::text_editor::Edit;
+use iced::window;
+use photon_api::PhotonCore;
+
+use super::Held;
+use super::Message;
+use super::Shell;
+use crate::composer;
+use crate::composer::ComposerMsg;
+use crate::shortcuts;
+use crate::shortcuts::Pressed;
+use crate::typed::TypedMsg;
+
+impl<C: PhotonCore> Shell<C> {
+    /// Write what was typed in the composer, when it is there to be seen, and focus it.
+    pub(super) fn typed(&mut self, message: TypedMsg) -> Task<Message> {
+        match message {
+            TypedMsg::Text { window, code, text } => {
+                if !self.can_type(window) || code.is_some_and(|code| self.is_spoken_for(code)) {
+                    return Task::none();
+                }
+                // Written at once, not after the focus moved: the next key may already be the
+                // field's own, and must come after this one.
+                let written: Vec<_> = text.chars().map(|c| self.write(c)).collect();
+                Task::batch([focus(), Task::batch(written)])
+            }
+            TypedMsg::Paste(window) => {
+                if !self.can_type(window) {
+                    return Task::none();
+                }
+                // As the field's own Ctrl+V: its text, and a picture or files on the clipboard.
+                let text = iced::clipboard::read_text().map(|read| {
+                    read.map_or(Message::Done, |text| {
+                        Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Paste(text))))
+                    })
+                });
+                Task::batch([focus(), text, self.paste()])
+            }
+        }
+    }
+
+    /// One character, as the field itself would write it.
+    fn write(&mut self, c: char) -> Task<Message> {
+        let edit = Action::Edit(Edit::Insert(c));
+        self.update(Message::Composer(ComposerMsg::Edit(edit)))
+    }
+
+    /// Whether what is typed in `window` can go to the composer: it is on screen there, with
+    /// nothing over it.
+    fn can_type(&self, window: window::Id) -> bool {
+        matches!(self.session, Held::SignedIn(_))
+            && self.guarded.is_none()
+            && self.gui.call.window_view(window).is_none()
+            && self.gui.composer_on_screen()
+    }
+
+    /// Whether the key `code`, pressed alone, already does something: a shortcut, or talking
+    /// in a call.
+    fn is_spoken_for(&self, code: Code) -> bool {
+        let shortcut = shortcuts::key_of(code).is_some_and(|key| {
+            [Modifiers::empty(), Modifiers::SHIFT].into_iter().any(|modifiers| {
+                shortcuts::action(self.gui.keymap.keymap(), Pressed { key, modifiers }).is_some()
+            })
+        });
+        let talk = self.core.voice().snapshot().prefs.push_to_talk;
+        shortcut
+            || (talk.on
+                && self.joined.is_some()
+                && crate::push_to_talk::talk_key(code) == Some(talk.key))
+    }
+}
+
+fn focus() -> Task<Message> {
+    iced::widget::operation::focus(composer::FIELD_ID)
+}

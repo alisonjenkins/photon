@@ -77,6 +77,8 @@ user_actions! {
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Report a message to whoever runs the homeserver.
+    ReportMessage,
     /// Mark every room the list shows read.
     MarkAllRead,
     /// Mark a room in the list read, without opening it.
@@ -248,6 +250,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Give the account a new identity, after the card says what is lost.
+    ResetIdentity,
     // App.
     /// Open the settings.
     OpenSettings,
