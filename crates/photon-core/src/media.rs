@@ -6,10 +6,11 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use photon_client::{Media, MediaSize};
 use photon_api::Observable;
+use photon_api::media::Download;
 use photon_api::media::{
     MediaApi, MediaFailed, MediaKey, Picture, PictureRequest, PictureSize, PictureState, SavedFile,
 };
@@ -18,6 +19,7 @@ use tracing::Instrument as _;
 
 use crate::client_port::MessagesPort;
 use crate::download_name::{may_open, safe_name};
+use crate::downloads::Downloads;
 use crate::moving::MovingLimits;
 use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
@@ -50,10 +52,13 @@ type Held = HashMap<(MediaKey, PictureSize), Weak<Observable<PictureState>>>;
 struct Files {
     dir: Option<PathBuf>,
     opener: Arc<OpenFile>,
+    /// Shows a file in the file manager. Without it, its folder is opened.
+    shower: Option<Arc<OpenFile>>,
 }
 
 /// What the media area keeps: the pictures a GUI holds and where files are saved.
 pub struct MediaShared {
+    downloads: Arc<Downloads>,
     held: Mutex<Held>,
     files: Mutex<Files>,
 }
@@ -67,6 +72,7 @@ impl std::fmt::Debug for MediaShared {
 impl Default for MediaShared {
     fn default() -> Self {
         Self {
+            downloads: Arc::default(),
             held: Mutex::default(),
             files: Mutex::new(Files {
                 dir: None,
@@ -76,19 +82,20 @@ impl Default for MediaShared {
                         "no way to open files here",
                     ))
                 }),
+                shower: None,
             }),
         }
     }
 }
 
 impl MediaShared {
+    fn files(&self) -> MutexGuard<'_, Files> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The folder files are saved to, when there is one.
     pub(crate) fn downloads(&self) -> Option<PathBuf> {
-        self.files
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .dir
-            .clone()
+        self.files().dir.clone()
     }
 }
 
@@ -185,11 +192,15 @@ impl<P> Core<P> {
     /// Where saved files go, and what opens them. `None` for a platform with no folder.
     /// The frontend calls this when it knows its platform's folder.
     pub fn use_downloads(&self, dir: Option<PathBuf>, opener: Arc<OpenFile>) {
-        *self
-            .media
-            .files
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Files { dir, opener };
+        let mut files = self.media.files();
+        files.dir = dir;
+        files.opener = opener;
+    }
+
+    /// What shows a saved file in the desktop's file manager. Without it, the opener opens the
+    /// file's folder.
+    pub fn use_file_shower(&self, shower: Arc<OpenFile>) {
+        self.media.files().shower = Some(shower);
     }
 
     /// The media behind `key`: the open room's own, with its thumbnail and decryption, or
@@ -254,6 +265,10 @@ impl<P: MessagesPort> MediaApi for Core<P> {
         }
     }
 
+    fn downloads(&self) -> Arc<Observable<Vec<Download>>> {
+        self.media.downloads.list()
+    }
+
     fn saving_line(&self, requested: &str) -> String {
         saving_line(&safe_name(requested))
     }
@@ -265,8 +280,13 @@ impl<P: MessagesPort> MediaApi for Core<P> {
     ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
         let dir = self.media.downloads().ok_or(MediaFailed::NoDownloads)?;
         let name: Arc<str> = safe_name(name).into();
-        let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
+        let listed = Downloads::start(&self.media.downloads, Arc::clone(&name));
+        let fetch = self
+            .port
+            .fetch_media_watched(self.media_of(key), listed.watch());
         let work = async move {
+            // Off the list however this ends, dropped halfway too.
+            let _listed = listed;
             let bytes = fetch.await.map_err(|error| {
                 tracing::warn!(%error, "file not fetched");
                 request_ui_wake();
@@ -309,17 +329,30 @@ impl<P: MessagesPort> MediaApi for Core<P> {
                 saved: file.name().into(),
             });
         }
-        let opener = Arc::clone(
-            &self
-                .media
-                .files
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .opener,
-        );
+        let opener = Arc::clone(&self.media.files().opener);
         opener(file.path()).map_err(|error| {
             tracing::warn!(%error, "saved file not opened");
             MediaFailed::NotOpened {
+                saved: file.name().into(),
+                cause: error.to_string().into(),
+            }
+        })
+    }
+
+    #[tracing::instrument(name = "media.show_saved", skip_all)]
+    fn show_saved(&self, file: &SavedFile) -> Result<(), MediaFailed> {
+        let (shower, opener) = {
+            let files = self.media.files();
+            (files.shower.clone(), Arc::clone(&files.opener))
+        };
+        let shown = match (shower, file.path().parent()) {
+            (Some(shower), _) => shower(file.path()),
+            (None, Some(folder)) => opener(folder),
+            (None, None) => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+        };
+        shown.map_err(|error| {
+            tracing::warn!(%error, "saved file not shown in its folder");
+            MediaFailed::NotShown {
                 saved: file.name().into(),
                 cause: error.to_string().into(),
             }

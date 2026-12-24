@@ -49,4 +49,21 @@ impl<P: RoomsPort> LinksApi for Core<P> {
             .in_current_span(),
         )
     }
+
+    #[tracing::instrument(name = "links.room_link", skip_all)]
+    fn copy_room_link(
+        &self,
+        room: &RoomId,
+    ) -> photon_api::session::BoxFuture<Result<Arc<str>, PermalinkFailed>> {
+        let link = self.port.room_permalink(room.as_str().to_owned());
+        Box::pin(
+            async move {
+                link.await.map(Arc::from).map_err(|error| {
+                    tracing::warn!(%error, "link to the room not made");
+                    PermalinkFailed::Unreachable
+                })
+            }
+            .in_current_span(),
+        )
+    }
 }
