@@ -177,6 +177,8 @@ pub struct RoomSummary {
     /// What the call is for, when the people in it who say so agree.
     pub call_intent: CallIntent,
     pub powers: RoomPowers,
+    /// Anyone can join it.
+    pub public: bool,
     /// What the account has set about the room for itself.
     pub marks: RoomMarks,
     pub versions: RoomVersions,
@@ -212,6 +214,7 @@ impl RoomSummary {
             call: Vec::new(),
             call_intent: CallIntent::Unspecified,
             powers: RoomPowers::default(),
+            public: false,
             marks: RoomMarks::default(),
             versions: RoomVersions::default(),
         }
@@ -258,6 +261,7 @@ impl RoomSummary {
             call: call_members(room).await,
             call_intent: call_intent(&room.active_room_call_consensus_intent()),
             powers: room_powers(room).await,
+            public: room.is_public().unwrap_or_default(),
             marks: RoomMarks::of(room),
             versions: RoomVersions::of(room),
             ..summary

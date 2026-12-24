@@ -3,18 +3,25 @@
 //! Who is ignored is kept by the homeserver, so its button asks the frontend to open a card
 //! that talks to it.
 
+use std::sync::Arc;
+
 use photon_api::events::Surface;
 use photon_api::settings::Edit;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
+use photon_api::show_media::ShowMedia;
 use serde::Deserialize;
 use serde::Serialize;
 
 use crate::invite_block::InviteBlock;
+use crate::invite_block::InviteBlockShared;
 use crate::invite_block::Offer;
 use crate::settings::Applied;
 use crate::settings::Setting;
 use crate::settings::SettingsPage;
+use crate::settings::SettingsService;
+use crate::show_media::Choice;
+use crate::show_media::ShowMediaShared;
 
 /// The page's place in the list: after the account.
 pub const PAGE: PageInfo = PageInfo {
@@ -35,13 +42,45 @@ pub fn surface_of(action: &str) -> Option<Surface> {
 /// The switch that refuses every invite.
 pub const BLOCK_INVITES: &str = "block-invites";
 
+const COVERS: &str = "Other pictures stay covered, and are not downloaded, until you press them. Element uses the same choice.";
+
 const BLOCKS: &str = "Your homeserver refuses every new invite, on all your devices. The person who invites you is told.";
 
-/// The switch that refuses invites, as `invites` stands, and the row of ignored people, for a
-/// GUI that has their card.
+/// The choice of which pictures show without asking.
+pub const SHOW_MEDIA: &str = "show-media";
+
+/// What the rows past the page's own are built from, to show them again as any part changes.
+#[derive(Debug)]
+pub struct MoreRows {
+    pub settings: Arc<SettingsService>,
+    pub invites: Arc<InviteBlockShared>,
+    pub pictures: Arc<ShowMediaShared>,
+}
+
+impl MoreRows {
+    /// Show the rows as things now stand.
+    pub fn show(&self) {
+        self.settings.show_more(
+            PAGE.id,
+            more_rows(&self.invites.shown(), &self.pictures.choice()),
+        );
+    }
+}
+
+/// The choice the edit `edit` of the [`SHOW_MEDIA`] row picks.
 #[must_use]
-pub fn more_rows(invites: &InviteBlock) -> Vec<Row> {
+pub fn picked(edit: &Edit) -> Option<ShowMedia> {
+    match edit {
+        Edit::Choose(at) => ShowMedia::ALL.get(*at).copied(),
+        _ => None,
+    }
+}
+
+/// The choice of pictures as `pictures` stands, the switch that refuses invites as `invites`
+/// does, and the row of ignored people, for a GUI that has their card.
+fn more_rows(invites: &InviteBlock, pictures: &Choice) -> Vec<Row> {
     vec![
+        show_media(pictures),
         block_invites(invites),
         Row::note("ignored", "Ignored people")
             .hint("You see none of their messages or invites. Ignore someone from their profile.")
@@ -91,6 +130,25 @@ impl SettingsPage for PrivacyPrefs {
             ("read_receipts", Edit::Toggle(on)) => Applied::of(&mut self.read_receipts, *on),
             _ => Applied::NotMine,
         }
+    }
+}
+
+fn show_media(pictures: &Choice) -> Row {
+    let options = ShowMedia::ALL.map(ShowMedia::label);
+    let at = ShowMedia::ALL
+        .iter()
+        .position(|choice| Some(*choice) == pictures.now);
+    // Past the end lights none: the choice is not known yet.
+    let row = Row::choice(
+        SHOW_MEDIA,
+        "Show pictures",
+        options,
+        at.unwrap_or(options.len()),
+    );
+    match (&pictures.failure, pictures.busy) {
+        (Some(failure), _) => row.hint(failure.to_string()),
+        (None, true) => row.hint("Asking the server…"),
+        (None, false) => row.hint(COVERS),
     }
 }
 

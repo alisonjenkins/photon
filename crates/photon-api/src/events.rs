@@ -44,6 +44,9 @@ pub enum Event {
     /// The user asked, from a page the core shows, to refuse every invite, or to take them again:
     /// [`InviteBlockApi::block_invites`](crate::invite_block::InviteBlockApi::block_invites).
     BlockInvites(bool),
+    /// The user chose, on a page the core shows, which pictures show without asking:
+    /// [`ShowMediaApi::set_show_media`](crate::show_media::ShowMediaApi::set_show_media).
+    ShowMedia(crate::show_media::ShowMedia),
     /// The user asked, away from the window, for the window: open it if it is closed.
     ShowWindow,
     /// The user asked, away from the window, to end the app.

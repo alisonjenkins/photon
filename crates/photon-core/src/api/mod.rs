@@ -55,6 +55,7 @@ mod session;
 mod sessions;
 mod settings;
 mod share;
+mod show_media;
 mod sounds;
 mod source;
 mod spelling;

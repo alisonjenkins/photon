@@ -75,6 +75,7 @@ pub mod settings;
 pub mod settings_search;
 pub mod share;
 pub mod share_zoom;
+pub mod show_media;
 pub mod sounds;
 pub mod edits;
 pub mod source;

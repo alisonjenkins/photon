@@ -235,10 +235,6 @@ pub trait SettingsApi: Sized {
 }
 
 /// How the window looks, and what its Enter key does.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is a choice of its own on the page"
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Appearance {
     /// The size of text, and of everything laid out around it, in percent of the usual.
@@ -246,8 +242,6 @@ pub struct Appearance {
     /// Messages take as little room as they can: no pictures of people, and the name on the
     /// message's own line.
     pub compact: bool,
-    /// Pictures in messages are left out until one is asked for.
-    pub hide_pictures: bool,
     /// Each person's name over a message has their own colour, not the colour of the words.
     pub name_colours: bool,
     /// Enter sends the message being written. Otherwise it adds a line, and Ctrl+Enter sends.
@@ -259,7 +253,6 @@ impl Default for Appearance {
         Self {
             text_size: 100,
             compact: false,
-            hide_pictures: false,
             name_colours: true,
             enter_sends: true,
         }

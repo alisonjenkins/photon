@@ -100,6 +100,8 @@ pub struct RoomRow {
     pub moderate: Option<CanModerate>,
     /// Present when the user may change the room's name and topic.
     pub edit_room: Option<CanEditRoom>,
+    /// Anyone can join it.
+    pub public: bool,
 }
 
 impl RoomRow {
@@ -124,6 +126,7 @@ impl RoomRow {
             order_key: 0,
             moderate: None,
             edit_room: None,
+            public: false,
         }
     }
 
