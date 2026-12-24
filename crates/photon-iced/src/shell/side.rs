@@ -5,6 +5,7 @@ use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
+use crate::room_files::RoomFilesMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::thread_list::ThreadListMsg;
 
@@ -23,6 +24,9 @@ impl<C: PhotonCore> Shell<C> {
         if self.gui.thread_list.is_open() {
             return self.thread_list(ThreadListMsg::Close);
         }
+        if self.gui.room_files.is_open() {
+            return self.room_files(RoomFilesMsg::Close);
+        }
         Task::none()
     }
 
@@ -39,6 +43,9 @@ impl<C: PhotonCore> Shell<C> {
         }
         if self.gui.thread_list.is_open() {
             return self.list_threads(false);
+        }
+        if self.gui.room_files.is_open() {
+            return self.open_room_files();
         }
         Task::none()
     }
