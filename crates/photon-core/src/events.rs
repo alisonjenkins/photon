@@ -221,6 +221,14 @@ impl Events {
         }
     }
 
+    /// Push `sound`, which the user plays into the call: they hear what the others hear, whatever
+    /// the sound settings hold back, at the volume set there.
+    pub fn play_own(&self, sound: SoundId) {
+        let prefs = self.gates().settings.value::<SoundPrefs>();
+        let volume = prefs.unwrap_or_default().volume.min(100);
+        self.push(Event::PlaySound { sound, volume });
+    }
+
     /// Whether Photon's own Do Not Disturb or the quiet hours silence `sound` now.
     fn held_quiet(&self, sound: SoundId) -> bool {
         // The sounds of a call the user is in tell them what happens in it.
@@ -312,6 +320,7 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::Open(_) => "open",
         Event::OpenServerPage(_) => "open-server-page",
         Event::SaveDiagnostics => "save-diagnostics",
+        Event::BlockInvites(_) => "block-invites",
         Event::ClearSearchIndex => "clear-search-index",
         Event::ShowWindow => "show-window",
         Event::Quit => "quit",
