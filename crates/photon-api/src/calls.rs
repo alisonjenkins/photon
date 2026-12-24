@@ -149,9 +149,12 @@ pub struct ParticipantRow {
 
 /// The local controls, as they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a separate light on the call bar")]
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// The user talks although the microphone is muted, and asked to be told of it.
+    pub talking_muted: bool,
     /// Nobody is heard, and the microphone is muted with it.
     pub deafened: bool,
 }
@@ -265,6 +268,9 @@ pub struct CallVm {
     pub remote_shares: Arc<[RemoteShareVm]>,
     /// Low bandwidth mode is on in the running call: nobody else's camera is received.
     pub cameras_held: bool,
+    /// Who watches this device's own share, sorted; empty while nothing is shared. Only
+    /// people whose client says so are here: another client may watch and send no word.
+    pub share_watchers: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,
