@@ -30,6 +30,7 @@ fn each_request_is_logged_by_name_in_order_when_it_is_made() {
     // Not awaited: the request is logged when it is made, not when its future runs.
     drop(port.sign_in_sso(SsoSignIn {
         homeserver: "https://example.org".to_owned(),
+        create_account: false,
     }));
     block_on(port.sign_in_password(PasswordSignIn {
         homeserver: "https://example.org".to_owned(),
