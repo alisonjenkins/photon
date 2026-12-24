@@ -252,12 +252,18 @@ pub enum Action {
     NextRoom,
     PreviousUnreadRoom,
     NextUnreadRoom,
+    /// To the room that was open before.
+    RoomBack,
+    /// To the room that going back left.
+    RoomForward,
     ShortcutsHelp,
     OpenSettings,
     StartChat,
     CreateRoom,
     Upload,
     ToggleMicrophone,
+    /// Hears nobody and mutes the microphone, or undoes it.
+    ToggleDeafen,
     ToggleCamera,
     ToggleScreenShare,
     /// Shares what OBS streams (spec 012), or stops.
@@ -278,18 +284,21 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 28] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
         Self::PreviousUnreadRoom,
         Self::NextUnreadRoom,
+        Self::RoomBack,
+        Self::RoomForward,
         Self::ShortcutsHelp,
         Self::OpenSettings,
         Self::StartChat,
         Self::CreateRoom,
         Self::Upload,
         Self::ToggleMicrophone,
+        Self::ToggleDeafen,
         Self::ToggleCamera,
         Self::ToggleScreenShare,
         Self::ToggleObsShare,

@@ -10,6 +10,7 @@
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
 use photon_client::CallAccount;
+use photon_client::SignInRefusal;
 use photon_client::{
     ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
     MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
@@ -24,6 +25,7 @@ mod real;
 
 mod calls;
 mod devices;
+mod drafts;
 mod encryption;
 mod identity_reset;
 mod messages;
@@ -38,6 +40,7 @@ mod typing;
 
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
+pub use drafts::DraftsPort;
 pub use encryption::EncryptionPort;
 pub use encryption::ImportedKeys;
 pub use identity_reset::IdentityResetPort;
@@ -148,6 +151,14 @@ pub enum ClientPortError {
     #[error("Could not reach a Matrix server at {homeserver}. Check the address.")]
     Homeserver {
         homeserver: String,
+        #[source]
+        source: BoxError,
+    },
+    /// The homeserver did not sign the user in, for a cause that has a name.
+    #[error("signing in to {homeserver}: {refusal:?}")]
+    SignInRefused {
+        homeserver: String,
+        refusal: SignInRefusal,
         #[source]
         source: BoxError,
     },
@@ -273,7 +284,7 @@ pub struct OutgoingText {
 /// Everything the UI asks of the Matrix client.
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
-/// [`MessagesPort`], [`SearchPort`], [`TypingPort`],
+/// [`DraftsPort`], [`MessagesPort`], [`SearchPort`], [`TypingPort`],
 /// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
 /// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
@@ -295,6 +306,7 @@ pub trait ClientPort:
     + ServerPagePort
     + ThreadsPort
     + DevicesPort
+    + DraftsPort
     + EncryptionPort
     + IdentityResetPort
     + CallsPort
@@ -314,6 +326,7 @@ impl<T> ClientPort for T where
         + ServerPagePort
         + ThreadsPort
         + DevicesPort
+        + DraftsPort
         + EncryptionPort
         + IdentityResetPort
         + CallsPort

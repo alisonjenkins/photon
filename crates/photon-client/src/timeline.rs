@@ -652,7 +652,7 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
     crate::mentions::shown_body(body, formatted).into_owned()
 }
 
-fn map_message(msgtype: &MessageType) -> ItemContent {
+pub fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
             body: shown_text(&text.body, text.formatted.as_ref()),
@@ -724,7 +724,7 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
 }
 
 /// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
-fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+pub fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
     ItemContent::Sticker {
         body: sticker.body.clone(),
         media: Media::new(sticker.source.clone().into(), None),
@@ -1528,6 +1528,19 @@ impl TimelineSender {
     #[tracing::instrument(name = "timeline.delete_unsent", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
     pub async fn delete_unsent(&self, transaction_id: &str) -> Result<(), TimelineError> {
         unsent::delete(self.timeline.room(), transaction_id).await
+    }
+
+    /// Every version of the message `event_id`, newest first, asked of the homeserver.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Edits`] when they
+    /// cannot be fetched.
+    #[tracing::instrument(name = "timeline.edits", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn edits(
+        &self,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, TimelineError> {
+        crate::edits::message_edits(self.timeline.room(), event_id).await
     }
 
     /// The JSON of the message `event_id`, as it came: see [`crate::MessageSource`].

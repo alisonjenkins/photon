@@ -9,9 +9,11 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -20,7 +22,24 @@ use photon_client::RoomTag;
 use super::*;
 use crate::client_port::RoomsPort;
 
+impl FakePort {
+    /// Deliver `removed` with the next poll, as sync does when someone removes the account.
+    pub fn deliver_removed(&self, removed: Removed) {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(removed);
+    }
+}
+
 impl RoomsPort for FakePort {
+    fn poll_removed(&self) -> Option<Removed> {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
     fn room_members(
         &self,
         room_id: String,
@@ -151,6 +170,21 @@ impl RoomsPort for FakePort {
                 .invite_user(&room_id, &user_id)
                 .await
                 .map_err(|error| map_error("Inviting someone", error))
+        })
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        self.log_request("chat_history");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .chat_history(&room_id, from)
+                .await
+                .map_err(|error| map_error("Reading the chat", error))
         })
     }
 
@@ -430,6 +464,22 @@ impl RoomsPort for FakePort {
         Box::pin(async move {
             let room_id = client
                 .start_dm(&user_id)
+                .await
+                .map_err(|error| map_error("Starting the direct message", error))?;
+            report_room_list(&client, &diffs, "Starting the direct message").await?;
+            Ok(room_id)
+        })
+    }
+
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let room_id = client
+                .start_group_dm(&user_ids)
                 .await
                 .map_err(|error| map_error("Starting the direct message", error))?;
             report_room_list(&client, &diffs, "Starting the direct message").await?;

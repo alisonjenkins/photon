@@ -143,6 +143,23 @@ impl Events {
     /// in a call like the one they are in. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
+        if self.snoozer().holds(&notice) {
+            tracing::debug!("notice held back; its room is snoozed");
+        } else if self.wants_notices() {
+            self.push(Event::Notify(notice));
+        }
+    }
+
+    /// Say `words` about a new sign-in to the account, unless notices are held back as for
+    /// [`Self::notify`].
+    pub fn notify_new_session(&self, words: String) {
+        if self.wants_notices() {
+            self.push(Event::NewSession(words));
+        }
+    }
+
+    /// Whether a notice goes out now.
+    fn wants_notices(&self) -> bool {
         let (wanted, quiet, in_call, at_rest) = {
             let gates = self.gates();
             let prefs = gates
@@ -164,13 +181,12 @@ impl Events {
             tracing::debug!("notice held back; the user is in a call");
         } else if at_rest {
             tracing::debug!("notice held back; quiet hours or snoozed");
-        } else if self.snoozer().holds(&notice) {
-            tracing::debug!("notice held back; its room is snoozed");
         } else if wanted {
-            self.push(Event::Notify(notice));
+            return true;
         } else {
             tracing::debug!("notice held back; desktop notifications are off");
         }
+        false
     }
 
     /// Push `sound` at the volume set, unless the user switched it off or it was pushed
@@ -203,6 +219,14 @@ impl Events {
         if let Some(volume) = self.allowed(sound) {
             self.push(Event::PlaySound { sound, volume });
         }
+    }
+
+    /// Push `sound`, which the user plays into the call: they hear what the others hear, whatever
+    /// the sound settings hold back, at the volume set there.
+    pub fn play_own(&self, sound: SoundId) {
+        let prefs = self.gates().settings.value::<SoundPrefs>();
+        let volume = prefs.unwrap_or_default().volume.min(100);
+        self.push(Event::PlaySound { sound, volume });
     }
 
     /// Whether Photon's own Do Not Disturb or the quiet hours silence `sound` now.
@@ -290,12 +314,16 @@ const fn kind_of(event: &Event) -> &'static str {
     match event {
         Event::SignInFailed(_) => "sign_in_failed",
         Event::Notify(_) => "notify",
+        Event::NewSession(_) => "new_session",
         Event::PlaySound { .. } => "play_sound",
         Event::Toast(_) => "toast",
         Event::Open(_) => "open",
         Event::OpenServerPage(_) => "open-server-page",
         Event::SaveDiagnostics => "save-diagnostics",
+        Event::BlockInvites(_) => "block-invites",
         Event::ClearSearchIndex => "clear-search-index",
+        Event::ShowWindow => "show-window",
+        Event::Quit => "quit",
         Event::Copy(_) => "copy",
     }
 }
