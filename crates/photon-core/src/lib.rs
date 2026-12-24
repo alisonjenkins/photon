@@ -18,6 +18,7 @@ pub mod client_port;
 mod commands;
 pub mod device_check;
 pub mod download_name;
+mod downloads;
 mod drafts;
 pub mod emoji;
 mod encryption;

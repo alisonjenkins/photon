@@ -73,6 +73,7 @@ use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
 use crate::shortcuts::with_keys;
+use crate::transfers;
 use crate::trust;
 use crate::unsent;
 
@@ -1837,6 +1838,9 @@ impl RowParts for RowLines<'_> {
 
     fn status(&mut self, status: &SendStatus) {
         let line = match status {
+            SendStatus::Uploading(percent) => {
+                transfers::upload(status.label().into_owned(), *percent)
+            }
             SendStatus::Sending => text(status.label())
                 .size(look::size::SMALL)
                 .color(look::TEXT_3)
