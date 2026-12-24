@@ -1,4 +1,5 @@
-//! Display names for mentions that arrive as a bare user id, and for who reacted or voted.
+//! Display names for mentions that arrive as a bare user id, for who reacted or voted, and for
+//! who has read a message.
 //!
 //! Some clients write `@lace:example.org` as the text of a mention. The timeline shows the
 //! name that person set in the room instead, as it does for a sender. The room's members are
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 use matrix_sdk::Room;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 
+use crate::media::Media;
 use crate::timeline::{ItemBody, ItemContent, TimelineItem};
 use crate::{ListDiff, Mention, MentionTarget, apply_diffs};
 
@@ -89,7 +91,8 @@ async fn name_in(room: &Room, user_id: &UserId) -> Option<String> {
 }
 
 /// The most people a room can have for its members to be fetched only to name who reacted or
-/// voted.
+/// The most people a room can have for its members to be fetched only to name who reacted,
+/// voted or read a message.
 const SMALL_ROOM: u64 = 500;
 
 /// Puts names to who reacted to `item`, or voted in it. Whether the members should be fetched to name the rest.
@@ -114,11 +117,34 @@ async fn name_reactors(room: &Room, item: &mut TimelineItem) -> bool {
     unnamed && room.joined_members_count() <= SMALL_ROOM
 }
 
-/// Shows names for the bare ids `item` mentions and for who reacted to it. Whether some are
-/// still missing.
+/// Fills in the names and pictures of who has read up to `item`. Whether someone is unknown.
+async fn name_readers(room: &Room, item: &mut TimelineItem) -> bool {
+    let ItemBody::Event(event) = &mut item.body else {
+        return false;
+    };
+    let mut unknown = false;
+    for reader in &mut event.readers {
+        let Ok(user_id) = UserId::parse(reader.user_id.as_str()) else {
+            continue;
+        };
+        match room.get_member_no_sync(&user_id).await {
+            Ok(Some(member)) => {
+                reader.display_name = member.display_name().map(ToOwned::to_owned);
+                reader.avatar = member.avatar_url().map(|uri| Media::plain(uri.as_str()));
+            }
+            Ok(None) => unknown = true,
+            Err(error) => tracing::debug!(%error, "a reader could not be read from the store"),
+        }
+    }
+    unknown && room.joined_members_count() <= SMALL_ROOM
+}
+
+/// Shows names for the bare ids `item` mentions, for who reacted to it and for its readers.
+/// Whether some are still missing.
 async fn name_item(room: &Room, item: &mut TimelineItem) -> bool {
-    let unnamed = name_reactors(room, item).await;
-    name_mentions(room, item).await || unnamed
+    let reactors = name_reactors(room, item).await;
+    let readers = name_readers(room, item).await;
+    name_mentions(room, item).await || reactors || readers
 }
 
 /// Shows names for the bare ids `item` mentions. Whether it still shows a bare id.
