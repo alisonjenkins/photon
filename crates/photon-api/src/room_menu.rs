@@ -33,10 +33,14 @@ pub enum Snooze {
 
 /// The open room menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Separate facts about one room, any of which can hold with any other.
+#[allow(clippy::struct_excessive_bools)]
 pub struct RoomMenuVm {
     pub room: RoomId,
     /// Where the room is kept now.
     pub tag: RoomTag,
+    /// The room is archived: offer to bring it back.
+    pub archived: bool,
     /// Something in the room is unread, or the user marked it so: offer to mark it read, and
     /// otherwise unread.
     pub unread: bool,
@@ -70,6 +74,11 @@ pub trait RoomMenuApi: Sized {
 
     /// Keep the menu's room under `tag`. `None` when no menu is open or a request is running.
     fn tag_room(&self, session: &Session<SignedIn>, tag: RoomTag) -> Option<BoxFuture<()>>;
+
+    /// Archive the menu's room, or bring it back. An archived room is in no list but the
+    /// [`Archived`](crate::navigation::RoomFilter::Archived) one until something new is said
+    /// in it. `None` as for [`Self::tag_room`].
+    fn archive_room(&self, session: &Session<SignedIn>, archived: bool) -> Option<BoxFuture<()>>;
 
     /// Mute the menu's room, or let it notify as the account's default again. `None` as for
     /// [`Self::tag_room`].
