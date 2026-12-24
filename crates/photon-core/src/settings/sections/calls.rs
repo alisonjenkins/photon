@@ -605,6 +605,8 @@ impl CallsPage {
     /// Whether the user asked to be told when they talk while muted.
     pub(crate) fn overhears_muted(&self) -> bool {
         self.talking_muted.is_on()
+    }
+
     /// Turn `audio` as the page says, and show the switch for it.
     pub(crate) fn use_even_loudness(&self, audio: EvenLoudness) {
         *self.even_loudness.lock().unwrap_or_else(PoisonError::into_inner) = Some(audio);
