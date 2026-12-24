@@ -10,7 +10,8 @@ use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_config};
 use tracing::Instrument;
 use url::Url;
 
@@ -79,7 +80,15 @@ pub enum SignalError {
 }
 
 /// Incoming signal messages from the SFU, delivered via channel.
-pub type SignalReceiver = mpsc::UnboundedReceiver<signal_response::Message>;
+pub type SignalReceiver = mpsc::Receiver<signal_response::Message>;
+
+/// How many messages from the SFU wait to be handled. When this many do, the socket is not
+/// read until one is taken, so a busy room slows the SFU down and loses nothing.
+const WAITING_MESSAGES: usize = 256;
+
+/// The longest message taken from the SFU. A session description or a participant list of a
+/// call with hundreds of people is well under a megabyte.
+const LONGEST_MESSAGE: usize = 8 * 1024 * 1024;
 
 /// Handle for sending signal requests to the SFU.
 #[derive(Clone)]
@@ -142,7 +151,7 @@ impl SignalClient {
         let ws_url = build_ws_url(sfu_url, token)?;
         tracing::info!(url = %redact_token(&ws_url), "connect attempt started");
 
-        let (ws_stream, _resp) = match tokio_tungstenite::connect_async(&ws_url).await {
+        let (ws_stream, _resp) = match connect_async_with_config(&ws_url, Some(limits()), false).await {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!(reason = %e, "signaling connect failed");
@@ -157,7 +166,7 @@ impl SignalClient {
         // Channel: room → WebSocket (outgoing requests)
         let (out_tx, out_rx) = mpsc::unbounded_channel::<SignalRequest>();
         // Channel: WebSocket → room (incoming responses)
-        let (in_tx, in_rx) = mpsc::unbounded_channel::<signal_response::Message>();
+        let (in_tx, in_rx) = mpsc::channel(WAITING_MESSAGES);
         // Shutdown signal
         let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>(1);
 
@@ -335,10 +344,38 @@ async fn ws_writer_loop(mut rx: mpsc::UnboundedReceiver<SignalRequest>, mut ws_w
     }
 }
 
+/// What is taken from the SFU's socket at most.
+fn limits() -> WebSocketConfig {
+    WebSocketConfig::default()
+        .max_message_size(Some(LONGEST_MESSAGE))
+        .max_frame_size(Some(LONGEST_MESSAGE))
+}
+
+/// Give `message` to the room, waiting while it has [`WAITING_MESSAGES`] to handle. `false`
+/// when the reader should stop: the room is gone, or the call is being left.
+async fn hand_over(
+    tx: &mpsc::Sender<signal_response::Message>,
+    message: signal_response::Message,
+    shutdown_rx: &mut mpsc::Receiver<()>,
+) -> bool {
+    tokio::select! {
+        sent = tx.send(message) => {
+            if sent.is_err() {
+                tracing::info!("Signal receiver dropped, stopping reader");
+            }
+            sent.is_ok()
+        }
+        _ = shutdown_rx.recv() => {
+            tracing::info!("signal reader received shutdown");
+            false
+        }
+    }
+}
+
 /// Background task: reads from WebSocket, decodes `SignalResponse`, forwards to channel.
 async fn ws_reader_loop(
     mut ws_read: WsRead,
-    tx: mpsc::UnboundedSender<signal_response::Message>,
+    tx: mpsc::Sender<signal_response::Message>,
     mut shutdown_rx: mpsc::Receiver<()>,
 ) {
     loop {
@@ -349,9 +386,8 @@ async fn ws_reader_loop(
                         match SignalResponse::decode(data.as_ref()) {
                             Ok(resp) => {
                                 if let Some(message) = resp.message
-                                    && tx.send(message).is_err()
+                                    && !hand_over(&tx, message, &mut shutdown_rx).await
                                 {
-                                    tracing::info!("Signal receiver dropped, stopping reader");
                                     break;
                                 }
                             }
@@ -390,10 +426,11 @@ async fn ws_reader_loop(
 // Matches the precedent in `room.rs`'s test module: `expect`/`panic` on a clearly-labelled
 // test assertion is the idiomatic way to fail a test with a message, and the workspace lint
 // otherwise exists to keep them out of the paths users actually run.
-#[allow(clippy::expect_used, clippy::panic)]
+#[allow(clippy::expect_used, clippy::panic, clippy::arithmetic_side_effects)]
 mod tests {
     use super::{SignalClient, SignalError, SignalRequest, build_ws_url, redact_token};
-    use livekit_protocol::signal_request;
+    use livekit_protocol::{SignalResponse, signal_request, signal_response};
+    use prost::Message as _;
     use tokio::sync::mpsc;
 
     /// A token that appears in the URL must not appear in what gets logged.
@@ -507,6 +544,98 @@ mod tests {
             .find_event("could not queue Leave request")
             .expect("a discarded Leave send must be logged, not silently dropped");
         assert_eq!(event.level, tracing::Level::WARN);
+    }
+
+    /// Connect to a stand-in for the SFU that sends `messages`, then waits.
+    async fn connected_to(messages: Vec<Vec<u8>>) -> (SignalClient, super::SignalReceiver) {
+        use futures_util::SinkExt as _;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let at = listener.local_addr().expect("an address");
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.expect("a client");
+            let mut socket = tokio_tungstenite::accept_async(socket)
+                .await
+                .expect("a websocket");
+            for message in messages {
+                if socket.send(super::WsMessage::Binary(message.into())).await.is_err() {
+                    return;
+                }
+            }
+            std::future::pending::<()>().await;
+        });
+        SignalClient::connect(&format!("ws://{at}"), "tok")
+            .await
+            .expect("connected")
+    }
+
+    fn pong(n: i64) -> signal_response::Message {
+        signal_response::Message::Pong(n)
+    }
+
+    fn encoded(message: signal_response::Message) -> Vec<u8> {
+        SignalResponse {
+            message: Some(message),
+        }
+        .encode_to_vec()
+    }
+
+    #[tokio::test]
+    async fn messages_beyond_what_may_wait_arrive_later_and_in_order() {
+        let count = i64::try_from(super::WAITING_MESSAGES).expect("small") + 50;
+        let (_client, mut rx) = connected_to((0..count).map(|n| encoded(pong(n))).collect()).await;
+
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while rx.len() < super::WAITING_MESSAGES {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the queue fills");
+        assert_eq!(rx.max_capacity(), super::WAITING_MESSAGES);
+
+        for n in 0..count {
+            assert_eq!(rx.recv().await, Some(pong(n)));
+        }
+    }
+
+    #[tokio::test]
+    async fn leaving_stops_a_reader_whose_queue_is_full() {
+        let count = i64::try_from(super::WAITING_MESSAGES).expect("small") + 50;
+        let (mut client, mut rx) =
+            connected_to((0..count).map(|n| encoded(pong(n))).collect()).await;
+        while rx.len() < super::WAITING_MESSAGES {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+
+        client.disconnect().await;
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !rx.is_closed() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the reader stops");
+        let mut waiting = 0;
+        while rx.recv().await.is_some() {
+            waiting += 1;
+        }
+        assert_eq!(waiting, super::WAITING_MESSAGES);
+    }
+
+    #[tokio::test]
+    async fn a_message_over_the_limit_ends_the_connection() {
+        let (_client, mut rx) = connected_to(vec![
+            encoded(pong(1)),
+            vec![0; super::LONGEST_MESSAGE + 1],
+            encoded(pong(2)),
+        ])
+        .await;
+
+        assert_eq!(rx.recv().await, Some(pong(1)));
+        assert_eq!(rx.recv().await, None);
     }
 
     /// A WebSocket handshake that fails (here: nothing listening on the far end) must
