@@ -18,10 +18,10 @@ use livekit_protocol::{
     SignalTarget, TrackSource, TrackType, encryption,
 };
 
+use photon_codec::RemoteDecoders;
 use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
-use photon_media::even_loudness::Leveller;
 use photon_types::LinkQuality;
 use photon_types::{
     CorrelationId, MediaTrackKey, PeerConnectionState, SdpType, SessionDescription, TrackKind,
@@ -29,6 +29,7 @@ use photon_types::{
 
 use crate::e2ee_io::EncryptionPolicy;
 use crate::engine::IoCommand;
+use crate::livekit::inbound::{InboundAudio, InboundVideo};
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
@@ -569,6 +570,8 @@ impl LiveKitRoom {
     /// 3. Creates dual `PeerConnection` transport
     /// 4. Starts the signal processing loop
     ///
+    /// `decoders` decode what the others send.
+    ///
     /// Returns the room and a receiver for room events.
     ///
     /// # Errors
@@ -583,6 +586,7 @@ impl LiveKitRoom {
         token: &str,
         correlation_id: CorrelationId,
         e2ee: EncryptionPolicy,
+        decoders: Arc<dyn RemoteDecoders>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<RoomEvent>), crate::error::WebRtcError> {
         let room_id = generate_room_id();
 
@@ -757,6 +761,7 @@ impl LiveKitRoom {
                     loop_publish_state,
                     room_is_encrypted,
                     keyframe_needs,
+                    decoders,
                     members,
                 )
                 .await;
@@ -1364,6 +1369,7 @@ async fn signal_processing_loop(
     publish_state: Arc<Mutex<PublishState>>,
     encrypted: bool,
     keyframe_needs: Arc<crate::keyframe_needs::KeyframeNeeds>,
+    decoders: Arc<dyn RemoteDecoders>,
     mut members: Roster,
 ) {
     // Spawn a blocking task to process transport events (audio/video from subscriber PC).
@@ -1379,12 +1385,21 @@ async fn signal_processing_loop(
     let diagnostics = subscriber.lock().ok().map(|pc| Arc::clone(&pc.diagnostics));
     tokio::task::spawn_blocking(move || {
         let _guard = transport_events_span.enter();
+        let audio = InboundAudio::new(Arc::clone(&decoders));
+        let video = match InboundVideo::start(decoders, Arc::clone(&router), keyframe_needs) {
+            Ok(video) => video,
+            Err(error) => {
+                tracing::error!(%error, "no thread to decode video on; nothing is received");
+                return;
+            }
+        };
         process_transport_events(
             &transport_event_rx,
             &router,
             &rid,
             &evt,
-            &keyframe_needs,
+            audio,
+            video,
             diagnostics.as_deref(),
         );
     });
@@ -1700,16 +1715,6 @@ async fn signal_processing_loop(
     );
 }
 
-/// Scale `samples` by `gain`. A gain of 1 leaves them alone.
-fn apply_gain(samples: &mut [f32], gain: f32) {
-    if (gain - 1.0).abs() < f32::EPSILON {
-        return;
-    }
-    for sample in samples {
-        *sample *= gain;
-    }
-}
-
 /// Count one decoded inbound audio frame in the call diagnostics, where the periodic
 /// `inbound_audio` line reads it. The frame was counted as received on arrival, before
 /// decryption, by the transport.
@@ -1723,234 +1728,15 @@ fn count_decoded_audio(
     }
 }
 
-/// Decode one inbound subscriber Opus packet and play it at `gain` times its level, evened out
-/// by `leveller` first when there is one, so that a volume set by hand stays what it says.
-/// Returns the updated decoded-frame counter.
-///
-/// A packet at gain 0 is still decoded, so the track's decoder state stays in step and it
-/// resumes cleanly when the gain comes back up.
-///
-/// `contiguous` (str0m's gap signal) is intentionally not acted on here -- see the
-/// disabled-concealment comment in `audio_pipeline::start_playback` for why: a test
-/// (`interleaved_plc_calls_corrupt_subsequent_real_decodes`, photon-codec/
-/// `opus_codec.rs`) proves `conceal()` corrupts the *next real packet's* decode, not just the
-/// concealment frame itself, and str0m's own docs say `contiguous` "most likely doesn't
-/// matter" for audio -- no confirmed-reliable trigger exists for this yet.
-fn decode_and_play_subscriber_audio(
-    mid: &str,
-    opus_data: &photon_types::PlaintextMedia,
-    opus_decoders: &mut HashMap<String, photon_codec::OpusDecoder>,
-    player: Option<&photon_media::audio_playback::AudioSink>,
-    leveller: Option<&mut Leveller>,
-    gain: f32,
-    mut decoded_audio_count: u64,
-) -> u64 {
-    // Opus decoder creation with fixed, known-valid parameters (48kHz, stereo) cannot
-    // fail in practice; the entry API requires an infallible closure.
-    let decoder = match opus_decoders.entry(mid.to_string()) {
-        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-        std::collections::hash_map::Entry::Vacant(v) => {
-            #[allow(clippy::unwrap_used)]
-            let d = photon_codec::OpusDecoder::new(48000, 2).unwrap();
-            v.insert(d)
-        }
-    };
-
-    match decoder.decode(opus_data, 960) {
-        Ok(mut frame) => {
-            decoded_audio_count = decoded_audio_count.saturating_add(1);
-            // Per-frame, at TRACE so it costs nothing in production. The INFO line below
-            // is throttled to every 100th frame, which is fine for eyeballing a live log
-            // but makes it impossible to measure what fraction of a sender's frames
-            // actually arrived -- and "most of them vanished" is exactly the failure this
-            // pipeline has been unable to distinguish from "the audio sounds bad".
-            tracing::trace!(
-                mid,
-                count = decoded_audio_count,
-                opus_len = opus_data.len(),
-                decoded_samples = frame.data.len(),
-                decoded_channels = frame.channels,
-                peak = frame.data.iter().fold(0.0_f32, |a, s| a.max(s.abs())),
-                "Inbound audio frame decoded"
-            );
-            if decoded_audio_count.is_multiple_of(100) {
-                tracing::debug!(
-                    mid,
-                    count = decoded_audio_count,
-                    opus_len = opus_data.len(),
-                    decoded_samples = frame.data.len(),
-                    decoded_sample_rate = frame.sample_rate,
-                    decoded_channels = frame.channels,
-                    player_available = player.is_some(),
-                    "Decoded inbound Opus audio frame"
-                );
-            }
-            if let Some(p) = player {
-                // Keyed by `mid` so the mixer plays this track's consecutive frames
-                // sequentially while summing it with other participants' tracks sharing
-                // the same output stream -- see `AudioSink::play`.
-                if let Some(leveller) = leveller {
-                    leveller.apply(&mut frame.data);
-                }
-                apply_gain(&mut frame.data, gain);
-                p.play(mid, frame);
-            }
-        }
-        // Throttled: a packet that fails is usually one of a stream of them.
-        Err(e) if decoder.last_failure_is_reportable() => {
-            tracing::warn!(
-                mid,
-                opus_len = opus_data.len(),
-                decode_failures = decoder.decode_failures(),
-                error = %e,
-                "Failed to decode inbound Opus frame, dropping"
-            );
-        }
-        Err(_) => {}
-    }
-
-    decoded_audio_count
-}
-
-/// Decode one inbound video packet into the frame buffer the webview draws from, counting
-/// what happened to it.
-///
-/// The counting is the new part, and it is the point. Inbound audio has had a throttled
-/// counter for months; inbound video had none, so between "packets are arriving" and "there
-/// is a picture" the log said nothing at all. Twice in one evening a remote participant was
-/// invisible, and both times "we decode nothing" and "we decode fine and draw nowhere" read
-/// identically from the outside.
-///
-/// `tally` is (frames decoded, packets that produced nothing) for this track. Failures are
-/// counted separately rather than ignored because a decoder handed the wrong codec fails on
-/// every packet, and that must not look like a track nobody is publishing on.
-///
-/// Returns whether the packet produced a picture, and whether the decoder refused it: the
-/// second is what a new keyframe from the sender can put right.
-// The decoder state, both frame destinations and the per-track tally are separate
-// borrows of the one caller's locals; bundling them would only add a struct to unpack.
-#[allow(clippy::too_many_arguments)]
-fn decode_and_show_subscriber_video(
-    mid: &str,
-    video_data: &photon_types::PlaintextMedia,
-    codec: photon_codec::VideoCodec,
-    video_decoders: &mut HashMap<
-        (String, photon_codec::VideoCodec),
-        photon_codec::NegotiatedDecoder,
-    >,
-    video_router: &RemoteVideoRouter,
-    tally: &mut (u64, u64),
-) -> (bool, bool) {
-    let before = tally.0;
-    let decoder = match video_decoders.entry((mid.to_string(), codec)) {
-        std::collections::hash_map::Entry::Occupied(e) => Some(e.into_mut()),
-        std::collections::hash_map::Entry::Vacant(v) => {
-            photon_codec::NegotiatedDecoder::new(codec)
-                .ok()
-                .map(|d| v.insert(d))
-        }
-    };
-
-    // Asked before decoding: a slot whose GUI refused a GPU frame gets pixels from then on,
-    // and a hardware decoder lends its picture only to a slot that takes it.
-    let slot = video_router.slot_for_mid(mid);
-    let on_gpu = slot
-        .as_ref()
-        .is_some_and(photon_platform::FrameSlot::takes_gpu_frames);
-    let refused = match decoder.map(|d| d.decode_for_slot(video_data, on_gpu)) {
-        Some(Ok(frame)) => {
-            if let Some(frame) = frame {
-                tally.0 = tally.0.saturating_add(1);
-                // Pixels move as I420, converted to RGB on the GPU by the tile; a GPU frame
-                // never leaves the GPU at all.
-                if let Some(slot) = slot {
-                    match frame {
-                        photon_platform::SlotFrame::Picture(picture) => slot.put(picture),
-                        photon_platform::SlotFrame::Gpu(lease) => slot.put_gpu(lease),
-                    }
-                }
-            }
-            false
-        }
-        // No decoder for this codec, or a packet this decoder could not use. Both are
-        // "nothing to show", and both are counted so the log can tell them from silence.
-        // Only the second is something a new keyframe from the sender can put right.
-        refused => {
-            tally.1 = tally.1.saturating_add(1);
-            refused.is_some()
-        }
-    };
-
-    // Every 30th frame is about once a second on a 30fps track: often enough to measure a
-    // rate from, rare enough not to bury the rest of the log.
-    let report =
-        (tally.0 > 0 && tally.0.is_multiple_of(30)) || (tally.1 > 0 && tally.1.is_multiple_of(100));
-    if report {
-        tracing::debug!(
-            mid,
-            ?codec,
-            frames_decoded = tally.0,
-            decode_failures = tally.1,
-            "Inbound video frame decoded"
-        );
-    }
-    (tally.0 > before, refused)
-}
-
-/// What the decode loop holds for each remote track, keyed by `mid`.
-#[derive(Default)]
-struct MidDecoders {
-    // One decoder per remote track (`mid`), not one shared decoder for the whole
-    // subscriber PC -- LiveKit multiplexes every subscribed remote participant's track
-    // onto this single subscriber PeerConnection, so a room with more than one other
-    // participant genuinely has multiple concurrent audio/video streams here. Opus/VP8
-    // decoding is stateful; interleaving two independent encoder streams through one
-    // shared decoder corrupts both (this was a real "digital screeching" bug on the
-    // native WebRTC path -- see `audio_pipeline.rs` -- and the same risk existed here
-    // under an earlier, incorrect "only ever one subscriber stream" assumption).
-    opus: HashMap<String, photon_codec::OpusDecoder>,
-    // Beside the decoders, as it too must not carry one person's level over to the next.
-    levellers: HashMap<String, Leveller>,
-    // Keyed by mid *and* codec: two remote participants on one subscriber connection can
-    // publish different codecs, and a decoder built for the wrong one silently decodes
-    // nothing.
-    video: HashMap<(String, photon_codec::VideoCodec), photon_codec::NegotiatedDecoder>,
-    // Inbound video had no counter at all, while inbound audio has had one for months. Twice
-    // in one evening a remote participant was invisible, and both times the log could say
-    // only that a track had been subscribed -- there was no line anywhere between "packets
-    // arriving" and "a picture on screen", so "we decode nothing" and "we decode fine and
-    // draw nowhere" read identically. Counted per track and reported throttled, like the
-    // audio path, and failures counted separately: a decoder handed the wrong codec fails
-    // every frame and would otherwise look exactly like a track that never arrived.
-    video_tally: HashMap<String, (u64, u64)>,
-    watch: crate::keyframe_needs::DecodeWatch,
-}
-
-impl MidDecoders {
-    /// Drop what is held for `mid`, which has just been announced.
-    ///
-    /// The SFU reuses a mid for another sender: someone who rejoined, or somebody else
-    /// altogether. Decoders are stateful, so the new sender's frames would be decoded
-    /// against the previous sender's last picture and audio history, and the tally would
-    /// go on counting two senders as one. A first announcement finds nothing to drop.
-    fn forget(&mut self, mid: &str) {
-        self.opus.remove(mid);
-        self.levellers.remove(mid);
-        self.video.retain(|(of, _), _| of != mid);
-        self.video_tally.remove(mid);
-        self.watch.forget(mid);
-    }
-}
-
 fn process_transport_events(
     event_rx: &Arc<Mutex<mpsc::Receiver<TransportEvent>>>,
     video_router: &RemoteVideoRouter,
     room_id: &str,
     event_tx: &mpsc::UnboundedSender<RoomEvent>,
-    keyframe_needs: &crate::keyframe_needs::KeyframeNeeds,
+    mut audio: InboundAudio,
+    mut video: InboundVideo,
     diagnostics: Option<&crate::video_pipeline::PcDiagnostics>,
 ) {
-    let mut decoders = MidDecoders::default();
     // Process-wide shared output stream, not a stream of its own -- see
     // `photon_media::audio_playback::shared_sink` for why: this room's subscriber PC
     // is exactly the kind of second concurrent audio source (alongside the native WebRTC
@@ -1961,7 +1747,6 @@ fn process_transport_events(
     // is the only thing draining the subscriber's events, so waiting here took remote
     // video and the whole call down with the speaker. Audio plays once it is open.
     let mut player = Speaker::new();
-    let mut decoded_audio_count: u64 = 0;
 
     loop {
         let event = {
@@ -1993,48 +1778,29 @@ fn process_transport_events(
                 data: opus_data,
                 contiguous: _,
             })) => {
-                let before = decoded_audio_count;
-                let leveller = (video_router.evens_loudness(&mid))
-                    .then(|| decoders.levellers.entry(mid.clone()).or_default());
-                decoded_audio_count = decode_and_play_subscriber_audio(
+                let decoded = audio.play(
                     &mid,
                     &opus_data,
-                    &mut decoders.opus,
                     player.sink(),
-                    leveller,
+                    video_router.evens_loudness(&mid),
                     video_router.audio_gain(&mid),
-                    decoded_audio_count,
                 );
-                let decoded = decoded_audio_count > before;
                 video_router.count_inbound(&mid, false, decoded);
                 count_decoded_audio(diagnostics, &mid, decoded);
             }
             Some(TransportEvent::SubscriberEvent(PcEvent::VideoData {
                 mid,
-                data: video_data,
+                data,
                 codec,
                 contiguous: _,
-            })) => {
-                let tally = decoders.video_tally.entry(mid.clone()).or_insert((0, 0));
-                let (decoded, refused) = decode_and_show_subscriber_video(
-                    &mid,
-                    &video_data,
-                    codec,
-                    &mut decoders.video,
-                    video_router,
-                    tally,
-                );
-                video_router.count_inbound(&mid, true, decoded);
-                decoders.watch.outcome(keyframe_needs, &mid, decoded, refused, || {
-                    crate::video_pipeline::is_keyframe(codec, video_data.as_bytes())
-                });
-            }
+            })) => video.show(mid, codec, data),
             Some(TransportEvent::SubscriberEvent(PcEvent::RemoteTrackAdded {
                 mid,
                 kind,
                 stream_id,
             })) => {
-                decoders.forget(&mid);
+                audio.forget(&mid);
+                video.forget(&mid);
                 video_router.note_mid(&mid, stream_id.as_deref());
                 // Both identifiers here are honest about being unresolved, which they were
                 // not before: `participant_sid` was the literal string "unknown" and
@@ -2348,6 +2114,7 @@ mod signaling_error_tests {
             "token",
             CorrelationId::new(),
             EncryptionPolicy::ExplicitlyUnencrypted,
+            std::sync::Arc::new(photon_codec::InProcessDecoders),
         )
         .await;
 
@@ -2556,72 +2323,6 @@ mod video_size_tests {
         assert_eq!((update.width, update.height), (2560, 1440));
         announcer.announce(key, 2560, 1440).expect("send");
         assert!(next_update(&mut rx).is_none());
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::expect_used)]
-mod reused_mid_tests {
-    use super::MidDecoders;
-    use photon_codec::{NegotiatedDecoder, OpusDecoder, VideoCodec};
-
-    /// A mid announced again carries another sender. What was held for the previous one
-    /// goes; the other mids keep theirs.
-    #[test]
-    fn an_announced_mid_starts_with_fresh_decoders_and_counts() {
-        let mut decoders = MidDecoders::default();
-        for mid in ["3", "4"] {
-            let opus = OpusDecoder::new(48000, 2).expect("opus decoder");
-            decoders.opus.insert(mid.to_owned(), opus);
-            for codec in [VideoCodec::Vp8, VideoCodec::H264] {
-                let decoder = NegotiatedDecoder::new(codec).expect("video decoder");
-                decoders.video.insert((mid.to_owned(), codec), decoder);
-            }
-            decoders.video_tally.insert(mid.to_owned(), (30, 2));
-            decoders.watch.decoded(mid);
-        }
-
-        decoders.forget("3");
-
-        let mut left: Vec<_> = decoders.video.keys().cloned().collect();
-        left.sort_by(|a, b| a.1.sdp_name().cmp(b.1.sdp_name()));
-        assert_eq!(
-            left,
-            [("4".to_owned(), VideoCodec::H264), ("4".to_owned(), VideoCodec::Vp8)],
-            "both of the reused mid's video decoders are gone, whatever the codec"
-        );
-        assert_eq!(decoders.opus.keys().collect::<Vec<_>>(), ["4"]);
-        assert_eq!(decoders.video_tally.keys().collect::<Vec<_>>(), ["4"]);
-        assert!(!decoders.watch.refused("3", || false), "the new decoder never decoded");
-        assert!(decoders.watch.refused("4", || false), "the other mid is untouched");
-    }
-}
-
-#[cfg(test)]
-// The gains and samples are powers of two, so the products are exact.
-#[allow(clippy::float_cmp)]
-mod gain_tests {
-    use super::apply_gain;
-
-    #[test]
-    fn gain_scales_every_sample() {
-        let mut samples = [0.5, -0.25, 0.0];
-        apply_gain(&mut samples, 2.0);
-        assert_eq!(samples, [1.0, -0.5, 0.0]);
-    }
-
-    #[test]
-    fn unit_gain_leaves_samples_exact() {
-        let mut samples = [0.123_456_79, -0.987_654_3];
-        apply_gain(&mut samples, 1.0);
-        assert_eq!(samples, [0.123_456_79, -0.987_654_3]);
-    }
-
-    #[test]
-    fn zero_gain_silences() {
-        let mut samples = [0.5, -0.5];
-        apply_gain(&mut samples, 0.0);
-        assert_eq!(samples, [0.0, 0.0]);
     }
 }
 

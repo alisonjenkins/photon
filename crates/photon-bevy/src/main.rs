@@ -18,6 +18,10 @@ fn explain(title: &str, body: &str) {
 }
 
 fn main() -> AppExit {
+    // First of all: started as the child that decodes a call's media, this is nothing else.
+    if let Some(ended) = platform::run_as_decoder_child() {
+        return ended;
+    }
     // The E2EE worker only wants this module's transform exports.
     if platform::in_worker() {
         return AppExit::Success;

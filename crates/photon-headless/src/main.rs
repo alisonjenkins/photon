@@ -17,6 +17,11 @@ use std::process::ExitCode;
 use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
+    // First of all: started as the child that decodes a call's media, this is nothing else.
+    #[cfg(target_os = "linux")]
+    if let Some(ended) = photon_native::run_as_decoder_child() {
+        return ended;
+    }
     let options = match cli::parse_args(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(error) => {

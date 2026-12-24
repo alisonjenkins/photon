@@ -31,6 +31,10 @@ photon-native = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The confined decoder child this binary also is (tests/decoder_child.rs).
+photon-decoder = { workspace = true }
+
 [[test]]
 name = "call_across_homeservers"
 required-features = ["test-control"]

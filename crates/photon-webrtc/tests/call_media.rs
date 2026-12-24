@@ -22,7 +22,8 @@ fn grant(url: &str) -> SfuGrant {
 }
 
 async fn connect(url: &str, timeout: Duration) -> Result<(), ConnectError> {
-    LiveKitCallMedia::new(timeout)
+    LiveKitCallMedia::new(std::sync::Arc::new(photon_codec::InProcessDecoders))
+        .with_connect_timeout(timeout)
         .connect(grant(url))
         .await
         .map(|_| ())

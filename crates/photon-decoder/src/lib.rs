@@ -6,6 +6,7 @@
 //! the network, so Photon starts its own executable again as a *decoder child*, which gives
 //! up all of those before it reads the first packet.
 //!
+//! - [`decoders`]: what the rest of Photon uses, behind its decoder traits.
 //! - [`host`]: Photon's side. Hands packets over, checks what comes back, and decides what
 //!   happens to a stream that crashes its decoder.
 //! - [`link`]: the seam an operating system implements ([`link::DecoderSandbox`],
@@ -16,11 +17,14 @@
 //!
 //! There is no fallback to decoding in Photon's own process, on any system.
 
+pub mod decoders;
 pub mod host;
 pub mod link;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod wire;
+
+pub use decoders::SandboxedDecoders;
 
 use std::ffi::OsString;
 use std::process::ExitCode;

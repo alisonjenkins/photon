@@ -493,86 +493,6 @@ impl VideoEncoder for NegotiatedEncoder {
     }
 }
 
-/// The decoder for whichever codec was negotiated. See [`NegotiatedEncoder`].
-pub enum NegotiatedDecoder {
-    Vp8(crate::vpx_codec::Vp8Decoder),
-    H264(crate::h264_codec::H264Decoder),
-    #[cfg(all(target_os = "linux", feature = "vaapi"))]
-    VaapiH264(crate::vaapi::h264_decode::H264Decoder),
-}
-
-impl NegotiatedDecoder {
-    /// Build the decoder for `codec`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the decoder fails to initialise.
-    pub fn new(codec: VideoCodec) -> Result<Self, CodecError> {
-        match codec {
-            VideoCodec::Vp8 => Ok(Self::Vp8(crate::vpx_codec::Vp8Decoder::new()?)),
-            VideoCodec::H264 => {
-                // Hardware first, software if it is not there. Decode is the side that
-                // must never fail, so the fallback is not a fallback in name only: a
-                // machine with no GPU, or a driver that encodes H.264 but will not decode
-                // it, gets a working picture rather than a black tile.
-                #[cfg(all(target_os = "linux", feature = "vaapi"))]
-                if let Ok(hw) = crate::vaapi::h264_decode::H264Decoder::new() {
-                    tracing::info!("H.264 will be decoded on the GPU");
-                    return Ok(Self::VaapiH264(hw));
-                }
-                tracing::info!("H.264 will be decoded in software");
-                Ok(Self::H264(crate::h264_codec::H264Decoder::new()?))
-            }
-            VideoCodec::Av1 => Err(CodecError::new(Codec::Av1, CodecErrorKind::Unsupported)),
-        }
-    }
-
-    /// Decode one packet for a frame slot, which shows only the newest picture.
-    ///
-    /// With `on_gpu`, a hardware decoder lends that picture to the GUI where it can.
-    /// Every other picture, and every picture of a software decoder, comes back as pixels.
-    ///
-    /// # Errors
-    ///
-    /// As [`VideoDecoder::decode`].
-    pub fn decode_for_slot(
-        &mut self,
-        data: &PlaintextMedia,
-        on_gpu: bool,
-    ) -> Result<Option<photon_platform::SlotFrame>, CodecError> {
-        #[cfg(all(target_os = "linux", feature = "vaapi"))]
-        if on_gpu && let Self::VaapiH264(d) = self {
-            return d
-                .decode_packet_for_slot(data.as_bytes())
-                .map_err(|e| CodecError::new(Codec::H264Vaapi, CodecErrorKind::Vaapi(e)));
-        }
-        #[cfg(not(all(target_os = "linux", feature = "vaapi")))]
-        let _ = on_gpu;
-        let newest = VideoDecoder::decode(self, data)?.pop();
-        Ok(newest.map(|frame| photon_platform::SlotFrame::Picture(frame.into())))
-    }
-}
-
-impl VideoDecoder for NegotiatedDecoder {
-    fn codec(&self) -> VideoCodec {
-        match self {
-            Self::Vp8(d) => d.codec(),
-            Self::H264(d) => VideoDecoder::codec(d),
-            #[cfg(all(target_os = "linux", feature = "vaapi"))]
-            Self::VaapiH264(d) => VideoDecoder::codec(d),
-        }
-    }
-
-    fn decode(&mut self, data: &PlaintextMedia) -> Result<Vec<I420Frame>, CodecError> {
-        match self {
-            Self::Vp8(d) => VideoDecoder::decode(d, data),
-            Self::H264(d) => VideoDecoder::decode(d, data),
-            #[cfg(all(target_os = "linux", feature = "vaapi"))]
-            Self::VaapiH264(d) => VideoDecoder::decode(d, data),
-        }
-    }
-}
-
 #[cfg(test)]
 #[allow(
     clippy::expect_used,
@@ -583,8 +503,7 @@ impl VideoDecoder for NegotiatedDecoder {
 )]
 mod tests {
     use super::{
-        EncoderConfig, NegotiatedDecoder, NegotiatedEncoder, PixelLayout, VideoCodec, VideoDecoder,
-        VideoEncoder,
+        EncoderConfig, NegotiatedEncoder, PixelLayout, VideoCodec, VideoEncoder,
     };
     use photon_types::I420Frame;
 
@@ -712,27 +631,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_decoder_decodes_what_the_encoder_produced() {
-        let mut encoder =
-            NegotiatedEncoder::new(VideoCodec::Vp8, config(320, 240)).expect("encoder");
-        let mut decoder = NegotiatedDecoder::new(VideoCodec::Vp8).expect("decoder");
-        assert_eq!(VideoDecoder::codec(&decoder), VideoCodec::Vp8);
-
-        let packets = drive(&mut encoder, &frame(320, 240));
-        let keyframe = packets
-            .iter()
-            .find(|p| p.is_keyframe)
-            .expect("a keyframe to decode");
-        let frames = VideoDecoder::decode(&mut decoder, &keyframe.data).expect("decode");
-
-        assert_eq!(frames.len(), 1);
-        assert_eq!(
-            frames.first().map(|f| (f.width(), f.height())),
-            Some((320, 240))
-        );
-    }
-
     /// A frame of the wrong size must be refused, not encoded into a corrupt picture.
     #[test]
     fn a_frame_of_the_wrong_size_is_refused() {
@@ -759,64 +657,14 @@ mod tests {
         assert_eq!(VideoCodec::from_mime("audio/opus"), None);
         assert_eq!(VideoCodec::from_mime(""), None);
     }
-
-    /// A software decoder has nothing to lend, so a GPU-taking slot still gets pixels.
-    #[test]
-    fn a_software_decoder_gives_a_gpu_slot_the_newest_picture_as_pixels() {
-        let mut encoder =
-            NegotiatedEncoder::new(VideoCodec::Vp8, config(320, 240)).expect("encoder");
-        let mut decoder = NegotiatedDecoder::new(VideoCodec::Vp8).expect("VP8 decoder");
-        let packets = drive(&mut encoder, &frame(320, 240));
-        let mut newest = None;
-        for packet in packets {
-            if let Some(slot_frame) = decoder.decode_for_slot(&packet.data, true).expect("decode") {
-                newest = Some(slot_frame);
-            }
-        }
-        let Some(photon_platform::SlotFrame::Picture(picture)) = newest else {
-            panic!("a VP8 key frame decodes to pixels");
-        };
-        assert_eq!((picture.width(), picture.height()), (320, 240));
-    }
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic)]
-mod decoder_selection_tests {
-    use super::{NegotiatedDecoder, NegotiatedEncoder, VideoCodec, VideoDecoder};
+mod encoder_selection_tests {
+    use super::{NegotiatedEncoder, VideoCodec};
 
-    /// Whichever backend is chosen, it must decode the codec that was asked for.
-    ///
-    /// The selection is by availability, so this is one of the few places where the answer
-    /// legitimately differs between machines -- which is exactly why the *contract* is
-    /// asserted rather than the branch taken.
-    #[test]
-    fn the_chosen_h264_decoder_decodes_h264() {
-        let decoder = NegotiatedDecoder::new(VideoCodec::H264).expect("some H.264 decoder");
-        assert_eq!(VideoDecoder::codec(&decoder), VideoCodec::H264);
-    }
-
-    #[test]
-    fn vp8_is_still_available() {
-        let decoder = NegotiatedDecoder::new(VideoCodec::Vp8).expect("VP8 decoder");
-        assert_eq!(VideoDecoder::codec(&decoder), VideoCodec::Vp8);
-    }
-
-    /// AV1 has no decoder on any path, and must say so rather than pick a wrong one -- with
-    /// a specific `Unsupported` kind naming AV1, not a bare "it failed".
-    #[test]
-    fn av1_is_refused_rather_than_substituted() {
-        // `expect_err` needs `NegotiatedDecoder: Debug`, which it deliberately is not (see
-        // its doc comment on why it stays free of a vtable and any per-call overhead); a
-        // `let else` reaches the error without that bound.
-        let Err(err) = NegotiatedDecoder::new(VideoCodec::Av1) else {
-            panic!("AV1 has no decoder");
-        };
-        assert_eq!(err.codec, super::Codec::Av1);
-        assert!(matches!(err.kind, super::CodecErrorKind::Unsupported));
-    }
-
-    /// AV1 has no encoder either, and the same refusal shape applies on the encode side.
+    /// AV1 has no encoder, and must say so rather than pick a wrong one.
     #[test]
     fn av1_encoding_is_refused_rather_than_substituted() {
         let config = super::EncoderConfig {

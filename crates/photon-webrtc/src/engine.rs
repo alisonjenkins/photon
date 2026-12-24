@@ -921,6 +921,7 @@ fn io_loop(
 // photon_platform::CallMediaBackend over LiveKit signalling and str0m.
 // ---------------------------------------------------------------------------------------
 
+use photon_codec::RemoteDecoders;
 use photon_platform::loudness::EvenLoudness;
 use photon_platform::{BoxFuture, call_media as platform, codec as platform_codec};
 
@@ -933,22 +934,26 @@ pub struct LiveKitCallMedia {
     connect_timeout: Duration,
     e2ee: photon_e2ee::E2eeOptions,
     even_loudness: EvenLoudness,
-}
-
-impl Default for LiveKitCallMedia {
-    fn default() -> Self {
-        Self::new(DEFAULT_CONNECT_TIMEOUT)
-    }
+    decoders: Arc<dyn RemoteDecoders>,
 }
 
 impl LiveKitCallMedia {
+    /// Calls that decode what the others send with `decoders`.
     #[must_use]
-    pub fn new(connect_timeout: Duration) -> Self {
+    pub fn new(decoders: Arc<dyn RemoteDecoders>) -> Self {
         Self {
-            connect_timeout,
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             e2ee: photon_e2ee::E2eeOptions::default(),
             even_loudness: EvenLoudness::default(),
+            decoders,
         }
+    }
+
+    /// Give up on an SFU that has not answered in `timeout`.
+    #[must_use]
+    pub const fn with_connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = timeout;
+        self
     }
 
     /// Use `options` for the frame key ring of every session this backend joins.
@@ -1039,6 +1044,7 @@ impl platform::CallMediaBackend for LiveKitCallMedia {
                 &sfu.token,
                 photon_types::CorrelationId::new(),
                 EncryptionPolicy::Encrypted(ctx.clone()),
+                Arc::clone(&self.decoders),
             );
             let (room, events) = match tokio::time::timeout(self.connect_timeout, attempt).await {
                 Err(_elapsed) => {
@@ -2450,14 +2456,16 @@ mod livekit_session_tests {
             ratchet_window_size: 9,
             ..E2eeOptions::default()
         };
-        let media = LiveKitCallMedia::new(Duration::from_millis(7)).with_e2ee_options(options);
+        let media = LiveKitCallMedia::new(Arc::new(photon_codec::InProcessDecoders))
+            .with_connect_timeout(Duration::from_millis(7))
+            .with_e2ee_options(options);
         assert_eq!(media.connect_timeout, Duration::from_millis(7));
         assert_eq!(media.e2ee.ratchet_window_size, 9);
     }
 
     #[test]
     fn the_livekit_backend_advertises_frame_encryption_and_screen_share() {
-        let caps = LiveKitCallMedia::default().capabilities();
+        let caps = LiveKitCallMedia::new(Arc::new(photon_codec::InProcessDecoders)).capabilities();
         assert!(caps.frame_e2ee, "frames are encrypted with the key ring");
         assert!(caps.screen_share, "LiveKit carries screen share");
     }

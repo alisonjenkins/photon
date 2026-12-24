@@ -59,6 +59,16 @@ pub mod voice;
 #[cfg(target_os = "linux")]
 pub mod wire;
 
+/// Run as the confined child that decodes a call's media, if this start was asked to be one.
+///
+/// Every binary that makes calls does this first in `main` (spec 010); without it, calls
+/// have neither sound nor pictures from others.
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn run_as_decoder_child() -> Option<std::process::ExitCode> {
+    photon_decoder::run_as_decoder_child(std::env::args_os().skip(1))
+}
+
 /// Whether the desktop session is Wayland, from the two variables session managers set.
 #[cfg(target_os = "linux")]
 #[must_use]

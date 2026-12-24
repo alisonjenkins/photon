@@ -28,6 +28,8 @@ libva-sys = { version = "0.1.2", optional = true }
 workspace = true
 
 [dev-dependencies]
+# Enables the in-process decoders for this crate's own tests.
+photon-codec = { workspace = true, features = ["in-process-decode"] }
 tracing-subscriber = { workspace = true }
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 jpeg-encoder = "0.7.1"
@@ -47,3 +49,6 @@ required-features = []
 default = ["vaapi"]
 # Hardware-encoder discovery through VAAPI.
 vaapi = ["dep:libva-sys"]
+# Decoders that run in this process rather than in the sandbox (spec 010). Only for
+# [dev-dependencies]; scripts/check-crate-boundaries.sh refuses it anywhere else.
+in-process-decode = []

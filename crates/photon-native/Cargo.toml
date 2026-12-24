@@ -84,6 +84,8 @@ zbus = { version = "6", default-features = false, features = ["default-rt"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }
+# Decodes other people's media in a confined child (spec 010).
+photon-decoder = { workspace = true }
 photon-media = { workspace = true }
 photon-screen = { workspace = true }
 # The WHIP endpoint OBS streams to (obs/provider.rs).

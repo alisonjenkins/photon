@@ -75,6 +75,7 @@ use crate::screen;
 use crate::share::control::{AppShare, CallControls, ShareControlsExt};
 use crate::stream_share::{SpawnPump, StreamShares};
 use crate::voice::NativeVoiceBackends;
+use photon_decoder::SandboxedDecoders;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
 use photon_platform::loudness::EvenLoudness;
@@ -290,7 +291,8 @@ fn assemble(
         // Only a test stack on this machine has a plain-text service of its own.
         livekit_service_url.starts_with("http://"),
     );
-    let media = LiveKitCallMedia::default().with_even_loudness(builder.even_loudness);
+    let media = LiveKitCallMedia::new(Arc::new(SandboxedDecoders::for_this_system()))
+        .with_even_loudness(builder.even_loudness);
     let media = MultiSfu::new(
         Arc::new(Traced::new(media, id.clone())),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
@@ -361,10 +363,11 @@ fn assemble(
         let spawn: SpawnPump = Arc::new(|pump| {
             tokio::spawn(pump);
         });
-        // The fallback for a call that refuses H.264 decodes through the platform's decoder
-        // factory, where the spec 010 sandbox plugs in, and re-encodes with the screen encoder.
+        // The fallback for a call that refuses H.264 decodes in the sandbox and re-encodes with
+        // the screen encoder. Its children are its own, so a stream from outside the call
+        // cannot disturb the people in it.
         let decoders: Arc<dyn VideoDecoderFactory> = Arc::new(Traced::new(
-            photon_codec::CodecFactory::new(),
+            SandboxedDecoders::for_this_system(),
             id,
         ));
         controls = controls.with_stream_shares(

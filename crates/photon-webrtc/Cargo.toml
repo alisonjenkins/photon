@@ -37,6 +37,8 @@ h264-reader = { workspace = true, optional = true }
 whip-ingest = ["dep:httparse", "dep:subtle", "dep:h264-reader"]
 
 [dev-dependencies]
+# Tests decode their own packets, in process.
+photon-codec = { workspace = true, features = ["in-process-decode"] }
 tracing-subscriber = { workspace = true }
 # `unversioned` exposes str0m's H264Packetizer/H264Depacketizer directly (str0m does not
 # consider this API covered by semver). Used only by

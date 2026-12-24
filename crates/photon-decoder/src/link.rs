@@ -117,6 +117,9 @@ pub enum SpawnError {
     /// It reported that it is running without the layers it must have.
     #[error("the decoder child is not confined enough: {0:?}")]
     Unconfined(Layers),
+    /// Photon has no sandbox for this system yet, and does not decode without one.
+    #[error("there is no decoder sandbox for this system yet")]
+    Unsupported,
     #[error("the thread that starts decoder children is gone")]
     NoStarter,
 }

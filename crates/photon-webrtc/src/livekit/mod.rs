@@ -18,6 +18,7 @@
 //! - **Publisher**: Client → SFU. Client creates SDP offers when publishing tracks.
 //! - **Subscriber**: SFU → Client. SFU creates SDP offers when remote tracks appear.
 
+mod inbound;
 pub mod room;
 mod roster;
 pub mod signaling;

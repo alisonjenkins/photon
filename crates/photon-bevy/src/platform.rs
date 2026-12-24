@@ -104,7 +104,10 @@ impl PlatformBackendsBuilder {
 
 #[cfg(target_os = "linux")]
 fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> PlatformBackends {
+    use std::sync::Arc;
+
     use photon_codec::CodecFactory;
+    use photon_decoder::SandboxedDecoders;
     use photon_media::camera::PipewireCameraBackend;
     use photon_media::device_enumeration::CpalAudioDevices;
     use photon_platform::Traced;
@@ -130,13 +133,16 @@ fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> Plat
         audio: Some(Box::new(Traced::new(CpalAudioDevices, id.clone()))),
         camera: Some(Box::new(Traced::new(PipewireCameraBackend, id.clone()))),
         encoders: Some(Box::new(Traced::new(CodecFactory::new(), id.clone()))),
-        decoders: Some(Box::new(Traced::new(CodecFactory::new(), id.clone()))),
+        decoders: Some(Box::new(Traced::new(
+            SandboxedDecoders::for_this_system(),
+            id.clone(),
+        ))),
         secrets: Some(Box::new(photon_native::wire::secrets(
             secret_passphrase,
             id,
         ))),
         call_media: Some(Box::new(Traced::new(
-            LiveKitCallMedia::default(),
+            LiveKitCallMedia::new(Arc::new(SandboxedDecoders::for_this_system())),
             id.clone(),
         ))),
         sounds: Some(crate::sounds::SoundBackend(
@@ -231,6 +237,33 @@ pub fn in_worker() -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
         false
+    }
+}
+
+/// Run as the confined child that decodes a call's media, if this start was asked to be one.
+/// See [`photon_native::run_as_decoder_child`]; other targets have no such child yet.
+#[must_use]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(
+        clippy::missing_const_for_fn,
+        reason = "the Linux body reads the arguments"
+    )
+)]
+pub fn run_as_decoder_child() -> Option<bevy::app::AppExit> {
+    #[cfg(target_os = "linux")]
+    {
+        photon_native::run_as_decoder_child().map(|ended| {
+            if ended == std::process::ExitCode::SUCCESS {
+                bevy::app::AppExit::Success
+            } else {
+                bevy::app::AppExit::error()
+            }
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
     }
 }
 

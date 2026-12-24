@@ -342,8 +342,8 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         // H.264 as well as VP8. Not a preference between them -- an offer is not
         // per-direction, so offering H.264 also says we will *receive* it, and until there
         // was a decoder that was a promise we could not keep: a peer taking us up on it
-        // became a black tile with nothing to explain it. `NegotiatedDecoder` handles H.264
-        // now, and the receive path chooses the decoder and the E2EE framing from the codec
+        // became a black tile with nothing to explain it. The decoder sandbox handles
+        // H.264 now, and the receive path chooses the decoder and the E2EE framing from the codec
         // that actually arrived rather than assuming VP8.
         //
         // VP8 stays enabled and stays first. Every peer supports it, and this changes what

@@ -10,10 +10,6 @@ pub mod video_pipeline;
 #[cfg(feature = "whip-ingest")]
 pub mod whip;
 
-pub use audio_pipeline::{
-    start_playback as start_audio_playback,
-    start_playback_with_diagnostics as start_audio_playback_with_diagnostics,
-};
 pub use e2ee_io::EncryptionPolicy;
 pub use engine::{IoCommand, LiveKitCallMedia, LiveKitMediaSession, WebRtcEngine};
 pub use error::WebRtcError;

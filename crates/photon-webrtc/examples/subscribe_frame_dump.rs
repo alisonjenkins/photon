@@ -137,6 +137,7 @@ async fn main() {
         &mint_token(&identity, &room),
         CorrelationId::new(),
         policy,
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("connect to the SFU");

@@ -18,6 +18,8 @@
 #    binary's wiring point injects those through the photon-platform traits (R17).
 #  - photon-decoder, whose child process decodes other people's media (spec 010), depends on
 #    no Photon crate but photon-codec, photon-platform and photon-types.
+#  - Nothing enables photon-codec's `in-process-decode` outside [dev-dependencies]: it decodes
+#    other people's media in the process that holds the account.
 #  - Only photon-core enables photon-api's `implementor` feature, directly or by forwarding
 #    it from a feature of its own: it is what lets a crate implement the sealed PhotonCore.
 #  - The source ratchet (spec 017, FR-002): in photon-bevy and photon-iced, only the wiring
@@ -78,6 +80,17 @@ violations="$(
                 and (.name | IN("photon-codec", "photon-platform", "photon-types") | not)
               )
             | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); the decoder child reaches only photon-codec, photon-platform and photon-types"
+          ),
+          (
+            $pkg.dependencies[]
+            | select(.name == "photon-codec" and (.features | index("in-process-decode")) and .kind != "dev")
+            | "\($pkg.name) enables photon-codec/in-process-decode (\(.kind // "normal")); only tests may decode in process"
+          ),
+          (
+            ($pkg.features | to_entries[]) as $feature
+            | $feature.value[]
+            | select(test("^photon-codec\\??/in-process-decode$") or ($pkg.name == "photon-codec" and . == "in-process-decode"))
+            | "\($pkg.name) enables photon-codec/in-process-decode through feature `\($feature.key)`; only tests may decode in process"
           ),
           (
             $pkg.dependencies[]

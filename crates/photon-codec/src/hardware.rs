@@ -336,8 +336,7 @@ use std::sync::Arc;
 use photon_platform::codec as plat;
 
 use crate::video::{
-    EncoderConfig as CrateEncoderConfig, NegotiatedDecoder, NegotiatedEncoder,
-    VideoDecoder as CrateDecoder, VideoEncoder as CrateEncoder,
+    EncoderConfig as CrateEncoderConfig, NegotiatedEncoder, VideoEncoder as CrateEncoder,
 };
 
 type ProbeFn = Arc<dyn Fn() -> HardwareCapabilities + Send + Sync>;
@@ -346,10 +345,7 @@ type ProbeFn = Arc<dyn Fn() -> HardwareCapabilities + Send + Sync>;
 /// carry one, and the pipeline captures at up to 30 fps.
 const MAX_FRAMERATE: u32 = 30;
 
-/// Codecs this crate can decode in software: libvpx for VP8, openh264 for H.264.
-const SOFTWARE_DECODE: &[VideoCodec] = &[VideoCodec::Vp8, VideoCodec::H264];
-
-const fn to_crate(codec: plat::VideoCodec) -> Option<VideoCodec> {
+pub(crate) const fn to_crate(codec: plat::VideoCodec) -> Option<VideoCodec> {
     match codec {
         plat::VideoCodec::Vp8 => Some(VideoCodec::Vp8),
         plat::VideoCodec::H264 => Some(VideoCodec::H264),
@@ -359,7 +355,7 @@ const fn to_crate(codec: plat::VideoCodec) -> Option<VideoCodec> {
     }
 }
 
-const fn to_platform(codec: VideoCodec) -> plat::VideoCodec {
+pub(crate) const fn to_platform(codec: VideoCodec) -> plat::VideoCodec {
     match codec {
         VideoCodec::Vp8 => plat::VideoCodec::Vp8,
         VideoCodec::H264 => plat::VideoCodec::H264,
@@ -367,7 +363,7 @@ const fn to_platform(codec: VideoCodec) -> plat::VideoCodec {
     }
 }
 
-fn software_impl(codec: VideoCodec) -> plat::CodecImpl {
+pub(crate) fn software_impl(codec: VideoCodec) -> plat::CodecImpl {
     plat::CodecImpl::Software {
         codec: codec.sdp_name().to_ascii_lowercase(),
     }
@@ -393,20 +389,19 @@ enum FrameError {
         expected: usize,
         got: usize,
     },
-    #[error("the decoder produced no frame from this packet")]
-    NoFrame,
 }
 
-/// Creates encoders and decoders, hardware first and software as the fallback.
+/// Creates encoders, hardware first and software as the fallback.
 ///
-/// Implements both platform factory traits. What hardware exists comes from a probe that
-/// can be replaced ([`CodecFactory::with_probe`]) so tests, and a caller that wants to force
-/// software, do not depend on the machine's GPU. The default probe is the cached VAAPI query.
+/// The app's decoders come from `photon-decoder`, which runs them in a sandbox.
 ///
-/// Which implementation was chosen is reported by [`CodecFactory::plan_encoder`] and
-/// [`CodecFactory::plan_decoder`] before creating anything, and by the created
-/// encoder's or decoder's `implementation()` afterwards (the truth, since a hardware
-/// encoder that fails to start falls back to software).
+/// What hardware exists comes from a probe that can be replaced
+/// ([`CodecFactory::with_probe`]) so tests, and a caller that wants to force software, do not
+/// depend on the machine's GPU. The default probe is the cached VAAPI query.
+///
+/// Which implementation was chosen is reported by [`CodecFactory::plan_encoder`] before
+/// creating anything, and by the created encoder's `implementation()` afterwards (the truth,
+/// since a hardware encoder that fails to start falls back to software).
 #[derive(Clone)]
 pub struct CodecFactory {
     probe: ProbeFn,
@@ -428,7 +423,7 @@ impl CodecFactory {
     }
 
     /// Hardware encoders this build can actually drive, per the probe.
-    fn hardware_encoders(&self) -> Vec<EncoderCapability> {
+    pub(crate) fn hardware_encoders(&self) -> Vec<EncoderCapability> {
         (self.probe)()
             .encoders
             .into_iter()
@@ -472,45 +467,6 @@ impl CodecFactory {
             });
         }
         Err(unsupported())
-    }
-
-    /// Which implementation [`create_decoder`](plat::VideoDecoderFactory::create_decoder)
-    /// would try first for `config`.
-    ///
-    /// # Errors
-    ///
-    /// [`plat::DecoderError::UnsupportedCodec`] when neither implementation does the codec.
-    pub fn plan_decoder(
-        &self,
-        config: plat::DecoderConfig,
-    ) -> Result<plat::CodecImpl, plat::DecoderError> {
-        let unsupported = || plat::DecoderError::UnsupportedCodec {
-            codec: config.codec,
-        };
-        let codec = to_crate(config.codec).ok_or_else(unsupported)?;
-        if let Some(api) = self.hardware_decode_api(codec) {
-            return Ok(plat::CodecImpl::Hardware { api });
-        }
-        if SOFTWARE_DECODE.contains(&codec) {
-            return Ok(software_impl(codec));
-        }
-        Err(unsupported())
-    }
-
-    /// The hardware API that decodes `codec`, if any.
-    ///
-    /// The probe reports encode profiles only. A VAAPI H.264 encoder implies the driver's
-    /// H.264 decode path is worth trying, and it is only a hint: the decoder falls back to
-    /// software if the hardware one fails to open, and `implementation()` reports what
-    /// actually happened.
-    fn hardware_decode_api(&self, codec: VideoCodec) -> Option<String> {
-        if codec != VideoCodec::H264 {
-            return None;
-        }
-        self.hardware_encoders()
-            .iter()
-            .find(|c| c.codec == VideoCodec::H264)
-            .map(|c| c.backend.name().to_owned())
     }
 
     fn software_encoder(
@@ -593,50 +549,6 @@ impl plat::VideoEncoderFactory for CodecFactory {
     }
 }
 
-impl plat::VideoDecoderFactory for CodecFactory {
-    fn capabilities(&self) -> plat::CodecCaps {
-        let hardware = self
-            .hardware_decode_api(VideoCodec::H264)
-            .map_or_else(Vec::new, |_| vec![plat::VideoCodec::H264]);
-        plat::CodecCaps {
-            hardware,
-            software: SOFTWARE_DECODE.iter().map(|&c| to_platform(c)).collect(),
-        }
-    }
-
-    fn create_decoder(
-        &self,
-        config: plat::DecoderConfig,
-    ) -> Result<Box<dyn plat::VideoDecoder>, plat::DecoderError> {
-        let planned = self.plan_decoder(config)?;
-        let codec = to_crate(config.codec).ok_or(plat::DecoderError::UnsupportedCodec {
-            codec: config.codec,
-        })?;
-        let init = |source: crate::CodecError| plat::DecoderError::Init {
-            source: Box::new(source),
-        };
-        let inner = if matches!(planned, plat::CodecImpl::Hardware { .. }) {
-            // Tries the GPU and falls back to software itself.
-            NegotiatedDecoder::new(codec).map_err(init)?
-        } else {
-            match codec {
-                VideoCodec::Vp8 => {
-                    NegotiatedDecoder::Vp8(crate::vpx_codec::Vp8Decoder::new().map_err(init)?)
-                }
-                VideoCodec::H264 => {
-                    NegotiatedDecoder::H264(crate::h264_codec::H264Decoder::new().map_err(init)?)
-                }
-                VideoCodec::Av1 => {
-                    return Err(plat::DecoderError::UnsupportedCodec {
-                        codec: config.codec,
-                    });
-                }
-            }
-        };
-        Ok(Box::new(PlatformDecoder { inner }))
-    }
-}
-
 /// A crate encoder behind the platform [`plat::VideoEncoder`] trait: RGBA in, one encoded
 /// frame out.
 struct PlatformEncoder {
@@ -706,44 +618,6 @@ impl plat::VideoEncoder for PlatformEncoder {
             keyframe,
             timestamp_us: frame.timestamp_us,
         })
-    }
-}
-
-/// A crate decoder behind the platform [`plat::VideoDecoder`] trait: one encoded frame in,
-/// RGBA out.
-struct PlatformDecoder {
-    inner: NegotiatedDecoder,
-}
-
-impl plat::VideoDecoder for PlatformDecoder {
-    fn implementation(&self) -> plat::CodecImpl {
-        match &self.inner {
-            NegotiatedDecoder::Vp8(_) => software_impl(VideoCodec::Vp8),
-            NegotiatedDecoder::H264(_) => software_impl(VideoCodec::H264),
-            #[cfg(all(target_os = "linux", feature = "vaapi"))]
-            NegotiatedDecoder::VaapiH264(_) => plat::CodecImpl::Hardware {
-                api: EncoderBackend::Vaapi.name().to_owned(),
-            },
-        }
-    }
-
-    fn decode(
-        &mut self,
-        frame: &plat::EncodedFrame,
-    ) -> Result<photon_types::VideoFrame, plat::DecoderError> {
-        // The platform contract hands over bytes that are already decrypted.
-        let media = photon_types::PlaintextMedia::from_decrypted(frame.data.clone());
-        let decoded = CrateDecoder::decode(&mut self.inner, &media).map_err(|e| {
-            plat::DecoderError::Decode {
-                source: Box::new(e),
-            }
-        })?;
-        let last = decoded.last().ok_or_else(|| plat::DecoderError::Decode {
-            source: Box::new(FrameError::NoFrame),
-        })?;
-        let mut rgba = crate::pixel_convert::i420_to_rgba(last);
-        rgba.timestamp_us = frame.timestamp_us;
-        Ok(rgba)
     }
 }
 
