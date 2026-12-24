@@ -67,6 +67,7 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 #[allow(clippy::too_many_lines, reason = "one line for each action")]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
+        UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignOut => Ok("sign_out"),
@@ -84,6 +85,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AnswerCall => Ok("join_call"),
         UserAction::DeclineCall => Ok("decline_call"),
         UserAction::RaiseHand => Ok("raise_hand"),
+        UserAction::RingPerson => Ok("ring_person"),
         UserAction::ReactInCall => Ok("send_call_reaction"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
@@ -94,6 +96,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
         UserAction::JoinRoom => Ok("join_room"),
+        UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::ViewSource => Ok("message_source"),
@@ -102,13 +105,16 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
+        UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::RenameSession => Ok("rename_device"),
         UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
+        UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
@@ -120,11 +126,14 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickEmoji
         | UserAction::PickSpace
         | UserAction::FilterRooms
+        | UserAction::SortRooms
         | UserAction::PushToTalk
         | UserAction::CopyCode
+        | UserAction::CopyMessages
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
-        | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
+        | UserAction::ShowShortcuts
+        | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
         | UserAction::NextUnreadRoom
@@ -342,6 +351,7 @@ mod tests {
         assert_eq!(
             coverage.covered().collect::<Vec<_>>(),
             [
+                UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
                 UserAction::SignOut,
@@ -357,6 +367,7 @@ mod tests {
                 UserAction::ExploreSpace,
                 UserAction::Forward,
                 UserAction::JoinRoom,
+                UserAction::AskToJoin,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
                 UserAction::VotePoll,
@@ -370,6 +381,7 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::RingPerson,
                 UserAction::RaiseHand,
                 UserAction::ReactInCall,
                 UserAction::PinMessage,
@@ -380,13 +392,16 @@ mod tests {
                 UserAction::InvitePerson,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
+                UserAction::MutePerson,
                 UserAction::ManageSessions,
                 UserAction::RenameSession,
                 UserAction::EndSession,
+                UserAction::OpenServerPage,
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
                 UserAction::ExportRoomKeys,
+                UserAction::ImportRoomKeys,
                 UserAction::ResetIdentity
             ]
         );

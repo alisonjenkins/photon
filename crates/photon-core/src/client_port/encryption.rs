@@ -11,6 +11,14 @@ use photon_platform::BoxFuture;
 
 use super::*;
 
+/// What importing a file of room keys found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImportedKeys {
+    /// The keys this session did not have.
+    pub new: usize,
+    pub total: usize,
+}
+
 /// Encryption status, verification and recovery.
 /// Part of [`ClientPort`].
 pub trait EncryptionPort {
@@ -127,6 +135,20 @@ pub trait EncryptionPort {
             })
         })
     }
+
+    /// Read the room keys in the file at `path`, which `passphrase` opens, into this session.
+    fn import_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<ImportedKeys, ClientPortError>> {
+        drop((path, passphrase));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Importing room keys",
+            })
+        })
+    }
 }
 
 impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
@@ -206,5 +228,13 @@ impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
         room: Option<photon_api::RoomId>,
     ) -> BoxFuture<'static, Result<usize, ClientPortError>> {
         (**self).export_room_keys(path, passphrase, room)
+    }
+
+    fn import_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<ImportedKeys, ClientPortError>> {
+        (**self).import_room_keys(path, passphrase)
     }
 }

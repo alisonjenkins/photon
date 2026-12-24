@@ -1,8 +1,11 @@
 //! The part of the encryption panel that looks after the keys (parity row A3): change the
-//! recovery key, and export the room keys to a file.
+//! recovery key, export the room keys to a file, and import such a file.
 //!
 //! Each starts as a button that opens a small form, because a new recovery key stops the old
 //! one working. What is typed is a `RecoveryKey`, so it is wiped when dropped.
+
+use std::path::Path;
+use std::path::PathBuf;
 
 use iced::Element;
 use iced::Widget as _;
@@ -14,6 +17,7 @@ use photon_api::RoomId;
 use photon_api::encryption::RecoveryKey;
 use photon_api::keys::KeysVm;
 
+use crate::attach::Found;
 use crate::focusable_button::focusable_button;
 use crate::shell::Handoff;
 use crate::shell::Message;
@@ -22,12 +26,16 @@ pub const ASK_CHANGE: &str = "Change recovery key…";
 pub const CHANGE: &str = "Change it";
 pub const ASK_EXPORT: &str = "Export room keys…";
 pub const EXPORT: &str = "Export";
+pub const ASK_IMPORT: &str = "Import room keys…";
+pub const IMPORT: &str = "Import";
 /// The button in the export form that leaves the other rooms out, and the one that takes them in.
 pub const ALL_ROOMS: &str = "The keys of all rooms instead";
 pub const CANCEL: &str = "Cancel";
 
 const CHANGE_LINE: &str = "You get a new recovery key to write down, and the old one stops working. Your sessions stay signed in.";
 const EXPORT_LINE: &str = "Saves the keys to your encrypted messages in a file that Element and other Matrix apps can import. Anyone with the file and its passphrase can read those messages.";
+
+const IMPORT_LINE: &str = "Reads the keys to your encrypted messages from a file that Element, another Matrix app or Photon saved. Import only a file of your own.";
 
 /// How much of a room's name is shown.
 const NAME_CHARS: usize = 40;
@@ -49,6 +57,12 @@ pub enum KeysMsg {
     OnlyRoom(bool),
     Export,
     ExportEnded,
+    /// Choose the file to import.
+    AskImport,
+    /// The file chooser closed.
+    ImportChosen(Found),
+    Import,
+    ImportEnded,
     /// Typed into the passphrase field.
     Passphrase(Handoff<RecoveryKey>),
     /// Typed into the field that repeats it.
@@ -63,6 +77,7 @@ enum Form {
     Closed,
     Change,
     Export,
+    Import,
 }
 
 /// This part of the panel as the iced GUI draws it.
@@ -72,6 +87,8 @@ pub struct KeysArea {
     form: Form,
     passphrase: RecoveryKey,
     again: RecoveryKey,
+    /// The file to import.
+    file: PathBuf,
     /// The room that was open when the export form was, and its name.
     room: Option<(RoomId, String)>,
     /// Export the keys of that room alone.
@@ -85,6 +102,7 @@ impl Default for KeysArea {
             form: Form::Closed,
             passphrase: empty(),
             again: empty(),
+            file: PathBuf::new(),
             room: None,
             only_room: false,
         }
@@ -124,6 +142,27 @@ impl KeysArea {
     pub fn only(&self) -> Option<&RoomId> {
         let (room, _) = self.room.as_ref()?;
         self.only_room.then_some(room)
+    }
+
+    /// Ask for the passphrase of `file`, to import it.
+    pub fn ask_import(&mut self, file: PathBuf) {
+        self.open(Form::Import);
+        self.file = file;
+    }
+
+    /// The file to import and its passphrase, which stays typed so a slip can be corrected.
+    #[must_use]
+    pub fn import(&self) -> (&Path, RecoveryKey) {
+        (
+            &self.file,
+            RecoveryKey::new(self.passphrase.expose().to_owned()),
+        )
+    }
+
+    /// Whether the form that imports a file is open.
+    #[must_use]
+    pub fn imports(&self) -> bool {
+        self.form == Form::Import
     }
 
     pub fn close(&mut self) {
@@ -182,6 +221,13 @@ impl KeysArea {
                             .boxed(),
                     );
             }
+            Form::Import => {
+                let name = self.file.file_name().unwrap_or_default();
+                part = part
+                    .push(text(IMPORT_LINE).boxed())
+                    .push(text(format!("File: {}", name.to_string_lossy())).boxed())
+                    .push(self.field("The passphrase of the file", KeysMsg::Import));
+            }
         }
         if let Some(busy) = self.vm.busy {
             return part.push(text(busy.to_string()).boxed()).boxed();
@@ -193,17 +239,22 @@ impl KeysArea {
             Form::Closed if can_change => &[
                 (ASK_CHANGE, KeysMsg::AskChange),
                 (ASK_EXPORT, KeysMsg::AskExport),
+                (ASK_IMPORT, KeysMsg::AskImport),
             ],
-            Form::Closed => &[(ASK_EXPORT, KeysMsg::AskExport)],
+            Form::Closed => &[
+                (ASK_EXPORT, KeysMsg::AskExport),
+                (ASK_IMPORT, KeysMsg::AskImport),
+            ],
             Form::Change => &[(CANCEL, KeysMsg::Cancel), (CHANGE, KeysMsg::Change)],
             Form::Export => &[(CANCEL, KeysMsg::Cancel), (EXPORT, KeysMsg::Export)],
+            Form::Import => &[(CANCEL, KeysMsg::Cancel), (IMPORT, KeysMsg::Import)],
         };
         let row = buttons
             .iter()
             .fold(Row::new().spacing(8), |row, (label, message)| {
                 row.push(focusable_button(text(*label), keys(message.clone())))
             });
-        part.push(row.boxed()).boxed()
+        part.push(row.wrap().vertical_spacing(8).boxed()).boxed()
     }
 
     /// Whose keys the export form saves, and the button that changes that.

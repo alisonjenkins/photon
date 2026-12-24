@@ -1,15 +1,24 @@
-//! Changing a room's name, topic and picture, from its open panel.
+//! Changing a room's name, topic and picture and who gets in, from its open panel.
 
 use std::fmt;
 
+use crate::room_access::{JoinChoice, WhoReads};
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Which of a room's details this account may change.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent power, not a state"
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoomEditPowers {
     pub name: bool,
     pub topic: bool,
     pub picture: bool,
+    /// Who may join.
+    pub joins: bool,
+    /// Who may read what was said.
+    pub reads: bool,
 }
 
 impl RoomEditPowers {
@@ -20,6 +29,8 @@ impl RoomEditPowers {
             RoomEdit::Name(_) => self.name,
             RoomEdit::Topic(_) => self.topic,
             RoomEdit::Picture(_) | RoomEdit::NoPicture => self.picture,
+            RoomEdit::Joins(_) => self.joins,
+            RoomEdit::Reads(_) => self.reads,
         }
     }
 }
@@ -34,6 +45,26 @@ pub enum RoomEdit {
     /// The bytes of a PNG, JPEG, GIF or WebP file.
     Picture(Vec<u8>),
     NoPicture,
+    /// Who may join.
+    Joins(JoinChoice),
+    /// Who may read messages sent from now on.
+    Reads(WhoReads),
+}
+
+impl RoomEdit {
+    /// What to tell the user before an edit that lets strangers in; `None` for any other.
+    #[must_use]
+    pub const fn warning(&self) -> Option<&'static str> {
+        match self {
+            Self::Joins(JoinChoice::Anyone) => {
+                Some("Anyone who finds this room will be able to join it.")
+            }
+            Self::Reads(WhoReads::Anyone) => Some(
+                "Anyone will be able to read messages sent from now on, without joining.",
+            ),
+            _ => None,
+        }
+    }
 }
 
 // What a room is called and about stays out of logs.
@@ -44,6 +75,8 @@ impl fmt::Debug for RoomEdit {
             Self::Topic(_) => "Topic",
             Self::Picture(_) => "Picture",
             Self::NoPicture => "NoPicture",
+            Self::Joins(_) => "Joins",
+            Self::Reads(_) => "Reads",
         })
     }
 }
@@ -96,28 +129,58 @@ mod tests {
             RoomEdit::Topic(String::new()),
             RoomEdit::Picture(Vec::new()),
             RoomEdit::NoPicture,
+            RoomEdit::Joins(JoinChoice::Invited),
+            RoomEdit::Reads(WhoReads::Members),
         ];
         let allowed = |powers: RoomEditPowers| edits.clone().map(|edit| powers.allows(&edit));
         let none = RoomEditPowers::default();
-        assert_eq!(allowed(none), [false; 4]);
+        assert_eq!(allowed(none), [false; 6]);
         assert_eq!(
             allowed(RoomEditPowers { name: true, ..none }),
-            [true, false, false, false]
+            [true, false, false, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 topic: true,
                 ..none
             }),
-            [false, true, false, false]
+            [false, true, false, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 picture: true,
                 ..none
             }),
-            [false, false, true, true]
+            [false, false, true, true, false, false]
         );
+        assert_eq!(
+            allowed(RoomEditPowers {
+                joins: true,
+                ..none
+            }),
+            [false, false, false, false, true, false]
+        );
+        assert_eq!(
+            allowed(RoomEditPowers {
+                reads: true,
+                ..none
+            }),
+            [false, false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn only_letting_strangers_in_is_warned_about() {
+        assert!(RoomEdit::Joins(JoinChoice::Anyone).warning().is_some());
+        assert!(RoomEdit::Reads(WhoReads::Anyone).warning().is_some());
+        for edit in [
+            RoomEdit::Joins(JoinChoice::Invited),
+            RoomEdit::Joins(JoinChoice::Asking),
+            RoomEdit::Reads(WhoReads::Members),
+            RoomEdit::NoPicture,
+        ] {
+            assert_eq!(edit.warning(), None, "{edit:?}");
+        }
     }
 
     #[test]
