@@ -57,6 +57,7 @@ fn the_notice_offers_to_join_a_new_room_not_joined_yet() {
         people: 2,
         space: false,
         entry: RoomEntry::Open,
+        requests: photon_client::JoinRequests::Closed,
         joined: false,
     };
     let mut shell = in_old_room(client().with_room_elsewhere(NEW, new));

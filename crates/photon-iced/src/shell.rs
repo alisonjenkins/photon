@@ -171,6 +171,7 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_reactions;
+mod ring_in;
 mod ringing;
 mod room_filter;
 mod room_info;
@@ -339,6 +340,8 @@ pub enum Message {
     Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Ring this person into the call.
+    RingPerson(UserId),
     /// Something about which rooms the list shows.
     RoomFilter(FilterMsg),
     /// Something about the open room's panel.
@@ -787,6 +790,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ReceiptDue => self.mark_read(),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RingPerson(user) => self.ring_person(user),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
@@ -1658,6 +1662,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
+            Some(TimelineRequest::CancelSend { message }) => return self.cancel_send(&message),
             Some(TimelineRequest::DeleteUnsent { message }) => {
                 return self.delete_unsent(&message);
             }
@@ -2104,7 +2109,9 @@ impl<C: PhotonCore> Shell<C> {
             } else {
                 Subscription::none()
             },
-            iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
+            window::resize_events()
+                .with(self.gui.call.windows().main())
+                .filter_map(panels::resized),
             drag,
             zoom,
             watch,

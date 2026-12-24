@@ -85,6 +85,8 @@ user_actions! {
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
     MarkRoomUnread,
+    /// Copy a link to a room of the list.
+    CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Look for people by name, to chat with or invite.
@@ -97,6 +99,8 @@ user_actions! {
     Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
+    /// Ask to be let in to a room that takes requests, or take the request back.
+    AskToJoin,
     /// Start a direct chat.
     StartDm,
     /// Accept an invitation.
@@ -177,6 +181,8 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Ring one more person into the call.
+    RingPerson,
     /// Raise a hand in the call, or lower it.
     RaiseHand,
     /// Show an emoji on your tile for everyone in the call.
@@ -258,6 +264,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Read room keys from a file another session or app saved.
+    ImportRoomKeys,
     /// Give the account a new identity, after the card says what is lost.
     ResetIdentity,
     // App.
