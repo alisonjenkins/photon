@@ -61,3 +61,14 @@ fn a_skin_tone_is_used_for_emoji_picked_and_typed_also_at_the_next_start() {
     assert_eq!(offered.results.first().map(|found| found.glyph), Some("👋🏽"));
     assert_eq!(typed(&started(&storage)).as_deref(), Some("👋🏽"));
 }
+
+#[test]
+fn enter_sends_until_it_is_turned_off_also_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert!(core.appearance().snapshot().enter_sends);
+    core.edit_setting("appearance", "enter-sends", Edit::Toggle(false))
+        .expect("it is taken");
+    assert!(!core.appearance().snapshot().enter_sends);
+    assert!(!started(&storage).appearance().snapshot().enter_sends);
+}
