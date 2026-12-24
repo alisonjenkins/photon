@@ -9,6 +9,10 @@
 //! refused rather than guessed at, because a field filled in with a plausible default
 //! produces a picture that decodes and is subtly wrong — green blocks, or drift that only
 //! appears seconds later — which is far harder to diagnose than a decoder that declines.
+//!
+//! **Only values the standard allows.** What is read here goes to a graphics driver written in
+//! C, as counts and indices it may not check again, and the stream comes from somebody else.
+//! A value outside the range ITU-T H.264 gives its syntax element is refused here.
 
 use super::bitstream::BitReader;
 
@@ -108,6 +112,23 @@ impl SliceHeader {
 
 pub use crate::h264_bitstream::unescape_rbsp;
 
+/// Most macroblocks in a picture: `MaxFS` of level 6.2, the highest there is.
+const MAX_PICTURE_MBS: u32 = 139_264;
+/// Most reference pictures a stream may keep, and entries `ReferenceFrames` has.
+const MAX_REFERENCE_FRAMES: u32 = 16;
+/// Highest `num_ref_idx_lX_active_minus1`: a reference list has 32 entries.
+const MAX_REF_IDX_MINUS1: u32 = 31;
+
+/// `ue(v)`, when it is at most `max`.
+fn ue_up_to(r: &mut BitReader<'_>, max: u32) -> Option<u32> {
+    r.ue().filter(|value| *value <= max)
+}
+
+/// `se(v)`, when it is within `range`.
+fn se_within(r: &mut BitReader<'_>, range: std::ops::RangeInclusive<i32>) -> Option<i32> {
+    r.se().filter(|value| range.contains(value))
+}
+
 /// Parse a sequence parameter set from a NAL unit payload, header byte excluded.
 ///
 /// Returns `None` for anything this decoder does not support, rather than a partly-filled
@@ -120,17 +141,18 @@ pub fn parse_sps(rbsp: &[u8]) -> Option<Sps> {
     // constraint_set flags and two reserved bits.
     let _constraints = r.bits(8)?;
     let level_idc = u8::try_from(r.bits(8)?).ok()?;
-    let id = r.ue()?;
+    let id = ue_up_to(&mut r, 31)?;
 
     let mut chroma_format_idc = 1;
     if matches!(profile_idc, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135)
     {
         chroma_format_idc = r.ue()?;
-        if chroma_format_idc == 3 {
-            let _separate_colour_plane = r.bit()?;
+        // The surfaces are 8-bit 4:2:0, so a stream of anything else has nowhere to go.
+        if chroma_format_idc != 1 {
+            return None;
         }
-        let _bit_depth_luma = r.ue()?;
-        let _bit_depth_chroma = r.ue()?;
+        let _bit_depth_luma_minus8 = ue_up_to(&mut r, 0)?;
+        let _bit_depth_chroma_minus8 = ue_up_to(&mut r, 0)?;
         let _qpprime_y_zero_transform_bypass = r.bit()?;
         if r.bit()? {
             // Scaling matrices. Refused rather than skipped: reading past them correctly is
@@ -139,17 +161,17 @@ pub fn parse_sps(rbsp: &[u8]) -> Option<Sps> {
         }
     }
 
-    let log2_max_frame_num = r.ue()?.checked_add(4)?;
+    let log2_max_frame_num = ue_up_to(&mut r, 12)?.checked_add(4)?;
     let pic_order_cnt_type = r.ue()?;
     let mut log2_max_pic_order_cnt_lsb = 0;
     match pic_order_cnt_type {
-        0 => log2_max_pic_order_cnt_lsb = r.ue()?.checked_add(4)?,
+        0 => log2_max_pic_order_cnt_lsb = ue_up_to(&mut r, 12)?.checked_add(4)?,
         1 => {
             let _delta_pic_order_always_zero = r.bit()?;
             let _offset_for_non_ref_pic = r.se()?;
             let _offset_for_top_to_bottom_field = r.se()?;
-            let cycle = r.ue()?;
-            for _ in 0..cycle.min(256) {
+            let cycle = ue_up_to(&mut r, 255)?;
+            for _ in 0..cycle {
                 let _offset_for_ref_frame = r.se()?;
             }
         }
@@ -158,10 +180,13 @@ pub fn parse_sps(rbsp: &[u8]) -> Option<Sps> {
         _ => return None,
     }
 
-    let max_num_ref_frames = r.ue()?;
+    let max_num_ref_frames = ue_up_to(&mut r, MAX_REFERENCE_FRAMES)?;
     let gaps_in_frame_num_value_allowed = r.bit()?;
     let width_mbs = r.ue()?.checked_add(1)?;
     let height_map_units = r.ue()?.checked_add(1)?;
+    if width_mbs.checked_mul(height_map_units)? > MAX_PICTURE_MBS {
+        return None;
+    }
     let frame_mbs_only = r.bit()?;
     if !frame_mbs_only {
         // Interlaced. Not something a WebRTC encoder produces, and supporting it half-way
@@ -201,13 +226,13 @@ pub fn parse_pps(rbsp: &[u8]) -> Option<Pps> {
         // follows is long enough that skipping it wrongly would desynchronise everything.
         return None;
     }
-    let num_ref_idx_l0_default_active_minus1 = r.ue()?;
-    let num_ref_idx_l1_default_active_minus1 = r.ue()?;
+    let num_ref_idx_l0_default_active_minus1 = ue_up_to(&mut r, MAX_REF_IDX_MINUS1)?;
+    let num_ref_idx_l1_default_active_minus1 = ue_up_to(&mut r, MAX_REF_IDX_MINUS1)?;
     let weighted_pred = r.bit()?;
-    let weighted_bipred_idc = r.bits(2)?;
-    let pic_init_qp_minus26 = r.se()?;
-    let _pic_init_qs_minus26 = r.se()?;
-    let chroma_qp_index_offset = r.se()?;
+    let weighted_bipred_idc = r.bits(2).filter(|idc| *idc <= 2)?;
+    let pic_init_qp_minus26 = se_within(&mut r, -26..=25)?;
+    let _pic_init_qs_minus26 = se_within(&mut r, -26..=25)?;
+    let chroma_qp_index_offset = se_within(&mut r, -12..=12)?;
     let deblocking_filter_control_present = r.bit()?;
     let constrained_intra_pred = r.bit()?;
     let redundant_pic_cnt_present = r.bit()?;
@@ -220,7 +245,10 @@ pub fn parse_pps(rbsp: &[u8]) -> Option<Pps> {
             // pic_scaling_matrix_present. Refused, as in the SPS.
             return None;
         }
-        (transform, r.se().unwrap_or(chroma_qp_index_offset))
+        (
+            transform,
+            se_within(&mut r, -12..=12).unwrap_or(chroma_qp_index_offset),
+        )
     } else {
         (false, chroma_qp_index_offset)
     };
@@ -252,11 +280,43 @@ fn deblocking(r: &mut BitReader<'_>, pps: &Pps) -> Option<(u32, i32, i32)> {
     if !pps.deblocking_filter_control_present {
         return Some((0, 0, 0));
     }
-    let disable = r.ue()?;
+    let disable = ue_up_to(r, 2)?;
     if disable == 1 {
         return Some((disable, 0, 0));
     }
-    Some((disable, r.se()?, r.se()?))
+    Some((disable, se_within(r, -6..=6)?, se_within(r, -6..=6)?))
+}
+
+/// Reads past the reference-marking syntax of a reference picture's slice header.
+fn reference_marking(r: &mut BitReader<'_>, nal_unit_type: u8) -> Option<()> {
+    if nal_unit_type == nal_type::IDR_SLICE {
+        let _no_output_of_prior_pics = r.bit()?;
+        let _long_term_reference = r.bit()?;
+    } else if r.bit()? {
+        // adaptive_ref_pic_marking_mode_flag: a sequence of memory-management ops.
+        loop {
+            let op = r.ue()?;
+            if op == 0 {
+                break;
+            }
+            if op > 6 {
+                return None;
+            }
+            if matches!(op, 1 | 3) {
+                let _difference_of_pic_nums = r.ue()?;
+            }
+            if matches!(op, 2) {
+                let _long_term_pic_num = r.ue()?;
+            }
+            if matches!(op, 3 | 6) {
+                let _long_term_frame_idx = r.ue()?;
+            }
+            if matches!(op, 4) {
+                let _max_long_term_frame_idx = r.ue()?;
+            }
+        }
+    }
+    Some(())
 }
 
 /// Parse a slice header, given the parameter sets it refers to.
@@ -274,7 +334,7 @@ pub fn parse_slice_header(
 ) -> Option<SliceHeader> {
     let mut r = BitReader::new(rbsp);
     let first_mb_in_slice = r.ue()?;
-    let slice_type = r.ue()?;
+    let slice_type = ue_up_to(&mut r, 9)?;
     let pps_id = r.ue()?;
     let frame_num = r.bits(u8::try_from(sps.log2_max_frame_num).ok()?)?;
 
@@ -305,7 +365,7 @@ pub fn parse_slice_header(
     if kind == 0 {
         // P slice: num_ref_idx_active_override_flag.
         if r.bit()? {
-            num_ref_idx_l0_active_minus1 = r.ue()?;
+            num_ref_idx_l0_active_minus1 = ue_up_to(&mut r, MAX_REF_IDX_MINUS1)?;
         }
         // ref_pic_list_modification for list 0.
         if r.bit()? {
@@ -327,43 +387,21 @@ pub fn parse_slice_header(
     }
 
     if nal_ref_idc != 0 {
-        if nal_unit_type == nal_type::IDR_SLICE {
-            let _no_output_of_prior_pics = r.bit()?;
-            let _long_term_reference = r.bit()?;
-        } else if r.bit()? {
-            // adaptive_ref_pic_marking_mode_flag: a sequence of memory-management ops.
-            loop {
-                let op = r.ue()?;
-                if op == 0 {
-                    break;
-                }
-                if op > 6 {
-                    return None;
-                }
-                if matches!(op, 1 | 3) {
-                    let _difference_of_pic_nums = r.ue()?;
-                }
-                if matches!(op, 2) {
-                    let _long_term_pic_num = r.ue()?;
-                }
-                if matches!(op, 3 | 6) {
-                    let _long_term_frame_idx = r.ue()?;
-                }
-                if matches!(op, 4) {
-                    let _max_long_term_frame_idx = r.ue()?;
-                }
-            }
-        }
+        reference_marking(&mut r, nal_unit_type)?;
     }
 
     // CABAC and the slice QP delta follow. They are not needed in the parameter buffers,
     // but the *bit position* after them is: it is where the slice payload begins.
     let cabac_init_idc = if pps.entropy_coding_mode && kind != 2 && kind != 4 {
-        r.ue()?
+        ue_up_to(&mut r, 2)?
     } else {
         0
     };
     let slice_qp_delta = r.se()?;
+    // SliceQPY, which every macroblock's quantiser starts from.
+    if !(-26..=25).contains(&pps.pic_init_qp_minus26.checked_add(slice_qp_delta)?) {
+        return None;
+    }
     let (disable_deblocking_filter_idc, slice_alpha_c0_offset_div2, slice_beta_offset_div2) =
         deblocking(&mut r, pps)?;
 
@@ -386,9 +424,165 @@ pub fn parse_slice_header(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::indexing_slicing)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing
+)]
 mod tests {
-    use super::{parse_pps, parse_sps, unescape_rbsp};
+    use super::super::bitstream::BitWriter;
+    use super::{nal_type, parse_pps, parse_slice_header, parse_sps, unescape_rbsp};
+
+    /// What a sender wrote in the headers, valid until a test changes a field.
+    #[derive(Clone, Copy)]
+    struct Stream {
+        profile_idc: u32,
+        chroma_format_idc: u32,
+        bit_depth_minus8: u32,
+        log2_max_frame_num_minus4: u32,
+        reference_frames: u32,
+        width_mbs: u32,
+        height_mbs: u32,
+        ref_idx_l0_minus1: u32,
+        ref_idx_l1_minus1: u32,
+        init_qp: i32,
+        chroma_qp_offset: i32,
+        slice_ref_idx_minus1: u32,
+        qp_delta: i32,
+        deblocking_idc: u32,
+        deblocking_offset: i32,
+    }
+
+    const VALID: Stream = Stream {
+        profile_idc: 100,
+        chroma_format_idc: 1,
+        bit_depth_minus8: 0,
+        log2_max_frame_num_minus4: 0,
+        reference_frames: 16,
+        width_mbs: 20,
+        height_mbs: 15,
+        ref_idx_l0_minus1: 31,
+        ref_idx_l1_minus1: 31,
+        init_qp: 25,
+        chroma_qp_offset: -12,
+        slice_ref_idx_minus1: 31,
+        qp_delta: -51,
+        deblocking_idc: 2,
+        deblocking_offset: -6,
+    };
+
+    impl Stream {
+        fn sps(self) -> Vec<u8> {
+            let mut w = BitWriter::new();
+            w.bits(self.profile_idc, 8);
+            w.bits(0, 8);
+            w.bits(31, 8);
+            w.ue(0);
+            if self.profile_idc == 100 {
+                w.ue(self.chroma_format_idc);
+                w.ue(self.bit_depth_minus8);
+                w.ue(self.bit_depth_minus8);
+                w.bit(false);
+                w.bit(false);
+            }
+            w.ue(self.log2_max_frame_num_minus4);
+            w.ue(2);
+            w.ue(self.reference_frames);
+            w.bit(false);
+            w.ue(self.width_mbs - 1);
+            w.ue(self.height_mbs - 1);
+            w.bit(true);
+            w.bit(true);
+            w.trailing_bits();
+            w.finish()
+        }
+
+        fn pps(self) -> Vec<u8> {
+            let mut w = BitWriter::new();
+            w.ue(0);
+            w.ue(0);
+            w.bit(false);
+            w.bit(false);
+            w.ue(0);
+            w.ue(self.ref_idx_l0_minus1);
+            w.ue(self.ref_idx_l1_minus1);
+            w.bit(false);
+            w.bits(0, 2);
+            w.se(self.init_qp);
+            w.se(0);
+            w.se(self.chroma_qp_offset);
+            w.bit(true);
+            w.bit(false);
+            w.bit(false);
+            w.trailing_bits();
+            w.finish()
+        }
+
+        /// A P slice that names its own reference count.
+        fn slice(self) -> Vec<u8> {
+            let mut w = BitWriter::new();
+            w.ue(0);
+            w.ue(0);
+            w.ue(0);
+            w.bits(0, 4);
+            w.bit(true);
+            w.ue(self.slice_ref_idx_minus1);
+            w.bit(false);
+            w.bit(false);
+            w.se(self.qp_delta);
+            w.ue(self.deblocking_idc);
+            w.se(self.deblocking_offset);
+            w.se(self.deblocking_offset);
+            w.trailing_bits();
+            w.finish()
+        }
+
+        /// Whether all three headers are taken.
+        fn accepted(self) -> bool {
+            let (Some(sps), Some(pps)) = (parse_sps(&self.sps()), parse_pps(&self.pps())) else {
+                return false;
+            };
+            parse_slice_header(&self.slice(), nal_type::NON_IDR_SLICE, 1, &sps, &pps).is_some()
+        }
+    }
+
+    #[test]
+    fn the_extremes_the_standard_allows_are_taken() {
+        assert!(VALID.accepted());
+        let largest = Stream {
+            width_mbs: 512,
+            height_mbs: 272,
+            ..VALID
+        };
+        assert!(largest.accepted());
+        let baseline = Stream {
+            profile_idc: 66,
+            ..VALID
+        };
+        assert!(baseline.accepted());
+    }
+
+    #[test]
+    fn values_outside_the_standard_never_reach_the_driver() {
+        let refused = [
+            ("4:2:2", Stream { chroma_format_idc: 2, ..VALID }),
+            ("10 bit", Stream { bit_depth_minus8: 2, ..VALID }),
+            ("frame number width", Stream { log2_max_frame_num_minus4: 13, ..VALID }),
+            ("reference frames", Stream { reference_frames: 17, ..VALID }),
+            ("picture size", Stream { width_mbs: 512, height_mbs: 273, ..VALID }),
+            ("list 0 length", Stream { ref_idx_l0_minus1: 32, ..VALID }),
+            ("list 1 length", Stream { ref_idx_l1_minus1: 32, ..VALID }),
+            ("initial quantiser", Stream { init_qp: 26, ..VALID }),
+            ("chroma offset", Stream { chroma_qp_offset: 13, ..VALID }),
+            ("slice list length", Stream { slice_ref_idx_minus1: 32, ..VALID }),
+            ("slice quantiser", Stream { qp_delta: 1, ..VALID }),
+            ("deblocking mode", Stream { deblocking_idc: 3, ..VALID }),
+            ("deblocking offset", Stream { deblocking_offset: 7, ..VALID }),
+        ];
+        for (what, stream) in refused {
+            assert!(!stream.accepted(), "{what} was taken");
+        }
+    }
 
     /// The escape bytes an encoder inserts have to come back out, or every field after the
     /// first `00 00 03` reads from the wrong bit.
