@@ -369,6 +369,8 @@ impl Frontend for BevyFrontend {
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::MarkAllRead
+            | UserAction::FixSpelling
+            | UserAction::LearnWord
             | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
@@ -388,6 +390,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
+            | UserAction::PlayCallSound
             | UserAction::AnswerCall
             | UserAction::DeclineCall
             | UserAction::RingPerson
@@ -396,6 +399,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::ExportChat
             | UserAction::ToggleRoomInfo
             | UserAction::SaveMessage
             | UserAction::ListSaved
@@ -410,6 +414,7 @@ impl Frontend for BevyFrontend {
             | UserAction::IgnorePerson
             | UserAction::MutePerson
             | UserAction::ManageSessions
+            | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::RenameSession
             | UserAction::EndSession
@@ -420,7 +425,9 @@ impl Frontend for BevyFrontend {
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys
-            | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
+            | UserAction::ResetIdentity
+            | UserAction::RoomBack
+            | UserAction::RoomForward => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
@@ -499,7 +506,9 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 2] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 4] = [
+        (Chord::RoomBack, UserAction::RoomBack),
+        (Chord::RoomForward, UserAction::RoomForward),
         (Chord::SearchMessages, UserAction::SearchMessages),
         (Chord::ToggleDeafen, UserAction::ToggleDeafen),
     ];
@@ -722,6 +731,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            flow: photon_api::share::ShareFlow::Running,
         };
         gui.screen_share().show_share(Some(&share));
         gui.screen_share()
