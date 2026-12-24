@@ -173,6 +173,7 @@ fn exploring_club() -> (FakeCore, Session<SignedIn>, FakeClient) {
         people: 3,
         space: false,
         entry,
+        requests: photon_client::JoinRequests::Closed,
         joined: false,
     };
     let names = ["one", "secret", "two"];
