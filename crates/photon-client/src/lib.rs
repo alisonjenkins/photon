@@ -66,6 +66,7 @@ mod room_notify;
 mod rooms;
 mod search;
 mod send_queue;
+mod server_page;
 mod session;
 mod session_watch;
 mod source;
@@ -165,6 +166,9 @@ pub use search::{
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
 pub use source::MessageSource;
+pub use server_page::ServerPageError;
+pub use server_page::ServerPageFor;
+pub use server_page::server_page;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
@@ -181,6 +185,7 @@ pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
 pub use unsent::SendFailure;
 pub use unsigned_devices::UnsignedDevices;
+pub use photon_api::verification_ended::CancelReason;
 pub use verification::{
     IncomingRequests, StateStream, VerificationHandle, VerificationState, direct_target,
 };
