@@ -31,6 +31,7 @@ use crate::call::sights::{camera_views, hidden_tiles};
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::call::tiles::TileTrack;
+use crate::call::video_quality::VideoQualityControl;
 use crate::camera_effect::CameraEffectControl;
 use crate::device_check::CallStart;
 use crate::events::Events;
@@ -183,6 +184,16 @@ impl CallShared {
     #[must_use]
     pub const fn camera_effects(&self) -> &Arc<CameraEffectControl> {
         &self.camera_effects
+    }
+
+    /// How each call sends the camera and a shared screen: the media pipeline is started with
+    /// it, and the Calls page sets it.
+    #[must_use]
+    pub fn video_quality(&self) -> Arc<VideoQualityControl> {
+        self.page
+            .as_ref()
+            .map(|page| Arc::clone(page.quality()))
+            .unwrap_or_default()
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
@@ -623,6 +634,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
         },
+        microphone_silent: detail.controls.microphone_silent,
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
@@ -634,6 +646,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         remote_shares: remote_shares_of(&detail.remote),
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
+        minutes: detail.minutes,
     }
 }
 
