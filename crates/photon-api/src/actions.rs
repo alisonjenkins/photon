@@ -175,6 +175,8 @@ user_actions! {
     ToggleMicrophone,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
+    /// Record the call's sound to a file.
+    RecordCall,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Open the device picker.

@@ -7,6 +7,7 @@ use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
@@ -47,6 +48,10 @@ pub enum CallBarMsg {
     RaiseHand(bool),
     /// Show this emoji on this user's tile for everyone.
     React(CallEmoji),
+    /// Start recording the call, or stop.
+    Record(bool),
+    /// Put away what the last recording came to.
+    ForgetRecording,
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -62,6 +67,8 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// What recording the call does, and the button that starts it.
+    Recording,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -299,6 +306,7 @@ pub fn view<'a>(
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
+    recording: &RecordingVm,
     menu: Option<BarMenu>,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
@@ -306,6 +314,7 @@ pub fn view<'a>(
     if !up && let Some(line) = open.and_then(presence_line) {
         bar = bar.push(quiet(line));
     }
+    bar = bar.extend(crate::recording::outcome(recording));
     if let Some(room) = open
         && can_join(&call.status)
     {
@@ -354,6 +363,7 @@ pub fn view<'a>(
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
+        .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(icon_button(
             Icon::Sliders,
             "Devices",
@@ -413,8 +423,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // They open from their own controls; see `call_reactions` and `recording`.
+        (_, BarMenu::Reactions | BarMenu::Recording) | (false, _) => None,
     }
 }
 

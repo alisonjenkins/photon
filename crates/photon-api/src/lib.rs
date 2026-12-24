@@ -46,6 +46,7 @@ pub mod people;
 pub mod polls;
 pub mod pins;
 pub mod profiles;
+pub mod recording;
 pub mod ringing;
 pub mod room_info;
 pub mod room_menu;

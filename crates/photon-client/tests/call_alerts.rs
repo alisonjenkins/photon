@@ -13,7 +13,7 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use photon_client::{
     CallAlert, CallAlerts, CallIntent, DeclineCallError, PasswordCredentials, SignedIn, announce_call,
-    decline_call, sign_in_with_password,
+    decline_call, sign_in_with_password, tell_call,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::{Value, json};
@@ -195,4 +195,24 @@ async fn a_call_i_start_is_announced_as_a_reference_to_my_membership() {
     announce_call(&session, ROOM, CallIntent::Video)
         .await
         .expect("announced");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_about_a_call_go_to_its_room_as_a_quiet_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = homeserver::password_homeserver("syt_tell", "TELLDEV").await;
+    let session = alice(&server, &dir.path().join("store")).await;
+    server
+        .sync_joined_room(&session.client, room_id!("!call:example.org"))
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    let words = "I am recording this call.";
+    let sent = Mock::given(method("PUT"))
+        .and(path_regex(r"/rooms/.*/send/m\.room\.message/"))
+        .and(body_partial_json(
+            json!({"msgtype": "m.notice", "body": words}),
+        ));
+    expect_once(&server, sent, json!({"event_id": "$told"})).await;
+    tell_call(&session, ROOM, words).await.expect("told");
+    assert!(tell_call(&session, "nowhere", words).await.is_err());
 }

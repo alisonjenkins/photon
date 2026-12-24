@@ -159,6 +159,7 @@ mod presence;
 mod receipts;
 mod refresh;
 mod call_reactions;
+mod recording;
 mod ringing;
 mod room_filter;
 mod room_info;
@@ -1028,6 +1029,12 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::Record(on) => return self.record_call(on),
+            CallBarMsg::ForgetRecording => {
+                self.core.forget_recording();
+                self.refresh();
+                return Task::none();
+            }
             CallBarMsg::PushToTalk(on) => {
                 self.gui.call_area().close_bar_menu();
                 return self.set_push_to_talk(on);
@@ -1078,6 +1085,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::Record(_)
+            | CallBarMsg::ForgetRecording
             | CallBarMsg::React(_)
             | CallBarMsg::Profile(_)
             | CallBarMsg::PushToTalk(_)

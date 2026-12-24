@@ -20,6 +20,7 @@ use matrix_sdk::ruma::api::client::state::get_state_event_for_key;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, MilliSecondsSinceUnixEpoch, RoomId, UserId};
 use photon_matrixrtc::membership_send::{SENT_EVENT_TYPE, state_key};
@@ -352,6 +353,39 @@ pub async fn announce_call(
         .await
         .map_err(AnnounceCallError::Request)?;
     tracing::info!(ring, "told the room of the call");
+    Ok(())
+}
+
+/// Tell `room_id`, where this account is in a call, `words` about it: a quiet message that
+/// every client shows in the chat. Resolves once the homeserver took it.
+///
+/// # Errors
+/// [`AnnounceCallError`]: the room was not told.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "call.tell", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn tell_call(
+    signed_in: &SignedIn,
+    room_id: &str,
+    words: &str,
+) -> Result<(), AnnounceCallError> {
+    let id = RoomId::parse(room_id).map_err(|_| AnnounceCallError::InvalidId {
+        id: room_id.to_owned(),
+    })?;
+    let room = signed_in
+        .client
+        .get_room(&id)
+        .ok_or_else(|| AnnounceCallError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })?;
+    room.send(RoomMessageEventContent::notice_plain(words))
+        .await
+        .map_err(AnnounceCallError::Request)?;
     Ok(())
 }
 

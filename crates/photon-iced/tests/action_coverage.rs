@@ -400,8 +400,10 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Encryption(EncryptionMsg::Toggle));
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
-            UserAction::RaiseHand | UserAction::ReactInCall => {
+            UserAction::RaiseHand | UserAction::ReactInCall | UserAction::RecordCall => {
                 self.called()?;
+                self.core
+                    .use_recorder(Arc::new(photon_platform::fake::FakeRecorder::default()));
                 support::click(self.shell()?, "Join");
                 support::settle_shows(self.shell()?, "In the call.");
                 self.take_requests();
@@ -470,6 +472,10 @@ impl GuiHarness for Iced {
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
             UserAction::RaiseHand => support::click(self.shell()?, "Raise hand"),
+            UserAction::RecordCall => {
+                support::click(self.shell()?, "Record");
+                support::click(self.shell()?, "Start recording");
+            }
             UserAction::ReactInCall => {
                 support::click(self.shell()?, "React");
                 support::click(self.shell()?, "\u{1f44d}");
@@ -664,6 +670,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "RaiseHand",
         "ReactInCall",
+        "RecordCall",
         "PinMessage",
         "ToggleRoomInfo",
         "ViewSource",

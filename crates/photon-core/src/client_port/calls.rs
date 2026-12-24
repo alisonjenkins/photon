@@ -66,6 +66,20 @@ pub trait CallsPort {
         None
     }
 
+    /// Tell `room_id`, where this device is in a call, `words` about it, in a message that
+    /// every client shows. Resolves once the homeserver took it.
+    fn tell_call(
+        &self,
+        _room_id: String,
+        _words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Telling the call's room",
+            })
+        })
+    }
+
     /// The hands that are up in `room_id`'s call.
     fn raised_hands(
         &self,
@@ -121,6 +135,14 @@ pub trait CallsPort {
 impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         (**self).poll_call_reaction()
+    }
+
+    fn tell_call(
+        &self,
+        room_id: String,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).tell_call(room_id, words)
     }
 
     fn raised_hands(

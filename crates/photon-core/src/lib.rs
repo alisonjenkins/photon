@@ -71,6 +71,7 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 mod call_reactions;
+mod recording;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -413,6 +414,11 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
         &self.speakers
+    }
+
+    /// Record calls with `recorder`, and offer to.
+    pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
+        self.calls.recording().use_recorder(recorder);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.

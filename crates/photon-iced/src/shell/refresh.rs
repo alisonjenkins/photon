@@ -60,6 +60,7 @@ pub(super) struct Shown {
     people: Seen,
     pins: Seen,
     profile: Seen,
+    recording: Seen,
     ringing: Seen,
     room_info: Seen,
     room_menu: Seen,
@@ -137,6 +138,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_pins();
         self.show_profile();
         self.show_call_reactions();
+        self.show_recording();
         self.show_ringing();
         self.show_room_info();
         self.show_room_menu();
@@ -401,6 +403,15 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_recording(&mut self) {
+        let recording = self.core.recording();
+        let version = recording.version();
+        if self.shown.recording.moved(version) {
+            self.gui.call_area().show_recording(&recording.snapshot());
+            tracing::debug!(version, "showed the call's recording");
         }
     }
 
