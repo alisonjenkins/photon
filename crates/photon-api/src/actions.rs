@@ -166,6 +166,8 @@ user_actions! {
     PastePicture,
     /// Draw on, crop or turn an attached picture before it is sent.
     EditPicture,
+    /// Take a picture of the screen, or a part of it, into the draft.
+    TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
     /// Show a saved file in its folder.
@@ -264,6 +266,8 @@ user_actions! {
     ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
+    /// Ask again for the key of a message that will not decrypt.
+    AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.

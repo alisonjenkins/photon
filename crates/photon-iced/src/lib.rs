@@ -121,6 +121,7 @@ mod transfers;
 pub mod trust;
 pub mod typed;
 mod typing;
+pub mod unreadable;
 pub mod unsent;
 pub mod vault_gate;
 pub mod video;

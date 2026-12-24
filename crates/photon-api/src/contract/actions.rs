@@ -109,6 +109,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
+        UserAction::AskForKey => Ok("ask_for_key"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::CreateSpace => Ok("create_space"),
@@ -159,6 +160,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::RoomForward
         | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
+        | UserAction::TakeScreenshot
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -423,6 +425,7 @@ mod tests {
                 UserAction::SeeEdits,
                 UserAction::ToggleRoomFiles,
                 UserAction::ViewSource,
+                UserAction::AskForKey,
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
                 UserAction::CreateSpace,
