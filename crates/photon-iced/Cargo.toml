@@ -89,12 +89,18 @@ tempfile = "3"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Encodes and decodes a real H.264 stream, so the GPU path is tested on lent DMA-BUFs.
 photon-codec = { workspace = true }
+# The confined decoder child this binary also is (tests/decoder_child.rs).
+photon-decoder = { workspace = true }
 # A private store for the real account's wiring test.
 tempfile = "3"
 
 [[test]]
 name = "action_coverage"
 required-features = ["fake"]
+
+[[test]]
+name = "decoder_child"
+required-features = ["bin"]
 
 [[test]]
 name = "platform"

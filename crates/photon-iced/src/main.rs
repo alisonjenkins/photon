@@ -26,6 +26,11 @@ static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new
 static DIAGNOSTICS: std::sync::OnceLock<Diagnostics> = std::sync::OnceLock::new();
 
 fn main() -> ExitCode {
+    // First of all: started as the child that decodes a call's media, this is nothing else.
+    #[cfg(target_os = "linux")]
+    if let Some(ended) = photon_native::run_as_decoder_child() {
+        return ended;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(target_os = "linux")]
     if let Some(key) = photon_iced::launch::call_key(&args) {
