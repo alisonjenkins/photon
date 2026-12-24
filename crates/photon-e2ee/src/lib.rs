@@ -942,7 +942,7 @@ impl E2eeContext {
         kind: MediaKind,
     ) -> Result<Option<PlaintextMedia>, E2eeError> {
         Ok(self
-            .decrypt_frame_trying(frame, kind, None)?
+            .decrypt_frame_trying(frame, kind, None, |_| true)?
             .map(|(media, _)| media))
     }
 
@@ -962,12 +962,32 @@ impl E2eeContext {
         kind: MediaKind,
         stream: &str,
     ) -> Result<Option<PlaintextMedia>, E2eeError> {
+        self.decrypt_frame_from_sender(frame, kind, stream, |_| true)
+    }
+
+    /// [`Self::decrypt_frame_from_stream`], with only the keys of participants `may_send`
+    /// accepts.
+    ///
+    /// For a stream whose sender the caller knows: a frame that opens under somebody
+    /// else's key is not that sender's, and is refused.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::decrypt_frame_any`].
+    pub fn decrypt_frame_from_sender(
+        &self,
+        frame: &WireMedia,
+        kind: MediaKind,
+        stream: &str,
+        may_send: impl Fn(&str) -> bool,
+    ) -> Result<Option<PlaintextMedia>, E2eeError> {
         let hint = self
             .stream_hints
             .lock()
             .ok()
-            .and_then(|hints| hints.get(stream).cloned());
-        let decrypted = self.decrypt_frame_trying(frame, kind, hint.as_ref())?;
+            .and_then(|hints| hints.get(stream).cloned())
+            .filter(|sender| may_send(sender.as_str()));
+        let decrypted = self.decrypt_frame_trying(frame, kind, hint.as_ref(), may_send)?;
         if let Some((_, Some(sender))) = &decrypted
             && hint.as_ref() != Some(sender)
             && let Ok(mut hints) = self.stream_hints.lock()
@@ -993,7 +1013,8 @@ impl E2eeContext {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Decrypt `frame` with `first`'s key if given, then every other remote participant's.
+    /// Decrypt `frame` with `first`'s key if given, then that of every other remote
+    /// participant `may_send` accepts.
     /// On success, also names the participant whose key worked (`None` for a frame the SFU
     /// injected in the clear).
     fn decrypt_frame_trying(
@@ -1001,6 +1022,7 @@ impl E2eeContext {
         frame: &WireMedia,
         kind: MediaKind,
         first: Option<&ParticipantId>,
+        may_send: impl Fn(&str) -> bool,
     ) -> Result<Option<(PlaintextMedia, Option<ParticipantId>)>, E2eeError> {
         // The SFU's own frames carry no encryption, because the SFU holds no key. Checked
         // before anything else: feeding one to AES-GCM cannot succeed, and the failure is
@@ -1055,6 +1077,7 @@ impl E2eeContext {
         for participant in participants
             .iter()
             .filter(|id| Some(*id) != local_identity.as_ref() && Some(*id) != first)
+            .filter(|id| may_send(id.as_str()))
         {
             if let Ok(Some(decrypted)) = self.decrypt_frame(frame, participant.as_str(), kind) {
                 return Ok(Some((decrypted, Some(participant.clone()))));
@@ -1094,7 +1117,7 @@ impl E2eeContext {
 
         let frame_index = peek_key_index(frame.as_bytes()).map(KeyIndex::new);
         if let Some(index) = frame_index
-            && !self.a_remote_key_is_held_at(index, local_identity.as_ref())?
+            && !self.a_remote_key_is_held_at(index, local_identity.as_ref(), may_send)?
         {
             return Err(E2eeError::NoKeyAtIndex {
                 key_index: index.as_wire_byte(),
@@ -1105,18 +1128,21 @@ impl E2eeContext {
         })
     }
 
-    /// Whether any participant other than `local` holds a key at `index`.
+    /// Whether any participant other than `local` that `may_send` accepts holds a key at
+    /// `index`.
     fn a_remote_key_is_held_at(
         &self,
         index: KeyIndex,
         local: Option<&ParticipantId>,
+        may_send: impl Fn(&str) -> bool,
     ) -> Result<bool, E2eeError> {
         let inner = self.lock_read()?;
         Ok(inner
             .key_manager
             .participants
             .iter()
-            .any(|(id, ring)| Some(id) != local && ring.get_cipher(index).is_some()))
+            .filter(|(id, _)| Some(*id) != local && may_send(id.as_str()))
+            .any(|(_, ring)| ring.get_cipher(index).is_some()))
     }
 
     /// Record the SFU's server-injected-frame marker.
@@ -2205,6 +2231,41 @@ mod tests {
         // distinguishes them, not the fact that decryption did not work.
         let ordinary = WireMedia::from_network(vec![0x11; 40]);
         assert!(ctx.decrypt_frame_any(&ordinary, MediaKind::Audio).is_err());
+    }
+
+    /// Two people in a call, and a stream known to be the first one's.
+    #[test]
+    #[allow(clippy::unwrap_used, clippy::expect_used)]
+    fn a_stream_with_a_known_sender_opens_under_their_key_alone() {
+        const ALICE: &[u8] = b"alice-key-material-1234567890ab";
+        const BOB: &[u8] = b"bob-key-material-abcdefghijklmn";
+        let sent_by = |who: &str, material: &[u8]| {
+            let ctx = E2eeContext::new(E2eeOptions::default());
+            ctx.set_local_identity(who);
+            ctx.set_key(who, 0, material);
+            ctx.encrypt_frame(&PlaintextMedia::from_encoder(vec![0x78; 9]), MediaKind::Audio)
+                .expect("encrypted")
+        };
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        receiver.set_key("bob", 0, BOB);
+        let hears = |frame: &WireMedia| {
+            receiver.decrypt_frame_from_sender(frame, MediaKind::Audio, "0", |who| who == "alice")
+        };
+        let from_bob = sent_by("bob", BOB);
+
+        // Bob's key was the last to open this stream, before its sender was known.
+        assert!(matches!(
+            receiver.decrypt_frame_from_stream(&from_bob, MediaKind::Audio, "0"),
+            Ok(Some(_))
+        ));
+        assert!(
+            matches!(hears(&from_bob), Err(E2eeError::NoKeyAtIndex { key_index: 0 })),
+            "Alice's key has not arrived, whatever Bob's is"
+        );
+
+        receiver.set_key("alice", 0, ALICE);
+        assert!(matches!(hears(&sent_by("alice", ALICE)), Ok(Some(_))));
+        assert!(matches!(hears(&from_bob), Err(E2eeError::AllKeysFailed { .. })));
     }
 
     #[test]

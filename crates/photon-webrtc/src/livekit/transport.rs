@@ -21,6 +21,7 @@ use photon_types::{MediaTrackKey, SessionDescription, TrackSource};
 use crate::e2ee_io::EncryptionPolicy;
 
 use crate::engine::IceServerConfig;
+use crate::livekit::video_router::RemoteVideoRouter;
 use crate::livekit::write_wake::{WakeReceipt, WriteWake};
 use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, WirePcEvent, discover_and_add_srflx, lock_pc,
@@ -80,6 +81,7 @@ pub struct Transport {
 
 impl Transport {
     /// Create a new dual-PC transport with an E2EE policy and optional ICE servers.
+    /// `senders` names whose each received track is.
     ///
     /// # Errors
     ///
@@ -89,6 +91,7 @@ impl Transport {
         room_id: &str,
         e2ee: EncryptionPolicy,
         ice_servers: Option<&[IceServerConfig]>,
+        senders: Arc<RemoteVideoRouter>,
     ) -> Result<Self, crate::error::WebRtcError> {
         // Create Publisher PC
         let pub_id = format!("{room_id}-pub");
@@ -130,6 +133,7 @@ impl Transport {
         // their senders for keyframes.
         let keyframe_needs = Arc::new(crate::keyframe_needs::KeyframeNeeds::default());
         sub_inner.keyframe_needs = Some(Arc::clone(&keyframe_needs));
+        sub_inner.senders = Some(senders);
         let sub_handle: PeerConnectionHandle = Arc::new(Mutex::new(sub_inner));
         let sub_socket = Arc::new(sub_socket);
 

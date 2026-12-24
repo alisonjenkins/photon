@@ -117,9 +117,14 @@ fn source_of(raw: i32) -> Option<TrackSource> {
 /// last one.
 fn user_of<'a>(identity_users: &'a HashMap<String, String>, identity: &'a str) -> &'a str {
     identity_users.get(identity).map_or_else(
-        || identity.rsplit_once(':').map_or(identity, |(user, _)| user),
+        || user_in(identity),
         String::as_str,
     )
+}
+
+/// The `user` of a `user:device` identity, or all of an identity of another form.
+pub(crate) fn user_in(identity: &str) -> &str {
+    identity.rsplit_once(':').map_or(identity, |(user, _)| user)
 }
 
 impl RemoteVideoRouter {
@@ -284,6 +289,19 @@ impl RemoteVideoRouter {
         self.lock()
             .mids
             .insert(mid.to_owned(), (participant.to_owned(), track.to_owned()));
+    }
+
+    /// The Matrix user who owns `mid`. `None` until the offer and roster name the owner, and
+    /// for an identity no call member has.
+    #[must_use]
+    pub fn user_of_mid(&self, mid: &str) -> Option<String> {
+        let inner = self.lock();
+        let (participant, _) = inner.mids.get(mid)?;
+        let identity = inner.identities.get(participant)?;
+        let user = user_of(&inner.identity_users, identity);
+        let user = user.starts_with('@').then(|| user.to_owned());
+        drop(inner);
+        user
     }
 
     /// Put `frame` in the slot of the participant that owns `mid`.
