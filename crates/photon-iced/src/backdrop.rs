@@ -4,6 +4,11 @@
 //! pixel's position, so there is no texture to keep and nothing to animate. iced draws it only
 //! when the window redraws for some other reason, so an idle window costs nothing.
 
+use iced::ContentFit;
+use iced::Element;
+use iced::Widget as _;
+use iced::widget::image;
+use iced::widget::image::Handle;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::widget::{Shader, shader as shader_widget};
 use iced::{Fill, Rectangle, mouse, wgpu};
@@ -18,6 +23,21 @@ const UNIFORM_BYTES: u64 = 32;
 #[must_use]
 pub fn sky<Message>() -> Shader<Message, Sky> {
     shader_widget(Sky).width(Fill).height(Fill)
+}
+
+/// `picture` covering whatever holds it, or the sky without one.
+#[must_use]
+pub fn behind<'a, Message: 'a>(picture: Option<&Handle>) -> Element<'a, Message> {
+    picture.map_or_else(
+        || sky().boxed(),
+        |picture| {
+            image(picture.clone())
+                .width(Fill)
+                .height(Fill)
+                .content_fit(ContentFit::Cover)
+                .boxed()
+        },
+    )
 }
 
 /// The sky's program: it has no state of its own.
