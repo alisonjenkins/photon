@@ -24,6 +24,7 @@ use crate::device_check::CallStart;
 use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
+use crate::settings::sections::ring_speaker::KeptRingSpeaker;
 use crate::speakers::SpeakerChoice;
 
 /// The page's place in the list.
@@ -339,14 +340,10 @@ fn speaker_row(speakers: &SpeakerChoice) -> Option<Row> {
     if speakers.listed.is_empty() {
         return None;
     }
-    let selected = speakers.chosen.as_ref().and_then(|chosen| {
-        let at = speakers.listed.iter().position(|listed| listed.id == *chosen)?;
-        at.checked_add(1)
-    });
     let options = std::iter::once("System default")
         .chain(speakers.listed.iter().map(|speaker| &*speaker.label));
     Some(
-        Row::choice(SPEAKER, "Speaker", options, selected.unwrap_or_default())
+        Row::choice(SPEAKER, "Speaker", options, speakers.selected())
             .hint("Calls and sounds play through it."),
     )
 }
@@ -419,6 +416,8 @@ pub struct CallsPage {
     prefs: Observable<CallPrefs>,
     /// What the speaker row shows.
     speakers: Mutex<SpeakerChoice>,
+    /// What the row for ringing shows.
+    pub(super) ring_speakers: Mutex<SpeakerChoice>,
     /// Whether the check before a call is there to switch.
     offers_check: AtomicBool,
     /// Keeps the screen on through a call.
@@ -439,6 +438,7 @@ impl CallsPage {
             settings: Mutex::new(settings),
             held: Mutex::new(false),
             speakers: Mutex::default(),
+            ring_speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
             awake: KeepAwake::default(),
             even_loudness: Mutex::default(),
@@ -474,10 +474,11 @@ impl CallsPage {
         speakers.clone()
     }
 
-    /// Show these speakers in the speaker row.
-    pub(crate) fn show_speakers(&self, speakers: SpeakerChoice) {
+    /// Show these speakers in the speaker row, and `ringing` in the one for incoming calls.
+    pub(crate) fn show_speakers(&self, speakers: SpeakerChoice, ringing: SpeakerChoice) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         *self.speakers.lock().unwrap_or_else(PoisonError::into_inner) = speakers;
+        *self.ring_speakers.lock().unwrap_or_else(PoisonError::into_inner) = ringing;
         self.show(*held);
         drop(held);
     }
@@ -731,6 +732,7 @@ impl CallsPage {
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let prefs = prefs_in(&settings);
         let mut rows = rows(prefs, held, &self.speakers());
+        self.add_ring_row(&mut rows);
         if SENDS_VIDEO_ITSELF {
             let kept = settings.value::<KeptQuality>().unwrap_or_default();
             self.quality.set(kept.camera, kept.share);
@@ -769,6 +771,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptDevices>();
     settings.keep::<KeptLoudness>();
     settings.keep::<KeptOn>();
+    settings.keep::<KeptRingSpeaker>();
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
