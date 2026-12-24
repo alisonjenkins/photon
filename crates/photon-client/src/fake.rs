@@ -16,11 +16,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod server_page;
 mod devices;
 pub use devices::SignOutBy;
+mod identity_reset;
+pub use identity_reset::ResetBy;
 mod search;
+mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
@@ -30,6 +35,13 @@ use crate::{
     RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
+};
+
+/// Who gets into a room nobody changed.
+const NEW_ROOM: RoomAccess = RoomAccess {
+    joins: WhoJoins::Chosen(JoinChoice::Invited),
+    reads: Some(WhoReads::Members),
+    takes_requests: true,
 };
 
 /// The two of `rooms` that the page `since` names, or the first two.
@@ -52,6 +64,7 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     AcceptIdentity,
+    FindServer,
     SignInPassword,
     SignInOauth,
     Restore,
@@ -71,6 +84,7 @@ pub enum Operation {
     React,
     Edit,
     Redact,
+    Report,
     FetchMedia,
     MarkRead,
     Typing,
@@ -88,6 +102,8 @@ pub enum Operation {
     SetupRecovery,
     ChangeRecoveryKey,
     ExportRoomKeys,
+    ResetIdentity,
+    RenewRecovery,
     Verify,
     RestartSync,
     Members,
@@ -98,6 +114,7 @@ pub enum Operation {
     AccountDevices,
     RenameDevice,
     SignOutDevice,
+    ServerPage,
     SetRoomNotify,
     ChangeAccountNotify,
     InviteUser,
@@ -169,6 +186,14 @@ pub enum FakeError {
     UnknownMedia { key: String },
 }
 
+/// A message reported with [`FakeClient::report`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeReport {
+    pub room_id: String,
+    pub event_id: String,
+    pub reason: Option<String>,
+}
+
 /// The signed-in account, as the UI sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeSession {
@@ -183,15 +208,21 @@ struct Failure {
     remaining: Option<u32>,
 }
 
+#[allow(clippy::struct_excessive_bools, reason = "switches a test sets, each on its own")]
 struct State {
     password: Option<(String, String)>,
     oauth_user: String,
+    /// The homeserver every server's name leads to.
+    server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
     rooms: Vec<RoomSummary>,
     timelines: HashMap<String, Vec<TimelineItem>>,
+    reports: Vec<FakeReport>,
     /// Items older than each room's timeline, oldest first, that paging back reveals.
     history: HashMap<String, Vec<TimelineItem>>,
+    /// The events deleted, in order, with the reason given for each.
+    delete_reasons: Vec<(String, Option<String>)>,
     status: EncryptionStatus,
     verification: VerificationState,
     recovery_key: Option<String>,
@@ -206,6 +237,8 @@ struct State {
     sync_restarts: u32,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
+    /// The rooms whose last read receipt was private.
+    read_in_private: HashSet<String>,
     failures: HashMap<Operation, Failure>,
     next_local: u64,
     /// Why the next own message is queued but not sent.
@@ -214,6 +247,7 @@ struct State {
     dms: HashMap<String, String>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
+    downloads_stop: bool,
     /// The last typing notice this account sent in each room.
     typing_sent: HashMap<String, bool>,
     /// Who has a new identity in each room.
@@ -233,14 +267,20 @@ struct State {
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
+    /// How the homeserver has an identity reset proven.
+    identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
     pinned: HashMap<String, Vec<String>>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// Who may join and read a room that is not as [`NEW_ROOM`].
+    access: HashMap<String, RoomAccess>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
+    /// The homeserver's account page, if it has one.
+    server_page: Option<String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -315,11 +355,14 @@ impl FakeClient {
             state: Arc::new(Mutex::new(State {
                 password: None,
                 oauth_user: "@oauth:example.org".to_owned(),
+                server: find_server::everything(),
                 session: None,
                 saved: None,
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
+                reports: Vec::new(),
                 history: HashMap::new(),
+                delete_reasons: Vec::new(),
                 status: EncryptionStatus {
                     recovery: RecoveryStatus::Unknown,
                     backup: BackupStatus::Disabled,
@@ -335,16 +378,19 @@ impl FakeClient {
                 status_change: None,
                 sync_restarts: 0,
                 receipts: HashMap::new(),
+                read_in_private: HashSet::new(),
                 failures: HashMap::new(),
                 next_local: 0,
                 next_unsent: None,
                 dms: HashMap::new(),
                 media: HashMap::new(),
+                downloads_stop: false,
                 typing_sent: HashMap::new(),
                 changed_identities: HashMap::new(),
                 unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
@@ -356,17 +402,21 @@ impl FakeClient {
                 no_invites: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
+                access: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
                     groups: Some(NotifyMode::All),
+                    everyone: Some(true),
                     keywords: Vec::new(),
+                    muted: Vec::new(),
                 },
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
                 devices: Vec::new(),
                 device_sign_out: devices::SignOutBy::default(),
+                server_page: None,
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),
@@ -519,6 +569,11 @@ impl FakeClient {
             .insert(room_id.to_owned(), topic.to_owned());
     }
 
+    /// Let these join and read `room_id`, which starts as [`NEW_ROOM`].
+    pub fn set_access(&self, room_id: &str, access: RoomAccess) {
+        self.state().access.insert(room_id.to_owned(), access);
+    }
+
     /// Give `user_id` these profile fields.
     #[must_use]
     pub fn with_profile(
@@ -635,6 +690,31 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownMedia {
                 key: media.key().to_owned(),
             })
+    }
+
+    /// Every watched download stops halfway from now on, or goes on to its end again.
+    pub fn stop_downloads_halfway(&self, stop: bool) {
+        self.state().downloads_stop = stop;
+    }
+
+    /// [`Self::fetch_media`] for the whole file, telling `watch` at half of it and at its end.
+    ///
+    /// # Errors
+    /// As [`Self::fetch_media`].
+    pub async fn fetch_media_watched(
+        &self,
+        media: &Media,
+        watch: crate::FetchWatch,
+    ) -> Result<Vec<u8>, FakeError> {
+        let bytes = self.fetch_media(media, MediaSize::Full).await?;
+        let total = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        watch(total / 2, Some(total));
+        let stop = self.state().downloads_stop;
+        if stop {
+            std::future::pending::<()>().await;
+        }
+        watch(total, Some(total));
+        Ok(bytes)
     }
 
     fn check(state: &mut State, operation: Operation) -> Result<(), FakeError> {
@@ -788,6 +868,7 @@ impl FakeClient {
             topic: state.topics.get(room_id).cloned(),
             avatar: room.avatar.clone(),
             encrypted: Some(room.encrypted),
+            access: state.access.get(room_id).copied().unwrap_or(NEW_ROOM),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
             notify: RoomNotify {
@@ -799,6 +880,8 @@ impl FakeClient {
                 name: room.powers.edit_room,
                 topic: room.powers.edit_room,
                 picture: room.powers.edit_room,
+                joins: room.powers.edit_room,
+                reads: room.powers.edit_room,
             },
         })
     }
@@ -1087,7 +1170,12 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::EditRoom)?;
         Self::signed_in(&state, Operation::EditRoom)?;
-        let State { rooms, topics, .. } = &mut *state;
+        let State {
+            access,
+            rooms,
+            topics,
+            ..
+        } = &mut *state;
         let room = rooms
             .iter_mut()
             .find(|room| room.room_id == room_id)
@@ -1107,6 +1195,14 @@ impl FakeClient {
                 room.avatar = Some(Media::new(MediaSource::Plain(url), None));
             }
             RoomEdit::NoPicture => room.avatar = None,
+            RoomEdit::Joins(choice) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.joins = WhoJoins::Chosen(choice);
+            }
+            RoomEdit::Reads(who) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.reads = Some(who);
+            }
         }
         Ok(())
     }
@@ -1551,6 +1647,7 @@ impl FakeClient {
             text: text.clone(),
             votes: 0,
             mine: false,
+            others: Vec::new(),
         });
         let content = ItemContent::Poll(Poll {
             question: poll.question.clone(),
@@ -1568,7 +1665,7 @@ impl FakeClient {
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn mark_read(&self, room_id: &str) -> Result<(), FakeError> {
+    pub async fn mark_read(&self, room_id: &str, private: bool) -> Result<(), FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::MarkRead)?;
         Self::signed_in(&state, Operation::MarkRead)?;
@@ -1581,6 +1678,11 @@ impl FakeClient {
             })?;
         room.unread = UnreadCounts::default();
         room.marks.unread = false;
+        if private {
+            state.read_in_private.insert(room_id.to_owned());
+        } else {
+            state.read_in_private.remove(room_id);
+        }
         let sent = state.receipts.entry(room_id.to_owned()).or_default();
         *sent = sent.saturating_add(1);
         Ok(())
@@ -1623,6 +1725,12 @@ impl FakeClient {
         change(&mut room.marks);
         drop(state);
         Ok(())
+    }
+
+    /// Whether the last receipt [`Self::mark_read`] sent was private.
+    #[must_use]
+    pub fn last_receipt_was_private(&self, room_id: &str) -> bool {
+        self.state().read_in_private.contains(room_id)
     }
 
     /// How many read receipts [`Self::mark_read`] has sent for `room_id`.
@@ -1681,7 +1789,12 @@ impl FakeClient {
     /// [`FakeError::UnknownEvent`] for an event not in its timeline;
     /// [`FakeError::NotDeletable`] for someone else's event.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn redact(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+    pub async fn redact(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::Redact)?;
         Self::signed_in(&state, Operation::Redact)?;
@@ -1712,7 +1825,16 @@ impl FakeClient {
         };
         event.reactions.clear();
         event.edited = false;
+        state
+            .delete_reasons
+            .push((event_id.to_owned(), reason.map(ToOwned::to_owned)));
         Ok(())
+    }
+
+    /// The events deleted so far, in order, with the reason given for each.
+    #[must_use]
+    pub fn delete_reasons(&self) -> Vec<(String, Option<String>)> {
+        self.state().delete_reasons.clone()
     }
 
     /// Leave the next message or file this account sends unsent for `reason`, queued as the real
@@ -1759,6 +1881,34 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Report the message `event_id` of `room_id`; [`Self::reports`] hands it back.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`]; [`FakeError::NotSignedIn`] without a session.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn report(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        reason: Option<&str>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Report)?;
+        Self::signed_in(&state, Operation::Report)?;
+        state.reports.push(FakeReport {
+            room_id: room_id.to_owned(),
+            event_id: event_id.to_owned(),
+            reason: reason.map(str::to_owned),
+        });
+        Ok(())
+    }
+
+    /// Test helper: every message reported, oldest first.
+    #[must_use]
+    pub fn reports(&self) -> Vec<FakeReport> {
+        self.state().reports.clone()
     }
 
     /// A stand-in for the source of the message `event_id` of `room_id`: only its id.
@@ -1828,7 +1978,8 @@ impl FakeClient {
     }
 
     /// Append the file `filename` from the signed-in user, already `Sent`: a picture when the
-    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI.
+    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI. With
+    /// `in_reply_to` it answers that message.
     ///
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added.
@@ -1839,9 +1990,10 @@ impl FakeClient {
         filename: &str,
         bytes: &[u8],
         caption: Option<&str>,
+        in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, None, None)
+        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)
     }
 
     /// Append the file `filename` from the signed-in user to the thread at `root`, already
@@ -1957,6 +2109,7 @@ impl FakeClient {
                 edited: false,
                 highlighted: false,
                 formatted: None,
+                readers: Vec::new(),
                 mentions: Vec::new(),
             })),
         };

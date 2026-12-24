@@ -27,9 +27,11 @@ use photon_core::client_port::{
 mod calls;
 mod devices;
 mod encryption;
+mod identity_reset;
 mod messages;
 mod receipts;
 mod rooms;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
