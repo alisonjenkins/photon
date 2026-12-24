@@ -25,6 +25,7 @@ use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
 use super::remote::{RemotePlayback, gain_of};
+use super::share_pause::SharePause;
 use crate::voice::VoiceControl;
 use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
@@ -366,6 +367,7 @@ pub struct CallSession<M, G, S> {
     camera_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
+    share_pause: SharePause,
 }
 
 /// When our live membership lapses and when the call next tries to renew it, on the call's
@@ -412,6 +414,7 @@ where
             sfus: Vec::new(),
             camera_views: Vec::new(),
             renewal: None,
+            share_pause: SharePause::default(),
         }
     }
 
@@ -486,7 +489,14 @@ where
     /// Where encoded frames of our tracks are written; `None` without a media session.
     #[must_use]
     pub fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
-        self.media.as_ref()?.media_writer()
+        let writer = self.media.as_ref()?.media_writer();
+        writer.map(|writer| self.share_pause.gate(writer))
+    }
+
+    /// Send nothing new of the local screen share, or go on sending it. Holds through a
+    /// reconnect.
+    pub fn pause_share(&self, paused: bool) {
+        self.share_pause.set(paused);
     }
 
     /// The tracks that arrived in a form this client cannot show since the last ask, each
@@ -515,6 +525,14 @@ where
             return Vec::new();
         };
         media.active_speakers()
+    }
+
+    /// The tracks that arrive and cannot be decrypted now; empty without a media session.
+    #[must_use]
+    pub fn locked_media(&self) -> Vec<(ParticipantId, photon_platform::call_media::TrackKind)> {
+        self.media
+            .as_ref()
+            .map_or_else(Vec::new, MediaSession::locked_media)
     }
 
     /// Whose connection the media reports as poor or lost; empty without a media session.
@@ -951,6 +969,18 @@ where
         Ok(())
     }
 
+    /// Drops every frame key `participant` has: from the media session, and from those a later
+    /// one is given.
+    pub fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.frame_keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|stored| stored.participant != *participant);
+        if let Some(media) = self.media.as_ref() {
+            media.forget_frame_keys(participant);
+        }
+    }
+
     /// Starts sending `track` mid-call. Publishing a kind that is already published returns its
     /// existing id. While the call is reconnecting there is no media session: the kind is queued
     /// for the attempt that connects and a placeholder id (`pending-<kind>`) is returned.
@@ -1229,6 +1259,7 @@ where
             }
         }
         self.media = None;
+        self.share_pause.forget_writer();
         self.grant = None;
 
         match self
@@ -1314,6 +1345,7 @@ where
         self.to_resubscribe.clear();
         self.grant = None;
         self.media = None;
+        self.share_pause.forget_writer();
         if failed.is_empty() {
             CallEvent::MediaReleased
         } else {

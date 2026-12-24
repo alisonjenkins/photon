@@ -6,11 +6,13 @@ use crate::ringing::Attention;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::calls::CallStatus;
+use photon_api::ringing::OutgoingCallVm;
 use photon_api::ringing::RingingApi;
 use photon_api::ringing::RingingVm;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_client::CallAlert;
 use std::sync::Arc;
 use tracing::Instrument;
 
@@ -19,8 +21,13 @@ impl<P: CallsPort> RingingApi for Core<P> {
         self.ringing.vm()
     }
 
+    fn outgoing_call(&self) -> &Observable<Option<OutgoingCallVm>> {
+        self.outgoing.vm()
+    }
+
     fn poll_ringing(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>> {
         let me = &session.user().user_id;
+        self.call_log.of(me);
         while let Some(alert) = self.port.poll_call_alert() {
             let reading = self.timeline.reading();
             let attention = Attention {
@@ -33,10 +40,33 @@ impl<P: CallsPort> RingingApi for Core<P> {
                     .iter()
                     .any(|user| user == me.as_str())
             };
+            if let CallAlert::Declined {
+                room_id, user_id, ..
+            } = &alert
+                && user_id != me.as_str()
+            {
+                self.outgoing.declined(room_id);
+            }
             self.ringing.heard(alert, me, in_call, attention);
         }
         self.ringing
             .follow(me, |room| self.rooms.people_in_call(room));
+        self.ringing.offer_cut_off(self.cut_off.poll(
+            me,
+            self.ringing.now_ms(),
+            |room| self.rooms.people_in_call(room),
+            |room| self.rooms.name_of(room),
+        ));
+        self.outgoing
+            .follow(me, |room| self.rooms.people_in_call(room));
+        if matches!(
+            self.calls.vm().snapshot().status,
+            CallStatus::Idle | CallStatus::Failed(_)
+        ) {
+            self.call_log.left();
+        } else {
+            self.call_log.follow(|room| self.rooms.people_in_call(room));
+        }
         let calls = Arc::clone(&self.calls);
         let busy = move || calls.vm().snapshot().status != CallStatus::Idle;
         let ringing = self.ringing.start(busy)?;
@@ -60,5 +90,11 @@ impl<P: CallsPort> RingingApi for Core<P> {
             }
             .instrument(tracing::info_span!("call.decline", %room)),
         )
+    }
+
+    #[tracing::instrument(name = "call.dismiss_cut_off", skip_all)]
+    fn dismiss_cut_off_call(&self) {
+        self.cut_off.forget();
+        self.ringing.offer_cut_off(None);
     }
 }

@@ -12,7 +12,8 @@ use photon_types::{MediaTrackKey, PlaintextMedia, WireMedia};
 use crate::e2ee_io::{EncryptionPolicy, StartupHold, encrypt_or_drop, maybe_decrypt_event};
 use crate::livekit::LiveKitRoom;
 use crate::peer_connection::{
-    self, PcEvent, PeerConnectionHandle, discover_and_add_srflx, lock_pc,
+    self, PcEvent, PeerConnectionHandle, TrackLink, discover_and_add_srflx, inbound_links, lock_pc,
+    outbound_links,
 };
 
 /// Bind a UDP socket at `addr` and look up its local address, tagging any failure with
@@ -921,6 +922,7 @@ fn io_loop(
 // photon_platform::CallMediaBackend over LiveKit signalling and str0m.
 // ---------------------------------------------------------------------------------------
 
+use photon_codec::RemoteDecoders;
 use photon_platform::loudness::EvenLoudness;
 use photon_platform::{BoxFuture, call_media as platform, codec as platform_codec};
 
@@ -933,22 +935,26 @@ pub struct LiveKitCallMedia {
     connect_timeout: Duration,
     e2ee: photon_e2ee::E2eeOptions,
     even_loudness: EvenLoudness,
-}
-
-impl Default for LiveKitCallMedia {
-    fn default() -> Self {
-        Self::new(DEFAULT_CONNECT_TIMEOUT)
-    }
+    decoders: Arc<dyn RemoteDecoders>,
 }
 
 impl LiveKitCallMedia {
+    /// Calls that decode what the others send with `decoders`.
     #[must_use]
-    pub fn new(connect_timeout: Duration) -> Self {
+    pub fn new(decoders: Arc<dyn RemoteDecoders>) -> Self {
         Self {
-            connect_timeout,
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             e2ee: photon_e2ee::E2eeOptions::default(),
             even_loudness: EvenLoudness::default(),
+            decoders,
         }
+    }
+
+    /// Give up on an SFU that has not answered in `timeout`.
+    #[must_use]
+    pub const fn with_connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = timeout;
+        self
     }
 
     /// Use `options` for the frame key ring of every session this backend joins.
@@ -1039,6 +1045,7 @@ impl platform::CallMediaBackend for LiveKitCallMedia {
                 &sfu.token,
                 photon_types::CorrelationId::new(),
                 EncryptionPolicy::Encrypted(ctx.clone()),
+                Arc::clone(&self.decoders),
             );
             let (room, events) = match tokio::time::timeout(self.connect_timeout, attempt).await {
                 Err(_elapsed) => {
@@ -1048,7 +1055,7 @@ impl platform::CallMediaBackend for LiveKitCallMedia {
                 Ok(Ok(joined)) => joined,
             };
             ctx.set_local_identity(&room.local_identity);
-            let session = LiveKitMediaSession::new(room, events, ctx);
+            let session = LiveKitMediaSession::new(room, events, ctx, Arc::clone(&self.decoders));
             session.video.use_even_loudness(self.even_loudness.clone());
             let session: Box<dyn platform::MediaSession> = Box::new(session);
             Ok(session)
@@ -1289,6 +1296,7 @@ pub struct LiveKitMediaSession {
     /// camera only while it is seen.
     shares: crate::livekit::room::ShareSubscriptions,
     writer: Arc<LiveKitWriter>,
+    decoders: Arc<dyn RemoteDecoders>,
 }
 
 /// Hands encoded frames to the room's media forwarder without waiting for it.
@@ -1443,12 +1451,31 @@ fn subscribed_track(
 
 /// The identity and video source a [`subscribed_track`] id names; `None` for ids that
 /// carry no video (audio, or not an id this session handed out).
+const fn kind_of(source: photon_types::TrackSource) -> platform::TrackKind {
+    match source {
+        photon_types::TrackSource::Camera => platform::TrackKind::Camera,
+        photon_types::TrackSource::Microphone => platform::TrackKind::Microphone,
+        photon_types::TrackSource::ScreenShare => platform::TrackKind::Screen,
+        photon_types::TrackSource::ScreenShareAudio => platform::TrackKind::ScreenAudio,
+    }
+}
+
 fn frame_slot_key(track_id: &platform::TrackId) -> Option<(&str, photon_types::TrackSource)> {
     let (identity, suffix) = track_id.0.rsplit_once('/')?;
     [MediaTrackKey::camera(), MediaTrackKey::screen_share()]
         .into_iter()
         .find(|key| key.cid_suffix() == suffix)
         .map(|key| (identity, key.source()))
+}
+
+const fn track_kind(source: photon_types::TrackSource) -> platform::TrackKind {
+    use photon_types::TrackSource;
+    match source {
+        TrackSource::Camera => platform::TrackKind::Camera,
+        TrackSource::ScreenShare => platform::TrackKind::Screen,
+        TrackSource::Microphone => platform::TrackKind::Microphone,
+        TrackSource::ScreenShareAudio => platform::TrackKind::ScreenAudio,
+    }
 }
 
 const fn track_key(track: platform::TrackKind) -> MediaTrackKey {
@@ -1465,6 +1492,7 @@ impl LiveKitMediaSession {
         room: LiveKitRoom,
         events: mpsc::UnboundedReceiver<crate::livekit::RoomEvent>,
         e2ee: E2eeContext,
+        decoders: Arc<dyn RemoteDecoders>,
     ) -> Self {
         let video = room.video_router();
         let shares = room.share_subscriptions();
@@ -1501,6 +1529,7 @@ impl LiveKitMediaSession {
             video,
             shares,
             writer,
+            decoders,
         }
     }
 
@@ -1641,9 +1670,61 @@ impl platform::MediaSession for LiveKitMediaSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &platform::ParticipantId) {
+        self.e2ee.forget_keys(&identity_of(participant));
+    }
+
     fn frame_slot(&self, track_id: &platform::TrackId) -> Option<platform::FrameSlot> {
         let (identity, source) = frame_slot_key(track_id)?;
         Some(self.video.slot(identity, source))
+    }
+
+    fn paused_media(&self) -> Vec<platform::PausedMedia> {
+        let Ok(state) = self.state.lock() else {
+            return Vec::new();
+        };
+        let mut paused: Vec<_> = self
+            .video
+            .paused_streams()
+            .into_iter()
+            .filter(|(stream, _)| state.participants.contains(&stream.identity))
+            .map(|(stream, pause)| platform::PausedMedia {
+                participant: participant_named(&state.aliases, &stream.identity),
+                track: track_kind(stream.source),
+                can_retry: pause.retry_at.is_some(),
+            })
+            .collect();
+        drop(state);
+        paused.sort_by_key(|media| {
+            let who = &media.participant;
+            let source = track_key(media.track).cid_suffix();
+            (who.user_id.clone(), who.device_id.clone(), source)
+        });
+        paused
+    }
+
+    fn retry_paused(&self, participant: &platform::ParticipantId, track: platform::TrackKind) {
+        let identity = self.state.lock().ok().and_then(|state| {
+            room_identity(&state.participants, &state.aliases, participant)
+        });
+        let Some(identity) = identity else {
+            return;
+        };
+        let stream = crate::livekit::Stream {
+            identity,
+            source: track_key(track).source(),
+        };
+        let can_retry = self
+            .video
+            .paused_streams()
+            .iter()
+            .any(|(paused, pause)| *paused == stream && pause.retry_at.is_some());
+        if can_retry {
+            // The decoder first: what arrives before it knows would pause the stream again.
+            self.decoders.retry(&stream.to_string());
+            self.video.resume(&stream);
+            self.shares.sync();
+        }
     }
 
     fn media_writer(&self) -> Option<Arc<dyn platform::MediaWriter>> {
@@ -1660,6 +1741,18 @@ impl platform::MediaSession for LiveKitMediaSession {
                 state.speakers.now(&state.aliases)
             },
         )
+    }
+
+    fn locked_media(&self) -> Vec<(platform::ParticipantId, platform::TrackKind)> {
+        let (identities, sources): (Vec<_>, Vec<_>) = self
+            .video
+            .locked_tracks(std::time::Instant::now())
+            .into_iter()
+            .unzip();
+        self.participants_named(&identities)
+            .into_iter()
+            .zip(sources.into_iter().map(kind_of))
+            .collect()
     }
 
     fn weak_links(&self) -> Vec<(platform::ParticipantId, platform::LinkQuality)> {
@@ -1756,11 +1849,23 @@ impl platform::MediaSession for LiveKitMediaSession {
     fn stats(&self) -> platform::TransportStats {
         // Inbound counts come from the subscriber loop; outbound ones from the app's
         // media pipeline. Fields nobody measures stay `None` or zero rather than guessed.
+        let connections = self.state.lock().ok().and_then(|state| {
+            let room = state.room.as_ref()?;
+            Some((room.publisher_connection(), room.subscriber_connection()))
+        });
+        // The state is let go first: no two of these locks are ever held together.
+        let (sent, links) = connections
+            .map(|(publisher, subscriber)| {
+                let sent = outbound_links(&lock_pc(&publisher));
+                let links = inbound_links(&lock_pc(&subscriber));
+                (sent, links)
+            })
+            .unwrap_or_default();
         let inbound = self
             .video
             .inbound_tracks()
             .iter()
-            .map(inbound_stats)
+            .map(|track| inbound_stats(track, links.get(&track.mid)))
             .collect();
         let (state, participants) =
             self.state
@@ -1782,14 +1887,28 @@ impl platform::MediaSession for LiveKitMediaSession {
                 ..platform::CallStats::default()
             },
             inbound,
+            outbound_links: sent.iter().map(outbound_link).collect(),
             ..platform::TransportStats::default()
         }
     }
 }
 
+const fn track_kind_of(source: photon_types::TrackSource) -> platform::TrackKind {
+    match source {
+        photon_types::TrackSource::Camera => platform::TrackKind::Camera,
+        photon_types::TrackSource::ScreenShare => platform::TrackKind::Screen,
+        photon_types::TrackSource::Microphone => platform::TrackKind::Microphone,
+        photon_types::TrackSource::ScreenShareAudio => platform::TrackKind::ScreenAudio,
+    }
+}
+
 /// One inbound track as the platform reports it. An owner the room has not resolved yet is
 /// named by its `mid`, never guessed.
-fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrackStats {
+fn inbound_stats(
+    track: &crate::livekit::InboundTrack,
+    link: Option<&TrackLink>,
+) -> platform::InboundTrackStats {
+    let health = link.map(|link| link.health).unwrap_or_default();
     let participant = track.identity.as_deref().map_or_else(
         || platform::ParticipantId {
             user_id: "unresolved".to_owned(),
@@ -1799,6 +1918,8 @@ fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrack
     );
     platform::InboundTrackStats {
         participant,
+        kind: track.source.map(track_kind_of),
+        bytes_received: link.map(|link| link.bytes),
         frames_received: track.count.received,
         // Decryption happens in the transport, before the room sees a frame.
         frames_decrypted: track.count.received,
@@ -1807,10 +1928,32 @@ fn inbound_stats(track: &crate::livekit::InboundTrack) -> platform::InboundTrack
         decrypt_failures_bad_key: 0,
         keyframe_requests_sent: 0,
         fps_shown: None,
-        jitter_ms: None,
-        packet_loss_pct: None,
+        jitter_ms: health.jitter_ms.map(narrow),
+        packet_loss_pct: health.packet_loss_pct.map(narrow),
+        rtt_ms: health.rtt_ms.map(millis),
         playout_underruns: None,
     }
+}
+
+/// How one of our own tracks reaches the SFU, as the platform reports it.
+fn outbound_link((key, link): &(MediaTrackKey, TrackLink)) -> platform::OutboundLink {
+    platform::OutboundLink {
+        kind: track_kind_of(key.source()),
+        bytes_sent: link.bytes,
+        jitter_ms: link.health.jitter_ms.map(narrow),
+        packet_loss_pct: link.health.packet_loss_pct.map(narrow),
+        rtt_ms: link.health.rtt_ms.map(millis),
+    }
+}
+
+fn millis(ms: u64) -> f32 {
+    f32::from(u16::try_from(ms).unwrap_or(u16::MAX))
+}
+
+/// A figure already rounded to hundredths, as the platform's `f32`.
+#[allow(clippy::as_conversions, clippy::cast_possible_truncation)] // Losing digits past the second is the point.
+const fn narrow(value: f64) -> f32 {
+    value as f32
 }
 
 #[cfg(test)]
@@ -2433,6 +2576,7 @@ mod livekit_session_tests {
                 codecs: std::sync::Mutex::default(),
                 publisher: None,
             }),
+            decoders: Arc::new(photon_codec::InProcessDecoders),
         };
         (tx, session)
     }
@@ -2454,14 +2598,16 @@ mod livekit_session_tests {
             ratchet_window_size: 9,
             ..E2eeOptions::default()
         };
-        let media = LiveKitCallMedia::new(Duration::from_millis(7)).with_e2ee_options(options);
+        let media = LiveKitCallMedia::new(Arc::new(photon_codec::InProcessDecoders))
+            .with_connect_timeout(Duration::from_millis(7))
+            .with_e2ee_options(options);
         assert_eq!(media.connect_timeout, Duration::from_millis(7));
         assert_eq!(media.e2ee.ratchet_window_size, 9);
     }
 
     #[test]
     fn the_livekit_backend_advertises_frame_encryption_and_screen_share() {
-        let caps = LiveKitCallMedia::default().capabilities();
+        let caps = LiveKitCallMedia::new(Arc::new(photon_codec::InProcessDecoders)).capabilities();
         assert!(caps.frame_e2ee, "frames are encrypted with the key ring");
         assert!(caps.screen_share, "LiveKit carries screen share");
     }
@@ -2964,6 +3110,35 @@ mod livekit_session_tests {
         assert!(!before.is_same_slot(&bobs));
         assert_eq!(after.take_picture().map(|f| f.timestamp_us()), Some(1));
         assert_eq!(bobs.take_picture().map(|f| f.timestamp_us()), Some(2));
+    }
+
+    #[test]
+    fn a_paused_stream_is_named_and_retried_only_if_it_can_be() {
+        use crate::livekit::Stream;
+        use photon_types::TrackSource;
+
+        let (_events, session) = roomless_session(&["@a:x:A", "@b:x:B"]);
+        let stream = |identity: &str| Stream {
+            identity: identity.to_owned(),
+            source: TrackSource::Camera,
+        };
+        let soon = Some(std::time::Instant::now());
+        for (identity, retry_at) in [("@a:x:A", soon), ("@b:x:B", None), ("@gone:x:G", soon)] {
+            let pause = photon_codec::Pause { retry_at };
+            session.video.pause(stream(identity), pause);
+        }
+        let media = |user: &str, device: &str, can_retry| platform::PausedMedia {
+            participant: participant(user, device),
+            track: platform::TrackKind::Camera,
+            can_retry,
+        };
+        let (ann, bob) = (media("@a:x", "A", true), media("@b:x", "B", false));
+        assert_eq!(platform::MediaSession::paused_media(&session), [ann.clone(), bob.clone()]);
+
+        for paused in [&ann, &bob] {
+            platform::MediaSession::retry_paused(&session, &paused.participant, paused.track);
+        }
+        assert_eq!(platform::MediaSession::paused_media(&session), [bob]);
     }
 
     #[test]

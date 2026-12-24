@@ -215,11 +215,26 @@ pub struct OutboundAudioStats {
     pub capture_overruns: u64,
 }
 
+/// How one of our own tracks reaches the SFU, by the reports the SFU sends back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OutboundLink {
+    pub kind: TrackKind,
+    /// Media bytes sent since the track began.
+    pub bytes_sent: u64,
+    pub jitter_ms: Option<f32>,
+    pub packet_loss_pct: Option<f32>,
+    pub rtt_ms: Option<f32>,
+}
+
 /// Counters per inbound track. The three frame counts let a reader see which stage lost a
 /// frame; missing and wrong keys are separate faults.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboundTrackStats {
     pub participant: ParticipantId,
+    /// `None` when the transport does not know yet what the track carries.
+    pub kind: Option<TrackKind>,
+    /// Media bytes that arrived since the track began. `None` when nobody counts them.
+    pub bytes_received: Option<u64>,
     pub frames_received: u64,
     pub frames_decrypted: u64,
     pub frames_decoded: u64,
@@ -230,6 +245,8 @@ pub struct InboundTrackStats {
     pub fps_shown: Option<f32>,
     pub jitter_ms: Option<f32>,
     pub packet_loss_pct: Option<f32>,
+    /// The round trip to the SFU that sends the track.
+    pub rtt_ms: Option<f32>,
     /// Audio only: playback ran dry.
     pub playout_underruns: Option<u64>,
 }
@@ -262,6 +279,8 @@ pub struct CallStats {
 pub struct TransportStats {
     pub outbound_video: Vec<OutboundVideoStats>,
     pub outbound_audio: Vec<OutboundAudioStats>,
+    /// Empty when the transport does not report it.
+    pub outbound_links: Vec<OutboundLink>,
     pub inbound: Vec<InboundTrackStats>,
     pub call: CallStats,
 }
@@ -466,6 +485,16 @@ pub struct UnsupportedMedia {
     pub reason: UnsupportedReason,
 }
 
+/// One participant's track of which nothing is received for a while, because it kept crashing
+/// the decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PausedMedia {
+    pub participant: ParticipantId,
+    pub track: TrackKind,
+    /// Whether it is tried again, by itself or by [`MediaSession::retry_paused`].
+    pub can_retry: bool,
+}
+
 /// Why one encoded frame did not reach the transport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum WriteError {
@@ -507,6 +536,12 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
     /// Transports that can send as soon as they publish keep the default.
     fn video_ready(&self, _track: TrackKind) -> bool {
         true
+    }
+
+    /// Whether the user paused `track`: no new picture may go out on it. The last one may be
+    /// sent again. Never blocks.
+    fn paused(&self, _track: TrackKind) -> bool {
+        false
     }
 
     /// Tell the transport the size `track`'s encoder now produces, so what it announces to
@@ -640,6 +675,10 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         key: FrameKey,
     ) -> Result<(), SessionError>;
 
+    /// Drop every frame key of `participant`, who is not in the call any more: nothing sent
+    /// under them is heard or shown from then on.
+    fn forget_frame_keys(&self, participant: &ParticipantId);
+
     /// A snapshot of the counters.
     fn stats(&self) -> TransportStats;
 
@@ -655,6 +694,15 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         Vec::new()
     }
 
+    /// The tracks that are paused now, in a set order.
+    fn paused_media(&self) -> Vec<PausedMedia> {
+        Vec::new()
+    }
+
+    /// Receive a paused track again now, rather than when its wait is over. Nothing happens to
+    /// one that is not paused or that cannot be retried.
+    fn retry_paused(&self, _participant: &ParticipantId, _track: TrackKind) {}
+
     /// Where encoded frames of published tracks are written. The same writer is returned for
     /// the life of the session; `None` when the transport takes no frames from this client.
     fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
@@ -664,6 +712,13 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// The devices the SFU says are speaking now, this one included, in no set order. Empty
     /// when the transport does not report speakers.
     fn active_speakers(&self) -> Vec<ParticipantId> {
+        Vec::new()
+    }
+
+    /// The other devices' tracks that arrive and cannot be decrypted now, in no set order. A
+    /// key that is only a moment late, as every join has, is not reported. Empty when the
+    /// transport cannot tell.
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
         Vec::new()
     }
 
@@ -770,6 +825,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
         (**self).set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        (**self).forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         (**self).stats()
     }
@@ -782,12 +841,24 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
         (**self).take_unsupported_media()
     }
 
+    fn paused_media(&self) -> Vec<PausedMedia> {
+        (**self).paused_media()
+    }
+
+    fn retry_paused(&self, participant: &ParticipantId, track: TrackKind) {
+        (**self).retry_paused(participant, track);
+    }
+
     fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
         (**self).media_writer()
     }
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         (**self).active_speakers()
+    }
+
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        (**self).locked_media()
     }
 
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
@@ -919,6 +990,7 @@ mod publish_spec_tests {
         fn set_frame_key(&self, _: ParticipantId, _: u8, _: FrameKey) -> Result<(), SessionError> {
             Ok(())
         }
+        fn forget_frame_keys(&self, _: &ParticipantId) {}
         fn stats(&self) -> TransportStats {
             TransportStats::default()
         }

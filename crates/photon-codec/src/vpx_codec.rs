@@ -577,6 +577,23 @@ impl Drop for Vp8Encoder {
     }
 }
 
+/// Most macroblocks in a picture that is decoded: 8192x4352, as in the largest H.264 level.
+///
+/// VP8 itself has no levels and allows eight times as many.
+const MAX_PICTURE_MBS: u32 = 139_264;
+
+/// The size a VP8 keyframe says its picture has (RFC 6386 section 9.1), `None` for any other
+/// packet.
+fn keyframe_size(packet: &[u8]) -> Option<(u32, u32)> {
+    /// The other two bits of each side ask for scaling, which nobody does.
+    const SIDE: u16 = 0x3fff;
+    let &[tag, _, _, 0x9d, 0x01, 0x2a, w0, w1, h0, h1, ..] = packet else {
+        return None;
+    };
+    let side = |low, high| u32::from(u16::from_le_bytes([low, high]) & SIDE);
+    (tag & 1 == 0).then(|| (side(w0, w1), side(h0, h1)))
+}
+
 /// VP8 decoder using raw libvpx FFI via `vpx-encode`'s bundled `vpx_sys`.
 ///
 /// Since `vpx-encode` only provides encoding, we use the underlying FFI
@@ -647,7 +664,8 @@ impl Vp8Decoder {
     /// # Errors
     ///
     /// Returns [`CodecErrorKind::PacketTooLarge`] if `data` cannot fit libvpx's `u32` length
-    /// field, [`CodecErrorKind::Decode`] if libvpx rejects the packet, or
+    /// field, [`CodecErrorKind::PictureTooLarge`] if its picture is larger than any Photon
+    /// shows, [`CodecErrorKind::Decode`] if libvpx rejects the packet, or
     /// [`CodecErrorKind::MalformedVpxImage`] / [`CodecErrorKind::ImplausibleGeometry`] if a
     /// decoded image's own structure cannot be read -- see the variants' docs.
     pub fn decode(&mut self, data: &PlaintextMedia) -> Result<Vec<I420Frame>, CodecError> {
@@ -670,6 +688,14 @@ impl Vp8Decoder {
                 CodecErrorKind::PacketTooLarge { len: data.len() },
             )
         })?;
+
+        if let Some((width, height)) = keyframe_size(data) {
+            let blocks = width.div_ceil(16).saturating_mul(height.div_ceil(16));
+            if blocks > MAX_PICTURE_MBS {
+                let kind = CodecErrorKind::PictureTooLarge { width, height };
+                return Err(CodecError::new(Codec::Vp8, kind));
+            }
+        }
 
         // SAFETY: `self.ctx` was initialized by `Vp8Decoder::new`. `data`
         // is a valid slice for `data.len()` bytes for the duration of this
@@ -747,8 +773,12 @@ impl Vp8Decoder {
         let (img_w, img_h) = (im.d_w, im.d_h);
         let w_usize = usize::try_from(img_w).map_err(|e| implausible("width", e))?;
         let h_usize = usize::try_from(img_h).map_err(|e| implausible("height", e))?;
-        let uv_w = w_usize / 2;
-        let uv_h = h_usize / 2;
+        if w_usize == 0 || h_usize == 0 {
+            return Ok(None);
+        }
+        // An odd side has a chroma sample for its last column or row too.
+        let uv_w = w_usize.div_ceil(2);
+        let uv_h = h_usize.div_ceil(2);
 
         let Some(&y_stride) = im.stride.first() else {
             return Err(malformed("Y stride"));
@@ -1068,5 +1098,48 @@ mod tests {
             0,
         )
         .expect("planes match the geometry")
+    }
+
+    /// A 16x16 keyframe that says it is `width` by `height`. Up to 16 on a side it is a whole
+    /// picture all the same: the same one macroblock, cropped.
+    #[allow(clippy::unwrap_used)]
+    fn keyframe_of(width: u16, height: u16) -> PlaintextMedia {
+        let grey = I420Frame::from_planes(16, 16, &[90; 256], &[100; 64], &[160; 64], 0).unwrap();
+        let mut encoder = Vp8Encoder::new(16, 16, 200, 30).unwrap();
+        let mut packet = encoder.encode(&grey).unwrap().remove(0).data.as_bytes().to_vec();
+        let size = [width.to_le_bytes(), height.to_le_bytes()].concat();
+        packet.splice(6..10, size);
+        PlaintextMedia::from_decrypted(packet)
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn pictures_of_any_small_size_are_decoded_whole() {
+        for (width, height) in [(1, 1), (1, 16), (16, 1), (3, 5), (15, 16), (16, 16)] {
+            let packet = keyframe_of(width, height);
+            let pictures = Vp8Decoder::new().unwrap().decode(&packet).unwrap();
+            assert_eq!(pictures.len(), 1, "{width}x{height}");
+            let picture = pictures.first().unwrap();
+            let size = (u32::from(width), u32::from(height));
+            assert_eq!((picture.width(), picture.height()), size);
+            let chroma = usize::from(width.div_ceil(2)) * usize::from(height.div_ceil(2));
+            assert_eq!(picture.u().len(), chroma);
+            let near = |plane: &[u8], level: u8| plane.iter().all(|&s| s.abs_diff(level) < 8);
+            assert!(near(picture.y(), 90) && near(picture.u(), 100) && near(picture.v(), 160));
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_picture_larger_than_any_shown_is_refused_before_libvpx_sees_it() {
+        let refused = |width, height| {
+            let result = Vp8Decoder::new().unwrap().decode(&keyframe_of(width, height));
+            matches!(result.unwrap_err().kind, CodecErrorKind::PictureTooLarge { .. })
+        };
+        assert!(refused(16_383, 16_383));
+        assert!(refused(8192, 4353));
+        assert!(!refused(8192, 4352), "libvpx refuses it, as the rest is missing");
+        // The two top bits are not part of the size.
+        assert!(!refused(0x4280, 0xc1e0), "640x480");
     }
 }

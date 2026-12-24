@@ -4,8 +4,8 @@
 //! of it and the sharer's own tile stayed black. Alison chose a full live preview
 //! (2026-12-01): every frame is decoded for the self-view, accepting the decode cost.
 //!
-//! Decoding goes through the platform's [`VideoDecoderFactory`], the seam the spec 010
-//! sandbox wraps, and runs on a thread of its own so a slow decode never holds up the frames
+//! Decoding goes through the platform's [`VideoDecoderFactory`], in the app the spec 010
+//! decoder sandbox, and runs on a thread of its own so a slow decode never holds up the frames
 //! going to the call. Frames reach that thread through a short queue; when it falls behind,
 //! frames are dropped and it picks up again at the next keyframe, so the preview can stutter
 //! but the share cannot.

@@ -150,7 +150,7 @@ pub const fn group_title(group: ActionGroup) -> &'static str {
 /// The chord `action` has until the user changes it.
 #[must_use]
 pub const fn default_chord(action: Action) -> KeyChord {
-    use Key::{ArrowDown, ArrowUp, Comma, Period, Slash};
+    use Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Comma, Period, Slash};
     match action {
         // Discord, Slack and Element.
         Action::QuickSwitcher => KeyChord::ctrl(Key::K),
@@ -158,6 +158,9 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::NextRoom => KeyChord::alt(ArrowDown),
         Action::PreviousUnreadRoom => KeyChord::alt(ArrowUp).with_shift(),
         Action::NextUnreadRoom => KeyChord::alt(ArrowDown).with_shift(),
+        // Every browser's back and forward.
+        Action::RoomBack => KeyChord::alt(ArrowLeft),
+        Action::RoomForward => KeyChord::alt(ArrowRight),
         Action::ShortcutsHelp => KeyChord::ctrl(Slash),
         // Slack, Discord and Element.
         Action::OpenSettings => KeyChord::ctrl(Comma),
@@ -204,6 +207,8 @@ pub const fn description(action: Action) -> &'static str {
         Action::NextRoom => "Next room",
         Action::PreviousUnreadRoom => "Previous unread room",
         Action::NextUnreadRoom => "Next unread room",
+        Action::RoomBack => "Go back to the last room",
+        Action::RoomForward => "Go forward again",
         Action::ShortcutsHelp => "Keyboard shortcuts",
         Action::OpenSettings => "Settings",
         Action::StartChat => "Start a chat",
@@ -237,6 +242,8 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::NextRoom
         | Action::PreviousUnreadRoom
         | Action::NextUnreadRoom
+        | Action::RoomBack
+        | Action::RoomForward
         | Action::ShortcutsHelp
         | Action::OpenSettings
         | Action::StartChat
@@ -259,8 +266,13 @@ pub const fn group(action: Action) -> ActionGroup {
 }
 
 /// Keys that only act in one place, listed on the help card beside the chords.
-pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 11] = [
-    (ActionGroup::Messages, "Enter", "Send"),
+pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 12] = [
+    (
+        ActionGroup::Messages,
+        "Enter",
+        "Send, or a new line if you chose that in Settings",
+    ),
+    (ActionGroup::Messages, "Ctrl+Enter", "Send"),
     (ActionGroup::Messages, "Shift+Enter", "New line"),
     (
         ActionGroup::Messages,
@@ -566,6 +578,8 @@ mod tests {
         assert_eq!(label(Action::NextRoom), "Alt+\u{2193}");
         assert_eq!(label(Action::PreviousUnreadRoom), "Alt+Shift+\u{2191}");
         assert_eq!(label(Action::NextUnreadRoom), "Alt+Shift+\u{2193}");
+        assert_eq!(label(Action::RoomBack), "Alt+\u{2190}");
+        assert_eq!(label(Action::RoomForward), "Alt+\u{2192}");
         assert_eq!(label(Action::ShortcutsHelp), "Ctrl+/");
         assert_eq!(label(Action::ToggleMicrophone), "Ctrl+Shift+M");
         assert_eq!(label(Action::Upload), "Ctrl+Shift+U");

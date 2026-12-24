@@ -252,6 +252,10 @@ pub enum Action {
     NextRoom,
     PreviousUnreadRoom,
     NextUnreadRoom,
+    /// To the room that was open before.
+    RoomBack,
+    /// To the room that going back left.
+    RoomForward,
     ShortcutsHelp,
     OpenSettings,
     StartChat,
@@ -280,12 +284,14 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 28] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
         Self::PreviousUnreadRoom,
         Self::NextUnreadRoom,
+        Self::RoomBack,
+        Self::RoomForward,
         Self::ShortcutsHelp,
         Self::OpenSettings,
         Self::StartChat,
@@ -357,6 +363,13 @@ impl KeymapVm {
         self.binding(action).map(|binding| binding.keys.as_str())
     }
 
+    /// `words`, which say what `action` does, with its chord after them while it has one.
+    #[must_use]
+    pub fn with_keys(&self, words: &str, action: Action) -> String {
+        self.label(action)
+            .map_or_else(|| words.to_owned(), |keys| format!("{words} ({keys})"))
+    }
+
     /// The action bound to `chord`, if any.
     #[must_use]
     pub fn bound_to(&self, chord: KeyChord) -> Option<Action> {
@@ -416,6 +429,11 @@ mod tests {
         let vm = vm();
         assert_eq!(vm.chord(Action::SignOut), None);
         assert_eq!(vm.label(Action::SignOut), None);
+        assert_eq!(
+            vm.with_keys("Open", Action::OpenSettings),
+            "Open (Ctrl+,)"
+        );
+        assert_eq!(vm.with_keys("Leave", Action::SignOut), "Leave");
         assert_eq!(vm.bound_to(KeyChord::ctrl(Key::P)), None);
     }
 

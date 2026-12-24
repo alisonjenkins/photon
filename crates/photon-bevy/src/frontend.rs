@@ -362,13 +362,21 @@ impl Frontend for BevyFrontend {
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::AcceptIdentity
+            | UserAction::CloseRoom
+            | UserAction::FindServer
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
             | UserAction::FilterRooms
+            | UserAction::SortRooms
             | UserAction::MarkAllRead
+            | UserAction::FixSpelling
+            | UserAction::LearnWord
+            | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
+            | UserAction::ArchiveRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -376,34 +384,60 @@ impl Frontend for BevyFrontend {
             | UserAction::CreatePoll
             | UserAction::SearchMessages
             | UserAction::ShowMentions
+            | UserAction::ShowPastCalls
             | UserAction::ExploreSpace
+            | UserAction::JoinListedRooms
             | UserAction::Forward
             | UserAction::JoinRoom
+            | UserAction::AskToJoin
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
+            | UserAction::PlayCallSound
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
+            | UserAction::HideCallReactions
             | UserAction::PushToTalk
-            | UserAction::ToggleDeafen
+            | UserAction::ListThreads
+            | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::ToggleRoomFiles
+            | UserAction::ExportChat
             | UserAction::ToggleRoomInfo
+            | UserAction::SaveMessage
+            | UserAction::ListSaved
+            | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
+            | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
+            | UserAction::CreateSpace
             | UserAction::InvitePerson
+            | UserAction::AnswerJoinRequest
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
+            | UserAction::MutePerson
             | UserAction::ManageSessions
+            | UserAction::PauseShare
+            | UserAction::AcceptSession
             | UserAction::RenameSession
+            | UserAction::LinkDevice
             | UserAction::EndSession
+            | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::CheckRecoveryKey
+            | UserAction::PutOffKeyCheck
+            | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
-            | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
+            | UserAction::ImportRoomKeys
+            | UserAction::ResetIdentity
+            | UserAction::RoomBack
+            | UserAction::RoomForward => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
@@ -482,7 +516,9 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 2] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 4] = [
+        (Chord::RoomBack, UserAction::RoomBack),
+        (Chord::RoomForward, UserAction::RoomForward),
         (Chord::SearchMessages, UserAction::SearchMessages),
         (Chord::ToggleDeafen, UserAction::ToggleDeafen),
     ];
@@ -705,6 +741,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            flow: photon_api::share::ShareFlow::Running,
         };
         gui.screen_share().show_share(Some(&share));
         gui.screen_share()

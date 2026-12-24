@@ -114,6 +114,8 @@ bevy = { version = "=0.20.1", default-features = false, features = ["system_font
 # none until their back-end is written. Only this table names the back-end crates.
 [target.'cfg(target_os = "linux")'.dependencies]
 photon-codec = { workspace = true }
+# Decodes other people's media in a confined child (spec 010).
+photon-decoder = { workspace = true }
 # The DMA-BUF import shared with photon-iced (specs 011 and 017).
 photon-gpu-import = { workspace = true }
 photon-keyring = { workspace = true }

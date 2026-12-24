@@ -85,6 +85,18 @@ fn a_remote_cameras_frame_reaches_the_call_area_when_the_core_wakes_the_shell() 
     assert_eq!((kept.width, kept.height), (4, 2));
 }
 
+#[test]
+fn a_call_that_is_up_says_how_long_it_has_run() {
+    let (_shell, calls) = shell_over(&FakeCallHarness::with_default_peer());
+    assert_eq!(calls.detail().1.minutes, None);
+    calls.start(ROOM).expect("the call starts");
+    let start = Instant::now();
+    while calls.detail().1.minutes.is_none() {
+        assert!(start.elapsed() < CONNECT_WAIT, "the call never said");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// A window that is not shown draws nothing, though the shell wakes for each picture. The far
 /// end is then asked to stop sending, until the tile is drawn again.
 #[test]

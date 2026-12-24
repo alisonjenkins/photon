@@ -28,6 +28,7 @@ use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
 use crate::side;
+use crate::trust;
 
 /// The search field.
 pub const FIELD_ID: &str = "search.text";
@@ -238,9 +239,9 @@ fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
     let words = hit.text.iter().map(|piece| {
         let words = span(piece.text.to_string());
         if piece.matched {
-            words.font(bold).color(look::ACCENT)
+            words.font(bold)
         } else {
-            words
+            words.color(look::TEXT_2)
         }
     });
     let words: Vec<iced::widget::text::Span<'a, ()>> = words.collect();
@@ -258,7 +259,12 @@ fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
                 .boxed(),
         );
     }
-    lines = lines.push(rich_text(words).size(look::size::BODY).boxed());
+    if let Some(issue) = hit.trust {
+        lines = lines.push(trust::mark(issue));
+    }
+    lines = lines.push(rich_text(words)
+            .size(look::size::BODY)
+            .style(look::accent_text).boxed());
     focusable_button(
         lines.spacing(2),
         send(SearchMsg::Chosen(hit.room.clone(), hit.event.clone())),
@@ -275,6 +281,7 @@ mod tests {
 
     use iced_test::simulator;
     use photon_api::search::HitText;
+    use photon_api::timeline::TrustIssue;
 
     use super::*;
 
@@ -287,6 +294,7 @@ mod tests {
             sent: Arc::from("Sunday 15 March 2026 12:00"),
             reaction: None,
             in_thread,
+            trust: None,
             text: Arc::from([
                 HitText {
                     text: Arc::from("a big "),
@@ -343,6 +351,15 @@ mod tests {
                 EventId::new("$1")
             ))]
         );
+    }
+
+    #[test]
+    fn a_result_that_was_not_encrypted_says_so() {
+        let words = trust::words(TrustIssue::NotEncrypted);
+        let mut found = hit("!food", false);
+        assert!(!shows(&area(&vm(vec![found.clone()])), &words));
+        found.trust = Some(TrustIssue::NotEncrypted);
+        assert!(shows(&area(&vm(vec![found])), &words));
     }
 
     #[test]
