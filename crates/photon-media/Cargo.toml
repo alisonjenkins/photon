@@ -29,6 +29,10 @@ libc = "0.2"
 zune-jpeg = "0.5.15"
 zune-core = "0.5.4"
 
+[target.'cfg(unix)'.dependencies]
+# Who runs Photon, to tell their own debug marker file from another user's.
+rustix = { version = "1", features = ["process"] }
+
 [dev-dependencies]
 tracing-subscriber = { workspace = true }
 photon-observability-test = { workspace = true }

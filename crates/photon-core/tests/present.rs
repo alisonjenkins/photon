@@ -192,6 +192,8 @@ fn only_the_users_own_delivered_messages_can_be_deleted() {
     assert!(rows[1].redact.is_none() && rows[1].edit.is_none());
     assert!(rows[2].redact.is_none());
     assert_eq!(rows[2].status, Some(SendStatus::Sending));
+    assert_eq!(rows[2].cancel, Some(UnsentId::new("t")));
+    assert!(rows[0].cancel.is_none() && rows[1].cancel.is_none());
     assert_eq!(rows[2].event_id, None);
 }
 
@@ -212,6 +214,24 @@ fn a_failed_send_says_not_sent() {
             reason: NotSentReason::Unreachable,
         }))
     );
+}
+
+#[test]
+fn a_reaction_with_a_long_text_is_cut_on_its_chip_and_whole_in_its_key() {
+    let key = format!("first{}\nsecond line", " and more".repeat(20));
+    let mut message = text("a", "alice", "hello");
+    message.reactions = vec![Reaction {
+        key: key.clone(),
+        count: 1,
+        mine: false,
+        others: Vec::new(),
+    }];
+    let rows = rows(&[item("a", message)]);
+    let chip = &rows[0].reactions[0];
+    assert_eq!(&*chip.key, key);
+    assert!(chip.label.chars().count() < 50, "{}", chip.label);
+    assert!(chip.label.ends_with("... 1"), "{}", chip.label);
+    assert!(chip.who.chars().count() < 100, "{}", chip.who);
 }
 
 #[test]
@@ -405,7 +425,7 @@ fn a_change_of_power_does_not_serve_the_row_built_before_it() {
 }
 
 #[test]
-fn a_deleted_message_says_so_and_is_a_message_row() {
+fn a_deleted_message_is_one_line_that_says_whose_it_was() {
     let gone = event(
         "g",
         "bob",
@@ -414,8 +434,8 @@ fn a_deleted_message_says_so_and_is_a_message_row() {
         },
     );
     let rows = rows(&[item("g", gone)]);
-    assert_eq!(&*rows[0].body, "Message deleted.");
-    assert_eq!(rows[0].kind, RowKind::Message);
+    assert_eq!(&*rows[0].body, "A message from bob was deleted");
+    assert_eq!(rows[0].kind, RowKind::Deleted);
 }
 
 #[test]
