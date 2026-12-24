@@ -375,10 +375,12 @@ impl IcedFrontend {
         {
             return Some(card);
         }
-        if let Some(card) = self
-            .device_check
-            .card(self.call.vm(), self.call.video(), self.say)
-        {
+        if let Some(card) = self.device_check.card(
+            self.call.vm(),
+            self.call.video(),
+            self.camera_effects.shown(),
+            self.say,
+        ) {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
