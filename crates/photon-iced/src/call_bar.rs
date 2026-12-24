@@ -434,7 +434,7 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.microphone_muted {
         hint(control(Icon::MicOff, "Muted", toggle, Style::Off), "Unmute")
-    } else if call.mute.microphone_silent {
+    } else if call.microphone_silent {
         hint(
             control(Icon::Mic, "No sound", toggle, Style::End),
             "Your microphone gives only silence. It may be switched off, or the wrong one: \
