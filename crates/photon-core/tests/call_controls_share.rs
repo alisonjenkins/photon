@@ -493,3 +493,41 @@ async fn the_next_share_is_whole_however_the_last_one_ended() {
     .await;
     assert_eq!(sent, [HELD, ShareCut::default()]);
 }
+
+/// A pause holds the share's tracks back at the session's writer and nothing else, and ends
+/// with the share, so the next one runs from the start.
+#[tokio::test]
+async fn a_pause_holds_the_share_back_until_it_is_lifted_or_the_share_ends() {
+    let mut controls = controls();
+    let mut session = session(vec![TrackKind::Microphone]);
+    session.join(NOW).await.unwrap();
+    let pause = |on| CallControlRequest::SetSharePaused(on);
+
+    controls.apply(&mut session, pause(true), NOW).await.unwrap();
+    assert!(!controls.status().screen_paused, "nothing is shared yet");
+
+    controls.share_mut().live = true;
+    controls.apply(&mut session, pause(true), NOW).await.unwrap();
+    assert!(controls.status().screen_paused);
+    let writer = session.media_writer().unwrap();
+    assert!(writer.paused(TrackKind::Screen));
+    assert!(writer.paused(TrackKind::ScreenAudio));
+    assert!(!writer.paused(TrackKind::Microphone));
+    assert!(!writer.paused(TrackKind::Camera));
+    assert!(
+        Arc::ptr_eq(&writer, &session.media_writer().unwrap()),
+        "one transport is one writer, or the pipeline would take each call for a new one"
+    );
+
+    controls.apply(&mut session, pause(false), NOW).await.unwrap();
+    assert!(!controls.status().screen_paused);
+    assert!(!writer.paused(TrackKind::Screen));
+
+    controls.apply(&mut session, pause(true), NOW).await.unwrap();
+    controls
+        .apply(&mut session, CallControlRequest::StopScreenShare, NOW)
+        .await
+        .unwrap();
+    assert!(!controls.status().screen_paused);
+    assert!(!writer.paused(TrackKind::Screen), "the next share runs");
+}

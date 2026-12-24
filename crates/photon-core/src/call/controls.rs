@@ -59,6 +59,8 @@ pub enum CallControlRequest {
     /// Switch what the live share's audio carries to one of
     /// [`ControlsStatus::screen_audio_choices`].
     SetShareAudio(AudioScope),
+    /// Send nothing new of the live share, or go on. Ignored while nothing is shared.
+    SetSharePaused(bool),
     /// Turn "Follow active tab" on or off: while on, a share of one application stream moves
     /// to whichever stream of that application is playing.
     SetFollowActiveTab(bool),
@@ -138,6 +140,8 @@ pub struct ControlsStatus {
     pub camera_failure: Option<CameraFailure>,
     /// A screen share is capturing and published.
     pub screen_live: bool,
+    /// The live share is paused: the others keep the last picture and hear nothing of it.
+    pub screen_paused: bool,
     /// What the live share carries, as the user is told; `None` while nothing is shared.
     pub screen_indicator: Option<ShareIndicator>,
     /// How much of the live share goes out.
@@ -378,6 +382,7 @@ pub struct CallControls<A, C, X> {
     cameras: Vec<MediaDevice>,
     share: X,
     share_cut: ShareCut,
+    share_paused: bool,
 }
 
 impl<A: AudioDevices, C: CameraBackend, X: Default + ShareState> CallControls<A, C, X> {
@@ -420,6 +425,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             cameras: Vec::new(),
             share,
             share_cut: ShareCut::default(),
+            share_paused: false,
         }
     }
 
@@ -489,6 +495,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             ..ControlsStatus::default()
         };
         self.share.fill_status(&mut status);
+        status.screen_paused = self.share_paused;
         status
     }
 
@@ -507,7 +514,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         let change = self.share.end_if_not_restored(session).await;
         if change == ShareChange::Ended {
-            self.share_ended();
+            self.share_ended(session);
         }
         change != ShareChange::Unchanged
     }
@@ -526,7 +533,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         let change = self.share.end_if_gone(session).await;
         if change == ShareChange::Ended {
-            self.share_ended();
+            self.share_ended(session);
         }
         change != ShareChange::Unchanged
     }
@@ -574,7 +581,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         X: ShareControl<M, G, S>,
     {
         self.share.stop(session).await;
-        self.share_ended();
+        self.share_ended(session);
     }
 
     /// Send as much of the share as `change` says.
@@ -590,9 +597,18 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         }
     }
 
-    /// The media pipeline forgets the share's last picture, and the next share is whole again.
-    fn share_ended(&mut self) {
+    /// The media pipeline forgets the share's last picture. A pause ends with the share, and the
+    /// next one is whole again.
+    fn share_ended<M, G, S>(&mut self, session: &CallSession<M, G, S>)
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
         self.share_cut = ShareCut::default();
+        // The next share starts running.
+        self.share_paused = false;
+        session.pause_share(false);
         if let Some(tap) = &self.media {
             tap.share_ended();
         }
@@ -876,7 +892,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.camera_source.capture = None;
         self.camera_failure = None;
         self.share.leave(session).await;
-        self.share_ended();
+        self.share_ended(session);
         session.leave(now).await.map_err(ControlsError::Leave)
     }
 
@@ -914,7 +930,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                     .set_error(started.as_ref().err().map(|error| error_chain(error)));
                 if started.is_err() {
                     // No share came of it, so what it was to send is not the next one's.
-                    self.share_ended();
+                    self.share_ended(session);
                 }
                 started.map_err(ControlsError::Share)
             }
@@ -937,6 +953,14 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 self.share
                     .set_error(switched.as_ref().err().map(|error| error_chain(error)));
                 switched.map_err(ControlsError::Share)
+            }
+            CallControlRequest::SetSharePaused(paused) => {
+                if self.status().screen_live {
+                    tracing::info!(paused, "screen share");
+                    self.share_paused = paused;
+                    session.pause_share(paused);
+                }
+                Ok(())
             }
             CallControlRequest::SetFollowActiveTab(on) => {
                 self.share.set_follow_active_tab(on);

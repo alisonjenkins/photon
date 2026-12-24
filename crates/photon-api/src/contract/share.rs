@@ -5,7 +5,7 @@ use super::calls::CallSubject;
 use super::{Contract, Failures, expect_eq};
 use crate::calls::{Call, Joined};
 use crate::ringing::CallKind;
-use crate::share::{ShareApi, SharePromptVm, ShareVm};
+use crate::share::{ShareApi, ShareFlow, SharePromptVm, ShareVm};
 use crate::share_cut::{ShareCut, SharePart, ShareSends};
 
 /// A call core that can share, plus what a suite needs that the contract cannot say.
@@ -30,6 +30,7 @@ fn suite<S: ShareSubject>() -> Contract<S> {
         .check("a_part_share_sends_nothing_until_it_is_marked", part_waits)
         .check("the_next_audio_changes_what_the_share_carries", next_audio)
         .check("follow_active_tab_shows_on_the_share", follow_tab_shows)
+        .check("a_paused_share_says_so_and_the_next_one_runs", pause_shows)
         .check(
             "a_stream_share_waits_for_its_picture_until_stopped",
             stream_waits,
@@ -117,6 +118,25 @@ fn next_audio<S: ShareSubject>(subject: &S) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn pause_shows<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    subject.set_share_paused(&call, true);
+    subject.start_screen_share(&call);
+    subject.settle();
+    expect_eq("paused at the start", &live_share(subject)?.flow, &ShareFlow::Running)?;
+    subject.set_share_paused(&call, true);
+    subject.settle();
+    expect_eq("paused", &live_share(subject)?.flow, &ShareFlow::Paused)?;
+    subject.set_share_paused(&call, false);
+    subject.settle();
+    expect_eq("resumed", &live_share(subject)?.flow, &ShareFlow::Running)?;
+    subject.set_share_paused(&call, true);
+    subject.stop_share(&call);
+    subject.start_screen_share(&call);
+    subject.settle();
+    expect_eq("the next share", &live_share(subject)?.flow, &ShareFlow::Running)
 }
 
 fn follow_tab_shows<S: ShareSubject>(subject: &S) -> Result<(), String> {

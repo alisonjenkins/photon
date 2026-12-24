@@ -11,7 +11,7 @@ use iced::widget::{column, container, row, text};
 use photon_api::UserId;
 use photon_api::calls::CallVm;
 use photon_api::frontend::ScreenShareView;
-use photon_api::share::{RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::share::{RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::share_cut::ShareSends;
 
 use crate::focusable_button::focusable_button;
@@ -118,6 +118,9 @@ pub fn indicator_line(share: &ShareVm) -> String {
     if share.cut.sends == ShareSends::Nothing {
         return "Nothing of your share goes out yet".to_owned();
     }
+    if share.flow == ShareFlow::Paused {
+        return "Your share is paused. The others keep its last picture.".to_owned();
+    }
     let video = match &share.video {
         SharedVideo::Monitor { name } => format!("monitor {name}"),
         SharedVideo::Window { title } => format!("window {title}"),
@@ -162,6 +165,7 @@ mod tests {
             transcoded: true,
             audio_can_change: false,
             cut: ShareCut::default(),
+            flow: ShareFlow::Running,
         }
     }
 
