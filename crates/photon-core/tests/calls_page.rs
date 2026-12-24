@@ -166,7 +166,13 @@ fn the_camera_and_share_quality_are_picked_apart_followed_by_calls_and_kept() {
     assert_eq!(quality.limits(TrackKind::Camera), wanted.0, "a running call follows");
     assert_eq!(picked(&core), wanted);
     drop(core);
-    assert_eq!(picked(&core_in(dir.path())), wanted, "kept for the next start");
+    let core = core_in(dir.path());
+    assert_eq!(picked(&core), wanted, "kept for the next start");
+    core.edit_setting("calls", "share-quality", Edit::Choose(3))
+        .expect("the quality is the core's");
+    assert_eq!(picked(&core).1, VideoQuality::Text.screen());
+    let unlisted = core.edit_setting("calls", "camera-quality", Edit::Choose(3));
+    assert!(unlisted.is_err(), "a camera has no choice for text");
 }
 
 #[test]
@@ -220,4 +226,17 @@ fn an_edit_the_page_does_not_take_is_refused_with_its_row() {
         core.edit_setting("calls", "nope", Edit::Toggle(true)),
         Err(SettingsEditError::UnknownRow { .. })
     ));
+}
+
+/// It keeps the microphone open while muted, so nobody gets it without asking.
+#[test]
+fn the_warning_about_talking_while_muted_is_off_until_asked_for_and_then_kept() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let core = core_in(dir.path());
+    let is_on = |core: &FakeCore| row(core, "talking-muted").control;
+    assert_eq!(is_on(&core), Control::Toggle(false));
+    core.edit_setting("calls", "talking-muted", Edit::Toggle(true))
+        .expect("the page takes it");
+    assert_eq!(is_on(&core), Control::Toggle(true));
+    assert_eq!(is_on(&core_in(dir.path())), Control::Toggle(true), "the next start");
 }
