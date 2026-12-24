@@ -628,6 +628,20 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_unread_from(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| map_mark("Marking the room unread", error))
+        })
+    }
+
     fn set_room_tag(&self, room_id: String, tag: photon_client::RoomTag) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {

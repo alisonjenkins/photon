@@ -39,6 +39,7 @@ impl<P: RoomsPort> MarkAllReadApi for Core<P> {
             .collect();
         let shared = Arc::clone(&self.mark_all_read);
         let rooms = Arc::clone(&self.rooms);
+        let timeline = Arc::clone(&self.timeline);
         Some(Box::pin(
             async move {
                 let mut failure = None;
@@ -47,7 +48,10 @@ impl<P: RoomsPort> MarkAllReadApi for Core<P> {
                         return;
                     }
                     match asked.await {
-                        Ok(()) => rooms.mark(&room, |marks| marks.unread = false),
+                        Ok(()) => {
+                            rooms.mark(&room, |marks| marks.unread = false);
+                            timeline.let_read(&room);
+                        }
                         Err(error) => {
                             failure = Some(failure_of(&error, "Marking a room read"));
                         }

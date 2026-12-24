@@ -79,6 +79,9 @@ pub struct TimelineUpdate {
     /// The event the timeline was opened around with [`RoomsPort::open_room_at`]; `None` for the
     /// live timeline. A room's two timelines hold different items, so their diffs must not mix.
     pub around: Option<String>,
+    /// The event the user marked the room unread from, with the first batch of a live timeline
+    /// opened while the mark stands.
+    pub unread_from: Option<String>,
     pub diffs: Vec<ListDiff<TimelineItem>>,
 }
 

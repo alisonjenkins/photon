@@ -52,6 +52,7 @@ use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
+use crate::unread_from::UnreadFromApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
 
@@ -73,6 +74,7 @@ pub trait PhotonCore:
     + RoomsApi
     + NavigationApi
     + TimelineApi
+    + UnreadFromApi
     + DraftsApi
     + EditRoomApi
     + EncryptionApi
@@ -127,6 +129,7 @@ impl<T> PhotonCore for T where
         + RoomsApi
         + NavigationApi
         + TimelineApi
+        + UnreadFromApi
         + DraftsApi
         + EditRoomApi
         + EncryptionApi

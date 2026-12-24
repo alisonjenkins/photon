@@ -6,15 +6,17 @@
 
 mod homeserver;
 
+use matrix_sdk::ruma::events::AnyRoomAccountDataEvent;
 use matrix_sdk::ruma::events::tag::{TagInfo, TagName, Tags};
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomVersionId, event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
     PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, RoomVersions, SignedIn,
-    mark_room_read,
-    mark_room_unread, set_room_tag, sign_in_with_password,
+    TimelineHandle, mark_room_read,
+    mark_room_unread, mark_unread_from, set_room_tag, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::json;
@@ -22,6 +24,7 @@ use wiremock::ResponseTemplate;
 use wiremock::matchers::{method, path_regex};
 
 const ROOM: &str = "!marks:example.org";
+const UNREAD_FROM: &str = "com.alisonjenkins.photon.unread_from";
 
 struct Alice {
     session: SignedIn,
@@ -231,6 +234,71 @@ async fn a_room_marked_unread_after_it_was_read_loses_the_mark_when_read_again()
     );
 }
 
+/// [`ROOM`]'s own data saying it is unread from `$1`, as a sync brings it.
+fn unread_from_one() -> Raw<AnyRoomAccountDataEvent> {
+    Raw::new(&json!({ "type": UNREAD_FROM, "content": { "event_id": "$1" } }))
+        .expect("json")
+        .cast_unchecked()
+}
+
+async fn opened_unread_from(alice: &Alice) -> Option<String> {
+    TimelineHandle::open_by_id(&alice.session, ROOM, &alice.session.session_id)
+        .await
+        .expect("opened")
+        .unread_from
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_marked_unread_from_a_message_says_so_when_it_is_opened() {
+    let f = EventFactory::new();
+    let alice = alice(|room| {
+        room.add_account_data(unread_from_one())
+            .add_account_data(f.marked_unread(true))
+    })
+    .await;
+    assert_eq!(opened_unread_from(&alice).await.as_deref(), Some("$1"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_is_marked_unread_from_a_message() {
+    let alice = alice(|room| room).await;
+    mark_unread_from(&alice.session, ROOM, "$2")
+        .await
+        .expect("marked");
+    let asked = alice.asked().await;
+    let [(_, first, from), (_, second, unread)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!((first.as_str(), &from["event_id"]), (UNREAD_FROM, &json!("$2")));
+    assert_eq!(unread["unread"], true, "{second}: {unread}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_another_client_read_since_is_not_unread_from_anywhere() {
+    let f = EventFactory::new();
+    let alice = alice(|room| {
+        room.add_account_data(unread_from_one())
+            .add_account_data(f.marked_unread(false))
+    })
+    .await;
+    assert_eq!(opened_unread_from(&alice).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_a_room_or_marking_all_of_it_unread_forgets_from_where() {
+    let alice = alice(|room| room.add_account_data(unread_from_one())).await;
+    let forgotten = |asked: &[(String, String, serde_json::Value)]| {
+        asked
+            .iter()
+            .filter(|(_, end, body)| end == UNREAD_FROM && *body == json!({}))
+            .count()
+    };
+    mark_room_read(&alice.session, ROOM).await.expect("read");
+    assert_eq!(forgotten(&alice.asked().await), 1);
+    mark_room_unread(&alice.session, ROOM).await.expect("marked");
+    assert_eq!(forgotten(&alice.asked().await), 2);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
     let alice = alice(|room| room).await;
@@ -239,6 +307,7 @@ async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
             set_room_tag(&alice.session, room, RoomTag::Favourite).await,
             mark_room_read(&alice.session, room).await,
             mark_room_unread(&alice.session, room).await,
+            mark_unread_from(&alice.session, room, "$1").await,
         ] {
             assert!(
                 matches!(&result, Err(RoomMarkError::UnknownRoom { room_id }) if room_id == room),

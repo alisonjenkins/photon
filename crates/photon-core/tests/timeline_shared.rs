@@ -35,6 +35,7 @@ fn reset(room: &str) -> TimelineUpdate {
     TimelineUpdate {
         room_id: room.to_owned(),
         around: None,
+        unread_from: None,
         diffs: vec![ListDiff::Reset { values: Vec::new() }],
     }
 }
@@ -118,6 +119,7 @@ fn a_page_that_brings_something_starts_the_count_of_empty_ones_again() {
     service.apply_batch(TimelineUpdate {
         room_id: ROOM.to_owned(),
         around: None,
+        unread_from: None,
         diffs: vec![ListDiff::PushFront {
             value: message_from_other("older", "hello"),
         }],

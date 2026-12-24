@@ -283,6 +283,7 @@ fn batch(room: &str, diffs: Vec<ListDiff<TimelineItem>>) -> TimelineUpdate {
     TimelineUpdate {
         room_id: room.to_owned(),
         around: None,
+        unread_from: None,
         diffs,
     }
 }

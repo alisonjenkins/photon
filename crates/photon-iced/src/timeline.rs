@@ -1430,6 +1430,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 pub const FORWARD: &str = "Forward…";
 /// The menu line that shows the JSON a message came as.
 pub const VIEW_SOURCE: &str = "View source";
+/// The menu line that marks the room unread from a message.
+pub const UNREAD_FROM: &str = "Mark unread from here";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1904,6 +1906,7 @@ impl<'a> RowLines<'a> {
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        menu = menu.push(menu_line(UNREAD_FROM, Message::UnreadFrom(event.clone())));
         if let Some((label, press)) = self.look.pins.offer(event) {
             menu = menu.push(menu_line(label, press));
         }

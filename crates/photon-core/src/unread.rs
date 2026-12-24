@@ -24,6 +24,8 @@ pub enum Anchor {
     Pending,
     /// Everything after this event is new.
     After(String),
+    /// The user marked the room unread from this event on: it is new too, whoever sent it.
+    From(String),
     /// The point lies above what is loaded: every loaded message from someone else is new.
     Top,
     /// No read point is known and nothing is unread: no line, until a read marker shows up.
@@ -103,15 +105,25 @@ fn after_latest(items: &[TimelineItem]) -> Anchor {
         .map_or(Anchor::Unknown, |id| Anchor::After(id.to_owned()))
 }
 
-/// The ids of the items after `anchor` that someone else sent: the new ones.
+/// The ids of the items after `anchor` that someone else sent, and of the one the user marked
+/// the room unread from: the new ones.
 fn new_item_ids<'a>(items: &'a [TimelineItem], anchor: &Anchor) -> HashSet<&'a str> {
+    let position = |id: &str| {
+        items.iter().position(
+            |item| matches!(&item.body, ItemBody::Event(event) if remote_id(event) == Some(id)),
+        )
+    };
+    let mut from = None;
     let start = match anchor {
         Anchor::Pending | Anchor::Unknown => return HashSet::new(),
         Anchor::Top => 0,
+        Anchor::From(id) => {
+            from = position(id);
+            // Further back than what is loaded: all of that is new.
+            from.unwrap_or(0)
+        }
         Anchor::After(id) => {
-            let Some(at) = items.iter().position(
-                |item| matches!(&item.body, ItemBody::Event(event) if remote_id(event) == Some(id)),
-            ) else {
+            let Some(at) = position(id) else {
                 // The anchor is no longer loaded (the timeline was reset): no line.
                 return HashSet::new();
             };
@@ -120,9 +132,12 @@ fn new_item_ids<'a>(items: &'a [TimelineItem], anchor: &Anchor) -> HashSet<&'a s
     };
     items
         .iter()
+        .enumerate()
         .skip(start)
-        .filter(|item| matches!(&item.body, ItemBody::Event(event) if !is_own(event)))
-        .map(|item| item.id.as_str())
+        .filter(|(at, item)| {
+            matches!(&item.body, ItemBody::Event(event) if from == Some(*at) || !is_own(event))
+        })
+        .map(|(_, item)| item.id.as_str())
         .collect()
 }
 
@@ -226,6 +241,15 @@ mod tests {
         ];
         let anchor = Anchor::After("$a".to_owned());
         assert_eq!(lined(&items, &anchor), (Some("c".to_owned()), 2));
+    }
+
+    #[test]
+    fn a_room_marked_unread_from_a_message_has_the_line_above_it_whoever_sent_it() {
+        let items = [said("a", false), said("b", true), said("c", true), said("d", false)];
+        let marked = |id: &str| lined(&items, &Anchor::From(id.to_owned()));
+        assert_eq!(marked("$b"), (Some("b".to_owned()), 2));
+        assert_eq!(marked("$a"), (Some("a".to_owned()), 2));
+        assert_eq!(marked("$older"), (Some("a".to_owned()), 2), "it is not loaded yet");
     }
 
     #[test]

@@ -914,6 +914,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Pin or Unpin in the message's action menu.
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
+        UserAction::MarkUnreadFrom => control("timeline.unread_from"),
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // View source in the message's action menu.
         UserAction::ViewSource => control("timeline.view_source"),

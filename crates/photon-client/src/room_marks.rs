@@ -4,10 +4,17 @@
 
 use matrix_sdk::Room;
 use matrix_sdk::ruma::RoomId;
+use matrix_sdk::ruma::events::RoomAccountDataEventType;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk_ui::timeline::RoomExt as _;
 
 use crate::SignedIn;
 use crate::timeline::read_to_end;
+
+/// The account's own data about a room that says from which event it was marked unread, as
+/// `event_id`; empty once the room is read. Matrix has no such mark: `m.marked_unread` is only
+/// on or off, and the read markers do not go back.
+const UNREAD_FROM: &str = "com.alisonjenkins.photon.unread_from";
 
 /// Where the account keeps a room in its list: at most one of the two tags is set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -155,10 +162,110 @@ pub async fn mark_room_read(signed_in: &SignedIn, room_id: &str) -> Result<(), R
 )]
 #[tracing::instrument(name = "room.mark_unread", skip(signed_in), fields(session_id = %signed_in.session_id))]
 pub async fn mark_room_unread(signed_in: &SignedIn, room_id: &str) -> Result<(), RoomMarkError> {
-    room_of(signed_in, room_id)?
-        .set_unread_flag(true)
+    let room = room_of(signed_in, room_id)?;
+    forget_unread_from(&room)
+        .await
+        .map_err(RoomMarkError::Request)?;
+    room.set_unread_flag(true)
         .await
         .map_err(RoomMarkError::Request)?;
     tracing::info!("room marked unread");
+    Ok(())
+}
+
+/// Mark the room `room_id` unread from its event `event_id` on, to come back to it there. Other
+/// clients see the room as unread; only Photon knows from where.
+///
+/// # Errors
+/// As [`mark_room_unread`].
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.mark_unread_from", skip(signed_in), fields(session_id = %signed_in.session_id))]
+pub async fn mark_unread_from(
+    signed_in: &SignedIn,
+    room_id: &str,
+    event_id: &str,
+) -> Result<(), RoomMarkError> {
+    let room = room_of(signed_in, room_id)?;
+    // Where from goes first, so no client sees the room unread without it.
+    set_unread_from(&room, Some(event_id))
+        .await
+        .map_err(RoomMarkError::Request)?;
+    room.set_unread_flag(true)
+        .await
+        .map_err(RoomMarkError::Request)?;
+    tracing::info!("room marked unread from a message");
+    Ok(())
+}
+
+/// The event `room` was marked unread from, while it is still marked unread: another client may
+/// have read the room since without knowing of ours.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub(crate) async fn unread_from(room: &Room) -> Option<String> {
+    if !room.is_marked_unread() {
+        return None;
+    }
+    stored_unread_from(room).await
+}
+
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn stored_unread_from(room: &Room) -> Option<String> {
+    let stored = room
+        .account_data(RoomAccountDataEventType::from(UNREAD_FROM))
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "where the room is unread from not read"))
+        .ok()??;
+    let event: serde_json::Value = serde_json::from_str(stored.json().get()).ok()?;
+    let id = event.get("content")?.get("event_id")?.as_str()?;
+    Some(id.to_owned())
+}
+
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn set_unread_from(room: &Room, event_id: Option<&str>) -> matrix_sdk::Result<()> {
+    let content = event_id.map_or_else(
+        || serde_json::json!({}),
+        |id| serde_json::json!({ "event_id": id }),
+    );
+    let content = Raw::new(&content)?.cast_unchecked();
+    room.set_account_data_raw(RoomAccountDataEventType::from(UNREAD_FROM), content)
+        .await?;
+    Ok(())
+}
+
+/// Forget where `room` was marked unread from. Nothing is sent when that is not known.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub(crate) async fn forget_unread_from(room: &Room) -> matrix_sdk::Result<()> {
+    if stored_unread_from(room).await.is_some() {
+        set_unread_from(room, None).await?;
+    }
     Ok(())
 }

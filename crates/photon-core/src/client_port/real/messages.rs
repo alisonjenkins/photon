@@ -18,10 +18,12 @@ impl MessagesPort for RealPort {
         let open = live.as_mut()?.timeline.as_mut()?;
         let diffs = open.handle.updates.try_next()?;
         let (room_id, around) = (open.room_id.clone(), open.around.clone());
+        let unread_from = open.handle.unread_from.take();
         drop(live);
         Some(TimelineUpdate {
             room_id,
             around,
+            unread_from,
             diffs,
         })
     }

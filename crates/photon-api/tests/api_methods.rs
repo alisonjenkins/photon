@@ -278,6 +278,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("TimelineApi", "show_room", User(&[OpenRoom])),
     ("TimelineApi", "thread", Gui(SHOWN)),
     ("TimelineApi", "timeline", Gui(SHOWN)),
+    ("UnreadFromApi", "mark_unread_from", User(&[MarkUnreadFrom])),
     ("VaultApi", "forget_saved", User(&[ForgetSavedSignIn])),
     ("VaultApi", "gate", Gui(START)),
     ("VaultApi", "opened", Gui(START)),

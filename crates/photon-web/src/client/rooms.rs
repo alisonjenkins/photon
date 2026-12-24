@@ -260,6 +260,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room unread", move |port| {
+            port.mark_unread_from(room_id, event_id)
+        })
+    }
+
     fn set_room_tag(
         &self,
         room_id: String,

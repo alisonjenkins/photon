@@ -202,6 +202,8 @@ user_actions! {
     ToggleMemberList,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
+    /// Mark the open room unread from one of its messages.
+    MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// See the JSON a message came as.

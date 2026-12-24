@@ -26,6 +26,7 @@ use photon_api::timeline::{
 use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
 use tracing::Instrument;
 
+mod hold;
 mod jump;
 pub use jump::Asked;
 pub use jump::Jumping;
@@ -134,6 +135,8 @@ struct State {
     anchor: Anchor,
     /// How many messages the room list counted unread when the room was shown.
     unread_at_open: u64,
+    /// The user marked the room unread from a message: having it on screen does not read it.
+    held_unread: bool,
     /// Kept across rooms: a send outlives the room it started in.
     outgoing: OutgoingStatus,
     /// The rows last published, so an unchanged message keeps its strings.
@@ -223,8 +226,11 @@ impl TimelineShared {
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct);
-        // An older part of the room says nothing about what is new.
-        let (new_messages_line, new_messages) = if state.around.is_some() {
+        // An older part of the room says nothing about what is new, unless the user marked the
+        // room unread from a message in it.
+        let marked_here = matches!(&state.anchor, Anchor::From(event)
+            if jump::has_event(&state.items, &EventId::new(event.as_str())));
+        let (new_messages_line, new_messages) = if state.around.is_some() && !marked_here {
             (None, 0)
         } else {
             unread::line(&rows, &state.items, &state.anchor)
@@ -422,6 +428,7 @@ impl TimelineShared {
             room_id,
             around,
             diffs,
+            unread_from,
         } = update;
         let reset = matches!(diffs.first(), Some(ListDiff::Reset { .. }));
         if reset && jump::takes_over(state, around.as_ref()) {
@@ -442,6 +449,9 @@ impl TimelineShared {
             state.failure = Some(TimelineFailure::OutOfSync);
         }
         if state.around.is_none() {
+            if let Some(event) = unread_from.filter(|_| state.anchor == Anchor::Pending) {
+                state.anchor = Anchor::From(event);
+            }
             state.anchor = unread::settle(&state.anchor, &state.items, state.unread_at_open);
         }
         true
@@ -552,7 +562,7 @@ impl TimelineShared {
     pub fn begin_receipt(&self, now: Millis) -> Receipting {
         let mut state = self.lock();
         // Nothing new is on screen in an older part of the room, or on the way to one.
-        if state.around.is_some() || state.next.is_some() {
+        if state.around.is_some() || state.next.is_some() || state.held_unread {
             return Receipting::Nothing;
         }
         let Some(showing) = Self::showing(&state) else {

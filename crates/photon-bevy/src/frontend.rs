@@ -387,6 +387,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ReactInCall
             | UserAction::PushToTalk
             | UserAction::PinMessage
+            | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
             | UserAction::ViewSource
             | UserAction::EditRoom

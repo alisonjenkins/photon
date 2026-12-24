@@ -327,7 +327,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
-            UserAction::ViewSource => {
+            UserAction::MarkUnreadFrom | UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
                 drop(self.port.client().clone().with_history(ROOM, vec![said]));
                 self.signed_in_shell()?;
@@ -515,6 +515,12 @@ impl GuiHarness for Iced {
                 let event = photon_api::EventId::new(PINNABLE);
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
+            UserAction::MarkUnreadFrom => {
+                let event = photon_api::EventId::new("$said");
+                let shell = self.shell()?;
+                support::send(shell, Message::CoreChanged);
+                support::send(shell, Message::UnreadFrom(event));
+            }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
             UserAction::ViewSource => {
                 let open = SourceMsg::Open(photon_api::EventId::new("$said"));
@@ -665,6 +671,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "RaiseHand",
         "ReactInCall",
         "PinMessage",
+        "MarkUnreadFrom",
         "ToggleRoomInfo",
         "ViewSource",
         "EditRoom",

@@ -17,10 +17,12 @@ impl MessagesPort for FakePort {
         let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
         let diffs = open.diffs.pop_front()?;
         let (room_id, around) = (open.room_id.clone()?, open.around.clone());
+        let unread_from = open.unread_from.take();
         drop(open);
         Some(TimelineUpdate {
             room_id,
             around,
+            unread_from,
             diffs,
         })
     }

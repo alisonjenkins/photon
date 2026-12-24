@@ -173,6 +173,7 @@ mod source;
 mod suggestions;
 mod switcher;
 mod typed;
+mod unread_from;
 mod unsent;
 mod visibility;
 mod voice;
@@ -187,6 +188,7 @@ pub use links::LINK_NOT_OPENED;
 pub use links::LINK_REFUSED;
 pub use links::PERMALINK_FAILED;
 pub use pins::PINS_NOT_CHANGED;
+pub use unread_from::NOT_MARKED_UNREAD;
 use refresh::Shown;
 use sign_out::SignOutWait;
 use zoom::zoom_key_pressed;
@@ -297,6 +299,10 @@ pub enum Message {
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Something about pinned messages.
     Pins(PinsMsg),
+    /// Mark the open room unread from this message on.
+    UnreadFrom(EventId),
+    /// The homeserver took that mark, or did not.
+    MarkedUnread(bool),
     /// Something about polls.
     Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
@@ -725,6 +731,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::JumpDate(message) => self.jump_date(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
+            Message::MarkedUnread(taken) => self.marked_unread(taken),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
@@ -775,6 +782,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Viewer(message) => self.viewer(message),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),

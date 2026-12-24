@@ -393,6 +393,21 @@ pub trait RoomsPort {
         })
     }
 
+    /// Mark `room_id` unread from its event `event_id` on. While the mark stands, opening the
+    /// room yields it as [`TimelineUpdate::unread_from`].
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a room unread",
+            })
+        })
+    }
+
     /// Give `room_id` the tag `tag`, in place of the one it has.
     fn set_room_tag(
         &self,
@@ -533,6 +548,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).mark_room_unread(room_id)
+    }
+
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_unread_from(room_id, event_id)
     }
 
     fn set_room_tag(

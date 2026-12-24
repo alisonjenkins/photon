@@ -62,6 +62,8 @@ struct OpenTimeline {
     /// The event it was opened around, which makes it a window on the room's items that stays
     /// as it is until paged; `None` for the live timeline.
     around: Option<String>,
+    /// The event the room was marked unread from when it was opened, until it is polled.
+    unread_from: Option<String>,
     /// The items in that window, by their index in all of the room's.
     window: std::ops::Range<usize>,
     diffs: VecDeque<Vec<ListDiff<TimelineItem>>>,
