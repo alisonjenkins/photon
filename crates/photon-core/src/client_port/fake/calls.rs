@@ -40,6 +40,9 @@ pub enum FakeCallCommand {
     Microphone {
         muted: bool,
     },
+    Deafen {
+        on: bool,
+    },
     Camera {
         on: bool,
     },
@@ -140,6 +143,8 @@ pub struct FakeCalls {
     emoji: Vec<(String, String)>,
     /// Hands and emoji are refused, as by a homeserver that is away.
     refuse_reactions: bool,
+    /// The room, the person and the kind of call of each who was rung in, oldest first.
+    rung: Vec<(String, String, CallIntent)>,
 }
 
 fn lock(calls: &Mutex<FakeCalls>) -> MutexGuard<'_, FakeCalls> {
@@ -197,7 +202,13 @@ impl FakePort {
         lock(&self.calls).emoji.clone()
     }
 
-    /// Refuse hands and emoji from now on, or take them again.
+    /// The room, the person and the kind of call of each who was rung in, oldest first.
+    #[must_use]
+    pub fn rung_people(&self) -> Vec<(String, String, CallIntent)> {
+        lock(&self.calls).rung.clone()
+    }
+
+    /// Refuse hands, emoji and ringing someone in from now on, or take them again.
     pub fn refuse_call_reactions(&self, refuse: bool) {
         lock(&self.calls).refuse_reactions = refuse;
     }
@@ -269,6 +280,22 @@ impl CallsPort for FakePort {
 
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         lock(&self.calls).reactions.pop_front()
+    }
+
+    fn ring_person(
+        &self,
+        room_id: String,
+        user_id: String,
+        intent: CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("ring_person");
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            calls.rung.push((room_id, user_id, intent));
+        }
+        drop(calls);
+        Box::pin(std::future::ready(refusal(refused, "Ringing someone")))
     }
 
     fn raised_hands(
@@ -460,6 +487,7 @@ async fn run_fake_call(
     detail.remote.volumes = start.volumes;
     status.publish_detail(detail.clone());
 
+    let mut live_before = false;
     let mut inputs = stream::select(
         requests
             .map(Input::Request)
@@ -481,6 +509,16 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::SetMuted(muted)) => {
                 record(FakeCallCommand::Microphone { muted });
                 detail.controls.microphone_live = !muted;
+                detail.controls.deafened &= muted;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetDeafened(on)) => {
+                record(FakeCallCommand::Deafen { on });
+                if on {
+                    live_before = detail.controls.microphone_live;
+                }
+                detail.controls.deafened = on;
+                detail.controls.microphone_live = !on && live_before;
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::SetCameraOn(on)) => {

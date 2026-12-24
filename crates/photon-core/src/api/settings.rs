@@ -39,11 +39,17 @@ impl<P> SettingsApi for Core<P> {
         self.events.snoozer().show();
     }
 
+    fn stays_when_closed(&self) -> bool {
+        self.tray.is_visible()
+    }
+
     fn show_telemetry(&self, endpoint: Option<&str>) {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each page")]
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]
+    #[allow(clippy::too_many_lines, reason = "one step for each page that acts")]
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
         if page == sounds_page::PAGE.id
             && row == sounds_page::TEST_ROW

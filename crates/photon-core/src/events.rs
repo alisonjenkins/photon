@@ -297,6 +297,8 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::SaveDiagnostics => "save-diagnostics",
         Event::BlockInvites(_) => "block-invites",
         Event::ClearSearchIndex => "clear-search-index",
+        Event::ShowWindow => "show-window",
+        Event::Quit => "quit",
         Event::Copy(_) => "copy",
     }
 }

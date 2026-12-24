@@ -200,6 +200,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Copying the room's link", move |port| {
+            port.room_permalink(room_id)
+        })
+    }
+
     fn public_rooms(
         &self,
         query: String,

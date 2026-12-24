@@ -42,6 +42,10 @@ pub enum Event {
     /// The user asked, from a page the core shows, to refuse every invite, or to take them again:
     /// [`InviteBlockApi::block_invites`](crate::invite_block::InviteBlockApi::block_invites).
     BlockInvites(bool),
+    /// The user asked, away from the window, for the window: open it if it is closed.
+    ShowWindow,
+    /// The user asked, away from the window, to end the app.
+    Quit,
     /// The user asked, from a page the core shows, to copy this text to the clipboard.
     Copy(CopyText),
 }

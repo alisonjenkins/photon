@@ -1,6 +1,7 @@
 //! [`KeysApi`](photon_api) for [`Core`].
 
 use std::error::Error as _;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use photon_api::Observable;
@@ -18,6 +19,7 @@ use tracing::Instrument;
 use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::EncryptionPort;
+use crate::client_port::ImportedKeys;
 use crate::keys::name_of;
 use crate::keys::reserve;
 use crate::media::off_thread;
@@ -112,6 +114,41 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         };
         Some(Box::pin(
             work.instrument(tracing::info_span!("keys.export_room_keys")),
+        ))
+    }
+
+    fn import_room_keys(
+        &self,
+        _: &Session<SignedIn>,
+        file: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> Option<BoxFuture<()>> {
+        if passphrase.is_empty() {
+            self.keys.refuse(KeysNotice::FilePassphraseMissing);
+            return None;
+        }
+        let account = self.keys.begin(KeysBusy::Importing)?;
+        let shared = Arc::clone(&self.keys);
+        let import = self.port.import_room_keys(file, passphrase);
+        let work = async move {
+            let notice = match import.await {
+                Ok(ImportedKeys { new, total }) => {
+                    tracing::info!(new, total, "room keys imported");
+                    KeysNotice::Imported { new, total }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, cause = ?error.source(), "room keys not imported");
+                    match error {
+                        ClientPortError::NotAKeyExport => KeysNotice::NotAnExport,
+                        ClientPortError::WrongExportPassphrase => KeysNotice::WrongPassphrase,
+                        _ => KeysNotice::ImportFailed,
+                    }
+                }
+            };
+            shared.finish(account, Some(notice));
+        };
+        Some(Box::pin(
+            work.instrument(tracing::info_span!("keys.import_room_keys")),
         ))
     }
 
