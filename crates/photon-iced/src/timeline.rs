@@ -51,6 +51,7 @@ use crate::formatted;
 use crate::forward::ForwardMsg;
 use crate::report::ReportMsg;
 use crate::look;
+use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
@@ -168,6 +169,8 @@ pub enum TimelineMsg {
     RetrySend(UnsentId),
     /// Drop this message, whose send failed.
     DeleteUnsent(UnsentId),
+    /// Call this message off, which is still on its way.
+    CancelSend(UnsentId),
 }
 
 /// The message the delete card asks about.
@@ -224,6 +227,8 @@ pub enum TimelineRequest {
     RetrySend { message: UnsentId },
     /// Drop a message whose send failed, in the core.
     DeleteUnsent { message: UnsentId },
+    /// Call off a message that is still on its way, in the core.
+    CancelSend { message: UnsentId },
     /// Open the emoji picker to react to `event`.
     PickEmoji { event: EventId },
     /// Load the open room's older history, in the core.
@@ -649,6 +654,9 @@ impl TimelineArea {
             }
             TimelineMsg::RetrySend(message) => {
                 return Some(TimelineRequest::RetrySend { message });
+            }
+            TimelineMsg::CancelSend(message) => {
+                return Some(TimelineRequest::CancelSend { message });
             }
             TimelineMsg::DeleteUnsent(message) => {
                 return Some(TimelineRequest::DeleteUnsent { message });
@@ -1519,6 +1527,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The mark on an edited message, which shows what it said before.
+pub const EDITED: &str = "(edited)";
 /// The menu line that reports a message to whoever runs the homeserver.
 pub const REPORT: &str = "Report…";
 /// The menu line that shows the JSON a message came as.
@@ -1903,7 +1913,7 @@ impl RowParts for RowLines<'_> {
         );
     }
 
-    fn status(&mut self, status: &SendStatus) {
+    fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>) {
         let line = match status {
             SendStatus::Uploading(percent) => {
                 transfers::upload(status.label().into_owned(), *percent)
@@ -1914,16 +1924,22 @@ impl RowParts for RowLines<'_> {
                 .boxed(),
             SendStatus::NotSent(unsent) => unsent::line(unsent),
         };
-        self.push(line);
+        self.push(match cancel {
+            Some(message) => unsent::on_its_way(line, message),
+            None => line,
+        });
     }
 
     fn edited(&mut self) {
-        self.push(
-            text("(edited)")
-                .size(look::size::SMALL)
-                .color(look::TEXT_3)
-                .boxed(),
-        );
+        let mark = text(EDITED).size(look::size::SMALL).color(look::TEXT_3);
+        // Only the room's own rows know their event.
+        let mark = if let Some(event) = self.event {
+            let see = Message::Edits(EditsMsg::Open(event.clone()));
+            focusable_button(mark, see).padding(0).style(look::ghost).boxed()
+        } else {
+            mark.boxed()
+        };
+        self.push(mark);
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {
@@ -2090,6 +2106,7 @@ pub(crate) mod tests {
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: Some(Arc::from(quote)),

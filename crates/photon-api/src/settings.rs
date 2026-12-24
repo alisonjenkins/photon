@@ -228,6 +228,10 @@ pub trait SettingsApi: Sized {
     /// The picture to draw behind everything, covering the window; `None` for the GUI's own.
     fn background(&self) -> &Observable<Option<Arc<Background>>>;
 
+    /// Whether the app goes on when its window closes, because the user can bring it back from
+    /// the tray ([`Event::ShowWindow`](crate::events::Event::ShowWindow)). Ask as it closes.
+    fn stays_when_closed(&self) -> bool;
+
     /// Show on the telemetry page that this run sends telemetry to `endpoint`, or, for
     /// `None`, how to turn sending on (with [`TELEMETRY_ENDPOINT_VARIABLE`]).
     fn show_telemetry(&self, endpoint: Option<&str>);
