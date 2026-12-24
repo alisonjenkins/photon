@@ -25,13 +25,37 @@ impl<C: PhotonCore> Shell<C> {
             .unwrap_or_else(|| "Photon (iced)".to_owned())
     }
 
-    /// Only a popped-out screen's window closes alone; the main window ends the app.
+    /// A popped-out screen's window closes alone. The main window ends the app, unless the
+    /// user can bring it back.
     pub(super) fn close_requested(&mut self, id: window::Id) -> Task<Message> {
         tracing::info!(?id, "a window asked to close");
         self.gui
             .call_area()
             .close_requested(id)
-            .unwrap_or_else(iced::exit)
+            .unwrap_or_else(|| self.close_main(id))
+    }
+
+    fn close_main(&mut self, id: window::Id) -> Task<Message> {
+        if !self.core.stays_when_closed() {
+            return iced::exit();
+        }
+        tracing::info!("the main window closed; going on without it");
+        self.gui.call_area().clear_main_window();
+        // No window says that it lost the keyboard once it is gone.
+        let unfocused = self.window_focused(false);
+        Task::batch([unfocused, window::close(id)])
+    }
+
+    /// The main window; `None` while the app goes on without one.
+    #[must_use]
+    pub fn main_window(&self) -> Option<window::Id> {
+        self.gui.call.windows().main()
+    }
+
+    /// Open the main window again, or bring it to the front.
+    pub(super) fn bring_back(&mut self) -> Task<Message> {
+        let main = self.main_window();
+        main.map_or_else(|| self.open_main(), window::gain_focus)
     }
 
     pub(super) fn window_closed(&mut self, id: window::Id) -> Task<Message> {

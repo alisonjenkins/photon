@@ -17,6 +17,7 @@ pub mod device_check;
 pub mod device_picker;
 pub mod diagnostics;
 pub mod dialogs;
+pub mod edits;
 pub mod emoji_picker;
 pub mod emoji_suggestions;
 pub mod encryption;

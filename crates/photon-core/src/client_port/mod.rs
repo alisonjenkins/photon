@@ -40,6 +40,7 @@ mod typing;
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
 pub use encryption::EncryptionPort;
+pub use encryption::ImportedKeys;
 pub use identity_reset::IdentityResetPort;
 pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
@@ -178,6 +179,10 @@ pub enum ClientPortError {
     BackupExists,
     #[error("Enter your recovery key or passphrase first.")]
     EmptyRecoveryKey,
+    #[error("That file is not an export of room keys.")]
+    NotAKeyExport,
+    #[error("That passphrase does not open the file.")]
+    WrongExportPassphrase,
     #[error("There is no verification to do that on.")]
     NoVerification,
     #[error("Sign in first.")]
