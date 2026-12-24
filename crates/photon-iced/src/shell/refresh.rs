@@ -188,6 +188,10 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.timeline_area().show_compact(appearance.compact);
         self.gui
             .timeline_area()
+            .hidden_pictures
+            .set_all(appearance.hide_pictures);
+        self.gui
+            .timeline_area()
             .show_name_colours(appearance.name_colours);
         self.gui.composer_area().enter_sends(appearance.enter_sends);
         if let Some(before) = before {
