@@ -298,3 +298,32 @@ fn an_own_emoji_shows_at_once_and_is_sent_once() {
         [(ROOM.to_owned(), PARTY.to_owned())]
     );
 }
+
+#[test]
+fn the_emoji_of_someone_hidden_do_not_show_and_their_hand_does() {
+    let world = World::new();
+    let call = world.join();
+    let _showing = world.hear(emoji(BOB, "\u{1f44f}"));
+    let bob = UserId::new(BOB);
+    world.core.hide_call_reactions(&bob, true);
+    assert_eq!(world.emoji(BOB), None, "the one that showed stays");
+    assert!(world.vm().hides(&bob));
+
+    let _ = world.hear(emoji(BOB, "\u{1f44d}"));
+    let _ = world.hear(emoji(ANA, "\u{1f44d}"));
+    let _ = world.hear(hand(BOB, 5));
+    assert_eq!(world.emoji(BOB), None);
+    assert!(world.emoji(ANA).is_some());
+    assert_eq!(world.hands(), [BOB]);
+
+    // It holds in the next call.
+    let _idle = block_on(world.core.leave(call));
+    settle();
+    world.wait_out();
+    let _call = world.join();
+    let _ = world.hear(emoji(BOB, "\u{1f44d}"));
+    assert_eq!(world.emoji(BOB), None);
+    world.core.hide_call_reactions(&bob, false);
+    let _ = world.hear(emoji(BOB, "\u{1f44d}"));
+    assert!(world.emoji(BOB).is_some());
+}

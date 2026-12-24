@@ -12,6 +12,7 @@ use matrix_sdk::attachment::AttachmentInfo;
 use matrix_sdk::attachment::BaseAudioInfo;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
@@ -1458,7 +1459,8 @@ impl TimelineSender {
         style: crate::MessageStyle,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
-        let content = crate::mentions::styled_content(body, mentions, style);
+        let mentions = crate::mentions::routed(&self.timeline.room().client(), mentions).await;
+        let content = crate::mentions::styled_content(body, &mentions, style);
         let sent = if let Some(event_id) = in_reply_to {
             let event_id =
                 EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
@@ -1720,7 +1722,7 @@ impl TimelineSender {
     /// Replaces the text of a message this account sent. The timeline shows the new text, marked
     /// edited, once the edit is sent.
     ///
-    /// People the message mentions stay mentioned while their name still stands in the new text;
+    /// People the message mentions, and rooms it links to, stay mentioned while their name still stands in the new text;
     /// the others are dropped. The edit notifies nobody the message already mentioned.
     ///
     /// # Errors
@@ -1766,13 +1768,14 @@ impl TimelineSender {
             .map(|mentions| mentions.user_ids.iter().cloned().collect())
             .unwrap_or_default();
         let room = message.mentions().is_some_and(|mentions| mentions.room);
-        let links = text
+        let formatted = text
             .formatted
             .as_ref()
-            .map(|formatted| crate::mentions::user_links(&formatted.body))
-            .unwrap_or_default();
+            .map_or("", |formatted| formatted.body.as_str());
+        let links = crate::mentions::user_links(formatted);
         let links = mention_names::shown_links(self.timeline.room(), body, links).await;
-        crate::mentions::kept_mentions(body, links, &mentioned, room)
+        let kept = crate::mentions::kept_mentions(body, links, &mentioned, room);
+        crate::mentions::with_kept_rooms(body, formatted, kept)
     }
 
     /// Send the message `event_id` on to the room `to`, as it reads now: see
@@ -1838,6 +1841,22 @@ impl TimelineSender {
             })?;
         tracing::debug!("message deleted");
         Ok(())
+    }
+
+    /// Marks the thread this timeline shows read up to its newest reply, with a receipt for the
+    /// thread alone. Resolves `false` when it was read already.
+    ///
+    /// # Errors
+    /// [`TimelineError::MarkRead`] when the request fails.
+    #[tracing::instrument(name = "timeline.mark_thread_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn mark_thread_read(&self) -> Result<bool, TimelineError> {
+        self.timeline
+            .mark_as_read(ReceiptType::Read)
+            .await
+            .map_err(|source| TimelineError::MarkRead {
+                room_id: self.room_id.clone(),
+                source,
+            })
     }
 
     /// Marks the latest event in the room read: a public read receipt, which clears its
