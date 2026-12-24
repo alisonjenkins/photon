@@ -3,7 +3,7 @@
 use matrix_sdk::RoomState;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
-use matrix_sdk::ruma::{OwnedRoomOrAliasId, OwnedServerName, RoomOrAliasId};
+use matrix_sdk::ruma::{OwnedRoomOrAliasId, OwnedServerName, RoomId, RoomOrAliasId};
 
 use crate::SignedIn;
 
@@ -18,6 +18,16 @@ pub enum RoomEntry {
     Unknown,
 }
 
+/// Whether this account can ask to be let in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinRequests {
+    /// The room takes none, or this account has no need to ask.
+    Closed,
+    Open,
+    /// This account asked, and nobody has answered.
+    Sent,
+}
+
 /// A room as its server shows it from outside.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundRoom {
@@ -29,6 +39,7 @@ pub struct FoundRoom {
     pub people: u64,
     pub space: bool,
     pub entry: RoomEntry,
+    pub requests: JoinRequests,
     pub joined: bool,
 }
 
@@ -101,6 +112,7 @@ pub async fn look_up_room(
         } else {
             entry(found.join_rule.as_ref())
         },
+        requests: requests(found.state, found.join_rule.as_ref()),
         joined: found.state == Some(RoomState::Joined),
     })
 }
@@ -111,12 +123,74 @@ const fn entry(rule: Option<&JoinRuleSummary>) -> RoomEntry {
         Some(JoinRuleSummary::Restricted(_) | JoinRuleSummary::KnockRestricted(_)) => {
             RoomEntry::Members
         }
-        // Asking to be let in is not built, so a room to knock at needs an invite.
+        // Asking is not joining: it only leads to an invite.
         Some(JoinRuleSummary::Invite | JoinRuleSummary::Knock | JoinRuleSummary::Private) => {
             RoomEntry::InviteOnly
         }
         _ => RoomEntry::Unknown,
     }
+}
+
+const fn requests(state: Option<RoomState>, rule: Option<&JoinRuleSummary>) -> JoinRequests {
+    match (state, rule) {
+        (Some(RoomState::Knocked), _) => JoinRequests::Sent,
+        (
+            None | Some(RoomState::Left),
+            Some(JoinRuleSummary::Knock | JoinRuleSummary::KnockRestricted(_)),
+        ) => JoinRequests::Open,
+        _ => JoinRequests::Closed,
+    }
+}
+
+/// Ask to be let in to the room at `address`, an alias or an id, through `via`'s servers. The
+/// people who can answer see `reason`.
+///
+/// # Errors
+/// As [`look_up_room`]; [`JoinError::NotInvited`] when the room does not take requests.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.ask_to_join", skip_all, fields(session_id = %signed_in.session_id))]
+pub async fn ask_to_join(
+    signed_in: &SignedIn,
+    address: &str,
+    via: &[String],
+    reason: Option<String>,
+) -> Result<(), JoinError> {
+    let (address, via) = parse(address, via)?;
+    signed_in.client.knock(address, reason, via).await?;
+    tracing::info!("asked to join a room");
+    Ok(())
+}
+
+/// Take back the request to join the room `room_id`.
+///
+/// # Errors
+/// [`JoinError::NotFound`] for a room this account does not know; [`JoinError::Request`] when
+/// the homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.take_back_request", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn take_back_request(signed_in: &SignedIn, room_id: &str) -> Result<(), JoinError> {
+    let room = RoomId::parse(room_id)
+        .ok()
+        .and_then(|id| signed_in.client.get_room(&id))
+        .ok_or(JoinError::NotFound)?;
+    // An answer may have come meanwhile; leaving would then undo it.
+    if room.state() == RoomState::Knocked {
+        room.leave().await?;
+        tracing::info!("request to join taken back");
+    }
+    Ok(())
 }
 
 /// Join the room at `address`, an alias or an id, through `via`'s servers, and return its id.
@@ -163,5 +237,23 @@ mod tests {
         let parsed = parse("#room:a.org", &via).map(|(_, via)| via);
         assert!(parsed.is_ok_and(|via| via.iter().map(|server| server.as_str()).eq(["b.org"])));
         assert!(matches!(parse("room", &[]), Err(JoinError::NotFound)));
+    }
+
+    #[test]
+    fn a_request_is_offered_only_where_the_room_takes_one() {
+        use RoomState::{Invited, Joined, Knocked, Left};
+        let knock = JoinRuleSummary::Knock;
+        for (state, rule, expected) in [
+            (None, Some(&knock), JoinRequests::Open),
+            (Some(Left), Some(&knock), JoinRequests::Open),
+            (Some(Knocked), None, JoinRequests::Sent),
+            (Some(Invited), Some(&knock), JoinRequests::Closed),
+            (Some(Joined), Some(&knock), JoinRequests::Closed),
+            (Some(RoomState::Banned), Some(&knock), JoinRequests::Closed),
+            (None, Some(&JoinRuleSummary::Invite), JoinRequests::Closed),
+            (None, None, JoinRequests::Closed),
+        ] {
+            assert_eq!(requests(state, rule), expected, "{state:?} {rule:?}");
+        }
     }
 }
