@@ -2497,6 +2497,44 @@ mod tests {
         }
     }
 
+    /// A part marked while the share is paused goes out when the pause ends, and nothing before.
+    #[test]
+    fn a_part_marked_during_a_pause_waits_for_its_end() {
+        use photon_api::share_cut::{SharePart, ShareSends};
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sizes = || -> Vec<_> {
+            let written = lock(&recorder.written).clone();
+            written.iter().map(|(_, packet)| sent_size(packet)).collect()
+        };
+        pipeline.screen_sink()(picture(640, 480).into());
+        assert!(wait_for_packets(&recorder, 1), "no first packet");
+
+        recorder.paused.store(true, Ordering::Relaxed);
+        pipeline.cut_share(ShareCut {
+            sends: ShareSends::Part(SharePart::LEFT_HALF),
+            choosing: false,
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            sizes().iter().all(|size| *size == Some((640, 480))),
+            "the part went out during the pause"
+        );
+
+        recorder.paused.store(false, Ordering::Relaxed);
+        let started = Instant::now();
+        while sizes().last() != Some(&Some((320, 480))) {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the part did not go out after the pause"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// A share of a part sends neither picture nor sound until the part is marked, then sends
     /// that part of a screen that has not changed since; the next share is whole again.
     #[test]

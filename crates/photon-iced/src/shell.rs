@@ -237,6 +237,8 @@ pub enum Message {
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
+    /// The chat's last call did not take place; call the other person now, for the same.
+    CallBack(CallKind),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
@@ -545,6 +547,8 @@ pub struct Shell<C> {
     joined: Option<Call<Joined>>,
     /// The room whose ringing call the user picked while another call was still in the way.
     answering: Option<(RoomId, CallKind)>,
+    /// The user's own picture behind the panels; `None` for the night sky.
+    background: Option<iced::widget::image::Handle>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
     /// The passphrase prompt in front of the restore.
@@ -689,6 +693,7 @@ impl<C: PhotonCore> Shell<C> {
             core,
             gui: IcedFrontend::new::<C>(),
             session,
+            background: None,
             shown: Shown::default(),
             sign_out: SignOutWait::default(),
             gate: GateArea::default(),
@@ -774,6 +779,7 @@ impl<C: PhotonCore> Shell<C> {
         let done = match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
+            Message::CallBack(kind) => self.call_back(kind),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
@@ -2172,13 +2178,19 @@ impl<C: PhotonCore> Shell<C> {
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
-            return on_sky(lines.push(self.gate.view()).boxed());
+            return self.over_background(lines.push(self.gate.view()).boxed());
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
             lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
         }
-        on_sky(lines.boxed())
+        self.over_background(lines.boxed())
+    }
+
+    /// `content` over the night sky, or the user's own picture.
+    fn over_background<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
+        let behind = crate::backdrop::behind(self.background.as_ref());
+        iced::widget::stack![behind, content].boxed()
     }
 
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
@@ -2242,10 +2254,6 @@ impl<C: PhotonCore> Shell<C> {
     }
 }
 
-/// `content` over the night sky.
-fn on_sky(content: Element<'_, Message>) -> Element<'_, Message> {
-    iced::widget::stack![crate::backdrop::sky(), content].boxed()
-}
 
 /// A gate step's result as a message.
 fn stepped(slot: VaultSlot) -> Message {

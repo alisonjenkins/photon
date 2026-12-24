@@ -8,7 +8,7 @@ use iced_test::simulator;
 use photon_api::calls::CallVm;
 use photon_api::frames::{CpuPicture, FrameSink as _, FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
-use photon_api::share::{ShareVm, SharedAudio, SharedVideo};
+use photon_api::share::{ShareFlow, ShareVm, SharedAudio, SharedVideo};
 use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
 use photon_api::share_zoom::Point;
 use photon_core::call::controls::CutShare;
@@ -140,6 +140,7 @@ fn a_drag_over_the_picture_marks_the_part_under_it() {
                 sends: ShareSends::Nothing,
                 choosing: true,
             },
+            flow: ShareFlow::Running,
         }),
         own_screen: Some(own.clone()),
         ..CallVm::default()
