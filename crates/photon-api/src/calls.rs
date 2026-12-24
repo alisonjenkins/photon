@@ -255,6 +255,9 @@ pub struct CallVm {
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Who watches this device's own share, sorted; empty while nothing is shared. Only
+    /// people whose client says so are here: another client may watch and send no word.
+    pub share_watchers: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,

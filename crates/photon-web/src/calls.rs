@@ -222,7 +222,7 @@ fn assemble(
     };
     let source: Box<dyn KeySource> = Box::new(OsKeySource);
     let keys = KeyExchange {
-        port: to_device,
+        port: Arc::new(to_device),
         incoming,
         ring: CallKeyRing::new(
             room_id,

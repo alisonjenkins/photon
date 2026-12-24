@@ -29,8 +29,8 @@ pub use crate::runtime::KeyClock;
 
 /// Everything one call needs to exchange keys.
 pub struct KeyExchange<T> {
-    /// Sends one Olm-encrypted to-device message.
-    pub port: T,
+    /// Sends one Olm-encrypted to-device message. Shared with what tells sharers who watches.
+    pub port: Arc<T>,
     /// Decrypted `io.element.call.encryption_keys` events addressed to this device.
     pub incoming: UnboundedReceiver<ReceivedToDevice>,
     /// Holds our key, rotation state and what peers sent us.
@@ -44,6 +44,7 @@ pub struct KeyExchange<T> {
 
 impl<T> KeyExchange<T> {
     /// Splits off the feed, so the call loop can wait on it while the rest is in use.
+    #[must_use]
     pub fn split(self) -> (UnboundedReceiver<ReceivedToDevice>, KeyState<T>) {
         let Self {
             port,
@@ -68,7 +69,7 @@ impl<T> KeyExchange<T> {
 
 /// The exchange without its feed.
 pub struct KeyState<T> {
-    port: T,
+    port: Arc<T>,
     ring: CallKeyRing<Box<dyn KeySource>>,
     own: ParticipantId,
     clock: Arc<dyn KeyClock>,
@@ -84,9 +85,15 @@ pub struct KeyState<T> {
 const SEND_TIMEOUT_MS: u64 = 10_000;
 
 /// A [`ToDevicePort`] that gives a send up after [`SEND_TIMEOUT_MS`] on the call's clock.
-struct Timed<'a, T> {
+pub(super) struct Timed<'a, T> {
     port: &'a T,
     clock: &'a dyn KeyClock,
+}
+
+impl<'a, T> Timed<'a, T> {
+    pub(super) const fn new(port: &'a T, clock: &'a dyn KeyClock) -> Self {
+        Self { port, clock }
+    }
 }
 
 impl<T: ToDevicePort> ToDevicePort for Timed<'_, T> {
@@ -171,10 +178,7 @@ impl<T: ToDevicePort> KeyState<T> {
         for participant in &left {
             self.ring.forget(&recipient(participant));
         }
-        let port = Timed {
-            port: &self.port,
-            clock: &*self.clock,
-        };
+        let port = Timed::new(&*self.port, &*self.clock);
         let rotated = !left.is_empty();
         if rotated {
             let remaining: Vec<Recipient> = now_in_call.iter().map(recipient).collect();
@@ -219,10 +223,7 @@ impl<T: ToDevicePort> KeyState<T> {
     pub async fn retry_unsent(&mut self) {
         let now_ms = self.clock.now_ms();
         if self.ring.retry_at_ms().is_some_and(|at_ms| at_ms <= now_ms) {
-            let port = Timed {
-                port: &self.port,
-                clock: &*self.clock,
-            };
+            let port = Timed::new(&*self.port, &*self.clock);
             self.ring.retry_unsent(&port, now_ms).await;
         }
     }
@@ -234,6 +235,7 @@ impl<T: ToDevicePort> KeyState<T> {
     }
 
     /// Waits out `wait`, as measured by the injected clock.
+    #[must_use]
     pub fn wait(&self, wait: Duration) -> BoxFuture<'static, ()> {
         self.clock
             .sleep(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX))

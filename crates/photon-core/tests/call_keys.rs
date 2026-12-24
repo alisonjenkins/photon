@@ -283,7 +283,7 @@ fn exchange<T: ToDevicePort>(port: T, clock: &Arc<ManualClock>) -> KeyState<T> {
     let (_feed, incoming) = futures_channel::mpsc::unbounded();
     let clock: Arc<dyn KeyClock> = clock.clone();
     KeyExchange {
-        port,
+        port: Arc::new(port),
         incoming,
         ring,
         own,

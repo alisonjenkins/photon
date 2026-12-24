@@ -595,6 +595,11 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         unsupported: detail.unsupported.vms().into(),
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
+        share_watchers: detail
+            .share_watchers
+            .iter()
+            .map(|user| UserId::new(user.as_str()))
+            .collect(),
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
     }
