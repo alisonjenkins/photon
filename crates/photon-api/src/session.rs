@@ -78,9 +78,40 @@ pub struct UserSummary {
 /// `Display` text is what to show the user; the cause is in the core's log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionFailure {
+    /// The account was closed, by its owner or an administrator.
+    AccountClosed,
+    /// An administrator of `homeserver` locked the account.
+    AccountLocked {
+        homeserver: String,
+    },
     BadCredentials,
     Homeserver {
         homeserver: String,
+    },
+    /// Nothing answered at `homeserver`, or the connection broke.
+    NoConnection {
+        homeserver: String,
+    },
+    /// `homeserver` takes no passwords.
+    PasswordNotOffered {
+        homeserver: String,
+    },
+    /// `homeserver` answered that it has a problem of its own.
+    ServerTrouble {
+        homeserver: String,
+    },
+    /// `homeserver` did not finish the sign-in in time.
+    Slow {
+        homeserver: String,
+    },
+    /// `homeserver` has no single sign-on.
+    SsoNotOffered {
+        homeserver: String,
+    },
+    /// `homeserver` accepts no more attempts until `wait` has passed, when it says how long.
+    TooManyAttempts {
+        homeserver: String,
+        wait: Option<Duration>,
     },
     SsoUnavailable,
     BrowserNotOpened,
@@ -98,10 +129,42 @@ pub enum SessionFailure {
 impl fmt::Display for SessionFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::AccountClosed => f.write_str(
+                "This account has been closed. It can no longer be signed in to.",
+            ),
+            Self::AccountLocked { homeserver } => write!(
+                f,
+                "This account is locked. Ask the people who run {homeserver} about it."
+            ),
             Self::BadCredentials => f.write_str("The username or password is wrong."),
             Self::Homeserver { homeserver } => write!(
                 f,
                 "Could not reach a Matrix server at {homeserver}. Check the address."
+            ),
+            Self::NoConnection { homeserver } => write!(
+                f,
+                "Could not connect to {homeserver}. Check your internet connection and the address."
+            ),
+            Self::PasswordNotOffered { homeserver } => write!(
+                f,
+                "{homeserver} does not take passwords. Use single sign-on instead."
+            ),
+            Self::ServerTrouble { homeserver } => write!(
+                f,
+                "{homeserver} has a problem of its own right now. Your details may be right. Try again later."
+            ),
+            Self::Slow { homeserver } => write!(
+                f,
+                "{homeserver} did not finish the sign-in. It may be busy, or want you to wait after too many attempts. Try again in a few minutes."
+            ),
+            Self::SsoNotOffered { homeserver } => write!(
+                f,
+                "{homeserver} has no single sign-on that Photon can use. Sign in with your password."
+            ),
+            Self::TooManyAttempts { homeserver, wait } => write!(
+                f,
+                "Too many attempts. {homeserver} asks you to wait {} before you try again.",
+                in_words(*wait)
             ),
             Self::SsoUnavailable => f.write_str(
                 "Single sign-on is not available in this build. Sign in with your password.",
@@ -122,6 +185,21 @@ impl fmt::Display for SessionFailure {
             Self::Cancelled => f.write_str("The sign-in was cancelled."),
             Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
         }
+    }
+}
+
+/// `wait` in words, rounded up so that nobody is told to try too soon.
+fn in_words(wait: Option<Duration>) -> String {
+    let seconds = wait.map_or(0, |wait| {
+        wait.as_secs()
+            .saturating_add(u64::from(wait.subsec_nanos() > 0))
+    });
+    match seconds {
+        0 => "a while".to_owned(),
+        1 => "1 second".to_owned(),
+        2..=59 => format!("{seconds} seconds"),
+        60 => "1 minute".to_owned(),
+        _ => format!("{} minutes", seconds.div_ceil(60)),
     }
 }
 

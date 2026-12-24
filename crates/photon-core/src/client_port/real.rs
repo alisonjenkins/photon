@@ -12,7 +12,7 @@ use photon_client::{
     CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
     PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
-    RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignedIn,
+    RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignInRefusal, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
     TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_identity, accept_invite,
     carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, leave_room, recovery,
@@ -404,10 +404,9 @@ fn map_sso(error: &OAuthSignInError) -> ClientPortError {
         OAuthSignInError::Timeout { .. } => ClientPortError::SsoTimedOut,
         OAuthSignInError::Client { homeserver, .. }
         | OAuthSignInError::Authorize { homeserver, .. }
-        | OAuthSignInError::Finish { homeserver, .. } => ClientPortError::Homeserver {
-            homeserver: homeserver.clone(),
-            source: cause(error),
-        },
+        | OAuthSignInError::Finish { homeserver, .. } => {
+            not_signed_in(homeserver, error.refusal(), error)
+        }
         OAuthSignInError::Save { .. } => ClientPortError::SecretStore {
             source: cause(error),
         },
@@ -422,10 +421,11 @@ fn map_sign_in(error: &PasswordSignInError) -> ClientPortError {
     match error {
         PasswordSignInError::Rejected { .. } => ClientPortError::BadCredentials,
         PasswordSignInError::Client { homeserver, .. }
-        | PasswordSignInError::Login { homeserver, .. } => ClientPortError::Homeserver {
-            homeserver: homeserver.clone(),
-            source: cause(error),
-        },
+        | PasswordSignInError::Login { homeserver, .. }
+        | PasswordSignInError::NotOffered { homeserver, .. }
+        | PasswordSignInError::Slow { homeserver, .. } => {
+            not_signed_in(homeserver, error.refusal(), error)
+        }
         PasswordSignInError::Save { .. } => ClientPortError::SecretStore {
             source: cause(error),
         },
@@ -433,6 +433,24 @@ fn map_sign_in(error: &PasswordSignInError) -> ClientPortError {
             operation: "Signing in",
             source: cause(error),
         },
+    }
+}
+
+/// `homeserver` did not sign the user in, because of `refusal` when that much is known.
+fn not_signed_in(
+    homeserver: &str,
+    refusal: Option<SignInRefusal>,
+    error: &(dyn std::error::Error + 'static),
+) -> ClientPortError {
+    let homeserver = homeserver.to_owned();
+    let source = cause(error);
+    match refusal {
+        Some(refusal) => ClientPortError::SignInRefused {
+            homeserver,
+            refusal,
+            source,
+        },
+        None => ClientPortError::Homeserver { homeserver, source },
     }
 }
 

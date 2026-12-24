@@ -10,8 +10,8 @@
 use std::time::Duration;
 
 use photon_client::{
-    AccountSession, AuthKind, OAuthSignInError, OAuthSignInRequest, SessionRestoreError, SignedIn,
-    sign_in_with_oauth,
+    AccountSession, AuthKind, OAuthSignInError, OAuthSignInRequest, SessionRestoreError, SignInRefusal,
+    SignedIn, sign_in_with_oauth,
 };
 use photon_platform::SecretSetError;
 use photon_platform::fake::FakeSecretStore;
@@ -191,6 +191,7 @@ async fn a_denied_consent_fails_and_leaves_nothing_behind() {
         matches!(err, OAuthSignInError::Finish { .. }),
         "got {err:?}"
     );
+    assert_eq!(err.refusal(), Some(SignInRefusal::Declined));
     assert!(!store.exists());
     let missing = AccountSession::restore(
         photon_client::SessionMeta {

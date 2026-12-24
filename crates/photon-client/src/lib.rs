@@ -65,6 +65,7 @@ mod search;
 mod send_queue;
 mod session;
 mod session_watch;
+mod sign_in_refusal;
 mod source;
 mod space_rooms;
 mod timeline;
@@ -159,6 +160,7 @@ pub use search::{
 };
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
+pub use sign_in_refusal::SignInRefusal;
 pub use source::MessageSource;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};

@@ -11,6 +11,7 @@ use photon_api::session::{
     SignedOutAgain, SigningIn, UserSummary,
 };
 use photon_api::{Observable, UserId};
+use photon_client::SignInRefusal;
 
 use crate::client_port::{AccountInfo, ClientPortError};
 use crate::events::Events;
@@ -185,6 +186,25 @@ impl SessionShared {
     }
 }
 
+/// Name the homeserver's `refusal` of a sign-in for a GUI.
+fn refused(homeserver: &str, refusal: SignInRefusal) -> SessionFailure {
+    let homeserver = homeserver.to_owned();
+    match refusal {
+        SignInRefusal::AccountClosed => SessionFailure::AccountClosed,
+        SignInRefusal::AccountLocked => SessionFailure::AccountLocked { homeserver },
+        SignInRefusal::Declined => SessionFailure::Cancelled,
+        SignInRefusal::NoConnection => SessionFailure::NoConnection { homeserver },
+        SignInRefusal::PasswordNotOffered => SessionFailure::PasswordNotOffered { homeserver },
+        SignInRefusal::ServerTrouble => SessionFailure::ServerTrouble { homeserver },
+        SignInRefusal::Slow => SessionFailure::Slow { homeserver },
+        SignInRefusal::SsoNotOffered => SessionFailure::SsoNotOffered { homeserver },
+        SignInRefusal::TooManyAttempts { wait } => {
+            SessionFailure::TooManyAttempts { homeserver, wait }
+        }
+        _ => SessionFailure::Homeserver { homeserver },
+    }
+}
+
 /// Name the cause of `error` for a GUI. `operation` stands for the causes with no name of
 /// their own.
 fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailure {
@@ -193,6 +213,11 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::Homeserver { homeserver, .. } => SessionFailure::Homeserver {
             homeserver: homeserver.clone(),
         },
+        ClientPortError::SignInRefused {
+            homeserver,
+            refusal,
+            ..
+        } => refused(homeserver, *refusal),
         ClientPortError::SsoUnavailable => SessionFailure::SsoUnavailable,
         ClientPortError::BrowserNotOpened => SessionFailure::BrowserNotOpened,
         ClientPortError::SsoTimedOut => SessionFailure::SsoTimedOut,

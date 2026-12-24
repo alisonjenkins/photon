@@ -10,6 +10,7 @@
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
 use photon_client::CallAccount;
+use photon_client::SignInRefusal;
 use photon_client::{
     ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
     MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
@@ -142,6 +143,14 @@ pub enum ClientPortError {
     #[error("Could not reach a Matrix server at {homeserver}. Check the address.")]
     Homeserver {
         homeserver: String,
+        #[source]
+        source: BoxError,
+    },
+    /// The homeserver did not sign the user in, for a cause that has a name.
+    #[error("signing in to {homeserver}: {refusal:?}")]
+    SignInRefused {
+        homeserver: String,
+        refusal: SignInRefusal,
         #[source]
         source: BoxError,
     },
