@@ -709,6 +709,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         mentions: row_mentions(event, &sender),
         formatted: formatted_body(event, &sender),
         trust: trust_issue(event).filter(|_| kind == RowKind::Message),
+        readers: crate::readers::readers_row(&event.readers),
         sender: sender.into(),
     }
 }

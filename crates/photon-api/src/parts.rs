@@ -15,6 +15,7 @@ use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
+use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
@@ -46,6 +47,8 @@ pub trait RowParts {
     /// Why the message may not be from its sender, or was not private; after the header. Not
     /// called when nothing is known to be wrong.
     fn trust(&mut self, issue: TrustIssue);
+    /// Who has read up to this message, drawn beside the header.
+    fn readers(&mut self, readers: &ReadersRow);
     /// The message this one answers, and which it is, to go to on a press.
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>);
     /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
@@ -103,6 +106,7 @@ impl TimelineRow {
             links,
             formatted,
             trust,
+            readers,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -114,6 +118,9 @@ impl TimelineRow {
         parts.header(sender, sender_id, time);
         if let Some(issue) = trust {
             parts.trust(*issue);
+        }
+        if let Some(readers) = readers {
+            parts.readers(readers);
         }
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
@@ -342,6 +349,9 @@ mod tests {
         fn trust(&mut self, issue: TrustIssue) {
             self.0.push(format!("trust {}", issue.label()));
         }
+        fn readers(&mut self, readers: &ReadersRow) {
+            self.0.push(format!("readers {}", readers.label));
+        }
         fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
             self.0.push(format!("quote {quote} {quoted:?}"));
         }
@@ -435,6 +445,7 @@ mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
