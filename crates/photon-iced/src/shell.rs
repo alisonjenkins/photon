@@ -400,10 +400,10 @@ pub enum Message {
     Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
-    /// Ring this person into the call.
-    RingPerson(UserId),
     /// Something on the card that asks before a call rings someone.
     RingAsk(RingAskMsg),
+    /// Ring this person into the call.
+    RingPerson(UserId),
     /// Something on the open room's files page.
     RoomFiles(RoomFilesMsg),
     /// Something about which rooms the list shows.
