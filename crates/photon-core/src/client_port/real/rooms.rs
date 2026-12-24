@@ -22,6 +22,8 @@ use photon_client::look_up_room;
 use photon_client::EditRoomError;
 use photon_client::InviteUserError;
 use photon_client::Invited;
+use photon_client::ChatHistoryError;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::PinsError;
 use photon_client::RoomDetails;
@@ -31,6 +33,7 @@ use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
+use photon_client::chat_history;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
@@ -41,10 +44,24 @@ use photon_client::set_room_notify;
 use photon_client::set_pinned;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
+use photon_client::start_group_dm;
 use photon_client::take_back_request;
 
 use super::*;
 use crate::client_port::RoomsPort;
+
+fn dm_error(error: &StartDmError) -> ClientPortError {
+    match error {
+        StartDmError::InvalidUserId { user_id, .. } => ClientPortError::InvalidUserId {
+            user_id: user_id.clone(),
+        },
+        StartDmError::OwnUserId => ClientPortError::OwnUserId,
+        StartDmError::Request { .. } => ClientPortError::Failed {
+            operation: "Starting the direct message",
+            source: cause(error),
+        },
+    }
+}
 
 impl RoomsPort for RealPort {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -75,6 +92,10 @@ impl RoomsPort for RealPort {
             .as_ref()?
             .notified
             .message(room_id, mention)
+    }
+
+    fn poll_removed(&self) -> Option<photon_client::Removed> {
+        self.inner.live().as_mut()?.removed.try_next()
     }
 
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
@@ -269,12 +290,12 @@ impl RoomsPort for RealPort {
                 .await
                 .map_err(|error| match error {
                     EditRoomError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
-                    EditRoomError::NotAPicture | EditRoomError::Request(_) => {
-                        ClientPortError::Failed {
-                            operation: "Changing the room",
-                            source: cause(&error),
-                        }
-                    }
+                    EditRoomError::NotAPicture
+                    | EditRoomError::InvalidLevel { .. }
+                    | EditRoomError::Request(_) => ClientPortError::Failed {
+                        operation: "Changing the room",
+                        source: cause(&error),
+                    },
                 })
         })
     }
@@ -388,6 +409,28 @@ impl RoomsPort for RealPort {
                             source: cause(&error),
                         }
                     }
+                })
+        })
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            chat_history(&signed_in, &room_id, from)
+                .await
+                .map_err(|error| match error {
+                    ChatHistoryError::UnknownRoom { room_id } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    ChatHistoryError::Read { .. } => ClientPortError::Failed {
+                        operation: "Reading the chat",
+                        source: cause(&error),
+                    },
                 })
         })
     }
@@ -515,16 +558,20 @@ impl RoomsPort for RealPort {
             let signed_in = inner.signed_in()?;
             start_dm(&signed_in, &user_id)
                 .await
-                .map_err(|error| match error {
-                    StartDmError::InvalidUserId { user_id, .. } => {
-                        ClientPortError::InvalidUserId { user_id }
-                    }
-                    StartDmError::OwnUserId => ClientPortError::OwnUserId,
-                    StartDmError::Request { .. } => ClientPortError::Failed {
-                        operation: "Starting the direct message",
-                        source: cause(&error),
-                    },
-                })
+                .map_err(|error| dm_error(&error))
+        })
+    }
+
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            start_group_dm(&signed_in, &user_ids)
+                .await
+                .map_err(|error| dm_error(&error))
         })
     }
 

@@ -497,6 +497,7 @@ async fn measure_sfu_delivery(
         &mint_token("alice", &room_name),
         CorrelationId::new(),
         policy_for(),
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("alice connects to the local dev server");
@@ -506,6 +507,7 @@ async fn measure_sfu_delivery(
         &mint_token("bob", &room_name),
         CorrelationId::new(),
         policy_for(),
+        std::sync::Arc::new(photon_codec::InProcessDecoders),
     )
     .await
     .expect("bob connects to the local dev server");

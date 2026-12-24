@@ -881,6 +881,7 @@ impl EncryptionPort for SilentSignIn {
 }
 
 impl photon_core::client_port::DevicesPort for SilentSignIn {}
+impl photon_core::client_port::DraftsPort for SilentSignIn {}
 impl photon_core::client_port::ServerPagePort for SilentSignIn {}
 impl photon_core::client_port::SearchPort for SilentSignIn {}
 impl TypingPort for SilentSignIn {}

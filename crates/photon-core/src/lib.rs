@@ -26,13 +26,17 @@ pub mod emoji;
 mod encryption;
 mod events;
 mod explore;
+mod export;
+pub mod export_file;
 pub mod file_uri;
 mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
+mod invite_block;
 mod join;
 mod keep_awake;
+mod kept_drafts;
 mod identity_reset;
 pub mod keymap;
 mod keys;
@@ -48,6 +52,7 @@ mod mentions;
 mod moderation;
 mod moving;
 mod navigation;
+mod new_sessions;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
@@ -57,6 +62,7 @@ pub mod passphrase;
 pub mod paths;
 mod people;
 mod pins;
+mod playing;
 pub mod picture;
 pub mod polls;
 mod presence;
@@ -74,13 +80,16 @@ pub mod replies;
 mod report;
 mod room_filter;
 mod room_info;
+mod room_rules;
 pub mod room_label;
 mod room_menu;
 pub mod room_panel;
 mod room_search;
 pub mod room_step;
 pub mod room_switcher;
+pub mod background;
 mod call_reactions;
+mod removed;
 mod ring_in;
 pub mod ringing;
 mod rooms;
@@ -97,7 +106,9 @@ mod snooze;
 pub mod sounds;
 mod source;
 pub mod speakers;
+mod spelling;
 pub mod store_lock;
+mod status_end;
 mod streamer;
 pub mod strings;
 pub mod sync;
@@ -108,6 +119,7 @@ mod typing;
 mod unread;
 mod vault;
 pub mod verify_user;
+mod visits;
 pub mod voice;
 pub mod watch_calm;
 
@@ -156,12 +168,15 @@ pub fn request_ui_wake() {
 pub struct Core<P> {
     port: P,
     appearance: Observable<Appearance>,
+    background: Arc<background::BackgroundShared>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    spelling: spelling::Spelling,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
+    new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -171,18 +186,21 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    outgoing: Arc<call::outgoing::OutgoingCall>,
+    removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
-    drafts: DraftStore,
+    drafts: Arc<DraftStore>,
     emoji: emoji::EmojiShared,
-    replies: replies::ReplyStore,
+    replies: Arc<replies::ReplyStore>,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
     pins: Arc<pins::PinsShared>,
+    playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
@@ -199,16 +217,20 @@ pub struct Core<P> {
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
+    export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
+    kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
     report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
+    status_end: Arc<status_end::StatusEndShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
@@ -252,9 +274,11 @@ impl<P> Core<P> {
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let account_notify =
             Arc::new(account_notify::AccountNotifyShared::new(Arc::clone(&settings)));
+        let background = Arc::new(background::BackgroundShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
         let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
+        let status_end = Arc::new(status_end::StatusEndShared::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
         let sign_out = Arc::new(sign_out::SignOutShared::new());
@@ -269,20 +293,25 @@ impl<P> Core<P> {
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
         let rooms = Arc::new(RoomsShared::new(Arc::clone(&tray)));
+        let playing = Arc::new(playing::Playing::default());
         let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
+            background,
             settings,
             speakers,
+            spelling: spelling::Spelling::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
+                Arc::clone(&playing),
                 Arc::clone(&sign_out),
             )),
             sessions: Arc::new(sessions::SessionsShared::new()),
+            new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
             device_check,
             cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),
@@ -299,6 +328,8 @@ impl<P> Core<P> {
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
+            removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
@@ -306,12 +337,13 @@ impl<P> Core<P> {
             )),
             rooms,
             sync: Arc::new(sync::SyncShared::new()),
-            drafts: DraftStore::default(),
+            drafts: Arc::default(),
             emoji: emoji::EmojiShared::default(),
-            replies: replies::ReplyStore::default(),
+            replies: Arc::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            playing,
             pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
@@ -326,16 +358,20 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            export: Arc::new(export::ExportShared::new()),
             find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
+            kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
+            status_end,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]
@@ -379,11 +415,13 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.account_notify.use_settings(Arc::clone(&settings));
+        self.background.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
         self.own_sounds.use_settings(Arc::clone(&settings));
+        self.status_end.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
@@ -431,6 +469,12 @@ impl<P> Core<P> {
         self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
+    }
+
+    /// Let the user choose a picture through `files` to show behind the panels, and show the one
+    /// they chose.
+    pub fn use_background_files(&self, files: &Arc<dyn background::BackgroundFiles>) {
+        self.background.use_files(files);
     }
 
     /// Let the user choose sound files of their own through `files`, and play those they chose.

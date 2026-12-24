@@ -225,6 +225,9 @@ pub trait SettingsApi: Sized {
     /// How the window looks, as chosen on the appearance page, for a GUI to apply itself.
     fn appearance(&self) -> &Observable<Appearance>;
 
+    /// The picture to draw behind everything, covering the window; `None` for the GUI's own.
+    fn background(&self) -> &Observable<Option<Arc<Background>>>;
+
     /// Whether the app goes on when its window closes, because the user can bring it back from
     /// the tray ([`Event::ShowWindow`](crate::events::Event::ShowWindow)). Ask as it closes.
     fn stays_when_closed(&self) -> bool;
@@ -234,7 +237,29 @@ pub trait SettingsApi: Sized {
     fn show_telemetry(&self, endpoint: Option<&str>);
 }
 
+/// A picture of the user's own behind the panels, already dark enough to read text on.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Background {
+    pub width: u32,
+    pub height: u32,
+    /// Its pixels, row by row from the top: red, green, blue and an alpha of 255.
+    pub rgba: Arc<[u8]>,
+}
+
+impl std::fmt::Debug for Background {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Background")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
 /// How the window looks, and what its Enter key does.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a choice of its own on the page"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Appearance {
     /// The colour of buttons, selections and highlights.
@@ -244,6 +269,8 @@ pub struct Appearance {
     /// Messages take as little room as they can: no pictures of people, and the name on the
     /// message's own line.
     pub compact: bool,
+    /// Pictures in messages are left out until one is asked for.
+    pub hide_pictures: bool,
     /// Each person's name over a message has their own colour, not the colour of the words.
     pub name_colours: bool,
     /// Enter sends the message being written. Otherwise it adds a line, and Ctrl+Enter sends.
@@ -256,6 +283,7 @@ impl Default for Appearance {
             accent: crate::accent::Accent::default(),
             text_size: 100,
             compact: false,
+            hide_pictures: false,
             name_colours: true,
             enter_sends: true,
         }
