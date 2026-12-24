@@ -164,7 +164,7 @@ user_actions! {
     PastePicture,
     /// Save a file or picture from the timeline.
     SaveFile,
-    /// Play a video, pause it, or move to another place in it.
+    /// Play a video or a song, pause it, or move to another place in it.
     PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,

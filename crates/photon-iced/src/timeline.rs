@@ -1102,7 +1102,9 @@ let look = Look {
             _ => None,
         };
         let video = match &row.attachment {
-            Some(Attachment::Video { key, .. }) => Some(look.videos.sight(key)),
+            Some(Attachment::Audio { key, .. } | Attachment::Video { key, .. }) => {
+                Some(look.videos.sight(key))
+            }
             _ => None,
         };
         let bar = acts && self.bar_open(&row.id);
@@ -1749,7 +1751,7 @@ struct RowLines<'a> {
 }
 
 impl RowLines<'_> {
-    /// A voice message or a video where it can play, and otherwise its name, as for any file.
+    /// A voice message, a video or a song where it can play, and otherwise its name, as for any file.
     fn clip_or_file(&mut self, attachment: &Attachment, name: &str) {
         if let Attachment::Voice {
             key,
@@ -1770,7 +1772,9 @@ impl RowLines<'_> {
             return;
         }
         self.push(text(name.to_owned()).size(12).boxed());
-        if let Attachment::File { caption, .. } | Attachment::Video { caption, .. } = attachment
+        if let Attachment::Audio { caption, .. }
+        | Attachment::File { caption, .. }
+        | Attachment::Video { caption, .. } = attachment
             && let Some(caption) = caption
         {
             self.push(text(caption.to_string()).size(look::size::BODY).boxed());
@@ -2038,6 +2042,7 @@ impl RowParts for RowLines<'_> {
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
         | Attachment::Sticker { name, key, .. }
+        | Attachment::Audio { name, key, .. }
         | Attachment::Video { name, key, .. }
         | Attachment::Voice { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
@@ -2052,7 +2057,10 @@ impl RowParts for RowLines<'_> {
         }
         if matches!(
             attachment,
-            Attachment::File { .. } | Attachment::Video { .. } | Attachment::Voice { .. }
+            Attachment::Audio { .. }
+                | Attachment::File { .. }
+                | Attachment::Video { .. }
+                | Attachment::Voice { .. }
         ) {
             self.clip_or_file(attachment, name);
             return;

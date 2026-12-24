@@ -9425,6 +9425,7 @@ dependencies = [
  "photon-codec",
  "photon-platform",
  "photon-types",
+ "symphonia-bundle-mp3",
  "symphonia-codec-aac",
  "symphonia-core",
  "thiserror 2.0.24",

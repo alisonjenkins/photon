@@ -12,7 +12,7 @@ use std::os::unix::fs::FileExt as _;
 use std::process::ExitCode;
 
 use photon_codec::h264_codec::H264Decoder;
-use photon_codec::{AacDecoder, OpusDecoder, Vp8Decoder};
+use photon_codec::{AacDecoder, Mp3Decoder, OpusDecoder, Vp8Decoder};
 use photon_types::{I420Frame, PlaintextMedia};
 use rustix::net::{RecvFlags, SendFlags};
 
@@ -158,6 +158,7 @@ enum Decoder {
     Vp8(Vp8Decoder),
     H264(H264Decoder),
     Aac(Box<AacDecoder>),
+    Mp3(Box<Mp3Decoder>),
     /// With the pictures that are out and were not asked for yet.
     H264File(H264Decoder, VecDeque<I420Frame>),
 }
@@ -182,6 +183,7 @@ impl Decoder {
                 .map(Self::H264)
                 .map_err(|_| Refusal::Start),
             TrackCodec::Aac => Ok(Self::Aac(Box::default())),
+            TrackCodec::Mp3 => Ok(Self::Mp3(Box::default())),
             TrackCodec::H264File => H264Decoder::for_file()
                 .map(|decoder| Self::H264File(decoder, VecDeque::new()))
                 .map_err(|_| Refusal::Start),
@@ -197,6 +199,12 @@ impl Decoder {
                     .map_err(|_| Refusal::Packet);
             }
             Self::Aac(decoder) => {
+                return decoder
+                    .decode(packet)
+                    .map(|frame| Decoded::Samples(frame.data))
+                    .map_err(|_| Refusal::Packet);
+            }
+            Self::Mp3(decoder) => {
                 return decoder
                     .decode(packet)
                     .map(|frame| Decoded::Samples(frame.data))

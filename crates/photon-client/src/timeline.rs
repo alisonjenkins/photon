@@ -200,7 +200,18 @@ pub enum ItemContent {
         /// How long it plays, if the sender said.
         length: Option<std::time::Duration>,
     },
-    /// A file or sound, shown as a card with its name and size.
+    /// A sound file that is no voice message, such as a song.
+    Audio {
+        name: String,
+        /// What was written with it, if anything.
+        caption: Option<String>,
+        /// In bytes, if the sender gave it.
+        size: Option<u64>,
+        media: Media,
+        /// How long it plays, if the sender said.
+        length: Option<std::time::Duration>,
+    },
+    /// A file, shown as a card with its name and size.
     File {
         name: String,
         /// In bytes, if the sender gave it.
@@ -765,7 +776,7 @@ pub fn map_message(msgtype: &MessageType) -> ItemContent {
         }
         MessageType::Video(video) => map_video(video),
         MessageType::Audio(audio) if audio.voice.is_some() => map_voice(audio),
-        MessageType::Audio(audio) => ItemContent::File {
+        MessageType::Audio(audio) => ItemContent::Audio {
             name: audio.filename().to_owned(),
             caption: audio
                 .caption()
@@ -776,6 +787,7 @@ pub fn map_message(msgtype: &MessageType) -> ItemContent {
                 .and_then(|info| info.size)
                 .map(u64::from),
             media: Media::new(audio.source.clone(), None),
+            length: audio.info.as_deref().and_then(|info| info.duration),
         },
         other => unsupported(other.msgtype()),
     }
@@ -2104,12 +2116,17 @@ mod voice_message_tests {
     }
 
     #[test]
-    fn a_song_someone_shared_stays_a_file() {
+    fn a_song_someone_shared_is_no_voice_message() {
         let content = read(serde_json::json!({
             "msgtype": "m.audio",
             "body": "song.mp3",
             "url": "mxc://example.org/song",
+            "info": { "duration": 90_000 },
         }));
-        assert!(matches!(content, ItemContent::File { .. }), "{content:?}");
+        let ItemContent::Audio { name, length, .. } = content else {
+            panic!("not a song: {content:?}");
+        };
+        assert_eq!(name, "song.mp3");
+        assert_eq!(length, Some(std::time::Duration::from_secs(90)));
     }
 }
