@@ -95,6 +95,7 @@ use crate::source::SourceArea;
 use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
+use crate::thread_list::ThreadListArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
@@ -168,6 +169,7 @@ pub struct IcedFrontend {
     /// What can be done about a misspelled word; part of the composer, as `mentions` is.
     pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
+    pub(crate) thread_list: ThreadListArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
@@ -230,6 +232,7 @@ impl IcedFrontend {
             source: SourceArea::default(),
             spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
+            thread_list: ThreadListArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
@@ -423,6 +426,7 @@ impl IcedFrontend {
             .or_else(|| self.members.view())
             .or_else(|| self.room_files.view(&self.pictures))
             .or_else(|| self.room_info.view(&self.pictures))
+            .or_else(|| self.thread_list.view())
     }
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
@@ -1036,6 +1040,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditProfile => control("profile.save"),
         // The Members button above the timeline, and the list's Close.
         UserAction::ToggleMemberList => control("timeline.members"),
+        // The Threads button above the timeline, and the list's Close.
+        UserAction::ListThreads => control("timeline.threads"),
         // Pin or Unpin in the message's action menu.
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.

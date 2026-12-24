@@ -10,6 +10,7 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
@@ -1749,6 +1750,22 @@ impl TimelineSender {
             })?;
         tracing::debug!("message deleted");
         Ok(())
+    }
+
+    /// Marks the thread this timeline shows read up to its newest reply, with a receipt for the
+    /// thread alone. Resolves `false` when it was read already.
+    ///
+    /// # Errors
+    /// [`TimelineError::MarkRead`] when the request fails.
+    #[tracing::instrument(name = "timeline.mark_thread_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn mark_thread_read(&self) -> Result<bool, TimelineError> {
+        self.timeline
+            .mark_as_read(ReceiptType::Read)
+            .await
+            .map_err(|source| TimelineError::MarkRead {
+                room_id: self.room_id.clone(),
+                source,
+            })
     }
 
     /// Marks the latest event in the room read: a public read receipt, which clears its

@@ -85,6 +85,7 @@ mod sign_in_refusal;
 mod slow_join;
 mod source;
 mod space_rooms;
+mod threads;
 mod timeline;
 mod to_device;
 mod typing;
@@ -215,6 +216,7 @@ pub use timeline::{
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
     map_sent_in_clear, map_timeline_item, map_trust, map_utd_reason,
 };
+pub use threads::{RoomThread, ThreadMessage, ThreadsError, ThreadsPage, threads};
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
 pub use unsent::SendFailure;

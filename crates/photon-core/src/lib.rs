@@ -120,6 +120,7 @@ mod streamer;
 pub mod strings;
 pub mod sync;
 pub mod thread;
+mod thread_list;
 pub mod timeline;
 mod tray;
 mod typing;
@@ -192,6 +193,7 @@ pub struct Core<P> {
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
+    thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     outgoing: Arc<call::outgoing::OutgoingCall>,
@@ -339,6 +341,7 @@ impl<P> Core<P> {
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
+            thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
@@ -455,6 +458,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }

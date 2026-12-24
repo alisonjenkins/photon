@@ -137,6 +137,7 @@ use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
+use crate::thread_list::ThreadListMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
@@ -210,6 +211,7 @@ mod spelling;
 mod status_end;
 mod suggestions;
 mod switcher;
+mod thread_list;
 mod typed;
 mod unsent;
 mod visibility;
@@ -451,6 +453,8 @@ pub enum Message {
     TalkKey(TalkKeyMsg),
     /// Wait for a person to come online and be told, or stop waiting.
     TellWhenOnline { user: UserId, on: bool },
+    /// Something about the list of the open room's threads.
+    ThreadList(ThreadListMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -895,6 +899,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
+            Message::ThreadList(message) => self.thread_list(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),

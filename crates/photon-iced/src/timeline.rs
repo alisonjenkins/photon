@@ -92,6 +92,7 @@ use crate::shell::Message;
 use crate::shortcuts::with_keys;
 use crate::transfers;
 use crate::trust;
+use crate::thread_list::ThreadListMsg;
 use crate::typing::typing_view;
 use crate::unsent;
 
@@ -923,6 +924,7 @@ let look = Look {
                     opener("Members", Message::OpenMembers),
                     opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
                     self.search_opener(),
+                    opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
                 ]
                 .spacing(4)
                 .boxed(),

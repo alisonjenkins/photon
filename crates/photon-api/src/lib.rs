@@ -90,6 +90,7 @@ pub mod streamer;
 pub mod strings;
 pub mod style;
 pub mod sync;
+pub mod thread_list;
 pub mod timeline;
 pub mod vault;
 pub mod verification_ended;

@@ -102,6 +102,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.ignore.clear();
         self.invite_block.clear();
         self.people.forget();
+        self.thread_list.close();
         self.pins.close();
         self.forward.close();
         self.join.close();
@@ -162,6 +163,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.ignore.clear();
                 self.invite_block.clear();
                 self.people.forget();
+                self.thread_list.close();
                 self.pins.close();
                 self.forward.close();
                 self.join.close();

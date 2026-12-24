@@ -238,6 +238,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// List the open room's threads, or close the list.
+    ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
     /// Open or close the open room's panel.

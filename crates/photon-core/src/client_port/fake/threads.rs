@@ -5,6 +5,8 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::ThreadsPage;
+
 use super::*;
 use crate::client_port::{MessagesPort, ThreadsPort};
 
@@ -47,6 +49,34 @@ impl ThreadsPort for FakePort {
                 open: Some((room_id, root)),
                 diffs: VecDeque::from([vec![ListDiff::Reset { values: items }]]),
             };
+            Ok(())
+        })
+    }
+
+    fn threads(
+        &self,
+        room_id: String,
+        mine: bool,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ThreadsPage, ClientPortError>> {
+        self.log_request("threads");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .threads(&room_id, mine, from)
+                .await
+                .map_err(|error| map_error("Listing the threads", error))
+        })
+    }
+
+    fn mark_thread_read(
+        &self,
+        room_id: String,
+        root: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client.mark_thread_read(&room_id, &root).await;
             Ok(())
         })
     }

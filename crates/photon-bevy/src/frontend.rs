@@ -399,6 +399,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::PushToTalk
+            | UserAction::ListThreads
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomFiles
