@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use photon_client::{Media, MediaSize};
+use photon_platform::voice_player::VoiceClip;
 use photon_api::Observable;
 use photon_api::media::Download;
 use photon_api::media::{
@@ -24,7 +25,8 @@ use crate::moving::MovingLimits;
 use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
 use crate::saved_file::{OpenFile, saving_line, write_new};
-use crate::voice_messages::VoiceMessages;
+use crate::clip_in_hand::ClipInHand;
+use crate::videos::Videos;
 use crate::{Core, request_ui_wake};
 
 /// The side of the square kept for an avatar: twice the largest circle one is drawn in.
@@ -60,7 +62,8 @@ struct Files {
 /// What the media area keeps: the pictures a GUI holds and where files are saved.
 pub struct MediaShared {
     downloads: Arc<Downloads>,
-    pub(crate) voice: Arc<VoiceMessages>,
+    pub(crate) videos: Videos,
+    pub(crate) voice: Arc<ClipInHand<VoiceClip>>,
     held: Mutex<Held>,
     files: Mutex<Files>,
 }
@@ -71,10 +74,19 @@ impl std::fmt::Debug for MediaShared {
     }
 }
 
+impl MediaShared {
+    /// Stop the video or voice message in hand, and hold none.
+    pub(crate) fn stop_playing(&self) {
+        self.videos.hand.stop();
+        self.voice.stop();
+    }
+}
+
 impl Default for MediaShared {
     fn default() -> Self {
         Self {
             downloads: Arc::default(),
+            videos: Videos::default(),
             voice: Arc::default(),
             held: Mutex::default(),
             files: Mutex::new(Files {

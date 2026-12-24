@@ -95,6 +95,26 @@ pub fn island(_theme: &Theme) -> container::Style {
     }
 }
 
+/// What stands behind a button on a video's picture.
+#[must_use]
+pub fn over_video(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.65).into()),
+        border: iced::border::rounded(8),
+        ..container::Style::default()
+    }
+}
+
+/// What a video in the chat is drawn on.
+#[must_use]
+pub fn video(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::BLACK.into()),
+        border: iced::border::rounded(8),
+        ..container::Style::default()
+    }
+}
+
 /// A card over the others, such as a dialog: an island that stands out a little more.
 #[must_use]
 pub fn raised(theme: &Theme) -> container::Style {

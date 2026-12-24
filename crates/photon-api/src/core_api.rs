@@ -65,6 +65,7 @@ use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
 
 mod private {
@@ -126,6 +127,7 @@ pub trait PhotonCore:
     + RoomNotifyApi
     + VaultApi
     + VoiceApi
+    + VideosApi
     + VoiceMessagesApi
     + JumpApi
     + JumpDateApi
@@ -192,6 +194,7 @@ impl<T> PhotonCore for T where
         + RoomNotifyApi
         + VaultApi
     + VoiceApi
+    + VideosApi
     + VoiceMessagesApi
         + JumpApi
         + JumpDateApi

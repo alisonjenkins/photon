@@ -16,6 +16,7 @@ use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::message::AudioMessageEventContent;
+use matrix_sdk::ruma::events::room::message::VideoMessageEventContent;
 use matrix_sdk::ruma::events::room::message::{
     FormattedBody, MessageFormat, MessageType, RoomMessageEventContent, TextMessageEventContent,
 };
@@ -184,7 +185,21 @@ pub enum ItemContent {
         /// not say.
         loudness: Vec<u16>,
     },
-    /// A file, video or sound, shown as a card with its name and size.
+    /// A video.
+    Video {
+        name: String,
+        /// What was written with it, if anything.
+        caption: Option<String>,
+        /// In bytes, if the sender gave it.
+        size: Option<u64>,
+        media: Media,
+        /// How large its pictures are, if the sender said.
+        width: Option<u32>,
+        height: Option<u32>,
+        /// How long it plays, if the sender said.
+        length: Option<std::time::Duration>,
+    },
+    /// A file or sound, shown as a card with its name and size.
     File {
         name: String,
         /// In bytes, if the sender gave it.
@@ -688,6 +703,24 @@ fn map_voice(audio: &AudioMessageEventContent) -> ItemContent {
     }
 }
 
+fn map_video(video: &VideoMessageEventContent) -> ItemContent {
+    let info = video.info.as_deref();
+    ItemContent::Video {
+        name: video.filename().to_owned(),
+        caption: video
+            .caption()
+            .map(|caption| shown_text(caption, video.formatted_caption())),
+        size: info.and_then(|info| info.size).map(u64::from),
+        media: Media::new(
+            video.source.clone(),
+            info.and_then(|info| info.thumbnail_source.clone()),
+        ),
+        width: info.and_then(|info| info.width).and_then(pixels),
+        height: info.and_then(|info| info.height).and_then(pixels),
+        length: info.and_then(|info| info.duration),
+    }
+}
+
 fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
@@ -729,20 +762,7 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
                 ),
             }
         }
-        MessageType::Video(video) => {
-            let info = video.info.as_deref();
-            ItemContent::File {
-                name: video.filename().to_owned(),
-                caption: video
-                    .caption()
-                    .map(|caption| shown_text(caption, video.formatted_caption())),
-                size: info.and_then(|info| info.size).map(u64::from),
-                media: Media::new(
-                    video.source.clone(),
-                    info.and_then(|info| info.thumbnail_source.clone()),
-                ),
-            }
-        }
+        MessageType::Video(video) => map_video(video),
         MessageType::Audio(audio) if audio.voice.is_some() => map_voice(audio),
         MessageType::Audio(audio) => ItemContent::File {
             name: audio.filename().to_owned(),
@@ -2031,6 +2051,37 @@ mod voice_message_tests {
         assert_eq!(size, Some(20));
         assert_eq!(length, Some(std::time::Duration::from_millis(2500)));
         assert_eq!(loudness, [0, 512, 1024]);
+    }
+
+    #[test]
+    fn a_video_keeps_its_picture_and_what_was_written_with_it() {
+        let content = read(serde_json::json!({
+            "msgtype": "m.video",
+            "body": "Look at this",
+            "filename": "clip.mp4",
+            "url": "mxc://example.org/clip",
+            "info": {
+                "duration": 2500, "w": 64, "h": 48, "size": 20,
+                "thumbnail_url": "mxc://example.org/poster",
+            },
+        }));
+        let ItemContent::Video { name, caption, media, width, height, length, .. } = content else {
+            panic!("not a video: {content:?}");
+        };
+        assert_eq!((name.as_str(), caption.as_deref()), ("clip.mp4", Some("Look at this")));
+        assert!(media.has_thumbnail());
+        assert_eq!((width, height), (Some(64), Some(48)));
+        assert_eq!(length, Some(std::time::Duration::from_millis(2500)));
+
+        let bare = read(serde_json::json!({
+            "msgtype": "m.video",
+            "body": "clip.mp4",
+            "url": "mxc://example.org/clip",
+        }));
+        assert!(
+            matches!(&bare, ItemContent::Video { caption: None, media, .. } if !media.has_thumbnail()),
+            "{bare:?}"
+        );
     }
 
     #[test]

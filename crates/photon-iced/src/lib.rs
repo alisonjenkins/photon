@@ -109,6 +109,7 @@ pub mod typed;
 pub mod unsent;
 pub mod vault_gate;
 pub mod video;
+pub mod video_messages;
 pub mod visibility;
 pub mod voice;
 pub mod voice_messages;

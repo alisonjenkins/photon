@@ -322,6 +322,7 @@ impl RowParts for Mirror<'_> {
             Some(
                 ItemContent::Image { media, .. }
                 | ItemContent::Sticker { media, .. }
+                | ItemContent::Video { media, .. }
                 | ItemContent::Voice { media, .. }
                 | ItemContent::File { media, .. },
             ) => media.clone(),
@@ -346,8 +347,9 @@ impl RowParts for Mirror<'_> {
                 width: None,
                 height: None,
             },
-            // Voice messages play in the desktop client only; here each is a file.
-            core::Attachment::Voice { name, size, .. }
+            // Videos and voice messages play in the desktop client only; here each is a file.
+            core::Attachment::Video { name, size, .. }
+            | core::Attachment::Voice { name, size, .. }
             | core::Attachment::File { name, size, .. } => Attachment::File {
                 name: name.to_string(),
                 size: *size,

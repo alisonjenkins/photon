@@ -399,6 +399,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ToggleRoomInfo
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::PlayVideo
             | UserAction::PlayVoice
             | UserAction::EditRoom
             | UserAction::ToggleDeafen

@@ -81,6 +81,7 @@ use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::explore::ExploreMsg;
 use crate::image_viewer::ViewerMsg;
+use crate::video_messages::VideoMsg;
 use crate::voice_messages::VoiceMessageMsg;
 use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
@@ -200,6 +201,7 @@ mod switcher;
 mod typed;
 mod unsent;
 mod visibility;
+mod video_messages;
 mod voice;
 mod voice_messages;
 mod watch;
@@ -434,6 +436,7 @@ pub enum Message {
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
     /// Something on the picture viewer.
+    Video(VideoMsg),
     Viewer(ViewerMsg),
     VoiceMessage(VoiceMessageMsg),
     /// Something in the watch party around a watched screen.
@@ -852,6 +855,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::Video(message) => self.video_message(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VoiceMessage(message) => self.voice_message(message),
             Message::Watch(message) => self.watch(message),
@@ -2139,6 +2143,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             crate::sign_out::deadline(self.sign_out.wait),
+            self.gui.timeline.videos.subscription(),
             if self.gui.switcher.is_open() {
                 iced::event::listen_with(crate::switcher::key)
             } else {
