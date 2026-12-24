@@ -12,6 +12,7 @@ use iced_test::runtime::{Action, Task, clipboard, task};
 use photon_api::EventId;
 use photon_api::links::PermalinkFailed;
 use photon_iced::asked::{Ask, Asks};
+use photon_iced::room_menu::{COPY_LINK, RoomMenuMsg};
 use photon_iced::shell::{LINK_NOT_OPENED, LINK_REFUSED, Message, PERMALINK_FAILED, Shell};
 use photon_iced::timeline::TimelineMsg;
 use photon_core::FakeCore;
@@ -136,6 +137,22 @@ fn copy_link_puts_a_permalink_to_the_message_on_the_clipboard() {
     assert_eq!(
         clipboard_writes(&mut shell, task),
         ["https://matrix.to/#/!general:example.org/$m1?via=example.org"]
+    );
+}
+
+#[test]
+fn a_rooms_menu_puts_a_link_to_it_on_the_clipboard() {
+    let (mut shell, _) = opened();
+    let general = photon_api::RoomId::new("!general:example.org");
+    send(&mut shell, Message::RoomMenu(RoomMenuMsg::Open(general.clone())));
+    assert!(shows(&shell, COPY_LINK), "the menu does not offer it");
+
+    let task = shell.update(Message::RoomMenu(RoomMenuMsg::CopyLink(general)));
+
+    assert!(!shows(&shell, COPY_LINK), "the menu stayed open");
+    assert_eq!(
+        clipboard_writes(&mut shell, task),
+        ["https://matrix.to/#/!general:example.org?via=example.org"]
     );
 }
 
