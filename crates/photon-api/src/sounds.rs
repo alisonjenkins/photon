@@ -25,7 +25,7 @@ pub enum SoundId {
 
 impl SoundId {
     /// Every sound, in a fixed order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: &[Self] = &[
         Self::CallJoin,
         Self::CallLeave,
         Self::CallDropped,
