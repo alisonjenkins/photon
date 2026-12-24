@@ -17,6 +17,7 @@ use photon_platform::awake::StayAwake;
 use photon_platform::loudness::EvenLoudness;
 use serde::{Deserialize, Serialize};
 
+use crate::call::cut_off::KeptCall;
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::video_quality::{VideoQuality, VideoQualityControl};
 use crate::device_check::CallStart;
@@ -32,6 +33,7 @@ pub const PAGE: PageInfo = PageInfo {
     order: 30,
 };
 
+const END_DIRECT: &str = "end-direct";
 /// The row and button that open the device picker.
 pub const DEVICES: &str = "devices";
 /// The row that picks the speaker; [`crate::speakers::Speakers`] applies it.
@@ -160,6 +162,17 @@ impl Setting for KeptOn {
     const KEY: &'static str = "call_starts_on";
 }
 
+/// Whether a direct call ends when the other person leaves it. Off until turned on.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptEnd {
+    when_left_alone: bool,
+}
+
+impl Setting for KeptEnd {
+    const KEY: &'static str = "end_direct_calls";
+}
+
 /// How loud each person plays: user id -> percent, for those not at full volume.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -188,6 +201,12 @@ impl Default for KeptCheck {
 
 impl Setting for KeptCheck {
     const KEY: &'static str = "device_check";
+}
+
+/// The switch for ending a direct call that the other person left.
+fn end_direct_row(on: bool) -> Row {
+    Row::toggle(END_DIRECT, "End a direct call when the other person leaves", on)
+        .hint("Waits 15 seconds, in case they come back. Calls in rooms go on.")
 }
 
 /// Whether the screen is kept on through a call.
@@ -471,7 +490,7 @@ impl CallsPage {
         settings.set(&kept).map(|_| ())
     }
 
-    fn kept_in(&self) -> Arc<SettingsService> {
+    pub(crate) fn kept_in(&self) -> Arc<SettingsService> {
         Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
@@ -551,6 +570,12 @@ impl CallsPage {
     pub(crate) fn checks_devices(&self) -> bool {
         let kept = self.kept_in().value::<KeptCheck>().unwrap_or_default();
         kept.before_joining
+    }
+
+    /// Whether a direct call ends when the other person leaves it.
+    pub(crate) fn ends_direct_calls(&self) -> bool {
+        let kept = self.kept_in().value::<KeptEnd>().unwrap_or_default();
+        kept.when_left_alone
     }
 
     /// There is a device check: show its switch.
@@ -664,6 +689,9 @@ impl CallsPage {
                 camera: *on,
                 ..self.kept_on()
             }),
+            (END_DIRECT, Edit::Toggle(on)) => settings.set(&KeptEnd {
+                when_left_alone: *on,
+            }),
             (DEVICES, Edit::Action(DEVICES)) if *held => {
                 tracing::debug!("calls page asked for the device picker");
                 return Ok(Some(Surface::DevicePicker));
@@ -697,6 +725,7 @@ impl CallsPage {
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
         }
+        rows.push(end_direct_row(self.ends_direct_calls()));
         let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
         self.awake.set_wanted(awake);
         if self.awake.is_offered() {
@@ -718,11 +747,13 @@ impl CallsPage {
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
     settings.keep::<KeptAwake>();
+    settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
     settings.keep::<KeptLoudness>();
     settings.keep::<KeptOn>();
     settings.keep::<KeptVolumes>();
+    settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
     settings.keep::<VideoPrefs>();
     settings.keep::<KeptLowBandwidth>();

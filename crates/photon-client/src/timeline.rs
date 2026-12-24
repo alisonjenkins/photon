@@ -509,6 +509,8 @@ pub enum UtdReason {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendState {
     Sending,
+    /// A file on its way to the homeserver, with how much of it has gone, from 0 to 99.
+    Uploading { percent: u8 },
     Sent,
     Failed { reason: SendFailure },
 }
@@ -517,7 +519,10 @@ pub enum SendState {
 #[must_use]
 pub fn map_send_state(state: &EventSendState) -> SendState {
     match state {
-        EventSendState::NotSentYet { .. } => SendState::Sending,
+        EventSendState::NotSentYet { progress } => progress
+            .as_ref()
+            .and_then(|media| uploaded(media.progress.current, media.progress.total))
+            .map_or(SendState::Sending, |percent| SendState::Uploading { percent }),
         EventSendState::SendingFailed {
             error,
             is_recoverable,
@@ -526,6 +531,39 @@ pub fn map_send_state(state: &EventSendState) -> SendState {
         },
         EventSendState::Sent { .. } => SendState::Sent,
     }
+}
+
+/// How much of a file has gone, in percent. `None` when nothing is known yet and once all of it
+/// has gone: the message itself is still to be sent then.
+fn uploaded(current: usize, total: usize) -> Option<u8> {
+    let percent = current.saturating_mul(100).checked_div(total)?;
+    u8::try_from(percent).ok().filter(|percent| *percent < 100)
+}
+
+/// Leaves out the updates of a file on its way that change nothing the user can see. The SDK
+/// sends one for every 8 KB.
+#[derive(Default)]
+struct UploadSteps {
+    last: Option<TimelineItem>,
+}
+
+impl UploadSteps {
+    fn is_news(&mut self, diff: &ListDiff<TimelineItem>) -> bool {
+        let step = match diff {
+            ListDiff::Set { value, .. } if is_uploading(value) => Some(value),
+            _ => None,
+        };
+        let news = step.is_none() || self.last.as_ref() != step;
+        if news {
+            self.last = step.cloned();
+        }
+        news
+    }
+}
+
+fn is_uploading(item: &TimelineItem) -> bool {
+    matches!(&item.body, ItemBody::Event(event)
+        if matches!(event.send_state, Some(SendState::Uploading { .. })))
 }
 
 /// Map the SDK's shield state to a trust level.
@@ -1425,18 +1463,28 @@ impl TimelineSender {
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it
-    /// is one, a file card otherwise, with `caption` under it. It shows up at once as a local echo like
+    /// is one, a file card otherwise, with `caption` under it, as an answer to the event
+    /// `in_reply_to` if one is given. It shows up at once as a local echo like
     /// [`Self::send_text`] while the upload runs.
     ///
     /// # Errors
-    /// Returns [`TimelineError::SendFile`] when the file cannot even be queued.
+    /// Returns [`TimelineError::SendFile`] when the file cannot even be queued, and
+    /// [`TimelineError::InvalidEventId`] when `in_reply_to` is not an event id.
     #[tracing::instrument(name = "timeline.send_file", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, bytes = bytes.len()))]
     pub async fn send_file(
         &self,
         filename: &str,
         bytes: Vec<u8>,
         caption: Option<&str>,
+        in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
+        let in_reply_to = in_reply_to
+            .map(EventId::parse)
+            .transpose()
+            .map_err(|source| TimelineError::InvalidEventId {
+                event_id: in_reply_to.unwrap_or_default().to_owned(),
+                source,
+            })?;
         let mime_type = crate::content_type(filename)
             .parse()
             .unwrap_or(mime::APPLICATION_OCTET_STREAM);
@@ -1446,6 +1494,7 @@ impl TimelineSender {
         };
         let config = AttachmentConfig {
             caption: caption.map(TextMessageEventContent::plain),
+            in_reply_to,
             ..AttachmentConfig::default()
         };
         self.timeline
@@ -1856,6 +1905,7 @@ async fn forward_timeline(
     let stream = stream.fuse();
     futures_util::pin_mut!(members, stream);
     let mut asked = key_backfill::AskedSessions::default();
+    let mut uploads = UploadSteps::default();
     request_missing_keys(&items, &mut asked, &keys);
     let mut diffs = vec![ListDiff::Reset {
         values: items
@@ -1878,12 +1928,16 @@ async fn forward_timeline(
                         return;
                     };
                     request_missing_keys(batch.iter().flat_map(inserted_items), &mut asked, &keys);
-                    break batch
+                    let news: Vec<_> = batch
                         .into_iter()
                         .map(|diff| {
                             ListDiff::from(diff.map(|item| map_timeline_item(&item, &own_user_id)))
                         })
+                        .filter(|diff| uploads.is_news(diff))
                         .collect();
+                    if !news.is_empty() {
+                        break news;
+                    }
                 }
                 () = members => {
                     let updates = namer.members_fetched().await;
