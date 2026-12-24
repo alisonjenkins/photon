@@ -13,13 +13,12 @@
 use iced::Widget as _;
 use iced::widget::{Column, Row, column, text, text_input};
 use iced::{Element, Fit};
-use photon_api::encryption::{
-    BackupStatus, DirectPerson, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy,
-    RecoveryKey, RecoveryStatus, VerificationCommand, VerificationSession, VerificationState,
-    VerifyWith,
-};
 use photon_api::UserId;
 use photon_api::encryption::ChangedIdentities;
+use photon_api::encryption::{
+    DirectPerson, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy, RecoveryKey,
+    RecoveryStatus, VerificationCommand, VerificationSession, VerificationState, VerifyWith,
+};
 use photon_api::frontend::EncryptionView;
 use photon_api::streamer::HIDDEN;
 use photon_api::strings::MessageId;
