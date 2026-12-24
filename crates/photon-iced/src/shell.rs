@@ -159,6 +159,7 @@ mod pins;
 mod polls;
 mod pop_out;
 mod presence;
+mod quote;
 mod receipts;
 mod refresh;
 mod report;
@@ -1374,6 +1375,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::Quote { event, selected } => self.quote(&event, &selected),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
     }
@@ -1558,7 +1560,10 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("replying to a message");
                 let reply = self.core.reply_to(&draft, &event);
                 self.gui.composer_area().show_reply(reply);
-                return iced::widget::operation::focus(composer::FIELD_ID);
+                return Task::batch([
+                    iced::widget::operation::focus(composer::FIELD_ID),
+                    quote::selected(event),
+                ]);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
                 return self.start_edit(event, &body, cap);

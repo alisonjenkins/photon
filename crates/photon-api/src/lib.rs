@@ -48,6 +48,7 @@ pub mod readers;
 pub mod polls;
 pub mod pins;
 pub mod profiles;
+pub mod quote;
 pub mod report;
 pub mod ringing;
 pub mod room_info;

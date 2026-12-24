@@ -11,8 +11,14 @@ use iced::advanced::widget::operation;
 use iced::mouse;
 use iced::{Event, Point};
 use iced_test::simulator;
+use photon_api::DraftId;
+use photon_api::EventId;
+use photon_api::RoomId;
+use photon_api::drafts::DraftsApi;
 use photon_core::FakeCore;
+use photon_iced::composer::ComposerMsg;
 use photon_iced::shell::{Message, Shell};
+use photon_iced::timeline::TimelineMsg;
 use support::{click, client, message_from_bob, room, send};
 
 const GENERAL: &str = "!general:example.org";
@@ -88,4 +94,49 @@ fn only_message_words_are_selectable_not_names_times_or_buttons() {
         "just this\nand a link https://example.org here",
         "a body with a link is selectable too; nothing else is"
     );
+}
+
+/// Start a reply to `$m0` with `selected` selected on screen.
+fn reply(shell: &mut Shell<FakeCore>, selected: &str) {
+    let event = EventId::new("$m0");
+    let sender = "Bob".into();
+    send(shell, Message::Timeline(TimelineMsg::Reply { event: event.clone(), sender }));
+    let selected = selected.to_owned();
+    send(shell, Message::Composer(ComposerMsg::Quote { event, selected }));
+}
+
+fn written(shell: &Shell<FakeCore>) -> String {
+    let core = shell.core();
+    let room = DraftId::Composer(RoomId::new(GENERAL));
+    core.draft(&room).text.to_string()
+}
+
+#[test]
+fn pressing_reply_keeps_the_selection_it_quotes() {
+    let mut shell = opened(&["shall we have lunch"]);
+    click(&mut shell, "⋯");
+    let mut ui = simulator(shell.view());
+    let words = ui.find("shall we have lunch").expect("the message").bounds();
+    let y = words.center_y();
+    drag(&mut ui, Point::new(words.x + 0.5, y), Point::new(words.x + words.width / 2.0, y));
+    let selected = copied(&mut ui);
+    assert!(!selected.is_empty() && "shall we have lunch".starts_with(&selected));
+
+    ui.click("Reply").expect("Reply is on screen");
+    assert_eq!(copied(&mut ui), selected);
+    let replied = ui
+        .into_messages()
+        .any(|message| matches!(message, Message::Timeline(TimelineMsg::Reply { .. })));
+    assert!(replied);
+}
+
+#[test]
+fn the_selected_part_of_the_message_is_quoted_in_the_reply() {
+    let mut shell = opened(&["shall we have lunch", "or supper"]);
+    reply(&mut shell, "");
+    assert_eq!(written(&shell), "", "nothing was selected");
+    reply(&mut shell, "supper");
+    assert_eq!(written(&shell), "", "another message's words were quoted");
+    reply(&mut shell, "have lunch");
+    assert_eq!(written(&shell), "> have lunch\n\n");
 }

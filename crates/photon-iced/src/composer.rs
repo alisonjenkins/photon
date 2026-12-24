@@ -78,6 +78,9 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// The words selected on screen when a reply to `event` began: quote them, if they are a
+    /// part of that message.
+    Quote { event: EventId, selected: String },
     /// Escape or Remove: drop the shown draft's attachment.
     RemoveAttachment,
 }
