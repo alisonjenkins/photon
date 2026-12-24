@@ -179,6 +179,12 @@ pub fn rail_unread(rooms: &[RoomRow], entry: &RailEntry) -> RailUnread {
     unread_over(visible_rooms(rooms, entry))
 }
 
+/// The unread state over every room, for the tray icon.
+#[must_use]
+pub fn unread_everywhere(rooms: &[RoomRow]) -> RailUnread {
+    unread_over(rooms.iter().filter(|room| !is_space(room)))
+}
+
 /// The unread state over `rooms` together.
 pub fn unread_over<'a>(rooms: impl IntoIterator<Item = &'a RoomRow>) -> RailUnread {
     let (mut counts, mut mentions, mut unread) = (0_u32, 0_u32, false);
