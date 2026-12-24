@@ -370,6 +370,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkAllRead
             | UserAction::FixSpelling
             | UserAction::LearnWord
+            | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
