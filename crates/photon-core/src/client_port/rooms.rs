@@ -14,6 +14,7 @@ use photon_client::Invited;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -141,6 +142,19 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Starting a direct message",
+            })
+        })
+    }
+
+    /// Open the direct chat with all of `user_ids`, new or already there, and return its room id.
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(user_ids);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Starting a chat with several people",
             })
         })
     }
@@ -306,6 +320,12 @@ pub trait RoomsPort {
     /// newest mention when `mention` is set. `None` where the port does not keep them.
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         let _ = (room_id, mention);
+        None
+    }
+
+    /// The next room someone else removed the account from. `None` when nothing waits. Never
+    /// blocks.
+    fn poll_removed(&self) -> Option<Removed> {
         None
     }
 
@@ -542,6 +562,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).start_dm(user_id)
     }
 
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).start_group_dm(user_ids)
+    }
+
     fn public_rooms(
         &self,
         query: String,
@@ -649,6 +676,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         (**self).notified_message(room_id, mention)
+    }
+
+    fn poll_removed(&self) -> Option<Removed> {
+        (**self).poll_removed()
     }
 
     fn set_room_notify(

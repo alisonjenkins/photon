@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
+use crate::join_requests::JoinRequestsVm;
 use crate::room_access::{AccessSpace, RoomAccess};
 use crate::room_notify::RoomNotify;
+use crate::room_rules::RoomRule;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
 
@@ -34,6 +36,8 @@ pub struct RoomInfoVm {
     /// The spaces whose members can be let join: those this account is in that hold the room,
     /// and any others let in now. Empty where the room cannot let them in.
     pub spaces: Arc<[AccessSpace]>,
+    /// Which role each action needs; empty until the room is read.
+    pub rules: Arc<[RoomRule]>,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
     /// A direct chat with one person.
@@ -52,6 +56,8 @@ pub struct RoomInfoVm {
     pub may_invite: bool,
     /// How the last invite from this panel stands.
     pub invite: InviteState,
+    /// The people who ask to join.
+    pub requests: JoinRequestsVm,
     /// Which messages notify; `None` until the room is read. A choice shows before it is
     /// saved, and goes back if it could not be.
     pub notify: Option<RoomNotify>,
@@ -116,6 +122,7 @@ mod tests {
             encrypted: None,
             access: None,
             spaces: Arc::default(),
+            rules: Arc::default(),
             people: None,
             direct: false,
             loading: true,
@@ -125,6 +132,7 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,
             notify_failed: false,

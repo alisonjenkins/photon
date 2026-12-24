@@ -3,7 +3,9 @@
 use std::fmt;
 
 use crate::RoomId;
+use crate::moderation::RoomRole;
 use crate::room_access::{JoinChoice, WhoReads};
+use crate::room_rules::RoomAction;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Which of a room's details this account may change.
@@ -20,6 +22,8 @@ pub struct RoomEditPowers {
     pub joins: bool,
     /// Who may read what was said.
     pub reads: bool,
+    /// Which role an action needs. Each rule says to which roles it can be given.
+    pub rules: bool,
 }
 
 impl RoomEditPowers {
@@ -32,6 +36,7 @@ impl RoomEditPowers {
             RoomEdit::Picture(_) | RoomEdit::NoPicture => self.picture,
             RoomEdit::Joins(_) | RoomEdit::JoinsFrom(_) => self.joins,
             RoomEdit::Reads(_) => self.reads,
+            RoomEdit::Needs(..) => self.rules,
         }
     }
 }
@@ -53,6 +58,8 @@ pub enum RoomEdit {
     JoinsFrom(Vec<RoomId>),
     /// Who may read messages sent from now on.
     Reads(WhoReads),
+    /// Which role this action needs.
+    Needs(RoomAction, RoomRole),
 }
 
 impl RoomEdit {
@@ -82,6 +89,7 @@ impl fmt::Debug for RoomEdit {
             Self::Joins(_) => "Joins",
             Self::JoinsFrom(_) => "JoinsFrom",
             Self::Reads(_) => "Reads",
+            Self::Needs(..) => "Needs",
         })
     }
 }
@@ -136,41 +144,49 @@ mod tests {
             RoomEdit::NoPicture,
             RoomEdit::Joins(JoinChoice::Invited),
             RoomEdit::Reads(WhoReads::Members),
+            RoomEdit::Needs(RoomAction::Ban, RoomRole::Admin),
         ];
         let allowed = |powers: RoomEditPowers| edits.clone().map(|edit| powers.allows(&edit));
         let none = RoomEditPowers::default();
-        assert_eq!(allowed(none), [false; 6]);
+        assert_eq!(allowed(none), [false; 7]);
         assert_eq!(
             allowed(RoomEditPowers { name: true, ..none }),
-            [true, false, false, false, false, false]
+            [true, false, false, false, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 topic: true,
                 ..none
             }),
-            [false, true, false, false, false, false]
+            [false, true, false, false, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 picture: true,
                 ..none
             }),
-            [false, false, true, true, false, false]
+            [false, false, true, true, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 joins: true,
                 ..none
             }),
-            [false, false, false, false, true, false]
+            [false, false, false, false, true, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 reads: true,
                 ..none
             }),
-            [false, false, false, false, false, true]
+            [false, false, false, false, false, true, false]
+        );
+        assert_eq!(
+            allowed(RoomEditPowers {
+                rules: true,
+                ..none
+            }),
+            [false, false, false, false, false, false, true]
         );
     }
 

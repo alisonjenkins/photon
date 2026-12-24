@@ -2,16 +2,20 @@
 
 use std::pin::pin;
 
+use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 use matrix_sdk::notification_settings::NotificationSettings;
 use matrix_sdk::ruma::RoomId;
+use matrix_sdk::ruma::events::room::member::SyncRoomMemberEvent;
 use matrix_sdk::{EncryptionState, Room};
 use photon_api::room_access::RoomAccess;
 use photon_api::room_notify::RoomNotify;
 
 use crate::edit_room::edit_powers;
+use crate::join_requests::{JoinRequest, join_requests};
 use crate::room_access::{let_in, room_access};
 use crate::room_notify::room_notify;
+use crate::room_rules::{RoomLevels, room_levels};
 use crate::{Media, RoomEditPowers, RoomKind, RoomSummary, SignedIn};
 
 /// What a room's panel shows.
@@ -27,6 +31,8 @@ pub struct RoomDetails {
     pub access: RoomAccess,
     /// The rooms, spaces as a rule, whose members may join.
     pub let_in: Vec<String>,
+    /// The power level each action needs.
+    pub levels: RoomLevels,
     /// How many people have joined.
     pub people: u64,
     pub direct: bool,
@@ -34,6 +40,10 @@ pub struct RoomDetails {
     pub may: RoomEditPowers,
     /// The account may invite people.
     pub may_invite: bool,
+    /// The people who ask to join, for an account that can answer them.
+    pub requests: Vec<JoinRequest>,
+    /// The account may refuse them.
+    pub may_refuse: bool,
     /// Which messages notify.
     pub notify: RoomNotify,
 }
@@ -78,6 +88,11 @@ pub async fn room_details(
     }
     // Subscribed before the read, so a change between the two is not missed.
     let mut changes = room.subscribe_info();
+    // Someone asking to join changes nothing about the room itself.
+    let member_events = room
+        .client()
+        .observe_room_events::<SyncRoomMemberEvent, Room>(&id);
+    let mut people = member_events.subscribe();
     let settings = room.client().notification_settings().await;
     let mut push_rules = settings.subscribe_to_changes();
     loop {
@@ -85,10 +100,13 @@ pub async fn room_details(
         if known.as_ref() != Some(&details) {
             return Ok(details);
         }
-        let goes_on = match select(pin!(changes.next()), pin!(push_rules.recv())).await {
+        let rules_changed = pin!(push_rules.recv());
+        let someone_moved = pin!(people.next());
+        let other_changes = select(rules_changed, someone_moved);
+        let goes_on = match select(pin!(changes.next()), other_changes).await {
             Either::Left((info, _)) => info.is_some(),
             // Missed changes are changes too; the read above sees them all. The rules cannot
-            // close while `settings` is held.
+            // close while `settings` is held, nor the members' events while `member_events` is.
             Either::Right(_) => true,
         };
         if !goes_on {
@@ -113,10 +131,13 @@ async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
         },
         access: room_access(room),
         let_in: let_in(room),
+        levels: room_levels(&levels, me),
         people: room.joined_members_count(),
         direct: summary.kind == RoomKind::Direct,
         may: edit_powers(&levels, me),
         may_invite: levels.user_can_invite(me),
+        requests: join_requests(room, &levels).await,
+        may_refuse: levels.user_can_kick(me),
         notify: room_notify(room, settings).await,
     }
 }
