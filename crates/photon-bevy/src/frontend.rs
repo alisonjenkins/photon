@@ -370,6 +370,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
@@ -387,6 +388,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::PushToTalk
@@ -409,6 +411,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ChangeRecoveryKey
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
+            | UserAction::ImportRoomKeys
             | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
