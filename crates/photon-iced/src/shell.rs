@@ -40,12 +40,14 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
 use photon_api::links::PermalinkFailed;
+use photon_api::media::SavedFile;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RoomStep;
 use photon_api::profiles::PresenceChoice;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::rooms::RoomsFailure;
+use photon_api::server_page::ServerPageFailed;
 use photon_api::session::Session;
 use photon_api::session::SessionSlot;
 use photon_api::session::SignInFailed;
@@ -106,7 +108,9 @@ use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
+use crate::saved_line;
 use crate::search::SearchMsg;
+use crate::selection::SelectionMsg;
 use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
@@ -125,6 +129,7 @@ use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
+use crate::transfers;
 use crate::typed::TypedMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
@@ -168,12 +173,15 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_reactions;
+mod ring_in;
 mod ringing;
 mod room_filter;
 mod room_info;
 mod room_menu;
 mod search;
+mod selection;
 mod send_files;
+mod server_page;
 mod sessions;
 mod shortcuts;
 mod side;
@@ -246,6 +254,8 @@ pub enum Message {
     Dialog(DialogMsg),
     /// The dialog's room or chat was made, or could not be.
     DialogDone(Result<RoomId, RoomsFailure>),
+    /// Do not go back into the call Photon closed in.
+    DismissCutOffCall,
     /// A task ended with nothing to report.
     Done,
     /// Something on the emoji picker card.
@@ -300,6 +310,8 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something about the open card's person's place in the room.
     Moderation(ModerationMsg),
+    /// Let nothing someone writes notify, or let it again.
+    MutePerson { user: UserId, muted: bool },
     /// Open the open room's member list.
     OpenMembers,
     /// Open a person's profile card: their name was clicked.
@@ -332,6 +344,8 @@ pub enum Message {
     Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Ring this person into the call.
+    RingPerson(UserId),
     /// Something about which rooms the list shows.
     RoomFilter(FilterMsg),
     /// Something about the open room's panel.
@@ -346,8 +360,12 @@ pub enum Message {
     SaveDiagnostics,
     /// Something in the message search.
     Search(SearchMsg),
+    /// Something about picking several messages.
+    Selection(SelectionMsg),
     /// Something about files to send.
     SendFiles(SendFilesMsg),
+    /// The homeserver said where its own account page is, or why it has none.
+    ServerPageFound(Result<Arc<str>, ServerPageFailed>),
     /// Something on the list of the account's sessions.
     Sessions(SessionsMsg),
     /// Pick one's own presence from one's own card.
@@ -356,6 +374,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// Shift went down or up.
+    ShiftHeld(bool),
     /// Something on the shortcuts card.
     Shortcuts(ShortcutsMsg),
     /// Show the rooms of a rail entry.
@@ -515,6 +535,8 @@ pub struct Shell<C> {
     /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads.", or
     /// of the diagnostics.
     file_notice: Option<String>,
+    /// The file that was just saved, and the line that says so.
+    saved: Option<(String, SavedFile)>,
     /// The lines "Save diagnostics" writes, and where.
     diagnostics: Diagnostics,
     /// Opens a link outside Photon; tests swap in one that only records.
@@ -641,11 +663,13 @@ impl<C: PhotonCore> Shell<C> {
             desktop_idle: None,
             notice: None,
             file_notice: None,
+            saved: None,
             diagnostics: Diagnostics::default(),
             open_link: Arc::new(photon_native::links::open_external),
             outside: asked::Outside::default(),
             attachments: Attachments::default(),
         };
+        shell.offer_quick_reactions();
         shell.refresh();
         shell
     }
@@ -726,6 +750,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::DevicePicker(message) => self.device_picker(message),
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
+            Message::DismissCutOffCall => self.dismiss_cut_off_call(),
             Message::Done => Task::none(),
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::EmojiSuggestion(message) => self.emoji_suggestion(message),
@@ -753,6 +778,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
             Message::Moderation(message) => self.moderate(message),
+            Message::MutePerson { user, muted } => self.mute_person(user, muted),
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
@@ -769,6 +795,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ReceiptDue => self.mark_read(),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RingPerson(user) => self.ring_person(user),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
@@ -776,11 +803,14 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
+            Message::Selection(message) => self.selection(message),
             Message::SendFiles(message) => self.send_files(message),
+            Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
+            Message::ShiftHeld(held) => self.shift_held(held),
             Message::Shortcuts(message) => self.shortcuts(message),
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
             Message::SignIn(field, value) => self.sign_in_typed(field, value),
@@ -1245,6 +1275,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.ask_sign_out();
                     self.refresh();
                 }
+                Event::OpenServerPage(what) => tasks.push(self.find_server_page(what)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
@@ -1323,6 +1354,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
+        } else if self.gui.timeline_area().selection.is_on() {
+            return self.selection(SelectionMsg::Stop);
         } else {
             return self.close_side();
         }
@@ -1405,8 +1438,15 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::PasteAsText => self.paste_as_text(),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
+    }
+
+    /// Shift went down or up: Delete does not ask while it is held.
+    fn shift_held(&mut self, held: bool) -> Task<Message> {
+        self.gui.timeline_area().shift_held(held);
+        Task::none()
     }
 
     /// Apply an editor action, pass the change to the core's draft, and tell the core where
@@ -1415,6 +1455,9 @@ impl<C: PhotonCore> Shell<C> {
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
+        if self.long_paste(&draft, &action) {
+            return Task::none();
+        }
         let typed_colon = emoji_suggestions::types_colon(&action);
         let edits = self.gui.composer_area().perform(action);
         self.apply_draft_edits(edits);
@@ -1595,18 +1638,17 @@ impl<C: PhotonCore> Shell<C> {
             Some(TimelineRequest::Edit { event, body, cap }) => {
                 return self.start_edit(event, &body, cap);
             }
-            Some(TimelineRequest::Delete { event, cap }) => {
+            Some(TimelineRequest::Delete { event, cap, reason }) => {
                 let Held::SignedIn(session) = &self.session else {
                     tracing::debug!("delete ignored: nobody is signed in");
                     return Task::none();
                 };
                 self.notice = None;
                 tracing::info!("deleting a message");
-                return Task::perform(self.core.redact(session, &event, &cap), |result| {
-                    Message::TimelineActed {
-                        failed: "Deleting the message failed. The log has details.",
-                        result,
-                    }
+                let deleted = self.core.redact(session, &event, &cap, &reason);
+                return Task::perform(deleted, |result| Message::TimelineActed {
+                    failed: "Deleting the message failed. The log has details.",
+                    result,
                 });
             }
             Some(TimelineRequest::OpenThread { root }) => {
@@ -1627,6 +1669,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
+            Some(TimelineRequest::CancelSend { message }) => return self.cancel_send(&message),
             Some(TimelineRequest::DeleteUnsent { message }) => {
                 return self.delete_unsent(&message);
             }
@@ -1647,12 +1690,15 @@ impl<C: PhotonCore> Shell<C> {
         };
         self.notice = None;
         tracing::info!(%event, "toggling a reaction");
-        Task::perform(self.core.react(session, &event, &key), |result| {
+        let reacted = Task::perform(self.core.react(session, &event, &key), |result| {
             Message::TimelineActed {
                 failed: "Reacting to the message failed. The log has details.",
                 result,
             }
-        })
+        });
+        self.core.emoji_used(&key);
+        self.offer_quick_reactions();
+        reacted
     }
 
     /// Hand a stage message to the call area, and play any volume it chose.
@@ -2021,8 +2067,13 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());
         }
+        for file in self.core.downloads().snapshot().iter() {
+            lines = lines.push(transfers::download(file));
+        }
         if let Some(notice) = &self.file_notice {
-            lines = lines.push(text(notice.as_str()).boxed());
+            // Another line may have taken its place, which is not about the file.
+            let saved = self.saved.as_ref().filter(|(line, _)| line == notice);
+            lines = lines.push(saved_line::view(notice, saved.is_some()));
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
@@ -2058,6 +2109,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
+            iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             crate::sign_out::deadline(self.sign_out.wait),
             if self.gui.switcher.is_open() {
                 iced::event::listen_with(crate::switcher::key)

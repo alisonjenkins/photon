@@ -1,4 +1,5 @@
-//! Which watched screens are popped out into windows of their own (spec 017, row 78).
+//! Which watched screens and cameras are popped out into windows of their own (spec 017,
+//! row 78, and spec 021 C10).
 //!
 //! [`Windows`] is the shell's bookkeeping, with no window in it: the OS windows are opened
 //! and closed by the tasks the shell builds, and this records which window shows which screen,
@@ -10,7 +11,7 @@
 
 use iced::time::{Duration, Instant};
 use iced::window::Id;
-use photon_api::frames::FrameTarget;
+use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::watch_calm::calm;
 
 /// The largest a pop-out opens, in logical pixels; the screen's shape decides which side
@@ -18,10 +19,18 @@ use photon_api::watch_calm::calm;
 const OPEN_WIDTH: f32 = 1280.0;
 const OPEN_HEIGHT: f32 = 800.0;
 
-/// The size a pop-out opens at for a picture of `width` by `height`: as large as fits
-/// [`OPEN_WIDTH`] by [`OPEN_HEIGHT`] in the picture's shape.
+/// The same for a camera: a face to keep beside other work, not a screen to read.
+const CAMERA_WIDTH: f32 = 480.0;
+const CAMERA_HEIGHT: f32 = 360.0;
+
+/// The size a pop-out of `track` opens at for a picture of `width` by `height`: as large as
+/// fits its largest size in the picture's shape.
 #[must_use]
-pub fn open_size(width: u32, height: u32) -> (f32, f32) {
+pub fn open_size(track: VideoTrack, width: u32, height: u32) -> (f32, f32) {
+    let (most_wide, most_high) = match track {
+        VideoTrack::Camera => (CAMERA_WIDTH, CAMERA_HEIGHT),
+        VideoTrack::Screen => (OPEN_WIDTH, OPEN_HEIGHT),
+    };
     #[allow(
         clippy::cast_precision_loss,
         clippy::as_conversions,
@@ -33,21 +42,24 @@ pub fn open_size(width: u32, height: u32) -> (f32, f32) {
     } else {
         16.0 / 9.0
     };
-    let size = if aspect >= OPEN_WIDTH / OPEN_HEIGHT {
-        (OPEN_WIDTH, OPEN_WIDTH / aspect)
+    let size = if aspect >= most_wide / most_high {
+        (most_wide, most_wide / aspect)
     } else {
-        (OPEN_HEIGHT * aspect, OPEN_HEIGHT)
+        (most_high * aspect, most_high)
     };
     (size.0.round().max(1.0), size.1.round().max(1.0))
 }
 
-/// A pop-out's title, from the sharer's name, or `None` for this user's own screen.
+/// The title of a pop-out of `track`, from the name of whose it is, or `None` for this user's
+/// own.
 #[must_use]
-pub fn window_title(name: Option<&str>) -> String {
-    name.map_or_else(
-        || "Your screen \u{b7} Photon".to_owned(),
-        |name| format!("{name}'s screen \u{b7} Photon"),
-    )
+pub fn window_title(track: VideoTrack, name: Option<&str>) -> String {
+    let whose = name.map_or_else(|| "Your".to_owned(), |name| format!("{name}'s"));
+    let what = match track {
+        VideoTrack::Camera => "camera",
+        VideoTrack::Screen => "screen",
+    };
+    format!("{whose} {what} \u{b7} Photon")
 }
 
 /// How often a full screen window checks whether the mouse has rested long enough to hide.
@@ -330,7 +342,6 @@ impl Windows {
 
 #[cfg(test)]
 mod tests {
-    use photon_api::frames::VideoTrack;
     use photon_api::ids::{DeviceId, UserId};
 
     use super::*;
@@ -495,14 +506,17 @@ mod tests {
 
     #[test]
     fn a_window_opens_as_large_as_fits_in_the_pictures_shape() {
-        assert_eq!(open_size(1920, 1080), (1280.0, 720.0));
-        assert_eq!(open_size(1080, 1920), (450.0, 800.0));
-        assert_eq!(open_size(0, 0), (1280.0, 720.0));
+        assert_eq!(open_size(VideoTrack::Screen, 1920, 1080), (1280.0, 720.0));
+        assert_eq!(open_size(VideoTrack::Screen, 1080, 1920), (450.0, 800.0));
+        assert_eq!(open_size(VideoTrack::Screen, 0, 0), (1280.0, 720.0));
+        assert_eq!(open_size(VideoTrack::Camera, 1280, 720), (480.0, 270.0));
     }
 
     #[test]
     fn the_title_names_the_sharer_or_says_it_is_yours() {
-        assert_eq!(window_title(Some("alice")), "alice's screen \u{b7} Photon");
-        assert_eq!(window_title(None), "Your screen \u{b7} Photon");
+        let (camera, screen) = (VideoTrack::Camera, VideoTrack::Screen);
+        assert_eq!(window_title(screen, Some("alice")), "alice's screen \u{b7} Photon");
+        assert_eq!(window_title(screen, None), "Your screen \u{b7} Photon");
+        assert_eq!(window_title(camera, Some("alice")), "alice's camera \u{b7} Photon");
     }
 }
