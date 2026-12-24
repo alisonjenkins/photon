@@ -35,8 +35,6 @@ pub enum ResetStep {
 pub enum IdentityResetError {
     #[error("resetting the account's identity")]
     Reset(#[source] matrix_sdk::Error),
-    #[error("reading the account's identity from the local store")]
-    Identity(#[source] matrix_sdk::Error),
     #[error("removing the old key backup")]
     OldBackup(#[source] matrix_sdk::Error),
     #[error("making a new recovery key")]
@@ -49,8 +47,6 @@ pub struct PendingReset {
     client: Client,
     session_id: CorrelationId,
     handle: CrossSigningResetHandle,
-    /// The identity before, to tell a reset from one given up.
-    before: Option<String>,
 }
 
 /// Start giving the account a new identity. Where the homeserver asks for no proof, this is
@@ -70,7 +66,6 @@ pub async fn start(
     client: &Client,
     session_id: &CorrelationId,
 ) -> Result<(ResetStep, Option<PendingReset>), IdentityResetError> {
-    let before = identity(client).await?;
     let handle = client
         .encryption()
         .reset_cross_signing()
@@ -98,7 +93,6 @@ pub async fn start(
         client: client.clone(),
         session_id: session_id.clone(),
         handle,
-        before,
     };
     Ok((step, Some(pending)))
 }
@@ -130,25 +124,25 @@ impl PendingReset {
             }
         };
         match self.handle.auth(proof).await {
-            Ok(()) => {}
+            Ok(true) => {
+                tracing::info!("identity reset");
+                Ok(ResetStep::Done)
+            }
+            Ok(false) => {
+                tracing::info!("identity reset given up");
+                Ok(ResetStep::NotApproved)
+            }
             Err(matrix_sdk::Error::Timeout) => {
                 tracing::info!("identity reset not approved in time");
                 self.handle.cancel().await;
-                return Ok(ResetStep::NotApproved);
+                Ok(ResetStep::NotApproved)
             }
             // Asked for the same proof again: this one did not do.
             Err(error) if error.as_uiaa_response().is_some() => {
-                return Ok(ResetStep::WrongPassword);
+                Ok(ResetStep::WrongPassword)
             }
-            Err(error) => return Err(IdentityResetError::Reset(error)),
+            Err(error) => Err(IdentityResetError::Reset(error)),
         }
-        // The SDK answers `Ok` to a reset that was cancelled too.
-        if identity(&self.client).await? == self.before {
-            tracing::info!("identity reset given up");
-            return Ok(ResetStep::NotApproved);
-        }
-        tracing::info!("identity reset");
-        Ok(ResetStep::Done)
     }
 
     /// Give up: a running [`Self::finish`] ends with [`ResetStep::NotApproved`], unless the
@@ -185,29 +179,6 @@ pub async fn renew_recovery(
     recovery::setup(client, session_id, None)
         .await
         .map_err(IdentityResetError::Recovery)
-}
-
-/// The account's identity as this session knows it: its public master key.
-#[cfg_attr(
-    target_arch = "wasm32",
-    allow(
-        clippy::future_not_send,
-        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
-    )
-)]
-async fn identity(client: &Client) -> Result<Option<String>, IdentityResetError> {
-    let Some(own) = client.user_id() else {
-        return Ok(None);
-    };
-    let identity = client
-        .encryption()
-        .get_user_identity(own)
-        .await
-        .map_err(|error| IdentityResetError::Identity(error.into()))?;
-    Ok(identity.and_then(|identity| {
-        let key = identity.master_key().get_first_key()?;
-        Some(key.to_base64())
-    }))
 }
 
 /// Whether the password alone is one of the ways to prove who asks.
