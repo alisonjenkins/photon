@@ -309,6 +309,7 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
+    names: Names,
     /// The shortcuts in force, for the tips of the buttons that have one.
     keys: KeymapVm,
     /// Counts the timelines shown, so each one still near its top asks for older history.
@@ -483,6 +484,11 @@ impl TimelineArea {
         let gap = if self.compact { 0 } else { 6 };
         self.thread_lines
             .place(&self.thread.rows, &[], &self.open_folds, gap, |_| false);
+    }
+
+    /// Draw each name in its person's colour from now on, or all in the colour of the words.
+    pub const fn show_name_colours(&mut self, on: bool) {
+        self.names = if on { Names::Coloured } else { Names::Plain };
     }
 
     /// Draw messages compactly from now on, or with their pictures and name lines.
@@ -835,6 +841,7 @@ let look = Look {
             pins: &self.pins,
             say,
             compact: self.compact,
+            names: self.names,
             shift: self.shift,
         };
         if self.thread_root().is_some() {
@@ -1414,6 +1421,24 @@ fn bare(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// How people's names are coloured.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Names {
+    /// Each person's name has their own colour.
+    #[default]
+    Coloured,
+    /// Every name is the colour of the words.
+    Plain,
+}
+
+/// The colour of `sender`'s name when names are coloured as `names` says.
+fn name_colour(sender: &UserId, names: Names) -> iced::Color {
+    match names {
+        Names::Coloured => lighter(look::color(photon_api::style::avatar_color(sender.as_str()))),
+        Names::Plain => look::TEXT,
+    }
+}
+
 /// A sender's avatar colour lifted towards white, so the name reads on the dark card.
 fn lighter(colour: iced::Color) -> iced::Color {
     colour.mix(look::TEXT, 0.35)
@@ -1558,6 +1583,7 @@ struct Look<'a> {
     pins: &'a PinsArea,
     say: Words,
     compact: bool,
+    names: Names,
     /// Shift is held, so Delete does not ask first.
     shift: bool,
 }
@@ -1638,11 +1664,11 @@ impl RowParts for RowLines<'_> {
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
         let compact = self.look.compact;
         self.face = (!compact).then(|| sender_avatar(sender, sender_id, picture));
-        let name_colour = look::color(photon_api::style::avatar_color(sender_id.as_str()));
+        let name_colour = name_colour(sender_id, self.look.names);
         let name = text(sender.to_owned())
             .size(look::size::BODY)
             .font(mention_font())
-            .color(lighter(name_colour));
+            .color(name_colour);
         let name = if compact {
             // A long name takes more lines, not the room of what is said.
             container(name).width(iced::Fit.max(COMPACT_NAME))
@@ -2652,6 +2678,7 @@ pub(crate) mod tests {
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
                 compact: false,
+                names: Names::Coloured,
                 shift: false,
                 pictures,
                 pins: &area.pins,
@@ -2730,7 +2757,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift };
+            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
@@ -2943,6 +2970,14 @@ pub(crate) mod tests {
         assert!((words.y - name.y).abs() < 4.0, "{words:?} is not level with {name:?}");
         area.show_compact(false);
         assert!((height(&area) - roomy).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn plain_names_are_all_the_colour_of_the_words() {
+        let [ada, bob] = ["@ada:example.org", "@bob:example.org"].map(UserId::new);
+        assert_ne!(name_colour(&ada, Names::Coloured), name_colour(&bob, Names::Coloured));
+        assert_eq!(name_colour(&ada, Names::Plain), look::TEXT);
+        assert_eq!(name_colour(&bob, Names::Plain), look::TEXT);
     }
 
     #[test]
