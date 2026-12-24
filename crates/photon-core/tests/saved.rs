@@ -11,6 +11,9 @@ use photon_api::saved::SavedApi;
 use photon_api::saved::UNREADABLE_SAVED;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::timeline::TrustIssue;
+use photon_client::Decryption;
+use photon_client::ItemBody;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
@@ -114,4 +117,23 @@ fn a_read_that_a_change_overtook_does_not_bring_back_the_older_list() {
     block_on(read);
     assert!(texts(&core).is_empty());
     assert!(core.saved().snapshot().events.is_empty());
+}
+
+#[test]
+fn a_saved_message_sent_in_the_clear_is_marked_as_the_chat_marks_it() {
+    let mut clear = message_from_other("clear", "No secrets");
+    if let ItemBody::Event(event) = &mut clear.body {
+        event.decryption = Decryption::SentInClear;
+    }
+    let items = vec![message_from_other("rules", "House rules"), clear];
+    let client = fake_client().with_room(room_summary(GAMES), items);
+    let (core, session) = signed_in_core(&client);
+    for event in ["$rules", "$clear"] {
+        set(&core, &session, GAMES, event, true).expect("saved");
+    }
+    block_on(core.open_saved_list(&session));
+    let vm = core.saved().snapshot();
+    let rows = vm.rows.iter().flat_map(|rows| rows.iter());
+    let marks: Vec<_> = rows.map(|row| row.trust).collect();
+    assert_eq!(marks, [Some(TrustIssue::NotEncrypted), None]);
 }

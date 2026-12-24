@@ -18,6 +18,7 @@ use photon_client::SavedMessage;
 use photon_client::SavedRef;
 
 use crate::client_port::ClientPortError;
+use crate::present::doubt_about;
 use crate::present::preview;
 use crate::request_ui_wake;
 
@@ -183,5 +184,6 @@ fn row(message: &SavedMessage) -> SavedRow {
             || Arc::from(UNREADABLE_SAVED),
             |said| Arc::from(preview(said.text.trim_start(), SAVED_CHARS)),
         ),
+        trust: said.and_then(|said| doubt_about(&said.decryption)),
     }
 }

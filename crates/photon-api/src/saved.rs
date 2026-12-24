@@ -12,6 +12,7 @@ use crate::RoomId;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
+use crate::timeline::TrustIssue;
 
 /// What a saved message that was deleted, holds no words or could not be read says.
 pub const UNREADABLE_SAVED: &str = "This message can't be shown";
@@ -63,6 +64,8 @@ pub struct SavedRow {
     pub from: Arc<str>,
     /// Its first line, or [`UNREADABLE_SAVED`].
     pub text: Arc<str>,
+    /// What to say of where it came from, if there is reason for doubt.
+    pub trust: Option<TrustIssue>,
 }
 
 /// Why a message was not saved or taken off the list. `Display` is the line to show.

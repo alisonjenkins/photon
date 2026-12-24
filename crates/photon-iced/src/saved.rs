@@ -20,6 +20,7 @@ use photon_api::saved::SavedVm;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
+use crate::trust;
 
 /// The menu's line for a message that is not saved.
 pub const SAVE: &str = "Save for later";
@@ -128,6 +129,9 @@ fn saved_row(saved: &SavedRow) -> Element<'_, Message> {
     let from = text(&*saved.from)
         .size(look::size::SMALL)
         .color(look::TEXT_2);
+    let from = row![from.boxed()]
+        .spacing(8)
+        .extend(saved.trust.map(trust::mark));
     let words = column![from, text(&*saved.text).size(look::size::BODY)].spacing(2);
     let go = focusable_button(
         words,
