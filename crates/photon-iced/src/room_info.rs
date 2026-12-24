@@ -31,6 +31,8 @@ use crate::people::Sends;
 use crate::room_access::AccessArea;
 use crate::room_access::AccessMsg;
 use crate::room_list::disc;
+use crate::room_rules::RulesArea;
+use crate::room_rules::RulesMsg;
 use crate::shell::Message;
 use crate::side;
 
@@ -71,6 +73,8 @@ pub enum RoomInfoMsg {
     Saved(bool),
     /// Something about who may join and read.
     Access(AccessMsg),
+    /// Something about what each role may do.
+    Rules(RulesMsg),
     /// Open the search for someone to invite, or close it.
     Invite,
     /// Text typed into that search.
@@ -113,6 +117,8 @@ pub struct RoomInfoArea {
     choose_failure: Option<String>,
     /// The lists of who may join and read.
     access: AccessArea,
+    /// The list of what each role may do.
+    rules: RulesArea,
 }
 
 impl RoomInfoArea {
@@ -124,6 +130,7 @@ impl RoomInfoArea {
             self.invite = None;
             self.choose_failure = None;
             self.access = AccessArea::default();
+            self.rules = RulesArea::default();
         }
         self.panel = panel.cloned();
     }
@@ -201,6 +208,11 @@ impl RoomInfoArea {
     /// The lists of who may join and read.
     pub const fn access_mut(&mut self) -> &mut AccessArea {
         &mut self.access
+    }
+
+    /// The list of what each role may do.
+    pub const fn rules_mut(&mut self) -> &mut RulesArea {
+        &mut self.rules
     }
 
     /// The name and topic as typed, each only if this account may change it.
@@ -317,6 +329,7 @@ impl RoomInfoArea {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
         lines = lines.extend(self.access.view(panel));
+        lines = lines.extend(self.rules.view(panel));
         if let Some(people) = panel.people_line() {
             lines = lines.push(
                 focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
@@ -466,6 +479,7 @@ mod tests {
             avatar: Some(Arc::from("mxc://example.org/room")),
             encrypted: Some(true),
             access: None,
+            rules: Arc::default(),
             people: Some(3),
             direct: false,
             loading: false,
