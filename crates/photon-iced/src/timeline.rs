@@ -80,8 +80,11 @@ use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
 use crate::voice_messages::VoiceMessagesArea;
 use crate::pins::PinsArea;
+use crate::room_files::FILES;
+use crate::room_files::RoomFilesMsg;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
+use crate::saved::SavedArea;
 use crate::search::SearchMsg;
 use crate::selection::SELECT;
 use crate::selection::SelectionArea;
@@ -318,6 +321,8 @@ pub struct TimelineArea {
     pub pins: PinsArea,
     /// The voice message that plays, if any.
     pub voice: VoiceMessagesArea,
+    /// The messages saved for later.
+    pub saved: SavedArea,
     /// The messages picked to copy together.
     pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
@@ -906,6 +911,7 @@ let look = Look {
             pictures,
             pins: &self.pins,
             voice: &self.voice,
+            saved: &self.saved,
             say,
             compact: self.compact,
             names: self.names,
@@ -919,6 +925,7 @@ let look = Look {
                 row![
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
+                    opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
                     self.search_opener(),
                 ]
                 .spacing(4)
@@ -1658,6 +1665,7 @@ struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
     voice: &'a VoiceMessagesArea,
+    saved: &'a SavedArea,
     say: Words,
     compact: bool,
     names: Names,
@@ -2219,6 +2227,8 @@ impl<'a> RowLines<'a> {
         if let Some((label, press)) = self.look.pins.offer(event) {
             menu = menu.push(menu_line(label, press));
         }
+        let (label, press) = self.look.saved.offer(event);
+        menu = menu.push(menu_line(label, press));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
@@ -2875,6 +2885,7 @@ pub(crate) mod tests {
                 pictures,
                 pins: &area.pins,
                 voice: &area.voice,
+                saved: &area.saved,
                 say,
             };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
@@ -2950,7 +2961,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, voice: &area.voice, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
