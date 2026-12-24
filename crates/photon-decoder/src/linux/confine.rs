@@ -292,8 +292,11 @@ fn driver_calls() -> Result<BTreeMap<i64, Vec<SeccompRule>>, seccompiler::Backen
     let requests = REQUESTS
         .into_iter()
         .map(|request| argument(1, SeccompCmpOp::MaskedEq(0xffff), request));
-    let duplicates = [
+    // `F_GETFD` only reads a flag. A debug build of Rust's library asks for it before it closes
+    // a descriptor.
+    let descriptor = [
         u64::from(libc::F_DUPFD_CLOEXEC.unsigned_abs()),
+        u64::from(libc::F_GETFD.unsigned_abs()),
         F_DUPFD_QUERY,
     ]
     .into_iter()
@@ -301,7 +304,7 @@ fn driver_calls() -> Result<BTreeMap<i64, Vec<SeccompRule>>, seccompiler::Backen
     let name = u64::from(libc::PR_SET_NAME.unsigned_abs());
     Ok(BTreeMap::from([
         (libc::SYS_ioctl, requests.collect::<Result<_, _>>()?),
-        (libc::SYS_fcntl, duplicates.collect::<Result<_, _>>()?),
+        (libc::SYS_fcntl, descriptor.collect::<Result<_, _>>()?),
         (libc::SYS_close, Vec::new()),
         // Its threads were just started, and set themselves up on their own time.
         (libc::SYS_prctl, vec![argument(0, SeccompCmpOp::Eq, name)?]),
