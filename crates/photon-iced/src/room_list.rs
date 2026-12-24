@@ -17,9 +17,12 @@ use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailUnread, SectionVm};
 use photon_api::parts::RoomRowParts;
 use photon_api::mark_all_read::MarkAllReadVm;
+use photon_api::removed::RemovedVm;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
-use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
+use photon_api::rooms::{
+    CallPerson, Membership, RoomKind, RoomOpenState, RoomRow, RoomsVm, UnreadBadge,
+};
 use photon_api::strings::MessageId;
 use photon_api::style;
 
@@ -40,6 +43,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_filter;
+use crate::removed;
 use crate::room_filter::FilterMsg;
 use crate::room_menu;
 use crate::room_menu::RoomMenuMsg;
@@ -70,6 +74,8 @@ pub struct RoomListArea {
     counter: Versions,
     /// The menu open on one of the rows.
     menu: Option<RoomMenuVm>,
+    /// The rooms the user was removed from.
+    removed: Vec<RemovedVm>,
     /// The menu of the filter is open.
     picking_filter: bool,
     /// How marking every listed room read goes.
@@ -113,6 +119,7 @@ impl RoomListArea {
             versions: Vec::new(),
             counter: Versions::default(),
             menu: None,
+            removed: Vec::new(),
             picking_filter: false,
             marking: MarkAllReadVm::default(),
             keys: KeymapVm::default(),
@@ -141,9 +148,22 @@ impl RoomListArea {
         self.picking_filter
     }
 
+    /// Show the rooms the user was removed from.
+    pub fn show_removed(&mut self, removed: Vec<RemovedVm>) {
+        self.removed = removed;
+    }
+
     /// Take the core's room menu: `None` while it is closed.
     pub fn show_menu(&mut self, menu: Option<RoomMenuVm>) {
         self.menu = menu;
+    }
+
+    /// The room on screen.
+    const fn open_room(&self) -> Option<&RoomId> {
+        match &self.state.open {
+            RoomOpenState::Open { room } => Some(room),
+            _ => None,
+        }
     }
 
     /// The menu open on one of the rows.
@@ -269,6 +289,9 @@ impl RoomListArea {
         ]
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
+        if let Some(removed) = removed::view(&self.removed) {
+            list = list.push(removed);
+        }
         if let Some(failure) = &self.state.list_failure {
             list = list.push(quiet(failure.to_string()));
         } else if let Some(empty) = self.nav.empty {
@@ -299,7 +322,7 @@ impl RoomListArea {
                     }
                     None => {}
                 }
-                pieces.view(pictures, self.menu.as_ref())
+                pieces.view(pictures, self.menu.as_ref(), self.open_room())
             };
             list = list.push(NearRows::new(rows, build).boxed());
         }
@@ -377,7 +400,12 @@ impl RowPieces {
     /// The row: the room's disc, its name (bold while anything is new), a live dot while a
     /// call is going, a word when one was missed, and the unread pill (lit when the user is mentioned); then who is in
     /// the call, one line each, so the user sees who they would join.
-    fn view<'a>(self, pictures: &Pictures, menu: Option<&RoomMenuVm>) -> Element<'a, Message> {
+    fn view<'a>(
+        self,
+        pictures: &Pictures,
+        menu: Option<&RoomMenuVm>,
+        open: Option<&RoomId>,
+    ) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
             return Space::new().boxed();
         };
@@ -441,7 +469,7 @@ impl RowPieces {
         let button = mouse_area(button)
             .on_right_press(Message::RoomMenu(RoomMenuMsg::Open(id.clone())))
             .boxed();
-        let button = room_menu::under(button, &id, menu);
+        let button = room_menu::under(button, &id, menu, open == Some(&id));
         if self.call.is_empty() {
             return button;
         }
