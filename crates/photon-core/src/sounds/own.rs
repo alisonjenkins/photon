@@ -289,7 +289,7 @@ impl OwnSounds {
 }
 
 /// The name of `file`, short enough for its row.
-fn name_of(file: &Path) -> String {
+pub(crate) fn name_of(file: &Path) -> String {
     const START: usize = 24;
     const END: usize = 12;
     let name = file

@@ -35,9 +35,10 @@ use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
+use photon_api::timeline::CallBack;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
-    TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
+    TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill,
 };
 use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
@@ -78,8 +79,11 @@ use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
 use crate::pins::PinsArea;
+use crate::room_files::FILES;
+use crate::room_files::RoomFilesMsg;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
+use crate::saved::SavedArea;
 use crate::search::SearchMsg;
 use crate::selection::SELECT;
 use crate::selection::SelectionArea;
@@ -88,6 +92,7 @@ use crate::shell::Message;
 use crate::shortcuts::with_keys;
 use crate::transfers;
 use crate::trust;
+use crate::typing::typing_view;
 use crate::unsent;
 
 /// The box a message's picture is drawn inside, in logical pixels.
@@ -313,6 +318,8 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The messages saved for later.
+    pub saved: SavedArea,
     /// The messages picked to copy together.
     pub selection: SelectionArea,
     /// The folds the person opened, by the id of each one's first row.
@@ -900,6 +907,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            saved: &self.saved,
             say,
             compact: self.compact,
             names: self.names,
@@ -913,6 +921,7 @@ let look = Look {
                 row![
                     opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
                     opener("Members", Message::OpenMembers),
+                    opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
                     self.search_opener(),
                 ]
                 .spacing(4)
@@ -923,13 +932,6 @@ let look = Look {
             lines = lines.push(line);
         }
         lines = self.push_rows(lines, &vm.rows, &self.lines, true, look);
-        if !vm.typing.is_empty() {
-            lines = lines.push(
-                text(typing_line(&vm.typing).unwrap_or_default())
-                    .size(12)
-                    .boxed(),
-            );
-        }
         if let Some(failure) = vm.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
@@ -961,7 +963,7 @@ let look = Look {
             || container(space().height(0).boxed()),
             |banner| container(banner).padding(iced::Padding::ZERO.bottom(6)),
         );
-        column![banner, rows].boxed()
+        column![banner, rows, typing_view(&vm.typing)].boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -1653,6 +1655,7 @@ pub fn link_label(href: &str) -> String {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    saved: &'a SavedArea,
     say: Words,
     compact: bool,
     names: Names,
@@ -2033,6 +2036,17 @@ impl RowParts for RowLines<'_> {
         self.push(row(chips).spacing(4).boxed());
     }
 
+    fn call_back(&mut self, call: CallBack) {
+        let button = focusable_button(
+            text(call.label()).size(look::size::SMALL),
+            Message::CallBack(call.kind),
+        )
+        .padding([2, 8])
+        .style(look::secondary)
+        .boxed();
+        self.push(button);
+    }
+
     fn thread(&mut self, link: &ThreadLink) {
         let open = Message::Timeline(TimelineMsg::OpenThread(link.root.clone()));
         self.push(
@@ -2180,6 +2194,8 @@ impl<'a> RowLines<'a> {
         if let Some((label, press)) = self.look.pins.offer(event) {
             menu = menu.push(menu_line(label, press));
         }
+        let (label, press) = self.look.saved.offer(event);
+        menu = menu.push(menu_line(label, press));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
@@ -2716,6 +2732,7 @@ pub(crate) mod tests {
                 event: EventId::new("$e1"),
                 sender: None,
                 text: Arc::from("pinned words"),
+                trust: None,
             }]),
             may_pin: false,
         }));
@@ -2798,6 +2815,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn messages_stay_where_they_are_as_people_start_and_stop_typing() {
+        let mut area = numbered(0..60);
+        let newest = |area: &TimelineArea| {
+            let pictures = Pictures::default();
+            let mut ui = drawn(area, &pictures, 300.0);
+            ui.find("message 59").ok()?.visible_bounds()
+        };
+        let before = newest(&area);
+        assert!(before.is_some(), "the newest message is not drawn");
+        let mut vm = area.timeline.clone();
+        let long: Arc<str> = "a very long name ".repeat(40).into();
+        for names in [vec![Arc::from("Bob")], vec![Arc::from("Bob"), long]] {
+            vm.typing = names.into();
+            area.show_timeline(&vm);
+            assert_eq!(newest(&area), before);
+        }
+    }
+
+    #[test]
     fn a_picture_that_loads_is_measured_again_and_an_unchanged_row_is_not() {
         let mut pictured = row_with("", false);
         pictured.attachment = Some(Attachment::Image {
@@ -2815,6 +2851,7 @@ pub(crate) mod tests {
                 shift: false,
                 pictures,
                 pins: &area.pins,
+                saved: &area.saved,
                 say,
             };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
@@ -2890,7 +2927,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

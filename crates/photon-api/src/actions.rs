@@ -240,16 +240,24 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Save a message for later, or take it off the list.
+    SaveMessage,
+    /// List the messages saved for later.
+    ListSaved,
     /// Save a chat to a file.
     ExportChat,
     /// See what an edited message said before.
     SeeEdits,
+    /// Open or close the list of the open room's files, or read more of it.
+    ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
+    /// Make a space, which groups rooms.
+    CreateSpace,
     /// Invite someone to the open room.
     InvitePerson,
     /// Let in or refuse someone who asked to join the open room.
@@ -271,6 +279,8 @@ user_actions! {
     AcceptSession,
     /// Change the name of one of the account's sessions.
     RenameSession,
+    /// Sign another device in with a QR code that this window shows.
+    LinkDevice,
     /// Sign another of the account's sessions out, after the list asks.
     EndSession,
     /// Open the homeserver's own page for the password and email, or to close the account.
