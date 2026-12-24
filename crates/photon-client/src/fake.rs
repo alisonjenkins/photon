@@ -236,7 +236,7 @@ struct State {
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
     /// The ids of each room's pinned messages, oldest pin first.
-    saved: Vec<crate::SavedRef>,
+    saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
@@ -357,7 +357,7 @@ impl FakeClient {
                 notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
-                saved: Vec::new(),
+                saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
                 room_notify: HashMap::new(),
@@ -900,7 +900,7 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::Saved)?;
         Self::signed_in(&state, Operation::Saved)?;
-        let newest_first = state.saved.iter().rev();
+        let newest_first = state.saved_later.iter().rev();
         Ok(newest_first
             .map(|id| crate::SavedMessage {
                 id: id.clone(),
@@ -936,11 +936,11 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::SetSaved)?;
         Self::signed_in(&state, Operation::SetSaved)?;
-        state.saved.retain(|kept| kept != id);
+        state.saved_later.retain(|kept| kept != id);
         if saved {
-            state.saved.push(id.clone());
+            state.saved_later.push(id.clone());
         }
-        Ok(state.saved.iter().rev().cloned().collect())
+        Ok(state.saved_later.iter().rev().cloned().collect())
     }
 
     /// The account's notification rules on the server.

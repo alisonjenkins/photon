@@ -520,7 +520,9 @@ impl GuiHarness for Iced {
             UserAction::ToggleRoomInfo => self.click("Room info")?,
             UserAction::SaveMessage => {
                 let event = photon_api::EventId::new("$said");
-                self.send(Message::Saved(SavedMsg::Set { event, saved: true }))?;
+                // The change waits its turn, so what this starts is run.
+                let save = SavedMsg::Set { event, saved: true };
+                support::send(self.shell()?, Message::Saved(save));
             }
             UserAction::ListSaved => self.click("Saved messages")?,
             UserAction::ViewSource => {
