@@ -63,6 +63,10 @@ impl<C: PhotonCore> Shell<C> {
                     focus(composer::FIELD_ID),
                 ])
             }
+            Some(SwitcherRequest::LookUp(address)) => {
+                self.core.forget_people();
+                self.join_link(&address)
+            }
             Some(SwitcherRequest::StartChat(user)) => {
                 let Held::SignedIn(session) = &self.session else {
                     return Task::none();
