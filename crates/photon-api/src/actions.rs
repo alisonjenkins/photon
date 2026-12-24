@@ -213,6 +213,8 @@ user_actions! {
     PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
+    /// Hide the emoji one participant sends, for the user only, or show them again.
+    HideCallReactions,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
@@ -240,6 +242,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// List the open room's threads, or close the list.
+    ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
     /// Open or close the open room's panel.

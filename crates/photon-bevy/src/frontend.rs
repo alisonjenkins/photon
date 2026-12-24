@@ -399,7 +399,9 @@ impl Frontend for BevyFrontend {
             | UserAction::RaiseHand
             | UserAction::RetryPausedMedia
             | UserAction::ReactInCall
+            | UserAction::HideCallReactions
             | UserAction::PushToTalk
+            | UserAction::ListThreads
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomFiles
