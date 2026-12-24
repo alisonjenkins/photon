@@ -520,3 +520,27 @@ fn a_call_that_ended_by_itself_leaves_the_way_free_for_the_next() {
     click(&mut shell, "Join call");
     settle_shows(&mut shell, "In the call.");
 }
+
+#[test]
+fn from_another_room_the_bar_leads_back_to_the_calls_own_chat() {
+    const TEAM: &str = "!team:example.org";
+    let (mut shell, _port) = shell_with_port(
+        client()
+            .with_room(busy_room(), Vec::new())
+            .with_room(room(TEAM, "Team"), Vec::new()),
+    );
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "Call's chat"), "it is the one on screen");
+
+    send(&mut shell, Message::OpenRoom(photon_api::RoomId::new(TEAM)));
+    settle_shows(&mut shell, "Call's chat");
+    click(&mut shell, "Call's chat");
+    assert_eq!(
+        shell.gui().open_room_id(),
+        Some(&photon_api::RoomId::new(GENERAL))
+    );
+    assert!(!shows(&shell, "Call's chat"));
+}
