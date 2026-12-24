@@ -1888,7 +1888,8 @@ impl FakeClient {
     }
 
     /// Append the file `filename` from the signed-in user, already `Sent`: a picture when the
-    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI.
+    /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI. With
+    /// `in_reply_to` it answers that message.
     ///
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added.
@@ -1899,9 +1900,10 @@ impl FakeClient {
         filename: &str,
         bytes: &[u8],
         caption: Option<&str>,
+        in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
         let content = Self::file_content(filename, bytes, caption);
-        self.append_own(room_id, Operation::SendFile, content, None, None)
+        self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)
     }
 
     /// Append the file `filename` from the signed-in user to the thread at `root`, already
