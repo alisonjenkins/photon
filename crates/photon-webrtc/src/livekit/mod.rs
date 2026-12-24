@@ -29,4 +29,5 @@ pub use room::{LinkRating, LiveKitRoom, RoomEvent, SpeakerChange};
 pub use signaling::{SignalClient, SignalError};
 pub use transport::Transport;
 pub use video_router::InboundCount;
+pub use video_router::RoutedTrack;
 pub use video_router::{InboundTrack, RemoteVideoRouter};

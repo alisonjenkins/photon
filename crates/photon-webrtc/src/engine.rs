@@ -16,6 +16,8 @@ use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, discover_and_add_srflx, lock_pc,
 };
 use crate::video_pipeline::LinkHealth;
+use crate::wire_readings::wire_readings;
+use photon_platform::track_reading::TrackReading;
 
 /// Bind a UDP socket at `addr` and look up its local address, tagging any failure with
 /// which `role` the socket was being set up for.
@@ -925,6 +927,11 @@ fn io_loop(
 
 use photon_platform::{BoxFuture, call_media as platform, codec as platform_codec};
 
+mod track_readings;
+
+use track_readings::name_readings;
+use track_readings::narrow;
+
 /// How long [`LiveKitCallMedia::connect`] waits for the SFU before reporting
 /// [`platform::ConnectError::TimedOut`]: the websocket handshake plus the join response.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -1683,6 +1690,19 @@ impl platform::MediaSession for LiveKitMediaSession {
         Some(self.participants_named(&self.video.microphone_senders()))
     }
 
+    fn track_readings(&self) -> Option<Vec<TrackReading>> {
+        let aliases = {
+            let mut state = self.state.lock().ok()?;
+            state.drain_events();
+            state.aliases.clone()
+        };
+        let wire = self
+            .subscriber()
+            .map(|subscriber| wire_readings(&lock_pc(&subscriber), Instant::now()))
+            .unwrap_or_default();
+        Some(name_readings(self.video.routed_tracks(), &wire, &aliases))
+    }
+
     fn on_sfu(&self, participant: &platform::ParticipantId) -> Option<bool> {
         let mut state = self.state.lock().ok()?;
         state.room.as_ref()?;
@@ -1813,12 +1833,6 @@ fn inbound_stats(
         packet_loss_pct: link.packet_loss_pct.map(narrow),
         playout_underruns: None,
     }
-}
-
-/// Percentages and milliseconds, which `f32` holds far finer than they are measured.
-#[allow(clippy::cast_possible_truncation)]
-const fn narrow(value: f64) -> f32 {
-    value as f32
 }
 
 #[cfg(test)]
@@ -2901,6 +2915,26 @@ mod livekit_session_tests {
 
         microphone("PA_t", HASHED, "TR_tm", true);
         assert_eq!(session.microphone_senders(), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_track_reading_names_a_hashed_member_and_their_track() {
+        use platform::MediaSession as _;
+        let (_tx, session) = roomless_session(&[HASHED]);
+        let terra = participant("@t:x.test", "TDEV");
+        session.set_participant_identities(vec![(HASHED.to_owned(), terra.clone())]);
+        announce(&session, "PA_t", HASHED, "TR_tc", "3");
+        session.video.count_inbound("3", true, true);
+        session.video.note_picture_size("3", (640, 360));
+
+        let readings = session.track_readings().expect("this transport measures");
+        assert_eq!(readings.len(), 1);
+        let reading = readings.first().expect("one track arrives");
+        assert_eq!(reading.participant, terra);
+        assert_eq!(reading.kind, platform::TrackKind::Camera);
+        assert_eq!(reading.track_id, platform::TrackId("TR_tc".to_owned()));
+        assert_eq!((reading.frames, reading.size), (1, Some((640, 360))));
+        assert_eq!(reading.kbps, None, "no report has come yet");
     }
 
     #[test]

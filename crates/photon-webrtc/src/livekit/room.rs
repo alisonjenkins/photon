@@ -1861,6 +1861,7 @@ fn decode_and_show_subscriber_video(
         Some(Ok(frame)) => {
             if let Some(frame) = frame {
                 tally.0 = tally.0.saturating_add(1);
+                video_router.note_picture_size(mid, size_of_frame(&frame));
                 // Pixels move as I420, converted to RGB on the GPU by the tile; a GPU frame
                 // never leaves the GPU at all.
                 if let Some(slot) = slot {
@@ -1895,6 +1896,16 @@ fn decode_and_show_subscriber_video(
         );
     }
     (tally.0 > before, refused)
+}
+
+const fn size_of_frame(frame: &photon_platform::SlotFrame) -> (u32, u32) {
+    match frame {
+        photon_platform::SlotFrame::Picture(picture) => (picture.width(), picture.height()),
+        photon_platform::SlotFrame::Gpu(lease) => {
+            let layout = lease.layout();
+            (layout.width, layout.height)
+        }
+    }
 }
 
 /// What the decode loop holds for each remote track, keyed by `mid`.

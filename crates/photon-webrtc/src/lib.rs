@@ -10,6 +10,7 @@ pub mod stun;
 pub mod video_pipeline;
 #[cfg(feature = "whip-ingest")]
 pub mod whip;
+pub mod wire_readings;
 
 pub use audio_pipeline::{
     start_playback as start_audio_playback,

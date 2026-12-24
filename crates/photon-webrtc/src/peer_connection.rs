@@ -293,6 +293,8 @@ pub struct PeerConnectionInner {
     /// Latest inbound (ingress) RTCP stats per mid, from `Event::MediaIngressStats`. See
     /// `egress_stats` for why this is a snapshot.
     pub ingress_stats: HashMap<Mid, str0m::stats::MediaIngressStats>,
+    /// How fast each inbound track arrives, from one of those reports to the next.
+    pub ingress_rates: crate::wire_readings::IngressRates,
     /// Latest connection-level stats (RTT, selected ICE candidate pair), from
     /// `Event::PeerStats`. See `egress_stats` for why this is a snapshot.
     pub peer_stats: Option<str0m::stats::PeerStats>,
@@ -396,6 +398,7 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         remote_candidates: Vec::new(),
         egress_stats: HashMap::new(),
         ingress_stats: HashMap::new(),
+        ingress_rates: crate::wire_readings::IngressRates::default(),
         peer_stats: None,
         data_channels: HashMap::new(),
         data_channel_labels: HashMap::new(),
@@ -2359,8 +2362,7 @@ fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<Wire
         // sizing. Recorded here so `getStats()` has real inbound numbers to report;
         // storing it is the whole fix, no event needs to travel further.
         Event::MediaIngressStats(stats) => {
-            record_ingress_link_health(pc, &stats);
-            pc.ingress_stats.insert(stats.mid, stats);
+            note_ingress_report(pc, stats);
             None
         }
         Event::PeerStats(stats) => {
@@ -2512,6 +2514,17 @@ pub(crate) fn ingress_link(
         stats.loss.map(|_| stats.jitter),
         clock_hz,
     )
+}
+
+/// Take in one report of an inbound track.
+pub(crate) fn note_ingress_report(
+    pc: &mut PeerConnectionInner,
+    stats: str0m::stats::MediaIngressStats,
+) {
+    record_ingress_link_health(pc, &stats);
+    pc.ingress_rates
+        .note(pc.ingress_stats.get(&stats.mid), &stats);
+    pc.ingress_stats.insert(stats.mid, stats);
 }
 
 /// Feed what our own receiver reports say about one inbound track into the counters.
