@@ -82,6 +82,7 @@ fn item(id: &str, content: ItemContent) -> TimelineItem {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }

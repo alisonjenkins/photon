@@ -10,7 +10,7 @@ use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::navigation::{
-    NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomStep, SwitcherRow, SwitcherVm,
+    NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomSort, RoomStep, SwitcherRow, SwitcherVm,
 };
 use photon_api::people::{FoundPerson, PeopleVm};
 use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
@@ -18,7 +18,7 @@ use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{
-    filtered_rooms, rail_entries, rail_moved, rail_title, rail_unread, visible_rooms,
+    filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread, visible_rooms,
 };
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
@@ -31,6 +31,7 @@ pub fn nav_of(
     rows: &[RoomRow],
     shown: &mut RailEntry,
     filter: RoomFilter,
+    sort: RoomSort,
     kept: Option<&RoomId>,
     loaded: bool,
 ) -> NavVm {
@@ -47,7 +48,8 @@ pub fn nav_of(
             entry,
         })
         .collect();
-    let listed = filtered_rooms(rows, shown, filter, kept);
+    let mut listed = filtered_rooms(rows, shown, filter, kept);
+    in_order(&mut listed, sort);
     let unread = listed.iter().any(|row| can_be_marked(row));
     let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {
@@ -55,6 +57,7 @@ pub fn nav_of(
         empty: empty_text(rows, shown, filter, loaded, visible.is_empty()),
         shown: shown.clone(),
         filter,
+        sort,
         rail,
         visible,
         unread,
@@ -196,15 +199,17 @@ pub fn switcher_of(
     .cloned();
     let people = people_found(&found, query, search);
     let same_text = *search.query == *query.trim();
+    let address = crate::join::parse(query).is_some();
     SwitcherVm {
         first_person: search
             .only_match()
             .filter(|user| found.is_empty() && people.iter().any(|person| &person.user == *user))
             .cloned(),
-        note: search
-            .status()
-            .filter(|_| same_text && (found.is_empty() || search.searching || search.failed)),
+        note: search.status().filter(|_| {
+            !address && same_text && (found.is_empty() || search.searching || search.failed)
+        }),
         people,
+        address,
         rows: found
             .into_iter()
             .map(|FoundRoom { row, space }| SwitcherRow {
@@ -231,6 +236,12 @@ impl<P> NavigationApi for Core<P> {
         tracing::debug!(?filter, "room filter");
         self.rooms.filter(filter);
         self.keep_filter(filter);
+    }
+
+    fn sort_rooms(&self, sort: RoomSort) {
+        tracing::debug!(?sort, "room list order");
+        self.rooms.sort(sort);
+        self.keep_sort(sort);
     }
 
     fn move_rail(&self, down: bool) {
@@ -295,7 +306,7 @@ mod tests {
     #[test]
     fn a_shown_space_that_left_the_rail_falls_back_to_home() {
         let mut shown = RailEntry::Space(RoomId::new("!gone"));
-        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, None, true);
+        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(shown, RailEntry::Home);
         assert_eq!(nav.shown, RailEntry::Home);
         assert_eq!(&*nav.visible, [RoomId::new("!lone")]);
@@ -304,7 +315,7 @@ mod tests {
     #[test]
     fn a_shown_space_still_on_the_rail_stays() {
         let mut shown = work();
-        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, None, true);
+        let nav = nav_of(&rows(), &mut shown, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(nav.shown, work());
         assert_eq!(&*nav.visible, [RoomId::new("!team")]);
         assert_eq!(&*nav.title, "work");
@@ -315,7 +326,7 @@ mod tests {
     fn a_space_icon_carries_the_spaces_picture() {
         let mut rows = rows();
         rows[1].avatar = Some("mxc://example.org/work".into());
-        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, None, true);
+        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true);
         let avatars: Vec<Option<&str>> =
             nav.rail.iter().map(|item| item.avatar.as_deref()).collect();
         assert_eq!(avatars, [None, None, Some("mxc://example.org/work")]);
@@ -325,7 +336,7 @@ mod tests {
     fn a_badge_follows_the_rows() {
         let mut rows = rows();
         rows[0].unread = UnreadBadge::Count(3);
-        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, None, true);
+        let nav = nav_of(&rows, &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true);
         assert_eq!(nav.rail[1].unread.count, 3);
         assert!(nav.rail[1].unread.unread);
     }
@@ -333,15 +344,15 @@ mod tests {
     #[test]
     fn the_empty_text_waits_for_the_list() {
         assert_eq!(
-            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, None, false).empty,
+            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, false).empty,
             Some(MessageId::LoadingRooms)
         );
         assert_eq!(
-            nav_of(&rows(), &mut RailEntry::Home, RoomFilter::All, None, false).empty,
+            nav_of(&rows(), &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, false).empty,
             Some(MessageId::LoadingRooms)
         );
         assert_eq!(
-            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, None, true).empty,
+            nav_of(&[], &mut RailEntry::Home, RoomFilter::All, RoomSort::Newest, None, true).empty,
             Some(MessageId::NoRooms)
         );
     }
@@ -477,6 +488,23 @@ mod tests {
 
     fn typed(rows: &[RoomRow], query: &str, search: &PeopleVm) -> SwitcherVm {
         switcher_of(rows, query, None, &CallVm::default(), search)
+    }
+
+    #[test]
+    fn a_rooms_address_or_link_is_offered_to_look_up() {
+        let nobody = PeopleVm::default();
+        for text in [
+            "#new:example.org",
+            " https://matrix.to/#/#new:example.org ",
+            "matrix:r/new:example.org",
+        ] {
+            let found = typed(&rows(), text, &search(text.trim(), Vec::new()));
+            assert!(found.address, "{text}");
+            assert_eq!(found.note, None, "a room is not a person: {text}");
+        }
+        for text in ["", "new", "#new", "@zoe:example.org", "https://example.org"] {
+            assert!(!typed(&rows(), text, &nobody).address, "{text}");
+        }
     }
 
     #[test]
