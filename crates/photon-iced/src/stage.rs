@@ -74,6 +74,8 @@ pub enum StageMsg {
     ToggleMute(UserId),
     /// Receive this person's paused track again.
     RetryPaused(UserId, UnsupportedTrack),
+    /// Hide this person's emoji for the user alone, or show them again.
+    HideReactions(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -192,9 +194,11 @@ impl Stage {
                 }
                 None
             }
-            // The windows are the call area's: it opens or closes them and tells the stage. A
-            // retry is the core's.
-            StageMsg::RetryPaused(..) | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
+            // The windows are the call area's: it opens or closes them and tells the stage.
+            // Whose emoji are hidden, and a retry, are the core's.
+            StageMsg::HideReactions(..)
+            | StageMsg::RetryPaused(..)
+            | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
     }
 
@@ -421,6 +425,10 @@ pub struct TileSizes {
     pub strip: f32,
 }
 
+/// The buttons of a person's volume card about the emoji they send.
+pub const HIDE_REACTIONS: &str = "Hide their reactions";
+/// See [`HIDE_REACTIONS`].
+pub const SHOW_REACTIONS: &str = "Show their reactions";
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
 /// The button that receives a paused track again.
@@ -774,6 +782,18 @@ impl Stage {
         cell.boxed()
     }
 
+    /// The card's button that hides `user`'s emoji for this user alone, or shows them again.
+    fn reactions_button<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
+        let hides = self.reactions.hides(user);
+        focusable_button(
+            text(if hides { SHOW_REACTIONS } else { HIDE_REACTIONS }).size(look::size::SMALL),
+            StageMsg::HideReactions(user.clone(), !hides),
+        )
+        .padding([4, 8])
+        .style(if hides { look::selected_row } else { look::ghost })
+        .boxed()
+    }
+
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
@@ -840,7 +860,7 @@ impl Stage {
         }
         let card = card.extend(self.beside_button(slot));
         let card = opaque(
-            container(card)
+            container(card.push(self.reactions_button(user)))
                 .padding([6, 10])
                 .style(look::raised),
         );
