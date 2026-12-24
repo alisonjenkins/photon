@@ -1,4 +1,4 @@
-//! Links in messages: open a pressed one, and copy a message's permalink.
+//! Links in messages: open a pressed one, and copy one to a message or a room.
 
 use std::sync::Arc;
 
@@ -11,13 +11,14 @@ use photon_api::links::PermalinkFailed;
 
 use super::Message;
 use super::Shell;
+use crate::link_warning::LinkWarningMsg;
 
 /// What the shell says when a pressed link is not one Photon opens.
 pub const LINK_REFUSED: &str = "That link can't be opened.";
 /// What the shell says when the system would not open a link.
 pub const LINK_NOT_OPENED: &str = "The link could not be opened. The log has details.";
 /// What the shell says when no permalink could be made.
-pub const PERMALINK_FAILED: &str = "The link to the message could not be made.";
+pub const PERMALINK_FAILED: &str = "The link could not be made. The log has details.";
 
 impl<C: PhotonCore> Shell<C> {
     /// Open a pressed link: a room this account is in opens here, another room is looked up
@@ -45,6 +46,26 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Ask about a link that is not what it says, and open it if the user still wants to.
+    pub(super) fn link_warning(&mut self, message: LinkWarningMsg) -> Task<Message> {
+        match message {
+            LinkWarningMsg::Ask { href, says } => {
+                tracing::info!("a link names another site than it opens; asking");
+                self.gui.link_warning.ask(href, says);
+                Task::none()
+            }
+            LinkWarningMsg::Close => {
+                self.gui.link_warning.close();
+                Task::none()
+            }
+            LinkWarningMsg::Open => self
+                .gui
+                .link_warning
+                .close()
+                .map_or_else(Task::none, |href| self.open_link(&href)),
+        }
+    }
+
     /// Ask the core for `event`'s permalink, to put on the clipboard.
     pub(super) fn copy_permalink(&self, room: &RoomId, event: &EventId) -> Task<Message> {
         tracing::info!("copying a permalink");
@@ -52,6 +73,12 @@ impl<C: PhotonCore> Shell<C> {
             self.core.copy_permalink(room, event),
             Message::PermalinkMade,
         )
+    }
+
+    /// Ask the core for a link to `room`, to put on the clipboard.
+    pub(super) fn copy_room_link(&self, room: &RoomId) -> Task<Message> {
+        tracing::info!("copying a link to a room");
+        Task::perform(self.core.copy_room_link(room), Message::PermalinkMade)
     }
 
     /// Put a made permalink on the clipboard, or say why there is none.

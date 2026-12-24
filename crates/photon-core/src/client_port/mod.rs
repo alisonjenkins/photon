@@ -10,6 +10,7 @@
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
 use photon_client::CallAccount;
+use photon_client::SignInRefusal;
 use photon_client::{
     ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
     MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
@@ -24,6 +25,7 @@ mod real;
 
 mod calls;
 mod devices;
+mod drafts;
 mod encryption;
 mod identity_reset;
 mod messages;
@@ -31,13 +33,16 @@ mod profiles;
 mod receipts;
 mod rooms;
 mod search;
+mod server_page;
 mod session;
 mod threads;
 mod typing;
 
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
+pub use drafts::DraftsPort;
 pub use encryption::EncryptionPort;
+pub use encryption::ImportedKeys;
 pub use identity_reset::IdentityResetPort;
 pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
@@ -45,6 +50,7 @@ pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
 pub use search::IndexState;
 pub use search::SearchPort;
+pub use server_page::ServerPagePort;
 pub use session::SessionPort;
 pub use threads::ThreadsPort;
 pub use typing::TypingPort;
@@ -148,6 +154,14 @@ pub enum ClientPortError {
         #[source]
         source: BoxError,
     },
+    /// The homeserver did not sign the user in, for a cause that has a name.
+    #[error("signing in to {homeserver}: {refusal:?}")]
+    SignInRefused {
+        homeserver: String,
+        refusal: SignInRefusal,
+        #[source]
+        source: BoxError,
+    },
     #[error("Single sign-on is not available in this build. Sign in with your password.")]
     SsoUnavailable,
     #[error("Your web browser could not be opened. Open the sign-in page yourself and try again.")]
@@ -174,6 +188,10 @@ pub enum ClientPortError {
     BackupExists,
     #[error("Enter your recovery key or passphrase first.")]
     EmptyRecoveryKey,
+    #[error("That file is not an export of room keys.")]
+    NotAKeyExport,
+    #[error("That passphrase does not open the file.")]
+    WrongExportPassphrase,
     #[error("There is no verification to do that on.")]
     NoVerification,
     #[error("Sign in first.")]
@@ -264,7 +282,7 @@ pub struct OutgoingText {
 /// Everything the UI asks of the Matrix client.
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
-/// [`MessagesPort`], [`SearchPort`], [`TypingPort`],
+/// [`DraftsPort`], [`MessagesPort`], [`SearchPort`], [`TypingPort`],
 /// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
 /// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
@@ -283,8 +301,10 @@ pub trait ClientPort:
     + TypingPort
     + ProfilesPort
     + ReceiptsPort
+    + ServerPagePort
     + ThreadsPort
     + DevicesPort
+    + DraftsPort
     + EncryptionPort
     + IdentityResetPort
     + CallsPort
@@ -301,8 +321,10 @@ impl<T> ClientPort for T where
         + TypingPort
         + ProfilesPort
         + ReceiptsPort
+        + ServerPagePort
         + ThreadsPort
         + DevicesPort
+        + DraftsPort
         + EncryptionPort
         + IdentityResetPort
         + CallsPort

@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::server_page::ServerPage;
 use crate::session::SessionFailure;
 use crate::sounds::SoundId;
 use crate::strings::MessageId;
@@ -21,6 +22,8 @@ pub enum Event {
     SignInFailed(SessionFailure),
     /// A room the user is not reading has something new, and the user wants to be told.
     Notify(NotificationVm),
+    /// Someone signed in to the account, and the user wants to be told: this line says who.
+    NewSession(String),
     /// Play `sound` at `volume` percent (0 to 100) of its loudness as made. The core pushed it
     /// only because the user's sound settings and the repeat gap allow it, so a frontend plays
     /// it as given.
@@ -29,12 +32,22 @@ pub enum Event {
     Toast(MessageId),
     /// The user asked, from a page the core shows, for one of the frontend's own surfaces.
     Open(Surface),
+    /// The user asked, from a page the core shows, for the homeserver's own account page:
+    /// [`ServerPageApi::server_page`](crate::server_page::ServerPageApi::server_page) finds it.
+    OpenServerPage(ServerPage),
     /// The user asked, from a page the core shows, for the frontend to save its diagnostics:
     /// the frontend holds the recent logs and call details that go in the file.
     SaveDiagnostics,
     /// The user asked, from a page the core shows, to delete the message search's index:
     /// [`SearchApi::clear_search_index`](crate::search::SearchApi::clear_search_index).
     ClearSearchIndex,
+    /// The user asked, from a page the core shows, to refuse every invite, or to take them again:
+    /// [`InviteBlockApi::block_invites`](crate::invite_block::InviteBlockApi::block_invites).
+    BlockInvites(bool),
+    /// The user asked, away from the window, for the window: open it if it is closed.
+    ShowWindow,
+    /// The user asked, away from the window, to end the app.
+    Quit,
     /// The user asked, from a page the core shows, to copy this text to the clipboard.
     Copy(CopyText),
 }

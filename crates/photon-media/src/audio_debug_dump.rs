@@ -7,8 +7,8 @@
 //! to disk so they can be inspected/played back directly instead of guessed at from
 //! aggregate numbers.
 //!
-//! Disabled unless the `PHOTON_AUDIO_DUMP` environment variable is set (to any value),
-//! so it costs nothing in normal operation.
+//! Disabled unless the `PHOTON_AUDIO_DUMP` environment variable is set (to any value) or the
+//! user has made the file `/tmp/PHOTON_AUDIO_DUMP`, so it costs nothing in normal operation.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -83,8 +83,25 @@ fn enabled() -> bool {
         // for a remotely-launched process without needing to touch its launch
         // environment -- `touch /tmp/PHOTON_AUDIO_DUMP` before the next repro.
         std::env::var_os("PHOTON_AUDIO_DUMP").is_some()
-            || std::path::Path::new("/tmp/PHOTON_AUDIO_DUMP").exists()
+            || is_own_file(std::path::Path::new("/tmp/PHOTON_AUDIO_DUMP"))
     })
+}
+
+/// Whether `path` is a file that the user running Photon made.
+///
+/// Everyone can write to `/tmp`, and only the user may decide to record their calls.
+#[cfg(unix)]
+fn is_own_file(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    // Not followed: a link's target can be the user's when the link is not.
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|found| found.is_file() && found.uid() == rustix::process::geteuid().as_raw())
+}
+
+/// The marker's path means nothing here, so only the environment variable counts.
+#[cfg(not(unix))]
+const fn is_own_file(_path: &std::path::Path) -> bool {
+    false
 }
 
 /// Create a dump file only this user can read, refusing to follow an existing path.
@@ -219,6 +236,30 @@ pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    #[allow(clippy::expect_used, reason = "a test may panic on bad setup")]
+    fn only_a_file_of_the_users_own_turns_the_dump_on() {
+        let dir = std::env::temp_dir().join(format!("photon-dump-marker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a test directory");
+        let marker = dir.join("marker");
+        let link = dir.join("link");
+        assert!(!is_own_file(&marker), "nothing there");
+        std::fs::write(&marker, "").expect("a marker");
+        std::os::unix::fs::symlink(&marker, &link).expect("a link");
+        let own = is_own_file(&marker);
+        let linked = is_own_file(&link);
+        // Root may give the file away; other users cannot, and skip that part.
+        let given_away = std::os::unix::fs::chown(&marker, Some(65534), None).is_ok();
+        let foreign = given_away && is_own_file(&marker);
+        std::fs::remove_dir_all(&dir).expect("the test directory goes");
+
+        assert!(own, "the user's own file counts");
+        assert!(!linked, "a link does not count");
+        assert!(!foreign, "another user's file does not count");
+        assert!(!is_own_file(std::path::Path::new("/tmp")), "a directory does not count");
+    }
 
     /// S4 regression: before this, a full disk mid-dump was invisible -- `let _ =
     /// writer.write_all(...)` per sample, with the sample counter climbing regardless of

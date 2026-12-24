@@ -7,7 +7,8 @@
 //! - the caller, once seen in the room's call, is gone from it;
 //! - its time runs out.
 //!
-//! Only a chat between two people rings. In a larger room, and when the caller only asks to
+//! A chat between two people rings, and so does a call someone asks this account into by name.
+//! For the rest of a larger room, and when the caller only asks to
 //! notify, the user gets a notification and nothing rings.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -96,7 +97,8 @@ impl RingingShared {
         &self.vm
     }
 
-    fn clock(&self) -> Arc<dyn KeyClock + Send + Sync> {
+    /// The clock the calls are timed by.
+    pub fn clock(&self) -> Arc<dyn KeyClock + Send + Sync> {
         Arc::clone(&self.clock.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
@@ -198,7 +200,7 @@ impl RingingShared {
     }
 
     fn started(&self, call: CallNotification, attention: Attention<'_>) {
-        let rings = call.ring && call.direct;
+        let rings = call.ring && (call.direct || call.by_name);
         let caller = person_of(&call.caller);
         let kind = match call.intent {
             CallIntent::Audio => CallKind::Voice,

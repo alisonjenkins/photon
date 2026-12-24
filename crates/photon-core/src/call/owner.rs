@@ -42,6 +42,7 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
+use super::locked_media::LockedMedia;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
@@ -247,6 +248,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .retain_present(&now_in_call);
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&joined));
+                    keys.follow_participants(&session, &now_in_call);
                     // Media before keys: the key sends are one homeserver request per device,
                     // and a slow one must not hold back the newcomers' tiles.
                     let before = known.clone();
@@ -283,14 +285,18 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= controls.end_share_if_gone(&mut session).await;
                     changed |= controls.start_stream_share_if_ready(&mut session).await;
                     changed |= controls.follow_share_audio(keys.now()).await;
+                    // Only used while the own microphone is muted, so these are the others.
+                    let others_talking = !session.active_speakers().is_empty();
+                    changed |= controls
+                        .overhear(status.overhears_muted(), others_talking)
+                        .await;
+                    let upstream = status.voice().upstream().is_some();
+                    changed |= controls.check_microphone(upstream, keys.now());
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);
                     changed |= length_changed(&length, &joined, &members_of(&session, &own));
-                    changed |= unsupported
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .record_all(&session.take_unsupported_media());
+                    changed |= notices_changed(&session, &unsupported);
                     if changed {
                         report(&session, &controls);
                     }
@@ -621,6 +627,22 @@ fn length_changed(length: &Mutex<CallLength>, joined: &[Joined], members: &CallM
     let mut length = length.lock().unwrap_or_else(PoisonError::into_inner);
     length.follow(now, joined, &members.others);
     length.moved_on(now)
+}
+
+/// Reads what media cannot be shown or opened, and says whether that changed.
+fn notices_changed<M, G, S>(
+    session: &CallSession<M, G, S>,
+    notices: &Mutex<UnsupportedNotices>,
+) -> bool
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let reports = session.take_unsupported_media();
+    let locked = LockedMedia::new(session.locked_media());
+    let mut notices = notices.lock().unwrap_or_else(PoisonError::into_inner);
+    notices.record_all(&reports) | notices.follow_locked(locked)
 }
 
 /// The next key event; waits forever once the feed has ended.

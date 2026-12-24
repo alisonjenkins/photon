@@ -205,6 +205,11 @@ impl MediaSession for MultiSession {
         self.home.set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.links.forget_frame_keys(participant);
+        self.home.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         let mut stats = self.home.stats();
         for (_, session) in self.links.sessions() {
@@ -247,6 +252,20 @@ impl MediaSession for MultiSession {
             .unwrap_or_default()
     }
 
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        let mut found = self.home.locked_media();
+        found.retain(|(participant, _)| self.links.is_on(participant, None));
+        for (key, session) in self.links.sessions() {
+            found.extend(
+                session
+                    .locked_media()
+                    .into_iter()
+                    .filter(|(participant, _)| self.links.is_on(participant, Some(&key))),
+            );
+        }
+        found
+    }
+
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         let mut found = self.home.weak_links();
         found.retain(|(participant, _)| self.links.is_on(participant, None));
@@ -282,6 +301,11 @@ impl MediaSession for MultiSession {
     fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         self.home.set_share_audio_heard(user_id, heard);
         self.links.set_share_audio_heard(user_id, heard);
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        self.home.set_deafened(deafened);
+        self.links.set_deafened(deafened);
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {

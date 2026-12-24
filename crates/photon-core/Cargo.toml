@@ -17,6 +17,7 @@ photon-platform = { workspace = true }
 # Call signalling and key types; the concrete media back-ends stay out (R17).
 photon-matrixrtc = { workspace = true }
 serde = { workspace = true }
+spellbook = { workspace = true }
 tracing = { workspace = true }
 photon-client = { path = "../photon-client" }
 photon-types = { workspace = true }

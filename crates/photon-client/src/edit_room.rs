@@ -1,17 +1,30 @@
-//! Changing a room's name, topic and picture.
+//! Changing a room's name, topic and picture, and who gets in.
 
+use matrix_sdk::Room;
 use matrix_sdk::ruma::events::StateEventType;
-use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
-use matrix_sdk::ruma::{RoomId, UserId};
+use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, RoomPowerLevelsEventContent};
+use matrix_sdk::ruma::{Int, RoomId, UserId};
+use photon_api::room_access::{JoinChoice, WhoReads};
+use photon_api::room_rules::RoomAction;
 
 use crate::SignedIn;
+use crate::room_access::{history_rule, join_rule};
+use crate::room_rules::set_needed;
 
 /// Which of a room's details the account may change.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent power, not a state"
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoomEditPowers {
     pub name: bool,
     pub topic: bool,
     pub picture: bool,
+    pub joins: bool,
+    pub reads: bool,
+    /// The power level an action needs.
+    pub rules: bool,
 }
 
 /// One change to a room.
@@ -22,6 +35,10 @@ pub enum RoomEdit {
     /// A picture's file, in a format [`picture_type`] knows.
     Picture(Vec<u8>),
     NoPicture,
+    Joins(JoinChoice),
+    Reads(WhoReads),
+    /// The power level this action needs.
+    Needs(RoomAction, i64),
 }
 
 /// Why a room was not changed.
@@ -31,6 +48,8 @@ pub enum EditRoomError {
     UnknownRoom { room_id: String },
     #[error("the file is not a picture")]
     NotAPicture,
+    #[error("{level} is not a power level")]
+    InvalidLevel { level: i64 },
     #[error("the homeserver did not take the change")]
     Request(#[source] matrix_sdk::Error),
 }
@@ -54,7 +73,8 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
 /// Make `edit` to the room `room_id`.
 ///
 /// # Errors
-/// [`EditRoomError::UnknownRoom`] and [`EditRoomError::NotAPicture`] before anything is sent;
+/// [`EditRoomError::UnknownRoom`], [`EditRoomError::NotAPicture`] and
+/// [`EditRoomError::InvalidLevel`] before anything is sent;
 /// [`EditRoomError::Request`] when the homeserver refuses or cannot be reached.
 #[cfg_attr(
     target_arch = "wasm32",
@@ -75,19 +95,48 @@ pub async fn edit_room(
     let id = RoomId::parse(room_id).map_err(|_| unknown())?;
     let room = signed_in.client.get_room(&id).ok_or_else(unknown)?;
     match edit {
-        RoomEdit::Name(name) => room.set_name(name).await,
-        RoomEdit::Topic(topic) => room.set_room_topic(&topic).await,
+        RoomEdit::Name(name) => room.set_name(name).await.map(drop),
+        RoomEdit::Topic(topic) => room.set_room_topic(&topic).await.map(drop),
         RoomEdit::Picture(bytes) => {
             let kind = picture_type(&bytes)
                 .and_then(|kind| kind.parse().ok())
                 .ok_or(EditRoomError::NotAPicture)?;
-            room.upload_avatar(&kind, bytes, None).await
+            room.upload_avatar(&kind, bytes, None).await.map(drop)
         }
-        RoomEdit::NoPicture => room.remove_avatar().await,
+        RoomEdit::NoPicture => room.remove_avatar().await.map(drop),
+        RoomEdit::Joins(choice) => {
+            let rule = join_rule(choice);
+            room.privacy_settings().update_join_rule(rule).await
+        }
+        RoomEdit::Reads(who) => {
+            let rule = history_rule(who);
+            room.privacy_settings()
+                .update_room_history_visibility(rule)
+                .await
+        }
+        RoomEdit::Needs(action, level) => {
+            let level = Int::try_from(level).map_err(|_| EditRoomError::InvalidLevel { level })?;
+            require(&room, action, level).await
+        }
     }
     .map_err(EditRoomError::Request)?;
     tracing::info!("room changed");
     Ok(())
+}
+
+/// Make `action` need `level` in `room`, leaving its other power levels as they are.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn require(room: &Room, action: RoomAction, level: Int) -> matrix_sdk::Result<()> {
+    let mut levels = room.power_levels().await?;
+    set_needed(&mut levels, action, level);
+    let content = RoomPowerLevelsEventContent::try_from(levels)?;
+    room.send_state_event(content).await.map(drop)
 }
 
 /// What `me` may change in a room with these power levels.
@@ -97,6 +146,9 @@ pub fn edit_powers(levels: &RoomPowerLevels, me: &UserId) -> RoomEditPowers {
         name: may(StateEventType::RoomName),
         topic: may(StateEventType::RoomTopic),
         picture: may(StateEventType::RoomAvatar),
+        joins: may(StateEventType::RoomJoinRules),
+        reads: may(StateEventType::RoomHistoryVisibility),
+        rules: may(StateEventType::RoomPowerLevels),
     }
 }
 
