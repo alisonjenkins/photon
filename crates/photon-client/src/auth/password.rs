@@ -1,8 +1,10 @@
 //! Sign in with a username and password.
 
 use std::fmt;
+use std::time::Duration;
 
 use photon_platform::SecretStore;
+use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use tracing::Instrument;
 
@@ -12,6 +14,10 @@ use crate::session::passphrase_text;
 use crate::{
     AccountSession, AuthKind, CorrelationId, SessionMeta, SessionSecrets, SignedIn, StoreLocation,
 };
+
+/// How long a sign-in may take. A homeserver can ask for a wait of many minutes after too many
+/// attempts, and the SDK sits that wait out in silence before it tries again.
+const PATIENCE: Duration = Duration::from_secs(40);
 
 /// What the user typed. `Debug` hides the password.
 #[derive(Clone, Copy)]
@@ -110,25 +116,21 @@ async fn sign_in(
 
     // No refresh token is requested: a refreshed token would have to be written back to the
     // secret store on every refresh, and nothing does that yet.
-    let response = client
+    let login = client
         .matrix_auth()
         .login_username(credentials.username, credentials.password)
         .initial_device_display_name(device_display_name)
-        .send()
-        .await
-        .map_err(|source| {
-            if matches!(source.client_api_error_kind(), Some(ErrorKind::Forbidden)) {
-                PasswordSignInError::Rejected {
-                    homeserver: homeserver.to_owned(),
-                    source,
-                }
-            } else {
-                PasswordSignInError::Login {
-                    homeserver: homeserver.to_owned(),
-                    source,
-                }
-            }
-        })?;
+        .send();
+    let response = match within(PATIENCE, login).await {
+        Some(Ok(response)) => response,
+        Some(Err(source)) => return Err(login_failed(&client, homeserver, source).await),
+        None => {
+            return Err(PasswordSignInError::Slow {
+                homeserver: homeserver.to_owned(),
+                after: PATIENCE,
+            });
+        }
+    };
 
     let session = AccountSession::new(
         SessionMeta {
@@ -160,4 +162,89 @@ async fn sign_in(
         session_id,
         push_rules: crate::PushRules::default(),
     })
+}
+
+/// Name the reason the homeserver refused a login for, `source`.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn login_failed(
+    client: &matrix_sdk::Client,
+    homeserver: &str,
+    source: matrix_sdk::Error,
+) -> PasswordSignInError {
+    let homeserver = homeserver.to_owned();
+    match source.client_api_error_kind() {
+        Some(ErrorKind::Forbidden) => PasswordSignInError::Rejected { homeserver, source },
+        // Homeservers name a login type they don't have in different ways, so ask which they
+        // do have.
+        Some(ErrorKind::Unknown | ErrorKind::Unrecognized | ErrorKind::InvalidParam)
+            if takes_no_password(client).await =>
+        {
+            PasswordSignInError::NotOffered { homeserver, source }
+        }
+        _ => PasswordSignInError::Login { homeserver, source },
+    }
+}
+
+/// Whether the homeserver lists its ways to sign in and a password is not one of them.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn takes_no_password(client: &matrix_sdk::Client) -> bool {
+    let types = within(Duration::from_secs(10), client.matrix_auth().get_login_types()).await;
+    match types {
+        Some(Ok(types)) => !types
+            .flows
+            .iter()
+            .any(|flow| matches!(flow, LoginType::Password(_))),
+        Some(Err(error)) => {
+            tracing::warn!(%error, "the homeserver did not say how to sign in");
+            false
+        }
+        None => false,
+    }
+}
+
+/// What `work` ends with, or `None` when it takes longer than `limit`.
+#[cfg(not(target_arch = "wasm32"))]
+async fn within<F: Future>(limit: Duration, work: F) -> Option<F::Output> {
+    tokio::time::timeout(limit, work).await.ok()
+}
+
+/// What `work` ends with. The SDK never tries a request again in the browser, so nothing waits.
+#[cfg(target_arch = "wasm32")]
+#[allow(
+    clippy::future_not_send,
+    reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+)]
+async fn within<F: Future>(_: Duration, work: F) -> Option<F::Output> {
+    Some(work.await)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sign_in_that_never_ends_is_given_up() {
+        assert_eq!(within(PATIENCE, std::future::pending::<()>()).await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sign_in_that_ends_in_time_is_kept() {
+        let work = async {
+            tokio::time::sleep(Duration::from_secs(39)).await;
+            7
+        };
+        assert_eq!(within(PATIENCE, work).await, Some(7));
+    }
 }
