@@ -11,7 +11,8 @@ use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
-use photon_api::share::{ObsEndpointVm, ObsKeyState, ShareFlow, SharePromptVm, ShareVm, SharedVideo};
+use photon_api::share::ShareFlow;
+use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
