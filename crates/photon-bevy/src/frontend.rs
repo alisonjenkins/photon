@@ -381,14 +381,17 @@ impl Frontend for BevyFrontend {
             | UserAction::ExploreSpace
             | UserAction::Forward
             | UserAction::JoinRoom
+            | UserAction::AskToJoin
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RingPerson
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::PushToTalk
+            | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
             | UserAction::ViewSource
@@ -397,14 +400,17 @@ impl Frontend for BevyFrontend {
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
+            | UserAction::MutePerson
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
+            | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
+            | UserAction::ImportRoomKeys
             | UserAction::ResetIdentity
             | UserAction::RoomBack
             | UserAction::RoomForward => WayIn::declined::<VrOnly>(),

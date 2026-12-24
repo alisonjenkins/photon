@@ -391,6 +391,7 @@ pub fn view<'a>(
             keys,
             Action::DevicePicker,
         ))
+        .extend(way_back(call, open))
         .push(key_tip(
             control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End),
             keys,
@@ -417,6 +418,21 @@ pub fn view<'a>(
         .boxed(),
     )
     .boxed()
+}
+
+/// While another room is on screen, the way back to the chat of the room the call is in.
+fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Message>> {
+    let room = call
+        .room
+        .clone()
+        .filter(|room| open.is_none_or(|open| open.id != *room))?;
+    let button = icon_button(
+        Icon::MessageSquare,
+        "Call's chat",
+        Message::OpenRoom(room),
+        look::secondary,
+    );
+    Some(tip(button, "Go to the room this call is in"))
 }
 
 /// The controls of a live share: its audio, when there is a choice, and following the tab.
@@ -470,6 +486,12 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
+    } else if call.microphone_silent {
+        tip(
+            control(Icon::Mic, "No sound", toggle, Style::End),
+            "Your microphone gives only silence. It may be switched off, or the wrong one: \
+             pick another under Devices.",
+        )
     } else if let Some(voice) = talk {
         let words = format!(
             "Hold {} to talk. Press to mute.",
@@ -578,7 +600,7 @@ pub(crate) enum Style {
     On,
     /// Something the user turned off, such as a muted microphone: tinted, so it shows.
     Off,
-    /// Ends the call.
+    /// Ends the call, or needs seeing to at once: red.
     End,
 }
 

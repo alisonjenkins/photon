@@ -403,10 +403,12 @@ impl IcedFrontend {
         {
             return Some(card);
         }
-        if let Some(card) = self
-            .device_check
-            .card(self.call.vm(), self.call.video(), self.say)
-        {
+        if let Some(card) = self.device_check.card(
+            self.call.vm(),
+            self.call.video(),
+            self.camera_effects.shown(),
+            self.say,
+        ) {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
@@ -831,6 +833,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
+        // On the join card, for a room that takes requests.
+        UserAction::AskToJoin => control("join.ask"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),
@@ -883,6 +887,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
         // Copy link in the message's action bar.
+        // Copy on the bar that shows while messages are being picked.
+        UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
@@ -903,6 +909,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
         UserAction::RaiseHand => control("call_bar.hand"),
+        UserAction::RingPerson => control("profile.ring_in"),
         UserAction::ReactInCall => control("call_bar.react"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
@@ -924,6 +931,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ManageSessions => control("settings.sessions"),
         UserAction::RenameSession => control("sessions.rename"),
         UserAction::EndSession => control("sessions.sign_out"),
+        // Beside Password and email, and Close your account, on the same page.
+        UserAction::OpenServerPage => control("settings.server_page"),
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),
@@ -934,6 +943,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Each opens a form under the key backup, whose last button does it.
         UserAction::ChangeRecoveryKey => control("keys.change"),
         UserAction::ExportRoomKeys => control("keys.export"),
+        UserAction::ImportRoomKeys => control("keys.import"),
         UserAction::ResetIdentity => control("identity_reset.confirm"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
@@ -954,6 +964,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
+        UserAction::MutePerson => control("profile.mute_person"),
         UserAction::SetPresence => control("profile.presence"),
         UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.
