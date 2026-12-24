@@ -152,6 +152,7 @@ async fn a_homeserver_without_oauth_has_no_single_sign_on() {
         client_name: "Photon",
         client_uri: "https://photon.example.org",
         timeout: Duration::from_secs(5),
+        create_account: false,
     };
     let refused = sign_in_with_oauth(
         &request,
