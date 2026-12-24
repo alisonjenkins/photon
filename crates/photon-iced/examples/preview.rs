@@ -8,6 +8,7 @@
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
+//! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
 //! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
@@ -684,6 +685,9 @@ fn main() -> iced::Result {
             was_verified: true,
         };
         client.set_changed_identities("!general:example.org", vec![ada]);
+    }
+    if std::env::var_os("PREVIEW_NEW_SESSION").is_some() {
+        client.sign_in_elsewhere("BROWSER", Some("Element Web: Firefox"));
     }
     if std::env::var_os("PREVIEW_KEYS").is_some() {
         client.set_encryption_status(photon_client::EncryptionStatus {

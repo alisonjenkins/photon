@@ -49,6 +49,7 @@ mod mention_names;
 mod join;
 mod mentions;
 mod moderation;
+mod new_devices;
 mod notified;
 mod people;
 mod permalink;
@@ -106,7 +107,7 @@ pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
 pub use devices::{
     AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,
-    sign_out_device,
+    sign_out_devices,
 };
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
@@ -140,6 +141,8 @@ pub use mentions::{
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
 };
+pub use new_devices::NewDevice;
+pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};

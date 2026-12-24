@@ -37,6 +37,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_disguise;
 mod link_previews;
 mod low_light;
 pub mod links;
@@ -48,6 +49,7 @@ mod mentions;
 mod moderation;
 mod moving;
 mod navigation;
+mod new_sessions;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
@@ -162,6 +164,7 @@ pub struct Core<P> {
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
+    new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -284,6 +287,7 @@ impl<P> Core<P> {
                 Arc::clone(&sign_out),
             )),
             sessions: Arc::new(sessions::SessionsShared::new()),
+            new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
             device_check,
             cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),
@@ -375,6 +379,7 @@ impl<P> Core<P> {
         let (filter, sort) = room_filter::kept_in(&settings);
         self.rooms.filter(filter);
         self.rooms.sort(sort);
+        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));

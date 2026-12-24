@@ -368,6 +368,7 @@ impl Frontend for BevyFrontend {
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::MarkAllRead
+            | UserAction::HideSpaces
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
@@ -405,6 +406,7 @@ impl Frontend for BevyFrontend {
             | UserAction::IgnorePerson
             | UserAction::MutePerson
             | UserAction::ManageSessions
+            | UserAction::AcceptSession
             | UserAction::RenameSession
             | UserAction::EndSession
             | UserAction::OpenServerPage

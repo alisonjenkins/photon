@@ -71,6 +71,8 @@ user_actions! {
     FilterRooms,
     /// Order the room list by newest message or by name.
     SortRooms,
+    /// Hide the bar of spaces, or show it again.
+    HideSpaces,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
@@ -245,6 +247,8 @@ user_actions! {
     // Sessions.
     /// List the account's sessions, everywhere it is signed in.
     ManageSessions,
+    /// Say that a new sign-in to the account was one's own.
+    AcceptSession,
     /// Change the name of one of the account's sessions.
     RenameSession,
     /// Sign another of the account's sessions out, after the list asks.
