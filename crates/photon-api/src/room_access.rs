@@ -1,0 +1,155 @@
+//! Who may join a room, and who may read what was said in it before they came.
+
+/// Who may join, of what this account can choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinChoice {
+    /// Only people somebody in the room invites.
+    Invited,
+    /// People invited, and people whose request to join is accepted.
+    Asking,
+    Anyone,
+}
+
+impl JoinChoice {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Invited => "Only people who are invited",
+            Self::Asking => "People who ask and are let in",
+            Self::Anyone => "Anyone",
+        }
+    }
+}
+
+/// Who may join a room now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WhoJoins {
+    Chosen(JoinChoice),
+    /// Members of spaces somebody chose, elsewhere.
+    SpaceMembers,
+    /// The same, and people whose request to join is accepted.
+    SpaceMembersOrAsking,
+    /// The homeserver has not said, or named a rule this client does not know.
+    #[default]
+    Unknown,
+}
+
+impl WhoJoins {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Chosen(choice) => choice.label(),
+            Self::SpaceMembers => "Members of chosen spaces",
+            Self::SpaceMembersOrAsking => "Members of chosen spaces, and people who ask",
+            Self::Unknown => "Not known",
+        }
+    }
+
+    /// Choosing something else loses which spaces were chosen.
+    #[must_use]
+    pub const fn names_spaces(self) -> bool {
+        matches!(self, Self::SpaceMembers | Self::SpaceMembersOrAsking)
+    }
+}
+
+/// Who may read a room's messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhoReads {
+    /// Everybody, without joining.
+    Anyone,
+    /// Members, from the room's first message.
+    Members,
+    /// Members, from when they were invited.
+    SinceInvited,
+    /// Members, from when they joined.
+    SinceJoined,
+}
+
+impl WhoReads {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Anyone => "Anyone, without joining",
+            Self::Members => "Members, from the start",
+            Self::SinceInvited => "Members, from when they were invited",
+            Self::SinceJoined => "Members, from when they joined",
+        }
+    }
+}
+
+/// Who gets into a room and who reads it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RoomAccess {
+    pub joins: WhoJoins,
+    /// `None` when the room names a rule this client does not know.
+    pub reads: Option<WhoReads>,
+    /// This room's version knows requests to join.
+    pub takes_requests: bool,
+}
+
+impl RoomAccess {
+    /// Who can be let join this room, most private first.
+    pub fn join_choices(self) -> impl Iterator<Item = JoinChoice> {
+        [
+            JoinChoice::Invited,
+            JoinChoice::Asking,
+            JoinChoice::Anyone,
+        ]
+        .into_iter()
+        .filter(move |choice| self.takes_requests || *choice != JoinChoice::Asking)
+    }
+
+    /// Who can be let read this room, most private first. Encrypted messages cannot be read
+    /// without joining, so `Anyone` is offered only for a room known not to be encrypted.
+    pub fn read_choices(self, encrypted: Option<bool>) -> impl Iterator<Item = WhoReads> {
+        [
+            WhoReads::SinceJoined,
+            WhoReads::SinceInvited,
+            WhoReads::Members,
+            WhoReads::Anyone,
+        ]
+        .into_iter()
+        .filter(move |choice| encrypted == Some(false) || *choice != WhoReads::Anyone)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asking_is_offered_only_where_the_room_takes_requests() {
+        let offered = |takes_requests| {
+            RoomAccess {
+                takes_requests,
+                ..RoomAccess::default()
+            }
+            .join_choices()
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(offered(false), [JoinChoice::Invited, JoinChoice::Anyone]);
+        assert_eq!(
+            offered(true),
+            [JoinChoice::Invited, JoinChoice::Asking, JoinChoice::Anyone]
+        );
+    }
+
+    #[test]
+    fn reading_without_joining_is_offered_only_for_a_room_known_not_to_be_encrypted() {
+        let offered = |encrypted| {
+            RoomAccess::default()
+                .read_choices(encrypted)
+                .any(|choice| choice == WhoReads::Anyone)
+        };
+        assert!(offered(Some(false)));
+        assert!(!offered(Some(true)) && !offered(None));
+    }
+
+    #[test]
+    fn only_a_rule_that_names_spaces_loses_them() {
+        assert!(WhoJoins::SpaceMembers.names_spaces());
+        assert!(WhoJoins::SpaceMembersOrAsking.names_spaces());
+        assert!(!WhoJoins::Chosen(JoinChoice::Asking).names_spaces());
+        assert!(!WhoJoins::Unknown.names_spaces());
+    }
+}

@@ -12,6 +12,7 @@ use iced::widget::{column, row, scrollable, text, text_input};
 use photon_api::frontend::ProfileView;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_api::ring_in::RingIn;
 use photon_api::profiles::MyPresenceVm;
 use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::{
@@ -25,6 +26,7 @@ use crate::ignore::IgnoreArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::moderation::ModerationArea;
+use crate::muted::MutedArea;
 use crate::own_picture::OwnPictureArea;
 use crate::room_list::disc;
 use crate::shell::Message;
@@ -41,12 +43,16 @@ pub struct ProfileArea {
     pub(crate) moderation: ModerationArea,
     /// Who is ignored, for the card to say and change.
     pub(crate) ignore: IgnoreArea,
+    /// Who is muted, for the card to say and change.
+    pub(crate) muted: MutedArea,
     /// One's own presence, which one's own card offers to change.
     mine: MyPresenceVm,
     /// Changing one's own picture, which one's own card offers.
     pub(crate) own_picture: OwnPictureArea,
     /// Streamer mode hides one's own address.
     pub(crate) hidden: bool,
+    /// Whether the open card's person can be rung into the call, or rings already.
+    ring_in: Option<RingIn>,
 }
 
 /// Something on the profile editor, or a save it started that ended.
@@ -82,6 +88,11 @@ impl ProfileArea {
     /// Show one's own presence, as one's own card's picker offers it.
     pub fn show_my_presence(&mut self, mine: &MyPresenceVm) {
         self.mine = mine.clone();
+    }
+
+    /// Offer to ring the open card's person into the call, or say that they ring.
+    pub const fn show_ring_in(&mut self, offer: Option<RingIn>) {
+        self.ring_in = offer;
     }
 
     /// A card is open.
@@ -181,6 +192,9 @@ impl ProfileArea {
         if let Some(waiting) = card.tell_when_online {
             lines = lines.push(tell_when_online(card, waiting));
         }
+        if let Some(ring) = self.ring_in {
+            lines = lines.push(ring_in(card, ring));
+        }
         if let Some(name) = &card.also_known_as {
             lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
         }
@@ -209,6 +223,11 @@ impl ProfileArea {
         }
         if let Some(place) = self.moderation.section(&card.user) {
             lines = lines.push(place);
+        }
+        if !card.is_me
+            && let Some(muted) = self.muted.section(&card.user)
+        {
+            lines = lines.push(muted);
         }
         if !card.is_me
             && let Some(ignore) = self.ignore.section(&card.user)
@@ -298,6 +317,16 @@ fn tell_when_online(card: &ProfileCardVm, waiting: bool) -> Element<'_, Message>
         on: !waiting,
     };
     focusable_button(text(label).size(12), press).boxed()
+}
+
+/// The button that rings `card`'s person into the call, and what came of the last press.
+fn ring_in(card: &ProfileCardVm, ring: RingIn) -> Element<'_, Message> {
+    let words = text(ring.label()).size(12);
+    if ring.can_ring() {
+        focusable_button(words, Message::RingPerson(card.user.clone())).boxed()
+    } else {
+        words.boxed()
+    }
 }
 
 /// A status as one line: its emoji, then its text, whichever are set.

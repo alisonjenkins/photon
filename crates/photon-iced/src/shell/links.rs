@@ -1,4 +1,4 @@
-//! Links in messages: open a pressed one, and copy a message's permalink.
+//! Links in messages: open a pressed one, and copy one to a message or a room.
 
 use std::sync::Arc;
 
@@ -17,7 +17,7 @@ pub const LINK_REFUSED: &str = "That link can't be opened.";
 /// What the shell says when the system would not open a link.
 pub const LINK_NOT_OPENED: &str = "The link could not be opened. The log has details.";
 /// What the shell says when no permalink could be made.
-pub const PERMALINK_FAILED: &str = "The link to the message could not be made.";
+pub const PERMALINK_FAILED: &str = "The link could not be made. The log has details.";
 
 impl<C: PhotonCore> Shell<C> {
     /// Open a pressed link: a room this account is in opens here, another room is looked up
@@ -52,6 +52,12 @@ impl<C: PhotonCore> Shell<C> {
             self.core.copy_permalink(room, event),
             Message::PermalinkMade,
         )
+    }
+
+    /// Ask the core for a link to `room`, to put on the clipboard.
+    pub(super) fn copy_room_link(&self, room: &RoomId) -> Task<Message> {
+        tracing::info!("copying a link to a room");
+        Task::perform(self.core.copy_room_link(room), Message::PermalinkMade)
     }
 
     /// Put a made permalink on the clipboard, or say why there is none.
