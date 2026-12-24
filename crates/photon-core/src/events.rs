@@ -16,6 +16,7 @@ use crate::settings::SettingsService;
 use crate::settings::sections::notifications::{NotificationPrefs, OwnCall};
 use crate::settings::sections::sounds::SoundPrefs;
 use crate::settings::sections::time::TimePrefs;
+use crate::snooze::Snoozer;
 use crate::sounds::Gate;
 use crate::streamer::Streamer;
 
@@ -29,6 +30,7 @@ pub struct Events {
 /// What decides whether a notice or a sound goes out.
 struct Gates {
     settings: Arc<SettingsService>,
+    snoozer: Arc<Snoozer>,
     /// Milliseconds since the Unix epoch, for the quiet hours.
     wall_clock: fn() -> u64,
     clock: Arc<dyn KeyClock + Send + Sync>,
@@ -42,8 +44,11 @@ struct Gates {
 }
 
 impl Gates {
-    /// Whether it is a time of day the user wants quiet.
+    /// Whether it is a time the user wants quiet: every day's quiet hours, or a snooze.
     fn in_quiet_hours(&self) -> bool {
+        if self.snoozer.everywhere() {
+            return true;
+        }
         let hours = self
             .settings
             .value::<NotificationPrefs>()
@@ -78,6 +83,7 @@ impl Events {
             sink: Mutex::new(None),
             streamer: Streamer::new(Arc::clone(&settings)),
             gates: Mutex::new(Gates {
+                snoozer: Arc::new(Snoozer::new(Arc::clone(&settings))),
                 settings,
                 wall_clock: unix_now_ms,
                 clock: shared_clock(),
@@ -92,6 +98,7 @@ impl Events {
     /// Gate by the values in `settings` from now on.
     pub fn use_settings(&self, settings: Arc<SettingsService>) {
         self.gates().settings = Arc::clone(&settings);
+        self.snoozer().use_settings(Arc::clone(&settings));
         self.streamer.use_settings(settings);
     }
 
@@ -103,6 +110,12 @@ impl Events {
     /// Tell the time of day by `wall_clock`, in milliseconds since the Unix epoch, from now on.
     pub fn use_wall_clock(&self, wall_clock: fn() -> u64) {
         self.gates().wall_clock = wall_clock;
+        self.snoozer().use_wall_clock(wall_clock);
+    }
+
+    /// The snoozes, which hold back notices and sounds until a time.
+    pub(crate) fn snoozer(&self) -> Arc<Snoozer> {
+        Arc::clone(&self.gates().snoozer)
     }
 
     /// Hold back every notice and sound while `quiet` (Do Not Disturb). One held back is gone.
@@ -150,7 +163,9 @@ impl Events {
         } else if in_call {
             tracing::debug!("notice held back; the user is in a call");
         } else if at_rest {
-            tracing::debug!("notice held back; quiet hours");
+            tracing::debug!("notice held back; quiet hours or snoozed");
+        } else if self.snoozer().holds(&notice) {
+            tracing::debug!("notice held back; its room is snoozed");
         } else if wanted {
             self.push(Event::Notify(notice));
         } else {
