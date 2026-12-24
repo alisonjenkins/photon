@@ -2,6 +2,7 @@
 //! matched shortcut sends, the same one its button sends.
 
 use iced::Task;
+use iced::widget::operation::focus;
 use photon_api::PhotonCore;
 use photon_api::keymap::Action;
 use photon_api::navigation::RoomStep;
@@ -10,6 +11,7 @@ use super::Held;
 use super::Message;
 use super::Shell;
 use crate::call_bar::CallBarMsg;
+use crate::composer;
 use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::DialogMsg;
 use crate::encryption::EncryptionMsg;
@@ -17,16 +19,21 @@ use crate::panels::PanelMsg;
 use crate::search::SearchMsg;
 use crate::settings::SettingsMsg;
 use crate::shortcuts::Pressed;
+use crate::shortcuts::SEARCH_FIELD;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_out::SignOutMsg;
 use crate::switcher::SwitcherMsg;
 use crate::watch::WatchMsg;
 
 impl<C: PhotonCore> Shell<C> {
-    /// Something on the shortcuts card.
+    /// Something on the shortcuts card. Its search field has the keys while it is open, and
+    /// the composer gets them back.
     pub(super) fn shortcuts(&mut self, message: ShortcutsMsg) -> Task<Message> {
         self.gui.keymap.update(message);
-        Task::none()
+        if self.gui.keymap.is_open() {
+            return focus(SEARCH_FIELD);
+        }
+        focus(composer::FIELD_ID)
     }
 
     /// Do what the shortcut `pressed` is bound to. The shortcuts card opens and closes from
@@ -46,8 +53,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         tracing::debug!(?action, "shortcut");
         if action == Action::ShortcutsHelp {
-            self.gui.keymap.update(ShortcutsMsg::Toggle);
-            return Task::none();
+            return self.shortcuts(ShortcutsMsg::Toggle);
         }
         if action == Action::SignOut {
             return self.sign_out(SignOutMsg::Toggle);
