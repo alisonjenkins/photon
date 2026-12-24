@@ -54,12 +54,14 @@ use crate::encryption::Words;
 use crate::explore::ExploreArea;
 use crate::image_viewer::ViewerArea;
 use crate::forward::ForwardArea;
+use crate::identity_reset::IdentityResetArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
@@ -112,6 +114,7 @@ pub struct IcedFrontend {
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
     pub(crate) forward: ForwardArea,
+    pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
     pub(crate) jump_date: JumpDateArea,
     pub(crate) keymap: ShortcutsArea,
@@ -130,6 +133,7 @@ pub struct IcedFrontend {
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
+    pub(crate) report: ReportArea,
     pub(crate) ringing: RingingArea,
     pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
@@ -170,6 +174,7 @@ impl IcedFrontend {
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
             forward: ForwardArea::default(),
+            identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
             jump_date: JumpDateArea::default(),
             keymap: ShortcutsArea::default(),
@@ -184,6 +189,7 @@ impl IcedFrontend {
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
+            report: ReportArea::default(),
             ringing: RingingArea::default(),
             room_info: RoomInfoArea::default(),
             room_list: RoomListArea::new(S::text),
@@ -405,6 +411,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card() {
             return Some(card);
         }
+        if let Some(card) = self.report.card() {
+            return Some(card);
+        }
         if let Some(card) = self.polls.card() {
             return Some(card);
         }
@@ -429,6 +438,10 @@ impl IcedFrontend {
         }
         if let Some(viewer) = self.viewer.card(&self.pictures) {
             return Some(viewer);
+        }
+        // Over the encryption panel, which opens it.
+        if let Some(card) = self.identity_reset.card() {
+            return Some(card);
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys));
@@ -790,6 +803,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
+        // Report in the message's action menu, then Send report on the card.
+        UserAction::ReportMessage => control("timeline.report"),
         // The last line of the filter's menu.
         UserAction::MarkAllRead => control("room_list.mark_all_read"),
         // A line of the menu a right click, or the Menu key, opens on a room's row.
@@ -907,6 +922,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ChangeRecoveryKey => control("keys.change"),
         UserAction::ExportRoomKeys => control("keys.export"),
         UserAction::ImportRoomKeys => control("keys.import"),
+        UserAction::ResetIdentity => control("identity_reset.confirm"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
         UserAction::EditProfile => control("profile.save"),
