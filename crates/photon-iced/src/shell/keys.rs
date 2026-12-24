@@ -22,7 +22,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             KeysMsg::AskExport => {
                 self.core.clear_keys_notice();
-                self.gui.keys.ask_export();
+                self.ask_export();
                 iced::widget::operation::focus(PASSPHRASE_FIELD)
             }
             KeysMsg::Passphrase(typed) => {
@@ -43,6 +43,10 @@ impl<C: PhotonCore> Shell<C> {
             }
             KeysMsg::Change => self.change_recovery_key(),
             KeysMsg::ChangeEnded(key) => self.recovery_key_changed(&key),
+            KeysMsg::OnlyRoom(only) => {
+                self.gui.keys.set_only_room(only);
+                Task::none()
+            }
             KeysMsg::Export => self.export_room_keys(),
             KeysMsg::ExportEnded => Task::none(),
         };
@@ -92,12 +96,24 @@ impl<C: PhotonCore> Shell<C> {
         self.encryption_call(opened)
     }
 
+    /// Open the form that exports the room keys, which offers the open room alone.
+    fn ask_export(&mut self) {
+        let rooms = self.core.room_list().snapshot();
+        let open = self.gui.open_room_id().and_then(|open| {
+            let row = rooms.iter().find(|row| row.id == *open)?;
+            Some((row.id.clone(), row.name.as_ref()))
+        });
+        self.gui.keys.ask_export(open);
+    }
+
     fn export_room_keys(&mut self) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };
         let (passphrase, again) = self.gui.keys.both();
-        let export = self.core.export_room_keys(session, passphrase, again);
+        let export = self
+            .core
+            .export_room_keys(session, passphrase, again, self.gui.keys.only());
         export.map_or_else(Task::none, |export| {
             self.gui.keys.close();
             Task::perform(export, |()| Message::Keys(KeysMsg::ExportEnded))

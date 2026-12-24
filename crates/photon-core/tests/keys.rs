@@ -6,6 +6,7 @@ mod support;
 
 use std::sync::Arc;
 
+use photon_api::RoomId;
 use photon_api::encryption::{EncryptionApi, RecoveryKey};
 use photon_api::keys::{KeysApi, KeysBusy, KeysNotice, KeysVm};
 use photon_api::session::{Session, SessionApi, SignedIn};
@@ -95,7 +96,7 @@ fn an_export_lands_in_downloads_and_never_replaces_an_older_one() {
     let folder = downloads(&core);
     for name in ["photon-room-keys.txt", "photon-room-keys (1).txt"] {
         let export = core
-            .export_room_keys(&token, key("pass"), &key("pass"))
+            .export_room_keys(&token, key("pass"), &key("pass"), None)
             .expect("started");
         block_on(export);
         assert_eq!(notice(&core), Some(KeysNotice::Exported { name: name.into() }));
@@ -122,7 +123,7 @@ fn passphrases_that_will_not_do_export_nothing() {
         ("one", "two", KeysNotice::PassphrasesDiffer),
     ] {
         assert!(
-            core.export_room_keys(&token, key(passphrase), &key(again))
+            core.export_room_keys(&token, key(passphrase), &key(again), None)
                 .is_none()
         );
         assert_eq!(notice(&core), Some(why));
@@ -134,7 +135,7 @@ fn passphrases_that_will_not_do_export_nothing() {
 fn a_build_without_a_folder_says_it_cannot_save() {
     let (core, token) = signed_in_core(&client());
     assert!(
-        core.export_room_keys(&token, key("pass"), &key("pass"))
+        core.export_room_keys(&token, key("pass"), &key("pass"), None)
             .is_none()
     );
     assert_eq!(notice(&core), Some(KeysNotice::NoFolder));
@@ -146,7 +147,7 @@ fn a_failed_export_leaves_no_file_behind() {
     let (core, token) = signed_in_core(&client);
     let folder = downloads(&core);
     client.fail_next(Operation::ExportRoomKeys, "disk full");
-    let export = core.export_room_keys(&token, key("pass"), &key("pass"));
+    let export = core.export_room_keys(&token, key("pass"), &key("pass"), None);
     block_on(export.expect("started"));
     assert_eq!(notice(&core), Some(KeysNotice::ExportFailed));
     assert!(files(&folder).is_empty());
@@ -156,8 +157,28 @@ fn a_failed_export_leaves_no_file_behind() {
 fn an_export_that_ends_after_sign_out_says_nothing() {
     let (core, token) = signed_in_core(&client());
     let _folder = downloads(&core);
-    let export = core.export_room_keys(&token, key("pass"), &key("pass"));
+    let export = core.export_room_keys(&token, key("pass"), &key("pass"), None);
     drop(block_on(core.sign_out(token)));
     block_on(export.expect("started"));
     assert_eq!(*core.keys().snapshot(), KeysVm::default());
+}
+
+#[test]
+fn an_export_can_be_of_one_room_and_an_empty_one_leaves_no_file() {
+    let client = client().with_room(support::room_summary("!a:example.org"), Vec::new());
+    let (core, token) = signed_in_core(&client);
+    let folder = downloads(&core);
+    let export = |room| {
+        let room = RoomId::new(room);
+        let work = core.export_room_keys(&token, key("pass"), &key("pass"), Some(&room));
+        block_on(work.expect("started"));
+        notice(&core)
+    };
+    let nothing = export("!none:example.org");
+    assert_eq!(nothing, Some(KeysNotice::NothingToExport));
+    assert!(files(&folder).is_empty());
+    let name = "photon-room-keys.txt";
+    let saved = export("!a:example.org");
+    assert_eq!(saved, Some(KeysNotice::Exported { name: name.into() }));
+    assert_eq!(files(&folder), [name]);
 }

@@ -5,15 +5,17 @@ mod support;
 
 use std::sync::Arc;
 
+use photon_api::RoomId;
 use photon_api::encryption::RecoveryKey;
 use photon_api::settings::Edit;
 use photon_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
 use photon_core::FakeCore;
 use photon_iced::encryption::EncryptionMsg;
 use photon_iced::keys::{ASK_CHANGE, ASK_EXPORT, CANCEL, CHANGE, EXPORT, KeysMsg};
+use photon_iced::keys::{ALL_ROOMS, only_label};
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
-use support::{click, client, send, shell, shows, sign_in};
+use support::{click, client, room, send, shell, shows, sign_in};
 
 const NEW_KEY: &str = "EsTj changed 1111 2222 3333 4444 5555 6666 7777 8888";
 
@@ -109,4 +111,26 @@ fn cancel_closes_the_form() {
 fn what_is_typed_never_shows_in_a_debug_line() {
     let message = Message::Keys(KeysMsg::Passphrase(typed("hunter2")));
     assert!(!format!("{message:?}").contains("hunter2"));
+}
+
+#[test]
+fn the_export_can_be_of_the_open_room_alone() {
+    let mut shell = shell(client().with_room(room("!g:example.org", "General"), Vec::new()));
+    sign_in(&mut shell);
+    let only = only_label("General");
+    let panel = Message::Encryption(EncryptionMsg::Toggle);
+    send(&mut shell, panel.clone());
+    click(&mut shell, ASK_EXPORT);
+    assert!(!shows(&shell, &only), "no room is open");
+    send(&mut shell, panel.clone());
+
+    send(&mut shell, Message::OpenRoom(RoomId::new("!g:example.org")));
+    send(&mut shell, panel);
+    click(&mut shell, ASK_EXPORT);
+    click(&mut shell, &only);
+    let line = "Saves the keys to the encrypted messages in “General” in a file that Element and other Matrix apps can import. Anyone with the file and its passphrase can read those messages.";
+    assert!(shows(&shell, line));
+    click(&mut shell, ALL_ROOMS);
+    assert!(!shows(&shell, line));
+    assert!(shows(&shell, &only));
 }

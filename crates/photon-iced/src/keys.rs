@@ -10,6 +10,7 @@ use iced::widget::Column;
 use iced::widget::Row;
 use iced::widget::text;
 use iced::widget::text_input;
+use photon_api::RoomId;
 use photon_api::encryption::RecoveryKey;
 use photon_api::keys::KeysVm;
 
@@ -21,10 +22,15 @@ pub const ASK_CHANGE: &str = "Change recovery key…";
 pub const CHANGE: &str = "Change it";
 pub const ASK_EXPORT: &str = "Export room keys…";
 pub const EXPORT: &str = "Export";
+/// The button in the export form that leaves the other rooms out, and the one that takes them in.
+pub const ALL_ROOMS: &str = "The keys of all rooms instead";
 pub const CANCEL: &str = "Cancel";
 
 const CHANGE_LINE: &str = "You get a new recovery key to write down, and the old one stops working. Your sessions stay signed in.";
 const EXPORT_LINE: &str = "Saves the keys to your encrypted messages in a file that Element and other Matrix apps can import. Anyone with the file and its passphrase can read those messages.";
+
+/// How much of a room's name is shown.
+const NAME_CHARS: usize = 40;
 
 /// The passphrase field that is focused when a form opens.
 pub const PASSPHRASE_FIELD: &str = "keys.passphrase";
@@ -39,6 +45,8 @@ pub enum KeysMsg {
     ChangeEnded(Handoff<Option<RecoveryKey>>),
     /// Open the form that exports the room keys.
     AskExport,
+    /// Export only the keys of the room the form offers, or those of all rooms.
+    OnlyRoom(bool),
     Export,
     ExportEnded,
     /// Typed into the passphrase field.
@@ -64,6 +72,10 @@ pub struct KeysArea {
     form: Form,
     passphrase: RecoveryKey,
     again: RecoveryKey,
+    /// The room that was open when the export form was, and its name.
+    room: Option<(RoomId, String)>,
+    /// Export the keys of that room alone.
+    only_room: bool,
 }
 
 impl Default for KeysArea {
@@ -73,6 +85,8 @@ impl Default for KeysArea {
             form: Form::Closed,
             passphrase: empty(),
             again: empty(),
+            room: None,
+            only_room: false,
         }
     }
 }
@@ -95,8 +109,21 @@ impl KeysArea {
         self.open(Form::Change);
     }
 
-    pub fn ask_export(&mut self) {
+    /// Open the export form, which offers to export `room` alone, the open room and its name.
+    pub fn ask_export(&mut self, room: Option<(RoomId, &str)>) {
         self.open(Form::Export);
+        self.room = room.map(|(id, name)| (id, short(name)));
+    }
+
+    pub const fn set_only_room(&mut self, only: bool) {
+        self.only_room = only;
+    }
+
+    /// The one room to export the keys of; `None` for all rooms.
+    #[must_use]
+    pub fn only(&self) -> Option<&RoomId> {
+        let (room, _) = self.room.as_ref()?;
+        self.only_room.then_some(room)
     }
 
     pub fn close(&mut self) {
@@ -107,6 +134,8 @@ impl KeysArea {
         self.form = form;
         self.passphrase = empty();
         self.again = empty();
+        self.room = None;
+        self.only_room = false;
     }
 
     pub fn set_passphrase(&mut self, typed: RecoveryKey) {
@@ -143,7 +172,7 @@ impl KeysArea {
             }
             Form::Export => {
                 part = part
-                    .push(text(EXPORT_LINE).boxed())
+                    .push(self.whose())
                     .push(self.field("Passphrase for the file", KeysMsg::Export))
                     .push(
                         text_input("The passphrase again", self.again.expose())
@@ -177,6 +206,26 @@ impl KeysArea {
         part.push(row.boxed()).boxed()
     }
 
+    /// Whose keys the export form saves, and the button that changes that.
+    fn whose(&self) -> Element<'_, Message> {
+        let line = match &self.room {
+            Some((_, name)) if self.only_room => format!("Saves the keys to the encrypted messages in “{name}” in a file that Element and other Matrix apps can import. Anyone with the file and its passphrase can read those messages."),
+            _ => EXPORT_LINE.to_owned(),
+        };
+        let part = Column::new().spacing(6).push(text(line).boxed());
+        let Some((_, name)) = &self.room else {
+            return part.boxed();
+        };
+        let label = if self.only_room {
+            ALL_ROOMS.to_owned()
+        } else {
+            only_label(name)
+        };
+        let other = keys(KeysMsg::OnlyRoom(!self.only_room));
+        part.push(focusable_button(text(label), other).boxed())
+            .boxed()
+    }
+
     fn field(&self, placeholder: &'static str, submit: KeysMsg) -> Element<'_, Message> {
         text_input(placeholder, self.passphrase.expose())
             .id(PASSPHRASE_FIELD)
@@ -185,6 +234,22 @@ impl KeysArea {
             .on_submit(keys(submit))
             .boxed()
     }
+}
+
+/// The button that exports the keys of the room called `name` alone.
+#[must_use]
+pub fn only_label(name: &str) -> String {
+    format!("Only the keys of “{name}”")
+}
+
+/// Others chose the name, and a long one would push the buttons out of sight.
+fn short(name: &str) -> String {
+    let mut chars = name.chars();
+    let mut shown: String = chars.by_ref().take(NAME_CHARS).collect();
+    if chars.next().is_some() {
+        shown.push('…');
+    }
+    shown
 }
 
 fn secret(typed: String) -> Handoff<RecoveryKey> {

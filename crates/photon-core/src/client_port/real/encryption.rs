@@ -257,7 +257,8 @@ impl EncryptionPort for RealPort {
         &self,
         path: PathBuf,
         passphrase: RecoveryKey,
-    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        room: Option<photon_api::RoomId>,
+    ) -> BoxFuture<'static, Result<usize, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
@@ -266,6 +267,7 @@ impl EncryptionPort for RealPort {
                 &signed_in.session_id,
                 path,
                 &passphrase,
+                room.as_ref().map(photon_api::RoomId::as_str),
             )
             .await
             .map_err(|error| ClientPortError::Failed {

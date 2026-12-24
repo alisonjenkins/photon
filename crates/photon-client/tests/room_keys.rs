@@ -1,7 +1,7 @@
 //! Exporting the room keys writes a file that another client can import.
 #![allow(clippy::expect_used)]
 
-use matrix_sdk::ruma::{OwnedUserId, room_id};
+use matrix_sdk::ruma::{OwnedUserId, RoomId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_base::crypto::EncryptionSettings;
 use photon_client::{CorrelationId, RecoveryKey, room_keys};
@@ -12,19 +12,24 @@ const PASSPHRASE: &str = "correct horse battery";
 /// A client that holds the key of one room.
 async fn client_with_a_key(server: &MatrixMockServer) -> matrix_sdk::Client {
     let client = server.client_builder().build().await;
+    add_key(&client, room_id!("!room:example.org")).await;
+    client
+}
+
+/// Make a key for `room`.
+async fn add_key(client: &matrix_sdk::Client, room: &RoomId) {
     let guard = client.olm_machine_for_testing().await;
     guard
         .as_ref()
         .expect("signed in")
         .share_room_key(
-            room_id!("!room:example.org"),
+            room,
             std::iter::empty::<&OwnedUserId>().map(AsRef::as_ref),
             EncryptionSettings::default(),
         )
         .await
         .expect("a room key");
     drop(guard);
-    client
 }
 
 #[tokio::test]
@@ -38,7 +43,7 @@ async fn another_client_reads_the_export_with_the_passphrase_alone() {
     let id = CorrelationId::new();
 
     let passphrase = RecoveryKey::new(PASSPHRASE.to_owned());
-    room_keys::export(&client, &id, path.clone(), &passphrase)
+    room_keys::export(&client, &id, path.clone(), &passphrase, None)
         .await
         .expect("exported");
 
@@ -82,8 +87,36 @@ async fn a_folder_that_is_gone_is_an_error() {
     let path = folder.path().join("gone").join("keys.txt");
     let passphrase = RecoveryKey::new(PASSPHRASE.to_owned());
     assert!(
-        room_keys::export(&client, &CorrelationId::new(), path, &passphrase)
+        room_keys::export(&client, &CorrelationId::new(), path, &passphrase, None)
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn an_export_of_one_room_holds_no_other_rooms_keys() {
+    let server = MatrixMockServer::new().await;
+    let client = client_with_a_key(&server).await;
+    add_key(&client, room_id!("!other:example.org")).await;
+    let folder = tempfile::tempdir().expect("temp dir");
+    let path = folder.path().join("keys.txt");
+    let id = CorrelationId::new();
+    let passphrase = RecoveryKey::new(PASSPHRASE.to_owned());
+    let export = async |room| {
+        room_keys::export(&client, &id, path.clone(), &passphrase, room)
+            .await
+            .expect("exported")
+    };
+    assert_eq!(export(None).await, 2);
+    assert_eq!(export(Some("!nothing:example.org")).await, 0);
+    assert_eq!(export(Some("!other:example.org")).await, 1);
+
+    let other = server.client_builder().build().await;
+    let imported = other
+        .encryption()
+        .import_room_keys(path, PASSPHRASE)
+        .await
+        .expect("imported");
+    let rooms: Vec<_> = imported.keys.keys().map(ToString::to_string).collect();
+    assert_eq!(rooms, ["!other:example.org"]);
 }

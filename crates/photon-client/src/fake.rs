@@ -2588,7 +2588,8 @@ impl FakeClient {
         Ok(key)
     }
 
-    /// Write a stand-in for the room keys to `path`. It does not hold the passphrase.
+    /// Write a stand-in for the room keys to `path`. It does not hold the passphrase. The
+    /// session has one key in each room, so an export of `room` counts one.
     ///
     /// # Errors
     /// [`FakeError`] when scripted, or nobody is signed in.
@@ -2597,17 +2598,25 @@ impl FakeClient {
         &self,
         path: &std::path::Path,
         _passphrase: &str,
-    ) -> Result<(), FakeError> {
+        room: Option<&str>,
+    ) -> Result<usize, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::ExportRoomKeys)?;
         Self::signed_in(&state, Operation::ExportRoomKeys)?;
+        let keys = state
+            .rooms
+            .iter()
+            .filter(|known| room.is_none_or(|room| known.room_id == room))
+            .count();
         drop(state);
         std::fs::write(path, "-----BEGIN MEGOLM SESSION DATA-----\n").map_err(|error| {
             FakeError::Scripted {
                 operation: Operation::ExportRoomKeys,
                 message: error.to_string(),
             }
-        })
+        })?;
+        // An account without rooms still has the keys of those it left.
+        Ok(if room.is_none() { keys.max(1) } else { keys })
     }
 }
 
