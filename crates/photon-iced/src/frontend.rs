@@ -284,6 +284,16 @@ impl IcedFrontend {
         .collect()
     }
 
+    /// What the small call window shows.
+    #[must_use]
+    pub fn call_window(&self) -> Element<'_, Message> {
+        self.call.small_view(
+            &self.call_faces(),
+            self.voice.shown(),
+            self.keymap.keymap(),
+        )
+    }
+
     /// Every built area, from the latest view-models it was shown.
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
