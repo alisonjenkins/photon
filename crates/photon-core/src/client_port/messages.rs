@@ -198,6 +198,21 @@ pub trait MessagesPort {
         })
     }
 
+    /// Report the message `event_id` of the open room `room_id` to the homeserver, for `reason`.
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, event_id, reason));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reporting a message",
+            })
+        })
+    }
+
     /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
     /// arrives through [`Self::poll_timeline`].
     fn delete_message(
@@ -334,6 +349,15 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         to: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).forward_message(room_id, event_id, to)
+    }
+
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).report_message(room_id, event_id, reason)
     }
 
     fn delete_message(
