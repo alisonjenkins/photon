@@ -8,6 +8,7 @@ use tracing::Instrument;
 
 use crate::auth::{discard_new_store, log_out_best_effort, new_store_passphrase, store_is_new};
 use crate::error::PasswordSignInError;
+use crate::ProxyChoice;
 use crate::session::passphrase_text;
 use crate::{
     AccountSession, AuthKind, CorrelationId, SessionMeta, SessionSecrets, SignedIn, StoreLocation,
@@ -53,10 +54,40 @@ pub async fn sign_in_with_password(
     secrets: &dyn SecretStore,
     store: &StoreLocation,
 ) -> Result<SignedIn, PasswordSignInError> {
+    sign_in_with_password_through(
+        &ProxyChoice::System,
+        credentials,
+        device_display_name,
+        secrets,
+        store,
+    )
+    .await
+}
+
+/// [`sign_in_with_password`] with every request going through `proxy`, now and for as long as the
+/// client lives.
+///
+/// # Errors
+/// As [`sign_in_with_password`].
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn sign_in_with_password_through(
+    proxy: &ProxyChoice,
+    credentials: &PasswordCredentials<'_>,
+    device_display_name: &str,
+    secrets: &dyn SecretStore,
+    store: &StoreLocation,
+) -> Result<SignedIn, PasswordSignInError> {
     let set_aside = crate::auth::SetAside::existing(store);
     let created_store = store_is_new(store);
     let session_id = CorrelationId::new();
     let result = sign_in(
+        proxy,
         credentials,
         device_display_name,
         secrets,
@@ -88,6 +119,7 @@ pub async fn sign_in_with_password(
     )
 )]
 async fn sign_in(
+    proxy: &ProxyChoice,
     credentials: &PasswordCredentials<'_>,
     device_display_name: &str,
     secrets: &dyn SecretStore,
@@ -101,6 +133,7 @@ async fn sign_in(
         homeserver,
         store,
         Some(&passphrase_text(&store_passphrase)),
+        proxy,
     )
     .await
     .map_err(|source| PasswordSignInError::Client {

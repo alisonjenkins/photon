@@ -52,6 +52,7 @@ mod polls;
 mod pins;
 mod presence;
 mod profile;
+mod proxy;
 mod public_rooms;
 pub mod recovery;
 mod room_info;
@@ -79,7 +80,8 @@ pub use account_notify::{
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
-    retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
+    retire_ended_session, sign_in_with_oauth, sign_in_with_oauth_through, sign_in_with_password,
+    sign_in_with_password_through, sign_out,
 };
 pub use call_reactions::{
     CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,
@@ -139,6 +141,7 @@ pub use profile::{
     MutualRoomsError, OwnPictureError, ProfileError, RoomNameError, SaveProfileError,
     fetch_profile, mutual_rooms, room_name_of, save_own_profile_field, set_own_picture,
 };
+pub use proxy::{ProxyAddress, ProxyAddressError, ProxyChoice, ProxyScheme};
 pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
@@ -202,7 +205,7 @@ pub async fn build_client(
     homeserver_url: &str,
     store: &StoreLocation,
 ) -> Result<Client, ClientError> {
-    build_client_with_passphrase(homeserver_url, store, None).await
+    build_client_with_passphrase(homeserver_url, store, None, &ProxyChoice::System).await
 }
 
 /// Threads every client is built with.
@@ -268,7 +271,7 @@ pub fn store_config(
         .passphrase(passphrase)
 }
 
-/// [`build_client`] with the store encrypted under `passphrase`.
+/// [`build_client`] with the store encrypted under `passphrase` and requests going through `proxy`.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -280,7 +283,18 @@ pub(crate) async fn build_client_with_passphrase(
     homeserver_url: &str,
     store: &StoreLocation,
     passphrase: Option<&str>,
+    proxy: &ProxyChoice,
 ) -> Result<Client, ClientError> {
+    // Before the store is opened, so that a proxy nobody can use leaves no files behind.
+    #[cfg(not(target_arch = "wasm32"))]
+    let http = proxy::http_client(proxy).map_err(|source| ClientError::HttpClient {
+        proxy: proxy.to_string(),
+        source,
+    })?;
+    #[cfg(target_arch = "wasm32")]
+    if *proxy != ProxyChoice::System {
+        return Err(ClientError::ProxyInBrowser);
+    }
     let builder = Client::builder()
         .homeserver_url(homeserver_url)
         // Access tokens from an OIDC homeserver expire within minutes; without this the
@@ -300,6 +314,11 @@ pub(crate) async fn build_client_with_passphrase(
         .search_index_store(search::index_store(store, passphrase))
         // What `index_history` reads older messages with; nothing is read without it.
         .with_enable_automatic_back_pagination(true);
+    #[cfg(not(target_arch = "wasm32"))]
+    let builder = match http {
+        Some(http) => builder.http_client(http),
+        None => builder,
+    };
     #[cfg(target_arch = "wasm32")]
     let builder = builder.indexeddb_store(store, passphrase);
     builder.build().await.map_err(|source| ClientError::Build {

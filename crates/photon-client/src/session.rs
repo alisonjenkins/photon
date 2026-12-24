@@ -163,9 +163,22 @@ impl AccountSession {
     ///
     /// # Errors
     /// [`SessionRestoreError`].
-    #[tracing::instrument(skip_all, fields(user_id = %self.meta.user_id, homeserver = %self.meta.homeserver))]
     pub async fn restore_client(
         &self,
+        store: &crate::StoreLocation,
+    ) -> Result<Client, SessionRestoreError> {
+        self.restore_client_through(&crate::ProxyChoice::System, store)
+            .await
+    }
+
+    /// [`Self::restore_client`] with every request the client makes going through `proxy`.
+    ///
+    /// # Errors
+    /// As [`Self::restore_client`].
+    #[tracing::instrument(skip_all, fields(user_id = %self.meta.user_id, homeserver = %self.meta.homeserver))]
+    pub async fn restore_client_through(
+        &self,
+        proxy: &crate::ProxyChoice,
         store: &crate::StoreLocation,
     ) -> Result<Client, SessionRestoreError> {
         let user_id = &self.meta.user_id;
@@ -174,6 +187,7 @@ impl AccountSession {
             &self.meta.homeserver,
             store,
             Some(&passphrase_text(&self.secrets.store_passphrase)),
+            proxy,
         )
         .await
         .map_err(|source| SessionRestoreError::Client {
@@ -243,11 +257,24 @@ impl SignedIn {
         secrets: &dyn SecretStore,
         store: &crate::StoreLocation,
     ) -> Result<Self, SessionRestoreError> {
+        Self::restore_through(&crate::ProxyChoice::System, meta, secrets, store).await
+    }
+
+    /// [`Self::restore`] with every request the client makes going through `proxy`.
+    ///
+    /// # Errors
+    /// As [`Self::restore`].
+    pub async fn restore_through(
+        proxy: &crate::ProxyChoice,
+        meta: SessionMeta,
+        secrets: &dyn SecretStore,
+        store: &crate::StoreLocation,
+    ) -> Result<Self, SessionRestoreError> {
         let session_id = CorrelationId::new();
         let span = tracing::info_span!("session.restore", session_id = %session_id);
         async {
             let session = AccountSession::restore(meta, secrets).await?;
-            let client = session.restore_client(store).await?;
+            let client = session.restore_client_through(proxy, store).await?;
             Ok(Self {
                 session,
                 client,

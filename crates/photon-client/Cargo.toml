@@ -47,6 +47,8 @@ matrix-sdk-ui = { version = "=0.21.0", default-features = false, features = ["ru
 matrix-sdk-base = { version = "=0.21.0", default-features = false, features = ["e2e-encryption"] }
 # `experimental-search` above keeps the message search index (search.rs). Native only: its index
 # library, tantivy, needs files and threads.
+# `socks` speaks to a SOCKS5 proxy such as Tor (proxy.rs). A browser does its own proxying.
+reqwest = { version = "=0.13.5", default-features = false, features = ["socks"] }
 # Native adds the runtime pieces the loopback listener and bounded logout need.
 tokio = { workspace = true }
 
