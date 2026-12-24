@@ -102,6 +102,7 @@ pub mod strings;
 pub mod sync;
 pub mod thread;
 pub mod timeline;
+mod tray;
 mod typing;
 mod unread;
 mod vault;
@@ -157,6 +158,7 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     startup: settings::sections::startup::StartupPage,
+    tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
@@ -264,14 +266,16 @@ impl<P> Core<P> {
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
-        let rooms = Arc::new(RoomsShared::new());
+        let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
+        let rooms = Arc::new(RoomsShared::new(Arc::clone(&tray)));
         let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
-            startup: settings::sections::startup::StartupPage::default(),
+            startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
+            tray,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
@@ -473,6 +477,12 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Offer an icon in `tray`, and show it if the user switched it on before.
+    pub fn use_tray(&self, tray: Arc<dyn photon_platform::tray::Tray>) {
+        self.tray.use_tray(tray);
+        self.startup.show_tray(&self.settings);
     }
 
     /// Have the calls page turn `audio`, the switch the platform's call audio follows, and
