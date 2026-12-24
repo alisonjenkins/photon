@@ -118,6 +118,23 @@ fn a_muted_room_offers_to_be_unmuted() {
 }
 
 #[test]
+fn a_room_muted_for_a_while_offers_to_end_it_early() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::SNOOZE_EIGHT_HOURS));
+    click(&mut shell, room_menu::SNOOZE_HOUR);
+    assert!(!shows(&shell, room_menu::MUTE), "the menu stayed open");
+
+    right_click(&mut shell, "Games");
+    assert!(!shows(&shell, room_menu::SNOOZE_HOUR));
+    let menu = shell.gui().room_list_area().menu().cloned();
+    let until = menu.and_then(|menu| menu.snoozed).expect("it is snoozed");
+    click(&mut shell, &room_menu::unsnooze(&until));
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::SNOOZE_HOUR));
+}
+
+#[test]
 fn leave_opens_its_card_and_closes_the_menu() {
     let (mut shell, _) = listed();
     right_click(&mut shell, "Games");

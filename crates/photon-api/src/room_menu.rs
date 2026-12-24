@@ -22,6 +22,15 @@ pub enum RoomTag {
     LowPriority,
 }
 
+/// How long notifications are held back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Snooze {
+    Hour,
+    EightHours,
+    /// Until 08:00 the next day.
+    Tomorrow,
+}
+
 /// The open room menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomMenuVm {
@@ -34,6 +43,9 @@ pub struct RoomMenuVm {
     /// Nothing in the room notifies: offer to unmute it, and otherwise to mute it. `false`
     /// until [`RoomMenuApi::read_room_menu`] has looked.
     pub muted: bool,
+    /// When this device notifies about the room's messages again, such as `14:32`; `None`
+    /// unless it is snoozed.
+    pub snoozed: Option<String>,
     /// The homeserver is being asked.
     pub busy: bool,
     /// Why the last request did not go through.
@@ -62,6 +74,11 @@ pub trait RoomMenuApi: Sized {
     /// Mute the menu's room, or let it notify as the account's default again. `None` as for
     /// [`Self::tag_room`].
     fn mute_room(&self, session: &Session<SignedIn>, muted: bool) -> Option<BoxFuture<()>>;
+
+    /// Hold back this device's notifications about the messages of the menu's room, or for
+    /// `None` no longer, and close the menu. Its calls still ring. Does nothing when no menu is
+    /// open or a request is running.
+    fn snooze_room(&self, snooze: Option<Snooze>);
 
     /// Mark `room` read to its end from a notification about it, with no menu open. One that
     /// fails leaves the room unread in the list. `None` when the user is not in the room.

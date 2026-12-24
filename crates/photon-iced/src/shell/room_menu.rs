@@ -38,6 +38,10 @@ impl<C: PhotonCore> Shell<C> {
                     focus(room_menu::FIRST_LINE),
                 ])
             }
+            RoomMenuMsg::Snooze(snooze) => {
+                self.core.snooze_room(snooze);
+                Task::none()
+            }
             RoomMenuMsg::Tag(tag) => {
                 self.ask_room_menu(|core, session| core.tag_room(session, tag))
             }

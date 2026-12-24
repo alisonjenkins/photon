@@ -11,15 +11,17 @@ use photon_client::{Membership, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
+use photon_api::room_menu::{RoomMenuApi, Snooze};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SignedIn};
-use photon_api::settings::{Edit, SettingsApi};
+use photon_api::settings::{Edit, Row, SettingsApi};
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm, TimelineApi};
 use photon_core::notifications::{INVITED, MENTIONED, unread_line};
 use photon_core::call::indicator::ShareIndicator;
 use photon_core::call::state::CallState;
 use photon_core::call::status::CallDetail;
+use photon_core::settings::{MemoryStorage, SettingsService, SettingsStorage};
 use photon_core::{FakeCore, FakePort};
 use photon_platform::{AudioScope, ShareSource};
 use support::{SECRET, SteppingClock, USER, block_on, fake_client, room_summary, signed_in};
@@ -392,4 +394,99 @@ fn quiet_hours_hold_notices_and_mention_sounds_in_the_chosen_zone() {
     world.list(vec![joined(GENERAL, 3, 3)]);
     assert_eq!(world.notices().len(), 1);
     assert_eq!(world.sounds(), vec![SoundId::Mention]);
+}
+
+/// The row that snoozes everything, as the settings show it.
+fn snooze_row(world: &World) -> Row {
+    let vm = world.core.settings().snapshot();
+    let page = vm.pages.iter().find(|page| page.info.id == "notifications");
+    let first = page.and_then(|page| page.rows.first());
+    first.expect("the page has rows").clone()
+}
+
+#[test]
+fn a_snooze_holds_everything_until_its_time_or_until_it_is_ended() {
+    let world = World::new();
+    world.core.set_wall_clock(|| LATE);
+    let edit = |page, row, edit| {
+        world
+            .core
+            .edit_setting(page, row, edit)
+            .expect("the page takes the edit");
+    };
+    edit("time", "zone", Edit::Choose(1));
+    edit("notifications", "snooze", Edit::Action("snooze-hour"));
+    assert_eq!(snooze_row(&world).label, "Snoozed until 23:13");
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.list(vec![joined(GENERAL, 1, 1)]);
+    assert_eq!(world.notices(), Vec::new());
+    assert_eq!(world.sounds(), Vec::new());
+
+    world.core.set_wall_clock(|| LATE + 60 * 60_000);
+    assert_eq!(snooze_row(&world).label, "Snooze notifications");
+    world.list(vec![joined(GENERAL, 2, 2)]);
+    assert_eq!(world.notices().len(), 1, "the hour is over");
+    assert_eq!(world.sounds(), vec![SoundId::Mention]);
+
+    edit("notifications", "snooze", Edit::Action("snooze-tomorrow"));
+    assert_eq!(snooze_row(&world).label, "Snoozed until 08:00");
+    edit("notifications", "snooze", Edit::Action("snooze-end"));
+    world.list(vec![joined(GENERAL, 3, 2)]);
+    assert_eq!(world.notices().len(), 2, "it was ended");
+}
+
+#[test]
+fn a_snoozed_room_is_quiet_and_the_others_are_not() {
+    let world = World::new();
+    world.core.set_wall_clock(|| LATE);
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 0, 0)]);
+    let general = RoomId::new(GENERAL);
+    let snoozed = || {
+        world.core.open_room_menu(&general);
+        let menu = world.core.room_menu().snapshot().as_ref().clone();
+        menu.expect("the menu is open").snoozed
+    };
+    assert_eq!(snoozed(), None);
+    world.core.snooze_room(Some(Snooze::EightHours));
+    assert!(world.core.room_menu().snapshot().is_none(), "it closes");
+    assert!(snoozed().is_some());
+
+    world.list(vec![joined(GENERAL, 1, 1), joined(RELEASES, 0, 0)]);
+    assert_eq!(world.notices(), Vec::new());
+    assert_eq!(world.sounds(), Vec::new());
+    world.list(vec![joined(GENERAL, 2, 2), joined(RELEASES, 1, 0)]);
+    let rooms: Vec<RoomId> = world.notices().into_iter().map(|it| it.room).collect();
+    assert_eq!(rooms, [RoomId::new(RELEASES)]);
+
+    snoozed();
+    world.core.snooze_room(None);
+    world.list(vec![joined(GENERAL, 3, 3), joined(RELEASES, 1, 0)]);
+    assert_eq!(world.notices().len(), 2, "it was ended");
+    assert_eq!(world.sounds(), vec![SoundId::Mention]);
+}
+
+#[test]
+fn signing_out_forgets_which_rooms_were_snoozed() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let kept = || {
+        let path = std::path::Path::new("/data/settings-snooze.json");
+        let bytes = storage.read(path).expect("memory").unwrap_or_default();
+        String::from_utf8(bytes).expect("text")
+    };
+    let port = FakePort::new(fake_client());
+    let (core, entry) = photon_core::Core::new(port.clone());
+    let core = core.with_settings(SettingsService::new(
+        Arc::clone(&storage),
+        Some("/data".into()),
+        || (),
+    ));
+    let session = signed_in(&core, entry, USER, SECRET);
+    block_on(core.start_room_list(&session)).expect("the room list opens");
+    port.report_rooms(vec![joined(GENERAL, 0, 0)]);
+    core.poll_room_list(&session);
+    core.open_room_menu(&RoomId::new(GENERAL));
+    core.snooze_room(Some(Snooze::Hour));
+    assert!(kept().contains(GENERAL));
+    let _ = block_on(core.sign_out(session));
+    assert!(!kept().contains(GENERAL));
 }

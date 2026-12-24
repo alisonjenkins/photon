@@ -194,6 +194,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ),
     ("RoomMenuApi", "read_room_menu", Gui(SHOWN)),
     ("RoomMenuApi", "room_menu", Gui(SHOWN)),
+    ("RoomMenuApi", "snooze_room", User(&[SetRoomNotify])),
     ("RoomMenuApi", "tag_room", User(&[TagRoom])),
     ("RoomNotifyApi", "set_room_notify", User(&[SetRoomNotify])),
     ("RoomsApi", "answer_invite", User(&[AcceptInvite, DeclineInvite])),

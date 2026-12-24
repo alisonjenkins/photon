@@ -82,6 +82,7 @@ pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
+mod snooze;
 pub mod sounds;
 mod source;
 pub mod speakers;

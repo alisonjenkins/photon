@@ -750,7 +750,9 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
             .poll(|| self.port.poll_room_list(), reading.as_deref());
         let mentioned = notices
             .iter()
-            .any(|notice| notice.kind == NotificationKind::Mention);
+            .any(|notice| {
+                notice.kind == NotificationKind::Mention && !self.events.snoozer().holds(notice)
+            });
         for notice in notices {
             self.events.notify(notice);
         }

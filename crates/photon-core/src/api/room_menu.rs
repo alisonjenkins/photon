@@ -11,6 +11,7 @@ use photon_api::RoomId;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
+use photon_api::room_menu::Snooze;
 use photon_api::room_notify::NotifyMode;
 use photon_api::rooms::Membership;
 use photon_api::session::BoxFuture;
@@ -40,6 +41,7 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             tag: row.tag,
             unread: is_unread(row),
             muted: false,
+            snoozed: self.events.snoozer().room_until(room),
             busy: false,
             failure: None,
         });
@@ -85,6 +87,15 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             // The list does not say which rooms are muted.
             |_| {},
         )
+    }
+
+    fn snooze_room(&self, snooze: Option<Snooze>) {
+        let Some((generation, room)) = self.room_menu.begin() else {
+            tracing::debug!("snooze ignored: no menu is open, or it is busy");
+            return;
+        };
+        self.events.snoozer().set_room(&room, snooze);
+        self.room_menu.ended(generation, None);
     }
 
     fn mark_notified_read(&self, _: &Session<SignedIn>, room: &RoomId) -> Option<BoxFuture<()>> {

@@ -283,7 +283,10 @@ fn turning_notifications_off_from_the_screen_takes_effect_at_once() {
     for _ in 0..notifications {
         tap(&mut app, &[KeyCode::ArrowDown]);
     }
-    tap(&mut app, &[KeyCode::Tab]);
+    // Past the three buttons that snooze, to the switch below them.
+    for _ in 0..4 {
+        tap(&mut app, &[KeyCode::Tab]);
+    }
     tap(&mut app, &[KeyCode::Space]);
     app.update();
     let pages = app
