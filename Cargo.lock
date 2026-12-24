@@ -9404,6 +9404,7 @@ dependencies = [
 name = "photon-core"
 version = "0.1.0"
 dependencies = [
+ "argon2",
  "dhat",
  "dirs",
  "emojis",
@@ -9423,6 +9424,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "subtle",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",

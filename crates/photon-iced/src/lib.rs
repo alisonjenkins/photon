@@ -3,6 +3,7 @@
 //! area; an action it does not offer yet is declined in `IcedFrontend::way_in`.
 
 pub mod alerts;
+pub mod app_lock;
 pub mod asked;
 pub mod attach;
 pub mod backdrop;

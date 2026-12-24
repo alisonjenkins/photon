@@ -187,6 +187,7 @@ pub const fn default_chord(action: Action) -> KeyChord {
         // leaves Ctrl+Shift+D free for Discord's deafen.
         Action::VerifyDevice => KeyChord::ctrl_shift(Key::V).with_alt(),
         Action::Recovery => KeyChord::ctrl_shift(Key::R).with_alt(),
+        Action::LockApp => KeyChord::ctrl_shift(Key::L),
         Action::SignOut => KeyChord::ctrl_shift(Key::O).with_alt(),
         Action::SaveDiagnostics => KeyChord::ctrl_shift(Key::D).with_alt(),
         // Slack, Discord and Element.
@@ -220,6 +221,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::ToggleWatchChat => "Show or fold the chat in a call",
         Action::VerifyDevice => "Verify this device",
         Action::Recovery => "Recovery key",
+        Action::LockApp => "Lock Photon",
         Action::SignOut => "Sign out",
         Action::SaveDiagnostics => "Save diagnostics",
         Action::SearchMessages => "Search messages",
@@ -249,9 +251,11 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::JoinOrLeaveCall
         | Action::DevicePicker => ActionGroup::Calls,
         Action::ToggleRoomList | Action::ToggleWatchChat => ActionGroup::Window,
-        Action::VerifyDevice | Action::Recovery | Action::SignOut | Action::SaveDiagnostics => {
-            ActionGroup::Account
-        }
+        Action::VerifyDevice
+        | Action::Recovery
+        | Action::LockApp
+        | Action::SignOut
+        | Action::SaveDiagnostics => ActionGroup::Account,
     }
 }
 

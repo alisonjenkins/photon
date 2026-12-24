@@ -122,6 +122,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
+        | UserAction::LockApp
+        | UserAction::UnlockApp
+        | UserAction::ChangePin
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom

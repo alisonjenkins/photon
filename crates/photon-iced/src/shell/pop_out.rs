@@ -13,6 +13,9 @@ impl<C: PhotonCore> Shell<C> {
     /// What window `id` shows: the screen it was popped out for, or else the main window.
     #[must_use]
     pub fn view_of(&self, id: window::Id) -> Element<'_, Message> {
+        if self.is_covered() {
+            return self.view();
+        }
         self.gui.call.window_view(id).unwrap_or_else(|| self.view())
     }
 
@@ -22,6 +25,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui
             .call
             .window_title(id)
+            .filter(|_| !self.is_covered())
             .unwrap_or_else(|| "Photon (iced)".to_owned())
     }
 

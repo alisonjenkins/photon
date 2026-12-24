@@ -618,6 +618,10 @@ impl GuiHarness for Iced {
             | UserAction::RestoreRecovery
             | UserAction::OpenSettings
             | UserAction::EditSetting
+            // tests/app_lock.rs drives these: they ask nothing of the client.
+            | UserAction::LockApp
+            | UserAction::UnlockApp
+            | UserAction::ChangePin
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => {
                 return Ok(Drive::NotDriven("the iced harness does not drive it yet"));

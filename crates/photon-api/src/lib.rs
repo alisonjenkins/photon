@@ -5,6 +5,7 @@
 
 pub mod account_notify;
 pub mod actions;
+pub mod app_lock;
 pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;

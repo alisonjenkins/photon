@@ -6,6 +6,7 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::app_lock::AppLockApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
@@ -117,6 +118,7 @@ pub trait PhotonCore:
     + DeviceCheckApi
     + RingingApi
     + AccountNotifyApi
+    + AppLockApi
     + CallReactionsApi
 {
 }
@@ -171,6 +173,7 @@ impl<T> PhotonCore for T where
         + DeviceCheckApi
         + RingingApi
         + AccountNotifyApi
+        + AppLockApi
         + CallReactionsApi
 {
 }

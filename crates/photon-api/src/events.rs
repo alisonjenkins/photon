@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::app_lock::PinChange;
 use crate::session::SessionFailure;
 use crate::sounds::SoundId;
 use crate::strings::MessageId;
@@ -74,6 +75,8 @@ pub enum Surface {
     SignOut,
     /// The card of ignored people.
     IgnoredPeople,
+    /// The card that sets, replaces or removes the PIN that locks Photon.
+    Pin(PinChange),
     /// The picker that switches the microphone and camera of the call held.
     DevicePicker,
 }

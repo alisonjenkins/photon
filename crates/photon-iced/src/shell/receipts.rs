@@ -61,7 +61,7 @@ impl<C: PhotonCore> Shell<C> {
     /// whether anything is to send; a failed receipt waits, and [`Self::receipt_retry`] asks
     /// again once it is due.
     pub(super) fn mark_read(&mut self) -> Task<Message> {
-        if !self.focused || !matches!(self.session, Held::SignedIn(_)) {
+        if !self.is_read() || !matches!(self.session, Held::SignedIn(_)) {
             return Task::none();
         }
         match self.core.mark_read(now()) {
@@ -81,13 +81,23 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Whether the person can read the window: it has the focus, and no lock over it.
+    fn is_read(&self) -> bool {
+        self.focused && !self.gui.app_lock.is_locked()
+    }
+
+    /// Tell the core whether the person can read the window.
+    pub(super) fn tell_focus(&self) {
+        self.core.focus_changed(self.is_read());
+    }
+
     /// Tell the core whether the person can see the app, and mark the room read on return.
     pub(super) fn window_focused(&mut self, focused: bool) -> Task<Message> {
         if self.focused == focused {
             return Task::none();
         }
         self.focused = focused;
-        self.core.focus_changed(focused);
+        self.tell_focus();
         if !focused {
             // The talk key's release goes to another window now.
             self.core.push_to_talk(false);

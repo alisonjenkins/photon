@@ -59,6 +59,7 @@ use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
+use crate::app_lock::AppLockMsg;
 use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
@@ -127,6 +128,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod app_lock;
 mod asked;
 mod attach;
 mod camera_effects;
@@ -203,6 +205,8 @@ pub enum Message {
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
+    /// Something on the lock, or on the card that changes its PIN.
+    AppLock(AppLockMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
@@ -689,6 +693,7 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
+            Message::AppLock(message) => self.app_lock(message),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
@@ -951,6 +956,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(reactions);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
+        tasks.push(self.follow_app_lock());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
@@ -1197,6 +1203,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
                 }
+                Event::Open(Surface::Pin(change)) => {
+                    tracing::info!(?change, "opening the card for the PIN");
+                    tasks.push(self.app_lock(AppLockMsg::Ask(change)));
+                }
                 Event::Open(Surface::Sessions) => {
                     tracing::info!("opening the list of sessions");
                     tasks.push(self.sessions(SessionsMsg::Open));
@@ -1252,6 +1262,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
+        } else if self.gui.app_lock.is_open() {
+            return self.app_lock(AppLockMsg::Close);
         } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
             return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
@@ -1965,6 +1977,9 @@ impl<C: PhotonCore> Shell<C> {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
+        if self.is_covered() {
+            return on_sky(self.cover());
+        }
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
             .spacing(GAP)
             .padding(GAP);
@@ -1992,6 +2007,9 @@ impl<C: PhotonCore> Shell<C> {
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
     /// timer: draining them leaves a waker that wakes the UI when the next batch arrives.
     pub fn subscription(&self) -> Subscription<Message> {
+        if self.is_covered() {
+            return self.covered_subscription();
+        }
         // A focused text field keeps the keys it uses; Tab reaches the shell only when
         // no widget took it, which is when focus should move.
         let drag = if self.gui.panels().dragging() {

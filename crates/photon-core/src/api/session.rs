@@ -109,6 +109,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.search.clear();
         self.sessions.close();
         self.forget_presence();
+        let lock = Arc::clone(self.events.lock());
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
         shared.show(SessionState::SigningOut, None);
@@ -121,7 +122,10 @@ impl<P: SessionPort> SessionApi for Core<P> {
             async move {
                 let result = attempt.await;
                 rooms.clear();
-                shared.signed_out(session, result)
+                let ended = shared.signed_out(session, result);
+                // Last: until here the window still holds what the lock keeps from view.
+                lock.forget().await;
+                ended
             }
             .instrument(tracing::info_span!("session.sign_out")),
         )
@@ -133,6 +137,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
             Some(cleanup) => {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
+                let unlock = self.events.lock().forget();
                 self.rooms.clear();
                 self.keys.forget();
                 self.leave.clear();
@@ -158,6 +163,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;
+                        unlock.await;
                         session.left()
                     }
                     .instrument(tracing::info_span!("session.end")),

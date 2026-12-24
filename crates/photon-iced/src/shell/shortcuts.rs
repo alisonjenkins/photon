@@ -9,6 +9,7 @@ use photon_api::navigation::RoomStep;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::app_lock::AppLockMsg;
 use crate::call_bar::CallBarMsg;
 use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::DialogMsg;
@@ -41,6 +42,9 @@ impl<C: PhotonCore> Shell<C> {
         {
             return self.sign_out(SignOutMsg::Confirm);
         }
+        if self.is_covered() {
+            return Task::none();
+        }
         let Some(action) = crate::shortcuts::action(self.gui.keymap.keymap(), pressed) else {
             return Task::none();
         };
@@ -51,6 +55,10 @@ impl<C: PhotonCore> Shell<C> {
         }
         if action == Action::SignOut {
             return self.sign_out(SignOutMsg::Toggle);
+        }
+        // With a card open too: it is under the lock then.
+        if action == Action::LockApp && matches!(self.session, Held::SignedIn(_)) {
+            return self.app_lock(AppLockMsg::Lock);
         }
         if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
             return Task::none();
@@ -90,6 +98,7 @@ impl<C: PhotonCore> Shell<C> {
             Action::SaveDiagnostics => Message::SaveDiagnostics,
             Action::SearchMessages => Message::Search(SearchMsg::Open),
             Action::ShortcutsHelp | Action::Upload | Action::ToggleObsShare => return None,
+            Action::LockApp => Message::AppLock(AppLockMsg::Lock),
             Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
         })
     }

@@ -1,6 +1,7 @@
 //! [`SettingsApi`](photon_api) for [`Core`].
 
 use crate::Core;
+use crate::app_lock::LockAfter;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
@@ -74,6 +75,18 @@ impl<P> SettingsApi for Core<P> {
             && let Some(surface) = account_page::surface_of(action)
         {
             self.events.push(Event::Open(surface));
+            return Ok(());
+        }
+        if page == privacy_page::PAGE.id && row == privacy_page::LOCK_NOW {
+            self.events.lock().lock();
+            return Ok(());
+        }
+        if page == privacy_page::PAGE.id
+            && row == privacy_page::LOCK_AFTER
+            && let Edit::Choose(choice) = &edit
+            && let Some((after, _)) = LockAfter::ALL.get(*choice)
+        {
+            self.events.lock().lock_after(*after);
             return Ok(());
         }
         if page == privacy_page::PAGE.id

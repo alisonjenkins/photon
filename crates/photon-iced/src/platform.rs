@@ -116,7 +116,7 @@ fn assemble(
 ) -> RealAccount {
     let Wired {
         port,
-        secrets: _,
+        secrets,
         sounds,
         notifier,
         network,
@@ -149,6 +149,10 @@ fn assemble(
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    core.use_lock_store(secrets);
+    if let Some(watch) = photon_native::idle::os_idle_watch() {
+        core.use_idle_watch(Arc::from(watch));
+    }
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let calls = calls.with_stream_provider(obs.provider());

@@ -5,6 +5,7 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
@@ -23,6 +24,10 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_api::app_lock::AppLockApi;
+use photon_api::app_lock::PinChange;
+use photon_api::app_lock::PinEntry;
+use photon_api::session::Password;
 use photon_client::Poll;
 use photon_client::PollAnswer;
 use photon_api::UserId;
@@ -34,11 +39,13 @@ use photon_client::{
     TimelineItem, Trust, TrustDoubt, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
-use photon_core::{CallShared, Core, FakePort};
+use photon_core::{CallShared, Core, FakeCore, FakePort};
+use photon_iced::app_lock::AppLockMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 use photon_platform::call_media::TrackKind;
+use photon_platform::fake::FakeSecretStore;
 use photon_types::I420Frame;
 
 const USER: &str = "@preview:example.org";
@@ -417,6 +424,21 @@ fn many_room_id(name: &str) -> String {
     format!("!{}:example.org", name.to_lowercase().replace(' ', "-"))
 }
 
+/// Set the PIN 2468, for `PREVIEW_LOCK`.
+fn set_pin(core: &FakeCore) {
+    let pin = |text: &str| Password::new(text.to_owned());
+    core.ask_pin(PinChange::Set);
+    let saving = core.save_pin(PinEntry {
+        current: pin(""),
+        new: pin("2468"),
+        repeat: pin("2468"),
+    });
+    match (tokio::runtime::Runtime::new(), saving) {
+        (Ok(runtime), Some(saving)) => runtime.block_on(saving),
+        _ => eprintln!("the preview set no PIN"),
+    }
+}
+
 /// The sessions `PREVIEW_SESSIONS` lists.
 fn devices() -> Vec<AccountDevice> {
     let now = std::time::SystemTime::now()
@@ -648,6 +670,10 @@ fn main() -> iced::Result {
     {
         eprintln!("the preview camera did not start: {error}");
     }
+    core.use_lock_store(Arc::new(FakeSecretStore::default()));
+    if std::env::var_os("PREVIEW_LOCK").is_some() {
+        set_pin(&core);
+    }
     let core = Arc::new(core);
     let signed_out = photon_iced::shell::Handoff::new(signed_out);
     let room = std::env::var("PREVIEW_ROOM").unwrap_or_else(|_| "!general:example.org".to_owned());
@@ -674,6 +700,15 @@ fn main() -> iced::Result {
                 std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
                     Task::done(Message::OpenProfile(UserId::new(USER)))
                 }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_PIN").map_or_else(Task::none, |_| {
+                    Task::done(Message::AppLock(AppLockMsg::Ask(PinChange::Set)))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_LOCK")
+                    .map_or_else(Task::none, |_| Task::done(Message::AppLock(AppLockMsg::Lock))),
             )
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {

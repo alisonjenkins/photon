@@ -7,9 +7,11 @@ use std::time::Duration;
 
 use photon_api::events::{Event, EventSink};
 use photon_api::sounds::SoundId;
+use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
 use photon_platform::do_not_disturb::DoNotDisturb;
 
+use crate::app_lock::AppLock;
 use crate::request_ui_wake;
 use crate::runtime::{KeyClock, shared_clock, unix_now_ms};
 use crate::settings::SettingsService;
@@ -24,6 +26,7 @@ pub struct Events {
     sink: Mutex<Option<Arc<dyn EventSink>>>,
     gates: Mutex<Gates>,
     streamer: Streamer,
+    lock: Arc<AppLock>,
 }
 
 /// What decides whether a notice or a sound goes out.
@@ -77,6 +80,7 @@ impl Events {
         Self {
             sink: Mutex::new(None),
             streamer: Streamer::new(Arc::clone(&settings)),
+            lock: Arc::new(AppLock::new(Arc::clone(&settings))),
             gates: Mutex::new(Gates {
                 settings,
                 wall_clock: unix_now_ms,
@@ -92,6 +96,7 @@ impl Events {
     /// Gate by the values in `settings` from now on.
     pub fn use_settings(&self, settings: Arc<SettingsService>) {
         self.gates().settings = Arc::clone(&settings);
+        self.lock.use_settings(Arc::clone(&settings));
         self.streamer.use_settings(settings);
     }
 
@@ -103,6 +108,7 @@ impl Events {
     /// Tell the time of day by `wall_clock`, in milliseconds since the Unix epoch, from now on.
     pub fn use_wall_clock(&self, wall_clock: fn() -> u64) {
         self.gates().wall_clock = wall_clock;
+        self.lock.use_wall_clock(wall_clock);
     }
 
     /// Hold back every notice and sound while `quiet` (Do Not Disturb). One held back is gone.
@@ -118,7 +124,13 @@ impl Events {
     /// This device's part in a call is `call` from now on.
     pub fn set_call(&self, call: OwnCall) {
         self.gates().call = call;
+        self.lock.set_call(call);
         self.streamer.set_call(call);
+    }
+
+    /// The lock on the window.
+    pub(crate) const fn lock(&self) -> &Arc<AppLock> {
+        &self.lock
     }
 
     /// What streamer mode does now.
@@ -128,7 +140,8 @@ impl Events {
 
     /// Push `notice`, unless the user turned desktop notifications off or has them held back
     /// in a call like the one they are in. One held back is
-    /// gone: turning them on again does not replay it.
+    /// gone: turning them on again does not replay it. While Photon is locked a notice says only
+    /// that there is something.
     pub fn notify(&self, notice: NotificationVm) {
         let (wanted, quiet, in_call, at_rest) = {
             let gates = self.gates();
@@ -152,7 +165,11 @@ impl Events {
         } else if at_rest {
             tracing::debug!("notice held back; quiet hours");
         } else if wanted {
-            self.push(Event::Notify(notice));
+            self.push(Event::Notify(if self.lock.is_locked() {
+                wordless(notice)
+            } else {
+                notice
+            }));
         } else {
             tracing::debug!("notice held back; desktop notifications are off");
         }
@@ -256,6 +273,22 @@ impl Events {
     }
 }
 
+/// `notice` with nothing of the account in it.
+fn wordless(notice: NotificationVm) -> NotificationVm {
+    let body = match notice.kind {
+        NotificationKind::Mention => "Someone mentioned you",
+        NotificationKind::Invite => "You have an invite",
+        NotificationKind::Messages(_) => "You have new messages",
+        NotificationKind::Call => "Someone is calling",
+        NotificationKind::Online => "Someone came online",
+    };
+    NotificationVm {
+        title: "Photon is locked".to_owned(),
+        body: body.to_owned(),
+        ..notice
+    }
+}
+
 /// Give `event` to `sink`, and ask the UI for a frame to take it in.
 fn hand_over(sink: &dyn EventSink, event: Event) {
     tracing::trace!(kind = kind_of(&event), "event pushed");
@@ -281,6 +314,7 @@ const fn kind_of(event: &Event) -> &'static str {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::app_lock::AppLockPrefs;
     use crate::settings::SettingsPage;
     use crate::settings::sections::streamer::StreamerPrefs;
     use photon_observability_test::LogCapture;
@@ -337,6 +371,68 @@ mod tests {
         events.use_settings(settings(true));
         events.notify(notice());
         assert_eq!(sink.len(), 1);
+    }
+
+    #[test]
+    fn a_locked_photon_says_only_that_there_is_something() {
+        #[derive(Default)]
+        struct Notices(Mutex<Vec<NotificationVm>>);
+        impl EventSink for Notices {
+            fn push(&self, event: Event) {
+                if let Event::Notify(notice) = event {
+                    self.0
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(notice);
+                }
+            }
+        }
+        let settings = settings(true);
+        settings.keep::<AppLockPrefs>();
+        settings
+            .set(&AppLockPrefs::with_pin())
+            .expect("kept in memory");
+        let events = Events::new(settings);
+        let sink = Arc::new(Notices::default());
+        events.attach(sink.clone());
+        events
+            .lock()
+            .use_store(Arc::new(photon_platform::fake::FakeSecretStore::default()));
+
+        events.notify(notice());
+
+        let sent = sink.0.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(
+            *sent,
+            [NotificationVm {
+                title: "Photon is locked".to_owned(),
+                body: "Someone mentioned you".to_owned(),
+                ..notice()
+            }]
+        );
+        drop(sent);
+    }
+
+    #[test]
+    fn nobody_at_the_computer_does_not_lock_a_call_until_it_ends() {
+        let settings = settings(true);
+        settings.keep::<AppLockPrefs>();
+        settings
+            .set(&AppLockPrefs::with_pin())
+            .expect("kept in memory");
+        let events = Events::new(settings);
+        let secrets = Arc::new(photon_platform::fake::FakeSecretStore::default());
+        let desktop = photon_platform::fake::FakeIdleWatch::default();
+        events.lock().use_store(secrets);
+        events.lock().use_idle_watch(Arc::new(desktop.clone()));
+        events.lock().open_for_test();
+        events.set_call(OwnCall::Joined);
+
+        desktop.set_idle(true);
+        assert!(!events.lock().is_locked());
+
+        events.set_call(OwnCall::None);
+        assert!(events.lock().is_locked());
     }
 
     #[test]

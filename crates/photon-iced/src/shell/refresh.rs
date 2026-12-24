@@ -35,6 +35,7 @@ use super::Shell;
 #[derive(Debug, Default)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub(super) struct Shown {
+    app_lock: Seen,
     /// How large everything is drawn, to tell what a change makes of the window.
     appearance: Seen<Appearance>,
     call: Seen,
@@ -113,6 +114,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Copy each view-model the core changed into the GUI.
     #[tracing::instrument(name = "iced.refresh", level = "trace", skip_all)]
     pub(super) fn refresh(&mut self) {
+        self.show_app_lock();
         self.show_appearance();
         self.show_call();
         self.show_call_frames();
@@ -155,6 +157,21 @@ impl<C: PhotonCore> Shell<C> {
         self.show_voice();
         self.show_watch();
         self.gui.pictures().settle();
+    }
+
+    fn show_app_lock(&mut self) {
+        let lock = self.core.app_lock();
+        let version = lock.version();
+        if !self.shown.app_lock.moved(version) {
+            return;
+        }
+        let was = self.gui.app_lock.is_locked();
+        self.gui.app_lock.show(lock.snapshot());
+        if self.gui.app_lock.is_locked() != was {
+            // Nobody reads a room behind the lock: its messages notify, and stay unread.
+            self.tell_focus();
+        }
+        tracing::debug!(version, "showed the lock");
     }
 
     /// Larger text leaves room for less in the same window: the panels are placed again.

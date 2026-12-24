@@ -1162,7 +1162,7 @@ impl crate::IdleWatch for FakeIdleWatch {
         &self,
         after: std::time::Duration,
         on_change: crate::IdleSink,
-    ) -> Result<crate::BoxAny, crate::IdleWatchError> {
+    ) -> Result<crate::IdleGuard, crate::IdleWatchError> {
         if self.refuse.swap(false, Ordering::AcqRel) {
             return Err(crate::IdleWatchError::Unavailable(
                 "scripted refusal".into(),

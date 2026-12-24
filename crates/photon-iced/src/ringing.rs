@@ -46,6 +46,11 @@ impl RingingView for RingingArea {
 }
 
 impl RingingArea {
+    #[must_use]
+    pub fn is_ringing(&self) -> bool {
+        !self.shown.calls.is_empty()
+    }
+
     /// The callers' pictures.
     pub fn wanted_pictures(&self) -> impl Iterator<Item = Wanted> {
         self.shown

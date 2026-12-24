@@ -38,6 +38,7 @@ use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 
 use crate::alerts::NoticesArea;
+use crate::app_lock::AppLockArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::call_bar;
@@ -96,6 +97,7 @@ use crate::watch::WatchArea;
 #[derive(Debug)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
+    pub(crate) app_lock: AppLockArea,
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
@@ -157,6 +159,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn new<S: StringsApi>() -> Self {
         Self {
+            app_lock: AppLockArea::default(),
             banner: BannerArea::default(),
             call: CallArea::default(),
             camera_effects: CameraEffectsArea::default(),
@@ -429,6 +432,9 @@ impl IcedFrontend {
         }
         if let Some(viewer) = self.viewer.card(&self.pictures) {
             return Some(viewer);
+        }
+        if let Some(card) = self.app_lock.card() {
+            return Some(card);
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys));
@@ -929,6 +935,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),
+        // Its shortcut, or Lock on the settings' privacy page.
+        UserAction::LockApp => WayIn::Shortcut(KeyAction::LockApp),
+        UserAction::UnlockApp => control("lock.unlock"),
+        // The buttons beside the PIN on the settings' privacy page.
+        UserAction::ChangePin => control("settings.pin"),
         // Its shortcut, or Save on the settings' telemetry page.
         UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
         UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
