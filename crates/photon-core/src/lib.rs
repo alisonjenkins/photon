@@ -65,6 +65,7 @@ mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod phone_sign_in;
 pub mod photo_details;
 mod pins;
 mod playing;
@@ -98,6 +99,7 @@ pub mod room_step;
 pub mod room_switcher;
 pub mod background;
 mod call_reactions;
+mod call_trust;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -129,6 +131,7 @@ pub mod timeline;
 mod tray;
 mod typing;
 mod unread;
+pub mod unreadable;
 mod vault;
 pub mod verify_user;
 mod visits;
@@ -203,6 +206,7 @@ pub struct Core<P> {
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
+    call_trust: Arc<call_trust::CallTrustShared>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     call_log: Arc<call_log::CallLog>,
@@ -216,6 +220,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    phone_sign_in: Arc<phone_sign_in::PhoneShared>,
     pins: Arc<pins::PinsShared>,
     saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
@@ -360,6 +365,7 @@ impl<P> Core<P> {
             call_reactions: Arc::default(),
             reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
+            call_trust: Arc::default(),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
@@ -376,6 +382,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            phone_sign_in: Arc::new(phone_sign_in::PhoneShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
             saved: Arc::new(saved::SavedShared::new()),
@@ -594,6 +601,12 @@ impl<P> Core<P> {
     /// offer it to the user.
     pub fn use_even_loudness(&self, audio: photon_platform::loudness::EvenLoudness) {
         self.calls_page.use_even_loudness(audio);
+    }
+
+    /// Have the calls page turn `audio`, the places the platform's call audio plays people
+    /// from, on and off, and offer it to the user.
+    pub fn use_voice_places(&self, audio: photon_platform::voice_places::VoicePlaces) {
+        self.calls_page.use_voice_places(audio);
     }
 
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.

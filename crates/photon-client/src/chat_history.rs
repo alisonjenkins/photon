@@ -14,9 +14,12 @@ use matrix_sdk::ruma::events::SyncMessageLikeEvent;
 use matrix_sdk::ruma::events::room::message::Relation;
 use matrix_sdk::ruma::uint;
 
+use crate::Decryption;
 use crate::ItemContent;
 use crate::Sender;
 use crate::SignedIn;
+use crate::origin::is_encrypted;
+use crate::origin::sent_as;
 use crate::timeline::map_message;
 use crate::timeline::map_sticker;
 
@@ -39,8 +42,8 @@ pub struct ChatEvent {
     pub sender: Sender,
     /// When its sender says it was sent, in milliseconds since the Unix epoch.
     pub timestamp_ms: u64,
-    /// It came encrypted.
-    pub encrypted: bool,
+    /// How it was sent. Tells nothing for [`Said::Unreadable`].
+    pub decryption: Decryption,
     pub said: Said,
 }
 
@@ -103,6 +106,7 @@ pub async fn chat_history(
         next: messages.end,
         ..ChatPart::default()
     };
+    let encrypted = is_encrypted(&room).await;
     // `None` for someone this account ignores.
     let mut people: HashMap<OwnedUserId, Option<Sender>> = HashMap::new();
     for event in &messages.chunk {
@@ -126,7 +130,7 @@ pub async fn chat_history(
             event_id: sent.event_id().to_string(),
             sender,
             timestamp_ms: at,
-            encrypted: event.encryption_info().is_some(),
+            decryption: sent_as(event, encrypted),
             said,
         });
     }

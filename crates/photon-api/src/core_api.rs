@@ -8,6 +8,7 @@
 use crate::account_notify::AccountNotifyApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
+use crate::call_trust::CallTrustApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
@@ -48,6 +49,7 @@ use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::polls::PollsApi;
+use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::read_aloud::ReadAloudApi;
@@ -78,6 +80,7 @@ use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
+use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
 
@@ -128,6 +131,7 @@ pub trait PhotonCore:
     + EventsApi
     + PeopleApi
     + PollsApi
+    + PhoneSignInApi
     + PinsApi
     + ReadAloudApi
     + ExploreApi
@@ -147,6 +151,7 @@ pub trait PhotonCore:
     + MarkAllReadApi
     + RoomMenuApi
     + RoomNotifyApi
+    + UnreadableApi
     + VaultApi
     + VoiceApi
     + JumpApi
@@ -170,6 +175,7 @@ pub trait PhotonCore:
     + AccountNotifyApi
     + CallLogApi
     + CallReactionsApi
+    + CallTrustApi
 {
 }
 
@@ -208,6 +214,7 @@ impl<T> PhotonCore for T where
         + EventsApi
         + PeopleApi
         + PollsApi
+        + PhoneSignInApi
         + PinsApi
     + ReadAloudApi
         + ExploreApi
@@ -227,6 +234,7 @@ impl<T> PhotonCore for T where
         + MarkAllReadApi
         + RoomMenuApi
         + RoomNotifyApi
+        + UnreadableApi
         + VaultApi
     + VoiceApi
         + JumpApi
@@ -250,5 +258,6 @@ impl<T> PhotonCore for T where
         + AccountNotifyApi
         + CallLogApi
         + CallReactionsApi
+        + CallTrustApi
 {
 }
