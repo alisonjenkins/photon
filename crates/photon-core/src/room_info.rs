@@ -3,6 +3,7 @@
 //! Each open bumps a generation, so an answer for a panel that was closed or replaced is
 //! dropped, and closing aborts the wait for the room's next change.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::future::{AbortHandle, AbortRegistration};
@@ -12,10 +13,14 @@ use photon_api::UserId;
 use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
 use photon_api::invite::{InviteFailure, InviteState};
 use photon_api::join_requests::{Answer, JoinRequest};
+use photon_api::room_access::AccessSpace;
 use photon_api::room_access::WhoJoins;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 use photon_api::room_notify::RoomAlerts;
+use photon_api::rooms::Membership;
+use photon_api::rooms::RoomKind;
+use photon_api::rooms::RoomRow;
 use photon_client::RoomDetails;
 
 use crate::client_port::ClientPortError;
@@ -98,8 +103,13 @@ impl RoomInfoShared {
     }
 
     /// The details read for the panel opened as `generation` arrived, or could not be read.
-    /// Whether to go on following the room.
-    pub fn arrived(&self, generation: u64, answer: Result<RoomDetails, ClientPortError>) -> bool {
+    /// `rows` is the room list, for the names of spaces. Whether to go on following the room.
+    pub fn arrived(
+        &self,
+        generation: u64,
+        answer: Result<RoomDetails, ClientPortError>,
+        rows: &[RoomRow],
+    ) -> bool {
         let mut state = self.state();
         if state.generation != generation {
             return false;
@@ -114,6 +124,7 @@ impl RoomInfoShared {
             Ok(details) => {
                 open.vm.failed = false;
                 fill(&mut open.vm, &details);
+                open.vm.spaces = spaces_of(rows, &open.vm.room, &details);
                 open.read = Some(details);
             }
             Err(error) => {
@@ -388,6 +399,11 @@ fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
         RoomEdit::Joins(choice) => {
             (read.access.joins != WhoJoins::Chosen(choice)).then_some(RoomEdit::Joins(choice))
         }
+        RoomEdit::JoinsFrom(spaces) => {
+            let now: HashSet<&str> = read.let_in.iter().map(String::as_str).collect();
+            let then: HashSet<&str> = spaces.iter().map(RoomId::as_str).collect();
+            (now != then).then_some(RoomEdit::JoinsFrom(spaces))
+        }
         RoomEdit::Reads(who) => {
             (read.access.reads != Some(who)).then_some(RoomEdit::Reads(who))
         }
@@ -407,6 +423,9 @@ fn port_edit(edit: RoomEdit, everyone: i64) -> photon_client::RoomEdit {
         RoomEdit::Picture(bytes) => photon_client::RoomEdit::Picture(bytes),
         RoomEdit::NoPicture => photon_client::RoomEdit::NoPicture,
         RoomEdit::Joins(choice) => photon_client::RoomEdit::Joins(choice),
+        RoomEdit::JoinsFrom(spaces) => photon_client::RoomEdit::JoinsFrom(
+            spaces.iter().map(ToString::to_string).collect(),
+        ),
         RoomEdit::Reads(who) => photon_client::RoomEdit::Reads(who),
         RoomEdit::Needs(action, role) => {
             photon_client::RoomEdit::Needs(action, level_of(role, everyone))
@@ -426,6 +445,36 @@ fn request(asked: &photon_client::JoinRequest) -> JoinRequest {
         avatar: asked.avatar.as_deref().map(Arc::from),
         reason: words(&asked.reason),
     }
+}
+
+/// The spaces whose members can be let join `room`: those in `rows` that hold it, by name, and
+/// then the others let in now, which this account is not in or which do not list it.
+fn spaces_of(rows: &[RoomRow], room: &RoomId, details: &RoomDetails) -> Arc<[AccessSpace]> {
+    if !details.access.takes_spaces {
+        return Arc::default();
+    }
+    let row_of = |id: &str| rows.iter().find(|row| row.id.as_str() == id);
+    let mut spaces: Vec<AccessSpace> = rows
+        .iter()
+        .filter(|row| row.membership == Membership::Joined)
+        .filter(|row| matches!(&row.kind, RoomKind::Space { children } if children.contains(room)))
+        .map(|row| AccessSpace {
+            space: row.id.clone(),
+            name: Some(Arc::clone(&row.name)),
+            let_in: details.let_in.iter().any(|id| id == row.id.as_str()),
+        })
+        .collect();
+    spaces.sort_by_cached_key(|space| space.name.as_ref().map(|name| name.to_lowercase()));
+    for id in &details.let_in {
+        if !spaces.iter().any(|space| space.space.as_str() == id) {
+            spaces.push(AccessSpace {
+                space: RoomId::new(id.as_str()),
+                name: row_of(id).map(|row| Arc::clone(&row.name)),
+                let_in: true,
+            });
+        }
+    }
+    spaces.into()
 }
 
 fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {

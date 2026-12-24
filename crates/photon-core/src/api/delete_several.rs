@@ -9,6 +9,7 @@ use photon_api::session::SignedIn;
 use tracing::Instrument as _;
 
 use crate::Core;
+use crate::client_port::ClientPortError;
 use crate::client_port::MessagesPort;
 
 impl<P: MessagesPort> DeleteSeveralApi for Core<P> {
@@ -48,7 +49,13 @@ impl<P: MessagesPort> DeleteSeveralApi for Core<P> {
                 for asked in asked {
                     if let Err(error) = asked.await {
                         tracing::warn!(%error, cause = ?std::error::Error::source(&error), "message not deleted");
-                        result = Err(SomeNotDeleted);
+                        let edits = matches!(error, ClientPortError::EditsLeft);
+                        // A message that is still there matters more than an edit that is.
+                        if !edits {
+                            result = Err(SomeNotDeleted::Messages);
+                        } else if result.is_ok() {
+                            result = Err(SomeNotDeleted::Edits);
+                        }
                     }
                 }
                 result
