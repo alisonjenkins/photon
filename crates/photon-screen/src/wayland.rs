@@ -163,12 +163,15 @@ pub struct WaylandScreenBackend {
     /// Granted sessions waiting for `start`, by `PipeWire` node id.
     pending: std::sync::Mutex<std::collections::HashMap<u32, crate::share::ShareSession>>,
     /// The largest picture the sink has a use for, when whoever built this said.
-    max_useful_size: Option<(u32, u32)>,
+    max_useful_size: Option<UsefulSize>,
 }
 
+/// Tells the largest picture a sink has a use for. Asked at the start of each share.
+type UsefulSize = Box<dyn Fn() -> (u32, u32) + Send + Sync>;
+
 impl WaylandScreenBackend {
-    /// A backend whose sink has no use for a picture larger than `width`x`height`: what a
-    /// share is sent at, at most.
+    /// A backend whose sink has no use for a picture larger than `size` says as a share
+    /// starts: what that share is sent at, at most.
     ///
     /// A portal node has one size, the monitor's, so this cannot be negotiated. A monitor
     /// at least twice this size is instead averaged down by a whole factor as each frame is
@@ -176,10 +179,10 @@ impl WaylandScreenBackend {
     /// scaling it afterwards. The default backend delivers every picture at the monitor's
     /// size.
     #[must_use]
-    pub fn with_max_useful_size(width: u32, height: u32) -> Self {
+    pub fn with_max_useful_size(size: impl Fn() -> (u32, u32) + Send + Sync + 'static) -> Self {
         Self {
             pending: std::sync::Mutex::default(),
-            max_useful_size: Some((width, height)),
+            max_useful_size: Some(Box::new(size)),
         }
     }
 }
@@ -337,7 +340,8 @@ impl photon_platform::ScreenCaptureBackend for WaylandScreenBackend {
                 .ok_or_else(gone)?;
 
             // On failure `session` drops here, which closes the portal session.
-            let capture = start_screencast_capture(node_id, self.max_useful_size).map_err(|e| {
+            let useful = self.max_useful_size.as_ref().map(|size| size());
+            let capture = start_screencast_capture(node_id, useful).map_err(|e| {
                 CaptureStartError::Backend {
                     source: Box::new(e),
                 }
