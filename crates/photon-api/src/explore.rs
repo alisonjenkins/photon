@@ -48,6 +48,14 @@ impl std::fmt::Debug for ListedRoom {
     }
 }
 
+/// How joining every room listed goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JoinRun {
+    /// How many rooms have been tried.
+    pub done: usize,
+    pub of: usize,
+}
+
 /// The open list of rooms to explore.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExploreVm {
@@ -62,9 +70,39 @@ pub struct ExploreVm {
     pub more: bool,
     /// The last page asked for did not arrive.
     pub failed: bool,
+    /// Every room listed is being joined, one after another.
+    pub joining: Option<JoinRun>,
+    /// How many rooms did not let this account in when it last joined them all.
+    pub refused: usize,
 }
 
 impl ExploreVm {
+    /// How many rooms [`ExploreApi::join_listed`] would join now; 0 when it is not to be
+    /// offered. Public rooms are too many, and too unlike, to join at once.
+    #[must_use]
+    pub fn joinable(&self) -> usize {
+        if self.space.is_none() || self.joining.is_some() {
+            return 0;
+        }
+        self.rooms.iter().filter(|room| !room.joined).count()
+    }
+
+    /// How joining every room goes or went, in words, when there is something to say.
+    #[must_use]
+    pub fn join_line(&self) -> Option<String> {
+        if let Some(run) = self.joining {
+            let now = run.done.saturating_add(1).min(run.of);
+            return Some(format!("Joining {now} of {}…", run.of));
+        }
+        match self.refused {
+            0 => None,
+            1 => Some("One room could not be joined. It may need an invite.".to_owned()),
+            some => Some(format!(
+                "{some} rooms could not be joined. They may need an invite."
+            )),
+        }
+    }
+
     /// The line to show under the rooms, when there is something to say.
     #[must_use]
     pub fn status(&self) -> Option<&'static str> {
@@ -102,6 +140,12 @@ pub trait ExploreApi: Sized {
     /// already on its way.
     fn more_rooms(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
 
+    /// Join every room listed that this account is not in, one after another. Each leaves the
+    /// list as it is joined; those that do not let the account in stay, and
+    /// [`ExploreVm::refused`] counts them. Closing the list, or listing something else, stops
+    /// after the room being joined. `None` when [`ExploreVm::joinable`] is 0.
+    fn join_listed(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
+
     /// Close the list. A page still on its way is dropped.
     fn close_explore(&self);
 }
@@ -123,6 +167,23 @@ mod tests {
         let lines = [&loading, &failed, &ExploreVm::default()].map(ExploreVm::status);
         assert!(lines.iter().all(Option::is_some));
         assert!(lines[0] != lines[1] && lines[1] != lines[2] && lines[0] != lines[2]);
+    }
+
+    #[test]
+    fn joining_every_room_says_how_far_it_is_and_how_many_refused() {
+        let run = |done| ExploreVm {
+            joining: Some(JoinRun { done, of: 3 }),
+            ..ExploreVm::default()
+        };
+        assert_eq!(run(0).join_line().as_deref(), Some("Joining 1 of 3…"));
+        assert_eq!(run(3).join_line().as_deref(), Some("Joining 3 of 3…"));
+        assert_eq!(ExploreVm::default().join_line(), None);
+        let refused = |refused| ExploreVm {
+            refused,
+            ..ExploreVm::default()
+        };
+        assert!(refused(1).join_line().is_some_and(|line| line.starts_with("One room")));
+        assert!(refused(2).join_line().is_some_and(|line| line.starts_with("2 rooms")));
     }
 
     #[test]

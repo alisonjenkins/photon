@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use photon_api::accent::Accent;
+use photon_api::emoji::EmojiApi;
 use photon_api::settings::{Appearance, Edit, SettingsApi};
 use photon_core::FakeCore;
 use photon_core::settings::{MemoryStorage, SettingsService, SettingsStorage};
@@ -56,6 +57,24 @@ fn an_accent_is_used_at_once_and_at_the_next_start() {
         started(&storage).appearance().snapshot().accent,
         Accent::Orange
     );
+}
+
+#[test]
+fn a_skin_tone_is_used_for_emoji_picked_and_typed_also_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    let typed = |core: &FakeCore| core.finish_emoji(":wave:", 6).map(|pick| pick.text);
+    assert_eq!(typed(&core).as_deref(), Some("👋"));
+
+    core.edit_setting("appearance", "skin-tone", Edit::Choose(3))
+        .expect("it is taken");
+
+    assert_eq!(typed(&core).as_deref(), Some("👋🏽"));
+    let found = core.emoji("wave");
+    assert!(found.results.iter().any(|cell| cell.glyph == "👋🏽"));
+    let offered = core.suggest_emoji(":wave", 5).expect("a list");
+    assert_eq!(offered.results.first().map(|found| found.glyph), Some("👋🏽"));
+    assert_eq!(typed(&started(&storage)).as_deref(), Some("👋🏽"));
 }
 
 #[test]
