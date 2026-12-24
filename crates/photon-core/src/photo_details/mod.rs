@@ -10,6 +10,7 @@ mod exif;
 mod jpeg;
 mod png;
 mod read;
+mod samples;
 mod webp;
 
 /// A picture or video whose details could not be found, so they may still be there.
@@ -17,7 +18,8 @@ mod webp;
 #[error("the file is damaged or of an unknown make, so its details could not be removed")]
 pub struct Unreadable;
 
-/// `bytes` without the place, time and device they were made with.
+/// `bytes` without the place, time and device they were made with. A video keeps its pictures and
+/// sound, and loses its other tracks.
 ///
 /// Knows JPEG, PNG, WebP, HEIC, AVIF, MP4 and MOV by their content, whatever they are called. Any
 /// other file comes back as it is.

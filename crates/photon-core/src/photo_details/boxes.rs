@@ -6,15 +6,16 @@ use std::ops::Range;
 
 use super::Unreadable;
 use super::exif;
+use super::samples;
 use super::read::number;
 use super::read::plus;
 use super::read::take;
 
 /// One box: what it is, where that is written, and what is in it.
-struct Part {
-    kind: [u8; 4],
+pub struct Part {
+    pub kind: [u8; 4],
     kind_at: usize,
-    body: Range<usize>,
+    pub body: Range<usize>,
 }
 
 pub fn is_picture_or_video(bytes: &[u8]) -> bool {
@@ -28,27 +29,20 @@ pub fn is_picture_or_video(bytes: &[u8]) -> bool {
 }
 
 pub fn strip(bytes: &mut [u8]) -> Result<(), Unreadable> {
-    let mut blank = Vec::new();
-    let mut items = Vec::new();
-    for part in parts(bytes, 0..bytes.len())? {
+    let mut found = Found::default();
+    let top = parts(bytes, 0..bytes.len())?;
+    let in_pieces = top.iter().any(|part| part.kind == *b"moof");
+    for part in top {
         match &part.kind {
-            b"moov" => {
-                for part in parts(bytes, part.body)? {
-                    if part.kind == *b"trak" {
-                        blank.extend(parts(bytes, part.body)?.into_iter().filter(tells));
-                    } else if tells(&part) {
-                        blank.push(part);
-                    }
-                }
-            }
-            b"meta" => items.extend(details_of(bytes, part.body)?),
-            // A phone's short clip, inside its picture.
-            b"mpvd" => blank.push(part),
-            _ if tells(&part) => blank.push(part),
-            _ => {}
+            b"moov" => movie(bytes, part.body, in_pieces, &mut found)?,
+            b"meta" => found.items.extend(details_of(bytes, part.body)?),
+            b"ftyp" | b"styp" | b"mdat" | b"moof" | b"mfra" | b"sidx" | b"ssix" | b"wide"
+            | b"pnot" | b"PICT" => {}
+            // Among these a phone's short clip, inside its picture.
+            _ => found.boxes.push(part),
         }
     }
-    for part in blank {
+    for part in found.boxes {
         let kind = plus(part.kind_at, 4)?;
         bytes
             .get_mut(part.kind_at..kind)
@@ -56,7 +50,10 @@ pub fn strip(bytes: &mut [u8]) -> Result<(), Unreadable> {
             .copy_from_slice(b"free");
         bytes.get_mut(part.body).ok_or(Unreadable)?.fill(0);
     }
-    for item in items {
+    for run in found.runs {
+        bytes.get_mut(run).ok_or(Unreadable)?.fill(0);
+    }
+    for item in found.items {
         let item = bytes.get_mut(item).ok_or(Unreadable)?;
         item.fill(0);
         // Four zeros, then EXIF that says nothing, so that a strict reader still finds some.
@@ -69,13 +66,82 @@ pub fn strip(bytes: &mut [u8]) -> Result<(), Unreadable> {
     Ok(())
 }
 
-/// Whether the box tells about the video rather than being part of it.
-const fn tells(part: &Part) -> bool {
-    matches!(&part.kind, b"meta" | b"udta" | b"uuid")
+/// What is to be blanked.
+#[derive(Default)]
+struct Found {
+    boxes: Vec<Part>,
+    /// The EXIF and XMP of a picture.
+    items: Vec<Range<usize>>,
+    /// Times, and what a blanked track says while the video plays.
+    runs: Vec<Range<usize>>,
+}
+
+/// Look through the `moov` box whose content is `body`. `in_pieces` is whether the video is
+/// split into parts that each say where their own samples are.
+fn movie(
+    bytes: &[u8],
+    body: Range<usize>,
+    in_pieces: bool,
+    found: &mut Found,
+) -> Result<(), Unreadable> {
+    for part in parts(bytes, body)? {
+        match &part.kind {
+            b"mvhd" => found.runs.push(times(bytes, &part)?),
+            b"trak" => track(bytes, part, in_pieces, found)?,
+            b"iods" | b"mvex" => {}
+            // The place is spread through the video, or everything here is compressed.
+            b"gps " | b"cmov" => return Err(Unreadable),
+            _ => found.boxes.push(part),
+        }
+    }
+    Ok(())
+}
+
+/// Look through one track. Only pictures and sound stay: cameras write the place into tracks of
+/// data, and some into subtitles.
+fn track(
+    bytes: &[u8],
+    track: Part,
+    in_pieces: bool,
+    found: &mut Found,
+) -> Result<(), Unreadable> {
+    let inside = parts(bytes, track.body.clone())?;
+    let media = inside.iter().find(|part| part.kind == *b"mdia");
+    let media = parts(bytes, media.ok_or(Unreadable)?.body.clone())?;
+    let handler = media.iter().find(|part| part.kind == *b"hdlr");
+    let handler = plus(handler.ok_or(Unreadable)?.body.start, 8)?;
+    if !matches!(take(bytes, handler, 4)?, b"vide" | b"auxv" | b"soun") {
+        if in_pieces {
+            return Err(Unreadable);
+        }
+        found.runs.extend(samples::of(bytes, &media)?);
+        found.boxes.push(track);
+        return Ok(());
+    }
+    for part in inside.into_iter().chain(media) {
+        match &part.kind {
+            b"tkhd" | b"mdhd" => found.runs.push(times(bytes, &part)?),
+            b"mdia" | b"hdlr" | b"minf" | b"elng" | b"edts" | b"tref" | b"trgr" | b"tapt"
+            | b"clip" | b"matt" | b"load" => {}
+            _ => found.boxes.push(part),
+        }
+    }
+    Ok(())
+}
+
+/// Where the header `part` says when it was made and last changed. Zeros say that is not known.
+fn times(bytes: &[u8], part: &Part) -> Result<Range<usize>, Unreadable> {
+    let len = if number(bytes, part.body.start, 1)? == 1 { 16 } else { 8 };
+    let start = plus(part.body.start, 4)?;
+    let end = plus(start, len)?;
+    if end > part.body.end {
+        return Err(Unreadable);
+    }
+    Ok(start..end)
 }
 
 /// The boxes one after another in `within`.
-fn parts(bytes: &[u8], within: Range<usize>) -> Result<Vec<Part>, Unreadable> {
+pub fn parts(bytes: &[u8], within: Range<usize>) -> Result<Vec<Part>, Unreadable> {
     let mut found = Vec::new();
     let mut at = within.start;
     // MOV may end a list of boxes with four zeros.
@@ -206,13 +272,13 @@ fn places_of(
 }
 
 /// Numbers read one after another.
-struct Fields<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub struct Fields<'a> {
+    pub bytes: &'a [u8],
+    pub at: usize,
 }
 
 impl Fields<'_> {
-    fn next(&mut self, len: usize) -> Result<usize, Unreadable> {
+    pub fn next(&mut self, len: usize) -> Result<usize, Unreadable> {
         let value = number(self.bytes, self.at, len)?;
         self.at = plus(self.at, len)?;
         Ok(value)

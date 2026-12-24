@@ -192,25 +192,109 @@ fn a_heic_loses_its_place_and_nothing_in_it_moves() {
     assert_eq!(sent.get(..pixels + 6), tagged.get(..pixels + 6));
 }
 
-#[test]
-fn a_video_loses_its_place_and_nothing_in_it_moves() {
-    let track = part(b"trak", &[&part(b"mdia", &[b"track"]), &part(b"udta", &[PLACE])]);
-    let video = [
-        part(b"ftyp", &[b"qt  \0\0\0\0"]),
-        part(b"mdat", &[b"pixels"]),
+/// When a video says it was made.
+const TIMES: &[u8] = b"madenow!";
+
+/// The `mdia` box of a track of `kind`, whose samples of `sizes` stand two to a chunk at `chunks`.
+fn media(kind: &[u8; 4], sizes: &[u8], chunks: &[u8]) -> Vec<u8> {
+    let list = |of: &[u8]| -> Vec<u8> { of.iter().flat_map(|at| [0, 0, 0, *at]).collect() };
+    let count = |of: &[u8]| [0, 0, 0, u8::try_from(of.len()).expect("a short list")];
+    let table = part(
+        b"stbl",
+        &[
+            &part(b"stsz", &[&[0; 8], &count(sizes), &list(sizes)]),
+            &part(b"stsc", &[&[0; 4], &[0, 0, 0, 1], &[0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1]]),
+            &part(b"stco", &[&[0; 4], &count(chunks), &list(chunks)]),
+        ],
+    );
+    part(
+        b"mdia",
+        &[
+            &part(b"mdhd", &[&[0; 4], TIMES]),
+            &part(b"hdlr", &[&[0; 8], kind]),
+            &part(b"minf", &[&table]),
+        ],
+    )
+}
+
+/// A video with a track of `kind` that holds the place, in two chunks around the pictures.
+fn video(kind: &[u8; 4]) -> Vec<u8> {
+    let head = part(b"ftyp", &[b"qt  \0\0\0\0"]);
+    let (one, two) = PLACE.split_at(5);
+    let first = u8::try_from(head.len() + 8).expect("a short file");
+    let long = |of: &[u8]| u8::try_from(of.len()).expect("a short sample");
+    let sizes = [2, long(one) - 2, long(two)];
+    let chunks = [first, first + long(one) + 6];
+    let header = part(b"tkhd", &[&[0; 4], TIMES]);
+    let pictures = media(b"vide", &[6], &[first + long(one)]);
+    let telling = part(b"trak", &[&header, &media(kind, &sizes, &chunks)]);
+    [
+        head,
+        part(b"mdat", &[one, b"pixels", two]),
         part(
             b"moov",
-            &[&track, &part(b"meta", &[PLACE]), &part(b"udta", &[PLACE]), &[0; 4]],
+            &[
+                &part(b"mvhd", &[&[0; 4], TIMES]),
+                &part(b"trak", &[&header, &pictures, &part(b"udta", &[PLACE])]),
+                &telling,
+                &part(b"meta", &[PLACE]),
+                &part(b"udta", &[PLACE]),
+                &[0; 4],
+            ],
         ),
         part(b"uuid", &[PLACE]),
+        part(b"free", &[PLACE]),
     ]
-    .concat();
-    let sent = without_details(video.clone()).expect("a sound file");
-    assert!(!has_place(&sent));
-    assert_eq!(sent.len(), video.len());
-    for kept in [&b"pixels"[..], b"track"] {
-        let at = |file: &[u8]| file.windows(kept.len()).position(|at| at == kept);
-        assert_eq!(at(&sent), at(&video));
+    .concat()
+}
+
+fn holds(file: &[u8], what: &[u8]) -> bool {
+    file.windows(what.len()).any(|at| at == what)
+}
+
+#[test]
+fn a_video_loses_its_place_and_nothing_in_it_moves() {
+    for kind in [b"meta", b"text", b"sbtl", b"camm"] {
+        let video = video(kind);
+        let sent = without_details(video.clone()).expect("a sound file");
+        assert_eq!(sent.len(), video.len());
+        let (one, two) = PLACE.split_at(5);
+        for lost in [one, two, TIMES, kind] {
+            assert!(holds(&video, lost));
+            assert!(!holds(&sent, lost), "{kind:?}");
+        }
+        for kept in [&b"pixels"[..], b"vide", b"stco"] {
+            let at = |file: &[u8]| file.windows(kept.len()).position(|at| at == kept);
+            assert_eq!(at(&sent), at(&video));
+        }
+    }
+}
+
+#[test]
+fn a_video_keeps_its_sound() {
+    let sent = without_details(video(b"soun")).expect("a sound file");
+    let (one, two) = PLACE.split_at(5);
+    assert!(holds(&sent, one) && holds(&sent, two) && holds(&sent, b"soun"));
+}
+
+#[test]
+fn a_video_whose_place_cannot_be_found_is_refused() {
+    let whole = video(b"meta");
+    // In pieces, each with its own list of samples.
+    let pieces = [whole.clone(), part(b"moof", &[])].concat();
+    assert_eq!(without_details(pieces), Err(Unreadable));
+    for (from, to) in [(b"stco", b"free"), (b"hdlr", b"free"), (b"mvhd", b"gps "), (b"mvhd", b"cmov")] {
+        let mut file = whole.clone();
+        let at: Vec<usize> = file
+            .windows(4)
+            .enumerate()
+            .filter(|(_, at)| at == from)
+            .map(|(at, _)| at)
+            .collect();
+        for at in at {
+            file.get_mut(at..at + 4).expect("a kind").copy_from_slice(to);
+        }
+        assert_eq!(without_details(file), Err(Unreadable), "{from:?}");
     }
 }
 
@@ -221,7 +305,7 @@ fn a_file_that_ends_early_is_refused_or_has_no_place() {
         let (start, rest) = plain.split_at(2);
         [start, &segment(0xe1, &[b"Exif\0\0", &turned_with_place()]), rest].concat()
     };
-    for whole in [jpeg, heic()] {
+    for whole in [jpeg, heic(), video(b"meta")] {
         for end in 12..whole.len() {
             let cut = whole.get(..end).expect("a part").to_vec();
             if let Ok(sent) = without_details(cut) {

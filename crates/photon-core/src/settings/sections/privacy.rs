@@ -88,8 +88,10 @@ impl SettingsPage for PrivacyPrefs {
             )
             .hint(
                 "Phones save where and when a photo was taken, and with what. Photon takes that \
-                 out before sending, and the picture looks the same. Works on JPEG, PNG, WebP, \
-                 HEIC, AVIF, MP4 and MOV files.",
+                 out before sending, and the picture looks the same. A video also loses its \
+                 subtitles, as some cameras write the place there. Works on JPEG, PNG, WebP, \
+                 HEIC, AVIF, MP4 and MOV files. Any other kind goes as it is, such as TIFF, \
+                 camera RAW, GIF, WebM and MKV.",
             ),
         ]
     }
