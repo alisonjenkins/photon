@@ -541,6 +541,15 @@ where
         media.screen_sharers()
     }
 
+    /// The devices sharing sound now, with or without a picture, as [`Self::screen_sharers`].
+    #[must_use]
+    pub fn sound_sharers(&self) -> Vec<ParticipantId> {
+        let Some(media) = self.media.as_ref() else {
+            return Vec::new();
+        };
+        media.sound_sharers()
+    }
+
     /// The other devices sending camera video now; `None` when the media cannot tell or the
     /// call has no media yet.
     #[must_use]
@@ -677,6 +686,7 @@ where
         let sharing: Vec<String> = self
             .screen_sharers()
             .into_iter()
+            .chain(self.sound_sharers())
             .map(|sharer| sharer.user_id)
             .collect();
         let ended = self.playback.forget_ended(&sharing);

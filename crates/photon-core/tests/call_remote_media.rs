@@ -84,6 +84,47 @@ fn a_share_is_offered_and_only_watched_once_chosen() {
     );
 }
 
+/// Sound with no picture is a share of its own: offered, heard once chosen, and there is no
+/// picture to subscribe to.
+#[test]
+fn a_share_of_sound_only_is_offered_and_heard_once_chosen() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = Call::connected(&harness);
+
+    harness.set_sound_sharers(vec![peer()]);
+    assert!(
+        call.run_until(|d| d.remote.sound_only == [PEER]),
+        "the peer's sound was never offered"
+    );
+    assert!(call.detail().remote.is_sharing(PEER));
+
+    call.send(CallControlRequest::WatchShare {
+        user_id: PEER.to_owned(),
+        watched: true,
+    });
+    assert!(call.run_until(|d| d.remote.is_watching(PEER)));
+    assert_eq!(screen_subscribes(&harness), 0);
+    assert!(
+        harness
+            .playback_changes()
+            .contains(&PlaybackChange::ShareAudioHeard {
+                user_id: PEER.to_owned(),
+                heard: true,
+            })
+    );
+
+    harness.set_sharers(vec![peer()]);
+    assert!(
+        call.run_until(|d| d.remote.sound_only.is_empty()),
+        "a picture joined the sound"
+    );
+    assert!(call.detail().remote.is_watching(PEER), "the share went on");
+
+    harness.set_sharers(Vec::new());
+    harness.set_sound_sharers(Vec::new());
+    assert!(call.run_until(|d| !d.remote.is_sharing(PEER) && !d.remote.is_watching(PEER)));
+}
+
 #[test]
 fn a_volume_reaches_the_media_as_a_gain() {
     let harness = FakeCallHarness::new(vec![peer()]);

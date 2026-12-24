@@ -189,6 +189,7 @@ mod selection;
 mod send_files;
 mod server_page;
 mod sessions;
+mod share_sound;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -1097,6 +1098,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             CallBarMsg::Menu(menu) => {
                 self.gui.call_area().toggle_bar_menu(menu);
+                self.list_share_sounds(menu);
                 return Task::none();
             }
             CallBarMsg::Profile(profile) => {
@@ -1104,6 +1106,11 @@ impl<C: PhotonCore> Shell<C> {
                 return self.pick_profile(profile);
             }
             CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::ShareSound(place) => {
+                self.gui.call_area().close_bar_menu();
+                self.share_sound(place);
+                return Task::none();
+            }
             CallBarMsg::React(emoji) => {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
@@ -1166,6 +1173,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::ShareSound(_)
             | CallBarMsg::React(_)
             | CallBarMsg::Profile(_)
             | CallBarMsg::PushToTalk(_)

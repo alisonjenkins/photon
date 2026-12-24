@@ -159,6 +159,14 @@ impl<B: ShareAudioBackend> ShareAudioBackend for Traced<B> {
             .in_scope(|| self.inner.stream_activity(source))
     }
 
+    fn offers_sound_alone(&self) -> bool {
+        self.inner.offers_sound_alone()
+    }
+
+    fn sounds(&self) -> Vec<StreamActivity> {
+        op_span!(self, "share_audio.sounds").in_scope(|| self.inner.sounds())
+    }
+
     fn start(
         &self,
         scope: AudioScope,
@@ -369,6 +377,10 @@ impl<B: MediaSession> MediaSession for Traced<B> {
 
     fn screen_sharers(&self) -> Vec<crate::call_media::ParticipantId> {
         self.inner.screen_sharers()
+    }
+
+    fn sound_sharers(&self) -> Vec<crate::call_media::ParticipantId> {
+        self.inner.sound_sharers()
     }
 
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {

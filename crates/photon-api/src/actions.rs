@@ -205,6 +205,8 @@ user_actions! {
     ToggleScreenShare,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
+    /// Share the sound of an application, with no picture.
+    ShareSound,
     /// Step to the next share audio source.
     NextShareAudio,
     /// Follow the active browser tab while sharing.

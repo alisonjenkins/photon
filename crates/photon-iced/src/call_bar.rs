@@ -34,6 +34,8 @@ pub enum CallBarMsg {
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
+    /// Share the sound at this place in [`CallVm::share_sounds`], with no picture.
+    ShareSound(usize),
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
     /// Turn "Follow active tab" on or off for the live share.
@@ -63,6 +65,8 @@ pub enum BarMenu {
     Background,
     /// The microphone's input profiles.
     Microphone,
+    /// The sounds to share with no picture.
+    ShareSound,
     /// The emoji to react with.
     Reactions,
 }
@@ -71,6 +75,9 @@ pub enum BarMenu {
 pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
+
+/// The ▾ beside the share button, which opens the sounds to share with no picture.
+pub const SHARE_SOUND_MENU: &str = "call-bar-share-sound-menu";
 
 /// What the camera's background menu calls [`BackgroundPick::Brighten`].
 pub const BRIGHTEN: &str = "Brighten when dark";
@@ -363,7 +370,11 @@ pub fn view<'a>(
         } else {
             control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
         };
-        controls = controls.push(key_tip(share, keys, Action::ToggleScreenShare));
+        controls = controls.push(with_menu(
+            key_tip(share, keys, Action::ToggleScreenShare),
+            crate::share_sound::menu(call),
+            crate::share_sound::card(call, menu),
+        ));
     }
     if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
         let style = if stream { Style::On } else { Style::Quiet };
@@ -437,7 +448,8 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
     Some(tip(button, "Go to the room this call is in"))
 }
 
-/// The controls of a live share: its audio, when there is a choice, and following the tab.
+/// The controls of a live share: its audio, when there is a choice, and following the tab
+/// where there is a picture of one.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
@@ -453,7 +465,8 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    audio.into_iter().chain([follow]).collect()
+    let follow = (share.video != SharedVideo::SoundOnly).then_some(follow);
+    audio.into_iter().chain(follow).collect()
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -466,8 +479,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions::react` and `share_sound::card`.
+        (_, BarMenu::Reactions | BarMenu::ShareSound) | (false, _) => None,
     }
 }
 

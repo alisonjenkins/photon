@@ -45,6 +45,8 @@ use super::mic_muted::MicMuted;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
+use super::others_sharing::OthersSharing;
+use super::others_sharing::others_sharing;
 use super::running_time::CallLength;
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
@@ -175,7 +177,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 &own,
                 status.voice().voice().music(),
             ),
-            remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
+            remote: others_sharing(session, &own).shown(session.playback()),
             unsupported: unsupported
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -200,7 +202,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut speaking = Speaking::default();
     let mut weak_links = WeakLinks::default();
     let mut microphones = None;
-    let mut sharing = Vec::<String>::new();
+    let mut sharing = OthersSharing::default();
     let mut missing = Vec::new();
     loop {
         let waiting_until = match session.state() {
@@ -368,31 +370,12 @@ fn tick_media<M, G, S, A, C, X, T>(
 
 /// What the call's diagnostics line reports: the transport's counters and the media
 /// pipeline's own.
-/// The other people sharing a screen now, by user id, sorted. Our own device is left out;
-/// another device of ours sharing is someone to watch like anyone else.
-fn others_sharing<M, G, S>(session: &CallSession<M, G, S>, own: &ParticipantId) -> Vec<String>
-where
-    M: CallMediaBackend,
-    G: SfuGrantProvider,
-    S: MembershipPort,
-{
-    let mut users: Vec<String> = session
-        .screen_sharers()
-        .into_iter()
-        .filter(|sharer| sharer != own)
-        .map(|sharer| sharer.user_id)
-        .collect();
-    users.sort();
-    users.dedup();
-    users
-}
-
 /// Refreshes `last` from the media, forgets watched shares that ended, and says whether who
 /// is sharing differs.
 fn sharers_changed<M, G, S>(
     session: &mut CallSession<M, G, S>,
     own: &ParticipantId,
-    last: &mut Vec<String>,
+    last: &mut OthersSharing,
 ) -> bool
 where
     M: CallMediaBackend,

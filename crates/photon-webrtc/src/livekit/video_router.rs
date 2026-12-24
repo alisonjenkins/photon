@@ -185,6 +185,12 @@ impl RemoteVideoRouter {
         self.sending(TrackSource::ScreenShare)
     }
 
+    /// The identities of the participants publishing the unmuted audio of a share, sorted.
+    #[must_use]
+    pub fn sound_sharers(&self) -> Vec<String> {
+        self.sending(TrackSource::ScreenShareAudio)
+    }
+
     /// The identities of the participants publishing an unmuted camera, sorted. A camera
     /// turned off, muted or unpublished, is not in the list.
     #[must_use]
@@ -789,6 +795,20 @@ mod tests {
         assert!((router.audio_gain("0") - 1.0).abs() < f32::EPSILON);
         router.set_volume("@a:x", -2.0);
         assert!(router.audio_gain("0").abs() < f32::EPSILON);
+    }
+
+    /// Sound shared by itself is listed, though there is no screen to list.
+    #[test]
+    fn sound_sharers_are_participants_with_an_unmuted_share_audio_track() {
+        let router = RemoteVideoRouter::default();
+        let a = participant("PA_a", "@a:x:A", &[("TR_aa", mic()), ("TR_as", share_audio())]);
+        router.note_participant(&a);
+        router.note_participant(&participant("PA_b", "@b:x:B", &[("TR_ba", mic())]));
+        assert_eq!(router.sound_sharers(), vec!["@a:x:A".to_owned()]);
+        assert!(router.screen_sharers().is_empty());
+
+        router.note_participant(&muted(a, "TR_as"));
+        assert!(router.sound_sharers().is_empty());
     }
 
     #[test]

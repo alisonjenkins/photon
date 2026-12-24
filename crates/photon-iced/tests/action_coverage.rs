@@ -721,6 +721,7 @@ impl GuiHarness for Iced {
             | UserAction::ToggleScreenShare
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
+            | UserAction::ShareSound
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::WatchShare

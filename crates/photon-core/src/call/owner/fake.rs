@@ -128,6 +128,7 @@ struct HarnessState {
     weak_links: Vec<(ParticipantId, LinkQuality)>,
     /// Who the media sessions report as sharing a screen.
     sharers: Vec<ParticipantId>,
+    sound_sharers: Vec<ParticipantId>,
     /// Every volume and share-audio change a media session was asked for, in order.
     playback: Vec<PlaybackChange>,
     /// Every remote track a media session was asked to subscribe to, in order.
@@ -335,6 +336,10 @@ impl MediaSession for RecordingSession {
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {
         lock(&self.state).sharers.clone()
+    }
+
+    fn sound_sharers(&self) -> Vec<ParticipantId> {
+        lock(&self.state).sound_sharers.clone()
     }
 
     fn set_participant_sfus(&self, sfus: Vec<(ParticipantId, SfuAddress)>) {
@@ -558,6 +563,11 @@ impl FakeCallHarness {
         lock(&self.state).sharers = sharers;
     }
 
+    /// The devices that share sound, with or without a picture.
+    pub fn set_sound_sharers(&self, sharers: Vec<ParticipantId>) {
+        lock(&self.state).sound_sharers = sharers;
+    }
+
     /// Every volume and share-audio change the call's media was asked for, in order.
     #[must_use]
     pub fn playback_changes(&self) -> Vec<PlaybackChange> {
@@ -671,6 +681,8 @@ impl ShareState for NoShare {
 
     fn set_follow_active_tab(&mut self, _on: bool) {}
 
+    async fn list_sounds(&mut self) {}
+
     async fn follow_audio(&mut self, _now: std::time::Duration) -> bool {
         false
     }
@@ -693,6 +705,14 @@ where
     async fn start_screen(
         &mut self,
         _session: &mut CallSession<M, G, S>,
+    ) -> Result<(), NoShareError> {
+        Err(NoShareError)
+    }
+
+    async fn start_sound(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+        _scope: AudioScope,
     ) -> Result<(), NoShareError> {
         Err(NoShareError)
     }

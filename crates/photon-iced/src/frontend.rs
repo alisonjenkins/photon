@@ -947,6 +947,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
+        UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
