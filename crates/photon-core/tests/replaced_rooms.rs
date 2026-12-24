@@ -70,6 +70,13 @@ fn a_replaced_room_is_in_no_list_and_counts_nowhere() {
 }
 
 #[test]
+fn a_replaced_room_is_not_listed_without_the_rail_either() {
+    let core = core([old(), new()]);
+    core.hide_rail(true);
+    assert_eq!(listed(&core), [NEW]);
+}
+
+#[test]
 fn the_old_room_stays_until_the_account_is_in_the_new_one() {
     assert_eq!(listed(&core([old()])), [OLD]);
     let invited = RoomSummary {
