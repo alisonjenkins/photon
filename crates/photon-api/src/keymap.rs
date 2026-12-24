@@ -262,6 +262,8 @@ pub enum Action {
     CreateRoom,
     Upload,
     ToggleMicrophone,
+    /// Hears nobody and mutes the microphone, or undoes it.
+    ToggleDeafen,
     ToggleCamera,
     ToggleScreenShare,
     /// Shares what OBS streams (spec 012), or stops.
@@ -282,7 +284,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
@@ -296,6 +298,7 @@ impl Action {
         Self::CreateRoom,
         Self::Upload,
         Self::ToggleMicrophone,
+        Self::ToggleDeafen,
         Self::ToggleCamera,
         Self::ToggleScreenShare,
         Self::ToggleObsShare,
