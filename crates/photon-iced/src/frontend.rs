@@ -875,6 +875,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
+        // The plus under the spaces.
+        UserAction::CreateSpace => control("rail.new_space"),
         UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
         // A line of the open room's menu in the list.

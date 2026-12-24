@@ -326,6 +326,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SourceApi", "close_source", Gui(CLOSES)),
     ("SourceApi", "open_source", User(&[ViewSource])),
     ("SourceApi", "source", Gui(SHOWN)),
+    ("SpacesApi", "create_space", User(&[CreateSpace])),
     ("SpellingApi", "fix_spelling", User(&[FixSpelling])),
     ("SpellingApi", "learn_word", User(&[LearnWord])),
     ("SpellingApi", "load_spelling", Gui(START)),

@@ -61,6 +61,7 @@ mod settings;
 mod share;
 mod sounds;
 mod source;
+mod spaces;
 mod spelling;
 mod status_end;
 mod streamer;

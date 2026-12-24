@@ -82,6 +82,7 @@ pub mod share_zoom;
 pub mod sounds;
 pub mod edits;
 pub mod source;
+pub mod spaces;
 pub mod spelling;
 pub mod status_end;
 pub mod streamer;

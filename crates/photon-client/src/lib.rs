@@ -23,6 +23,7 @@ mod call_reactions;
 mod call_members;
 mod chat_history;
 mod create_room;
+mod create_space;
 mod devices;
 mod diff;
 mod dm;
@@ -111,6 +112,7 @@ pub use call_alerts::{
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
+pub use create_space::create_space;
 pub use devices::{
     AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,
     sign_out_devices,

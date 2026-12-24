@@ -14,6 +14,7 @@ use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::NewRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomFilesPart;
@@ -204,6 +205,14 @@ impl RoomsPort for WebClientPort {
         self.forward("Loading newer messages", move |port| {
             port.paginate_forward(room_id)
         })
+    }
+
+    fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the room", move |port| port.create_room(room))
+    }
+
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Creating the space", move |port| port.create_space(space))
     }
 
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {

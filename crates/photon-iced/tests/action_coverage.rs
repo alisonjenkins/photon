@@ -413,6 +413,11 @@ impl GuiHarness for Iced {
                 let name = RoomInfoMsg::Name("Games".to_owned());
                 support::send(shell, Message::RoomInfo(name));
             }
+            UserAction::CreateSpace => {
+                self.signed_in_shell()?;
+                self.send(Message::Dialog(DialogMsg::OpenCreateSpace))?;
+                self.send(Message::Dialog(DialogMsg::Name("Work".to_owned())))?;
+            }
             UserAction::AnswerJoinRequest => {
                 let carol = photon_client::JoinRequest {
                     user_id: "@carol:example.org".to_owned(),
@@ -627,6 +632,7 @@ impl GuiHarness for Iced {
                 self.send(Message::Source(open))?;
             }
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
+            UserAction::CreateSpace => self.click("Create space")?,
             UserAction::AnswerJoinRequest => support::click(self.shell()?, "Let in"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
@@ -831,6 +837,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ViewSource",
         "EditRoom",
         "SetRoomNotify",
+        "CreateSpace",
         "InvitePerson",
         "AnswerJoinRequest",
         "ModeratePerson",

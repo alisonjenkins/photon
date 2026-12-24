@@ -254,6 +254,8 @@ user_actions! {
     EditRoom,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
+    /// Make a space, which groups rooms.
+    CreateSpace,
     /// Invite someone to the open room.
     InvitePerson,
     /// Let in or refuse someone who asked to join the open room.
