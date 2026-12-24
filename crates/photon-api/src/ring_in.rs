@@ -92,8 +92,10 @@ mod tests {
     fn call(status: CallStatus, people: &[UserId]) -> CallVm {
         let row = |user: &UserId| ParticipantRow {
             user: user.clone(),
+            me: false,
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         };

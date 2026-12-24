@@ -132,8 +132,10 @@ fn a_tile_says_why_its_person_has_no_picture_or_sound() {
         participants: [alice(), UserId::new("@bob:example.org")]
             .map(|user| ParticipantRow {
                 user,
+                me: false,
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })

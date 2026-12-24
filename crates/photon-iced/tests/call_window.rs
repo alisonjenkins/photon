@@ -34,8 +34,10 @@ fn target(name: &str, track: VideoTrack) -> FrameTarget {
 fn person(name: &str, speaking: bool) -> ParticipantRow {
     ParticipantRow {
         user: user(name),
+        me: false,
         speaking,
         microphone_muted: false,
+        deafened: false,
         music: false,
         connection: LinkQuality::Fine,
     }
