@@ -1,4 +1,4 @@
-//! The room list's filter and order, kept between launches.
+//! The room list's filter and order, and whether the spaces rail is hidden, kept between launches.
 
 use photon_api::navigation::{RoomFilter, RoomSort};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,7 @@ enum SavedSort {
 struct RoomListChoice {
     filter: SavedFilter,
     sort: SavedSort,
+    spaces_hidden: bool,
 }
 
 impl Setting for RoomListChoice {
@@ -63,6 +64,13 @@ pub fn kept_in(settings: &SettingsService) -> (RoomFilter, RoomSort) {
     (filter, sort)
 }
 
+/// Whether the rail was left hidden; [`kept_in`] has `settings` keep it.
+pub fn rail_hidden_in(settings: &SettingsService) -> bool {
+    settings
+        .value::<RoomListChoice>()
+        .is_some_and(|choice| choice.spaces_hidden)
+}
+
 impl<P> Core<P> {
     /// Keep `filter` for the next launch.
     pub(crate) fn keep_filter(&self, filter: RoomFilter) {
@@ -83,6 +91,11 @@ impl<P> Core<P> {
             RoomSort::Name => SavedSort::Name,
         };
         self.keep_choice(|kept| kept.sort = sort);
+    }
+
+    /// Keep whether the rail is `hidden` for the next launch.
+    pub(crate) fn keep_rail_hidden(&self, hidden: bool) {
+        self.keep_choice(|kept| kept.spaces_hidden = hidden);
     }
 
     fn keep_choice(&self, change: impl FnOnce(&mut RoomListChoice)) {

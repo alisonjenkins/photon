@@ -87,7 +87,9 @@ fn body_text(event: &EventItem, sender: &str) -> String {
     content_text(&event.content, sender)
 }
 
-fn content_text(content: &ItemContent, sender: &str) -> String {
+/// What `content`, which `sender` sent, says in words.
+#[must_use]
+pub fn content_text(content: &ItemContent, sender: &str) -> String {
     match content {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),
@@ -434,7 +436,13 @@ fn poll(event: &EventItem) -> Option<PollRow> {
 fn chip(reaction: &Reaction) -> ReactionChip {
     ReactionChip {
         key: reaction.key.as_str().into(),
-        label: format!("{} {}", reaction.key, reaction.count).into(),
+        // Anyone may react with a text of any length, over any number of lines.
+        label: format!(
+            "{} {}",
+            preview(&reaction.key, crate::emoji::TEXT_REACTION_CHARS),
+            reaction.count
+        )
+        .into(),
         mine: reaction.mine,
         who: crate::reactors::who_reacted(reaction).into(),
     }

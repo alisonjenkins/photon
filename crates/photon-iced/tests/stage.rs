@@ -199,3 +199,29 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
     });
     assert!(shows(&area, "alice"));
 }
+
+#[test]
+fn people_without_video_leave_the_stage_when_the_setting_says_so() {
+    use photon_api::frames::{CpuPicture, FrameSink as _, FrameTarget, VideoTrack};
+
+    let mut area = area(&["alice", "bob"]);
+    let bobs = FrameTarget {
+        user: UserId::new("@bob:example.org"),
+        device: photon_api::ids::DeviceId::new("DEVICE"),
+        track: VideoTrack::Camera,
+    };
+    let picture = CpuPicture::rgba(photon_types::VideoFrame {
+        width: 2,
+        height: 2,
+        data: vec![0; 16],
+        timestamp_us: 0,
+    });
+    area.frames().show_picture(&bobs, picture);
+    assert!(shows(&area, "alice"));
+    area.show_prefs(&photon_api::calls::CallPrefs {
+        show_without_video: false,
+        ..photon_api::calls::CallPrefs::default()
+    });
+    assert!(!shows(&area, "alice"));
+    assert!(shows(&area, "bob"));
+}
