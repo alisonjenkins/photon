@@ -9,6 +9,8 @@ use photon_client::LinkPreviewError;
 use photon_client::LinkedPage;
 use photon_client::link_preview;
 
+use photon_client::MessageVersion;
+
 use photon_client::MessageSource;
 
 use super::*;
@@ -80,6 +82,21 @@ impl MessagesPort for RealPort {
                 .send_reply(&body, &in_reply_to)
                 .await
                 .map_err(|error| map_timeline("Replying to a message", &room_id, &error))
+        })
+    }
+
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .edits(&event_id)
+                .await
+                .map_err(|error| map_timeline("Reading a message's edits", &room_id, &error))
         })
     }
 

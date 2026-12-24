@@ -7,6 +7,7 @@
 
 use photon_client::FetchWatch;
 use photon_client::LinkedPage;
+use photon_client::MessageVersion;
 use photon_client::MessageSource;
 
 use super::*;
@@ -69,6 +70,21 @@ impl MessagesPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             push_own_echo(&timeline, &room_id, items.last().cloned());
             Ok(())
+        })
+    }
+
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        self.log_request("message_edits");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .message_edits(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Reading a message's edits", error))
         })
     }
 
