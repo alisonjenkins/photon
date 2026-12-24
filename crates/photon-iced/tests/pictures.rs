@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use photon_client::fake::FakeClient;
 use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
+use iced::futures::StreamExt as _;
+use iced_test::runtime::task;
 use iced::keyboard::{Event, Key, Location, Modifiers, key::Named};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_core::{FakeCore, FakePort};
@@ -20,6 +22,7 @@ use photon_iced::hidden_pictures::HIDE;
 use photon_iced::image_viewer::{
     CLOSE, FIT, NEXT, PREVIOUS, Step, ViewerMsg, ZOOM_IN, ZOOM_OUT, viewer_key,
 };
+use photon_iced::media::FilesMsg;
 use photon_iced::media::Shown;
 use photon_iced::saved_line::DISMISS;
 use photon_iced::saved_line::OPEN;
@@ -386,6 +389,46 @@ fn tab_reaches_a_picture_and_the_viewers_buttons() {
         }
     }
     assert!(zoomed, "Tab never reached the viewer's + button");
+}
+
+#[test]
+fn a_file_on_its_way_down_says_how_much_of_it_is_here() {
+    let (mut shell, client) = opened_with();
+    let (_folder, _) = downloads(&shell);
+    client.stop_downloads_halfway(true);
+    let save = shell.update(Message::Files(FilesMsg::Save {
+        key: MediaKey::new(NOTES),
+        name: Arc::from("notes.txt"),
+        open: false,
+    }));
+    let mut work = task::into_stream(save).expect("the download");
+    let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
+    let stopped = runtime.block_on(async {
+        let wait = std::time::Duration::from_millis(50);
+        tokio::time::timeout(wait, work.next()).await.is_err()
+    });
+    assert!(stopped, "the download did not stop halfway");
+    assert!(shows(&shell, "Saving notes.txt… 33% of 3 B"));
+    drop(work);
+    assert!(
+        !shows(&shell, "Saving notes.txt… 33% of 3 B"),
+        "a download that was given up is still listed"
+    );
+}
+
+#[test]
+fn a_file_on_its_way_up_says_how_much_of_it_has_gone() {
+    let mut item = own(file("up", "large.bin", NOTES));
+    if let ItemBody::Event(event) = &mut item.body {
+        event.send_state = Some(photon_client::SendState::Uploading { percent: 42 });
+    }
+    let client = client().with_room(room(GENERAL, "General"), vec![item]);
+    let mut shell = support::shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "uploading 42%"));
 }
 
 #[test]
