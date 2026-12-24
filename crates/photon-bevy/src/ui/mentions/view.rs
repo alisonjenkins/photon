@@ -242,6 +242,7 @@ fn show_list(
         };
         let (user_id, id_line) = match &candidate.target {
             MentionTarget::Room => (ROOM_MENTION, ROOM_MENTION_HINT.to_owned()),
+            MentionTarget::OtherRoom(room) => (room.as_str(), String::new()),
             MentionTarget::User(user) if *candidate.name == *user.as_str() => {
                 (user.as_str(), String::new())
             }

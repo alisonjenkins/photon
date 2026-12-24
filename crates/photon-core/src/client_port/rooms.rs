@@ -11,11 +11,15 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Reacted;
+use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesPart;
 use photon_client::RoomPage;
 use photon_client::RoomTag;
 
@@ -108,6 +112,21 @@ pub trait RoomsPort {
         Box::pin(async move { Ok(link) })
     }
 
+    /// A `matrix.to` permalink to `room_id`, for others to open or join the room. The default
+    /// routes as [`Self::event_permalink`]'s does; the real client uses the room's address, if
+    /// it has one.
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let via: Vec<String> = crate::links::server_of(&room_id)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let link = crate::links::room_link(&room_id, &via);
+        Box::pin(async move { Ok(link) })
+    }
+
     /// Create `room` with the signed-in account and return its id. The room reaches the room
     /// list through [`Self::poll_room_list`] once the homeserver reports it.
     fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
@@ -119,6 +138,17 @@ pub trait RoomsPort {
         })
     }
 
+    /// Create the space `space` with the signed-in account and return its id. It reaches the
+    /// room list like a room.
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(space);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Creating a space",
+            })
+        })
+    }
+
     /// Open a direct message with `user_id` and return its room id: the room the account
     /// already has with them, or a new encrypted one that invites them.
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
@@ -126,6 +156,19 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Starting a direct message",
+            })
+        })
+    }
+
+    /// Open the direct chat with all of `user_ids`, new or already there, and return its room id.
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(user_ids);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Starting a chat with several people",
             })
         })
     }
@@ -188,6 +231,35 @@ pub trait RoomsPort {
         })
     }
 
+    /// Ask to be let in to the room at `address`, an alias or an id, through the servers `via`.
+    /// The people who can answer see `reason`.
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((address, via, reason));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Asking to join a room",
+            })
+        })
+    }
+
+    /// Take back the request to join the room `room_id`.
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Taking back the request",
+            })
+        })
+    }
+
     /// Invite `user_id` to the room `room_id`, unless they are there or banned.
     fn invite_user(
         &self,
@@ -212,6 +284,19 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Reading what you may do here",
+            })
+        })
+    }
+
+    /// The people invited to the room `room_id` who have not answered yet.
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who is invited",
             })
         })
     }
@@ -265,6 +350,18 @@ pub trait RoomsPort {
         None
     }
 
+    /// The next reaction by someone else to a message of this account, in a room that is not
+    /// muted. `None` when nothing waits. Never blocks.
+    fn poll_reacted(&self) -> Option<Reacted> {
+        None
+    }
+
+    /// The next room someone else removed the account from. `None` when nothing waits. Never
+    /// blocks.
+    fn poll_removed(&self) -> Option<Removed> {
+        None
+    }
+
     /// Make the room `room_id` notify as `choice`, or as the account's default for `None`.
     fn set_room_notify(
         &self,
@@ -275,6 +372,34 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing the room's notifications",
+            })
+        })
+    }
+
+    /// The pictures and files of the room `room_id` sent before `from`, or the newest ones.
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        drop((room_id, from));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the room's files",
+            })
+        })
+    }
+
+    /// What was said in the room `room_id` before `from`, or its newest messages: one part.
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        drop((room_id, from));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the chat",
             })
         })
     }
@@ -373,9 +498,13 @@ pub trait RoomsPort {
     }
 
     /// Mark `room_id` read to its end, whether or not it is open. Its counts and mark clear
-    /// through [`Self::poll_room_list`].
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop(room_id);
+    /// through [`Self::poll_room_list`]. A `private` receipt tells nobody else in the room.
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, private);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Marking a room read",
@@ -403,6 +532,20 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Moving a room in the list",
+            })
+        })
+    }
+
+    /// Archive `room_id` until something new is said in it, or bring it back.
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, archived));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Archiving a room",
             })
         })
     }
@@ -479,12 +622,30 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).event_permalink(room_id, event_id)
     }
 
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).room_permalink(room_id)
+    }
+
     fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).create_room(room)
     }
 
+    fn create_space(&self, space: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).create_space(space)
+    }
+
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).start_dm(user_id)
+    }
+
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).start_group_dm(user_ids)
     }
 
     fn public_rooms(
@@ -519,6 +680,22 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).join_room(address, via)
     }
 
+    fn ask_to_join(
+        &self,
+        address: String,
+        via: Vec<String>,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).ask_to_join(address, via, reason)
+    }
+
+    fn take_back_request(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).take_back_request(room_id)
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).accept_invite(room_id)
     }
@@ -527,8 +704,12 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).decline_invite(room_id)
     }
 
-    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).mark_room_read(room_id)
+    fn mark_room_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_read(room_id, private)
     }
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -543,8 +724,32 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).set_room_tag(room_id, tag)
     }
 
+    fn set_room_archived(
+        &self,
+        room_id: String,
+        archived: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_room_archived(room_id, archived)
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
+    }
+
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        (**self).room_files(room_id, from)
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        (**self).chat_history(room_id, from)
     }
 
     fn pins(
@@ -574,6 +779,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         (**self).notified_message(room_id, mention)
+    }
+
+    fn poll_reacted(&self) -> Option<Reacted> {
+        (**self).poll_reacted()
+    }
+
+    fn poll_removed(&self) -> Option<Removed> {
+        (**self).poll_removed()
     }
 
     fn set_room_notify(
@@ -619,6 +832,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         (**self).banned_members(room_id)
+    }
+
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        (**self).invited_members(room_id)
     }
 
     fn moderate(

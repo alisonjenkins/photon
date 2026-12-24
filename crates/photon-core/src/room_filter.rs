@@ -1,4 +1,5 @@
-//! The room list's filter, order and folded sections, kept between launches.
+//! The room list's filter, order and folded sections, and whether the spaces rail is hidden, kept
+//! between launches.
 
 use std::collections::BTreeSet;
 
@@ -8,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Core;
 use crate::rooms::Arrangement;
+use crate::settings::transfer::Moved;
 use crate::settings::{Setting, SettingsService};
 
 /// [`RoomFilter`] as its file names it.
@@ -20,6 +22,7 @@ enum SavedFilter {
     People,
     Favourites,
     Mentions,
+    Archived,
 }
 
 /// [`RoomSort`] as its file names it.
@@ -49,10 +52,17 @@ struct RoomListChoice {
     filter: SavedFilter,
     sort: SavedSort,
     folded: BTreeSet<SavedSection>,
+    spaces_hidden: bool,
 }
 
 impl Setting for RoomListChoice {
     const KEY: &'static str = "room_list";
+}
+
+/// How the list shows travels to another computer.
+#[must_use]
+pub const fn moved() -> Moved {
+    Moved::whole::<RoomListChoice>()
 }
 
 /// Keep how the list shows in `settings`, and how it was kept there.
@@ -65,6 +75,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
         SavedFilter::People => RoomFilter::People,
         SavedFilter::Favourites => RoomFilter::Favourites,
         SavedFilter::Mentions => RoomFilter::Mentions,
+        SavedFilter::Archived => RoomFilter::Archived,
     };
     let sort = match kept.sort {
         SavedSort::Newest => RoomSort::Newest,
@@ -81,6 +92,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
         filter,
         sort,
         folded: kept.folded.into_iter().map(section).collect(),
+        rail_hidden: kept.spaces_hidden,
     }
 }
 
@@ -93,6 +105,7 @@ impl<P> Core<P> {
             RoomFilter::People => SavedFilter::People,
             RoomFilter::Favourites => SavedFilter::Favourites,
             RoomFilter::Mentions => SavedFilter::Mentions,
+            RoomFilter::Archived => SavedFilter::Archived,
         };
         self.keep_choice(|kept| kept.filter = filter);
     }
@@ -116,6 +129,11 @@ impl<P> Core<P> {
             RoomSection::LowPriority => SavedSection::LowPriority,
         };
         self.keep_choice(|kept| kept.folded = folded.iter().map(section).collect());
+    }
+
+    /// Keep whether the rail is `hidden` for the next launch.
+    pub(crate) fn keep_rail_hidden(&self, hidden: bool) {
+        self.keep_choice(|kept| kept.spaces_hidden = hidden);
     }
 
     fn keep_choice(&self, change: impl FnOnce(&mut RoomListChoice)) {

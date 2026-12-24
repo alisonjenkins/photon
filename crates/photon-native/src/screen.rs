@@ -26,22 +26,26 @@
 
 use std::sync::Arc;
 
+use photon_core::call::video_quality::VideoQualityControl;
+use photon_platform::call_media::TrackKind;
 use photon_types::CorrelationId;
 
 use crate::share::control::ScreenBackends;
 
 /// The screen backends for one call: the synthetic ones when a test asked for them, else the
 /// platform's, wrapped so every call opens a span carrying `id`.
+///
+/// A share is read no larger than `quality` has it sent.
 #[must_use]
-pub fn backends(id: &CorrelationId) -> ScreenBackends {
+pub fn backends(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBackends {
     #[cfg(feature = "test-control")]
     if crate::devices::synthetic_requested() {
         return synthetic::backends();
     }
-    platform(id)
+    platform(id, quality)
 }
 
-fn platform(id: &CorrelationId) -> ScreenBackends {
+fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBackends {
     use photon_platform::Traced;
     use photon_screen::share::PipewireShareAudio;
     use photon_screen::wayland::WaylandScreenBackend;
@@ -52,9 +56,10 @@ fn platform(id: &CorrelationId) -> ScreenBackends {
         if crate::wayland_session() {
             // The capture is told what a share is sent at, so a monitor far larger than that
             // is shrunk as it is read instead of converted whole and scaled afterwards.
-            let (width, height) = photon_core::call::media_pipeline::SCREEN_MAX_SIZE;
             Arc::new(Traced::new(
-                WaylandScreenBackend::with_max_useful_size(width, height),
+                WaylandScreenBackend::with_max_useful_size(move || {
+                    quality.limits(TrackKind::Screen).max_size
+                }),
                 id.clone(),
             ))
         } else {

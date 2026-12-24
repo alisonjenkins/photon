@@ -1,4 +1,5 @@
-//! The room list's filter and order: a button at the end of the list's heading, and the menu it opens.
+//! The room list's filter and order: a button at the end of the list's heading, and the menu it
+//! opens, which also hides the spaces rail and brings it back.
 
 use iced::Center;
 use iced::Element;
@@ -30,6 +31,8 @@ pub enum FilterMsg {
     Open,
     Close,
     Pick(RoomFilter),
+    /// Hide the spaces rail, or show it again.
+    HideSpaces(bool),
     Sort(RoomSort),
     /// Fold a section of the list away under its heading, or show it again.
     Fold(RoomSection, bool),
@@ -47,13 +50,22 @@ pub const MARKING: &str = "Marking as read…";
 /// The button's id, for the keyboard to come back to it as its menu closes.
 pub const BUTTON: &str = "room-filter";
 
+/// What the menu's last line reads while the rail is shown.
+pub const HIDE_SPACES: &str = "Hide the spaces bar";
+/// What it reads while the rail is hidden.
+pub const SHOW_SPACES: &str = "Show the spaces bar";
+
 /// The button, which says the filter while there is one, and under it the menu while `open`.
 /// `marking` says how marking the listed rooms read goes.
 pub fn view<'a>(nav: &NavVm, open: bool, marking: &MarkAllReadVm) -> Element<'a, Message> {
     let filter = nav.filter;
     let filters = filter != RoomFilter::All;
-    let colour = if filters { look::ACCENT } else { look::TEXT_3 };
-    let mut label = row![icons::icon(Icon::Sliders, 14.0, colour)]
+    let icon = if filters {
+        icons::accented(Icon::Sliders, 14.0)
+    } else {
+        icons::icon(Icon::Sliders, 14.0, look::TEXT_3)
+    };
+    let mut label = row![icon]
         .spacing(6)
         .align_y(Center);
     if filters {
@@ -125,8 +137,16 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
     if let Some(failure) = &marking.failure {
         lines = lines.push(note(failure.to_string(), look::DANGER));
     }
+    let spaces = focusable_button(
+        text(if nav.rail_hidden { SHOW_SPACES } else { HIDE_SPACES }).size(look::size::SMALL),
+        Message::RoomFilter(FilterMsg::HideSpaces(!nav.rail_hidden)),
+    )
+    .width(Fill)
+    .padding([5, 10])
+    .style(look::plain_row);
+    lines = lines.push(rule::horizontal(1).boxed()).push(spaces.boxed());
     container(scrollable(lines))
-        .width(170)
+        .width(180)
         .padding(4)
         .style(look::raised)
         .boxed()

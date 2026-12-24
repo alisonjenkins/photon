@@ -122,6 +122,42 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
 }
 
 #[test]
+fn talking_while_muted_turns_the_microphone_control_into_a_warning_that_unmutes() {
+    let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    let calls = shell.core().calls();
+    let (_, mut detail) = calls.detail();
+    detail.controls.microphone_live = false;
+    detail.controls.talking_muted = true;
+    calls.publish_detail(detail);
+    settle_shows(&mut shell, "Muted!");
+
+    click(&mut shell, "Muted!");
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::Microphone { muted: false })
+    );
+}
+
+#[test]
+fn a_microphone_that_gives_only_silence_is_told_on_its_control() {
+    let (mut shell, _) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "No sound"));
+    let calls = shell.core().calls();
+    let (_, mut detail) = calls.detail();
+    detail.controls.microphone_silent = true;
+    calls.publish_detail(detail);
+    settle_shows(&mut shell, "No sound");
+}
+
+#[test]
 fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     support::sign_in(&mut shell);
@@ -134,6 +170,13 @@ fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     settle_shows(&mut shell, "Muted");
     click(&mut shell, "Muted");
     settle_shows(&mut shell, "Mic");
+
+    click(&mut shell, "Sound");
+    settle_shows(&mut shell, "Deafened");
+    assert!(shows(&shell, "Muted"), "the microphone goes with it");
+    click(&mut shell, "Deafened");
+    settle_shows(&mut shell, "Sound");
+    assert!(shows(&shell, "Mic"), "and comes back with it");
 
     click(&mut shell, "Camera off");
     settle_shows(&mut shell, "Camera");
@@ -152,6 +195,8 @@ fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     for wanted in [
         FakeCallCommand::Microphone { muted: true },
         FakeCallCommand::Microphone { muted: false },
+        FakeCallCommand::Deafen { on: true },
+        FakeCallCommand::Deafen { on: false },
         FakeCallCommand::Camera { on: true },
         FakeCallCommand::ShareScreen,
         FakeCallCommand::StopShare,
@@ -223,6 +268,29 @@ fn open_menu(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, id: &
 }
 
 #[test]
+fn a_live_share_can_be_paused_and_resumed() {
+    let (mut shell, port) = joined_shell();
+    assert!(!shows(&shell, "Pause share"), "nothing is shared yet");
+    click(&mut shell, "Share screen");
+    settle_shows(&mut shell, "Pause share");
+
+    click(&mut shell, "Pause share");
+    settle_shows(&mut shell, "Your share is paused. The others keep its last picture.");
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::SharePaused(true))
+    );
+    assert!(shows(&shell, "Stop sharing"), "it can end while paused");
+
+    click(&mut shell, "Resume share");
+    settle_shows(&mut shell, "Pause share");
+    assert!(shows(
+        &shell,
+        "You are sharing monitor Fake monitor, with no audio"
+    ));
+}
+
+#[test]
 fn a_failed_join_says_why_and_offers_join_again() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     port.fail_next_call_join(photon_core::call::state::CallError::SfuUnreachable {
@@ -291,12 +359,14 @@ fn a_new_share_is_offered_by_name_and_watched_only_when_chosen() {
 fn the_live_share_says_what_it_sends_and_follow_tab_shows_only_then() {
     let (mut shell, port) = joined_shell();
     assert!(!shows(&shell, "Follow active tab"), "nothing is shared yet");
+    assert!(!shows(&shell, "0 watching"), "nothing is shared yet");
 
     click(&mut shell, "Share screen");
     settle_shows(
         &mut shell,
         "You are sharing monitor Fake monitor, with no audio",
     );
+    assert!(shows(&shell, "0 watching"));
     click(&mut shell, "Follow active tab");
     settle_shows(&mut shell, "Stop following tab");
     assert_eq!(
@@ -425,6 +495,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
     use iced_test::simulator::Simulator;
     use photon_api::calls::{CallStatus, CallVm};
     use photon_api::camera_effects::{CameraEffect, CameraEffectPrefs, CameraEffectVm};
+    use photon_api::keymap::KeymapVm;
     use photon_iced::call_bar::{self, BarMenu};
 
     let call = CallVm {
@@ -448,6 +519,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
                 Some(&camera),
                 &CallReactionsVm::default(),
                 menu,
+                &KeymapVm::default(),
             ),
         ]
         .boxed();
@@ -473,4 +545,42 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
             && (caret.x - blur.x).abs() < 260.0),
         "the menu is not right above its caret: {blur:?} vs {caret:?}"
     );
+}
+
+#[test]
+fn a_call_that_ended_by_itself_leaves_the_way_free_for_the_next() {
+    let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+
+    port.end_call();
+    settle_shows(&mut shell, "Not in a call.");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+}
+
+#[test]
+fn from_another_room_the_bar_leads_back_to_the_calls_own_chat() {
+    const TEAM: &str = "!team:example.org";
+    let (mut shell, _port) = shell_with_port(
+        client()
+            .with_room(busy_room(), Vec::new())
+            .with_room(room(TEAM, "Team"), Vec::new()),
+    );
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "Call's chat"), "it is the one on screen");
+
+    send(&mut shell, Message::OpenRoom(photon_api::RoomId::new(TEAM)));
+    settle_shows(&mut shell, "Call's chat");
+    click(&mut shell, "Call's chat");
+    assert_eq!(
+        shell.gui().open_room_id(),
+        Some(&photon_api::RoomId::new(GENERAL))
+    );
+    assert!(!shows(&shell, "Call's chat"));
 }

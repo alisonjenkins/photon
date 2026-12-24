@@ -19,6 +19,7 @@ use iced::widget::scrollable;
 use iced::widget::text;
 use iced::widget::text_input;
 use iced::window;
+use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::media::format_size;
@@ -66,7 +67,11 @@ pub enum SendFilesMsg {
     /// Send them.
     Send,
     /// The next file was sent, or not.
-    Sent(Result<(), String>),
+    Sent {
+        /// The message it answered, so that reply ends only when it was sent.
+        reply: Option<(DraftId, EventId)>,
+        result: Result<(), String>,
+    },
 }
 
 /// Where the files go: the room, and the thread open in it.

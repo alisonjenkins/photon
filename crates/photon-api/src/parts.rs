@@ -12,11 +12,13 @@ use crate::calls::LinkQuality;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
-use crate::ids::{EventId, RoomId, UserId};
+use crate::ids::{EventId, RoomId, UnsentId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
+use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
+use crate::timeline::CallBack;
 use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
 /// What the user may do to a message.
@@ -46,6 +48,8 @@ pub trait RowParts {
     /// Why the message may not be from its sender, or was not private; after the header. Not
     /// called when nothing is known to be wrong.
     fn trust(&mut self, issue: TrustIssue);
+    /// Who has read up to this message, drawn beside the header.
+    fn readers(&mut self, readers: &ReadersRow);
     /// The message this one answers, and which it is, to go to on a press.
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>);
     /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
@@ -67,10 +71,13 @@ pub trait RowParts {
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
     /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
-    /// Delete.
-    fn status(&mut self, status: &SendStatus);
+    /// Delete, and Cancel for one that has a `cancel` to give to
+    /// [`TimelineApi::delete_unsent`](crate::timeline::TimelineApi::delete_unsent).
+    fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>);
     /// The sender changed the text after sending it.
     fn edited(&mut self);
+    /// The call on this line did not take place: offer to call now.
+    fn call_back(&mut self, call: CallBack);
     fn actions(&mut self, actions: RowActions<'_>);
 }
 
@@ -86,6 +93,7 @@ impl TimelineRow {
             time,
             body,
             status,
+            cancel,
             day,
             thread,
             quote,
@@ -103,6 +111,7 @@ impl TimelineRow {
             links,
             formatted,
             trust,
+            readers,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -114,6 +123,9 @@ impl TimelineRow {
         parts.header(sender, sender_id, time);
         if let Some(issue) = trust {
             parts.trust(*issue);
+        }
+        if let Some(readers) = readers {
+            parts.readers(readers);
         }
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
@@ -136,10 +148,13 @@ impl TimelineRow {
             parts.thread(thread);
         }
         if let Some(status) = status {
-            parts.status(status);
+            parts.status(status, cancel.as_ref());
         }
         if *edited {
             parts.edited();
+        }
+        if let Some(call) = acts.call_back {
+            parts.call_back(call);
         }
         parts.actions(RowActions {
             event_id: event_id.as_ref(),
@@ -182,12 +197,16 @@ impl RoomRow {
             unread,
             mentions,
             tag,
+            // Only the menu says it; the row looks the same.
+            archived: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
             call_kind: _,
             missed_call,
             order_key: _,
+            // Lists leave such a room out, so no row is drawn for it.
+            replaced: _,
             moderate,
             edit_room,
         } = self;
@@ -319,6 +338,7 @@ mod tests {
 
     use super::*;
     use crate::drafts::MentionTarget;
+    use crate::ringing::CallKind;
 
     /// Records each call by name.
     #[derive(Default)]
@@ -339,6 +359,9 @@ mod tests {
         }
         fn trust(&mut self, issue: TrustIssue) {
             self.0.push(format!("trust {}", issue.label()));
+        }
+        fn readers(&mut self, readers: &ReadersRow) {
+            self.0.push(format!("readers {}", readers.label));
         }
         fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
             self.0.push(format!("quote {quote} {quoted:?}"));
@@ -389,19 +412,25 @@ mod tests {
         fn thread(&mut self, link: &ThreadLink) {
             self.0.push(format!("thread {}", link.label));
         }
-        fn status(&mut self, status: &SendStatus) {
-            self.0.push(format!("status {}", status.label()));
+        fn status(&mut self, status: &SendStatus, cancel: Option<&UnsentId>) {
+            let cancel = cancel.map(|message| format!(" cancel {message}"));
+            self.0
+                .push(format!("status {}{}", status.label(), cancel.unwrap_or_default()));
         }
         fn edited(&mut self) {
             self.0.push("edited".to_owned());
         }
+        fn call_back(&mut self, call: CallBack) {
+            self.0.push(format!("call back {:?}: {}", call.kind, call.label()));
+        }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
-                "actions event={} edit={} redact={} forward={}",
+                "actions event={} edit={} redact={} forward={} report={}",
                 actions.event_id.is_some(),
                 actions.edit.is_some(),
                 actions.redact.is_some(),
-                actions.acts.forward
+                actions.acts.forward,
+                actions.acts.report
             ));
         }
     }
@@ -416,6 +445,7 @@ mod tests {
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,
+            cancel: None,
             day: None,
             thread: None,
             quote: None,
@@ -433,6 +463,7 @@ mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
@@ -450,7 +481,7 @@ mod tests {
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
                 "body hello [] <> false",
-                "actions event=false edit=false redact=false forward=false",
+                "actions event=false edit=false redact=false forward=false report=false",
             ]
         );
     }
@@ -461,6 +492,7 @@ mod tests {
             event_id: Some(EventId::new("$e:example.org")),
             avatar: Some(Arc::from("mxc://example.org/alice")),
             status: Some(SendStatus::Sending),
+            cancel: Some(UnsentId::new("t1")),
             day: Some(Arc::from("Tuesday")),
             thread: Some(ThreadLink {
                 root: EventId::new("$r:example.org"),
@@ -477,7 +509,14 @@ mod tests {
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
-            acts: MessageActs { forward: true },
+            acts: MessageActs {
+                forward: true,
+                call_back: Some(CallBack {
+                    kind: CallKind::Voice,
+                    again: false,
+                }),
+                report: true,
+            },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
                 caption: None,
@@ -512,9 +551,10 @@ mod tests {
                 "attachment a.txt",
                 "reactions 1",
                 "thread 2 replies",
-                "status sending",
+                "status sending cancel t1",
                 "edited",
-                "actions event=true edit=true redact=true forward=true",
+                "call back Voice: Call back",
+                "actions event=true edit=true redact=true forward=true report=true",
             ]
         );
     }

@@ -11,15 +11,17 @@ use photon_api::moderation::{
 };
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{Session, SessionApi, SignedIn};
+use photon_api::timeline::TimelineApi;
 use photon_api::{RoomId, UserId};
 use photon_client::fake::{FakeClient, Operation};
-use photon_client::{Moderation, RoomMember, RoomPowers, RoomSummary};
+use photon_client::{ItemBody, Moderation, RoomMember, RoomPowers, RoomSummary};
 use photon_core::FakeCore;
-use support::{block_on, fake_client, room_summary, signed_in_core};
+use support::{block_on, fake_client, message_from_other, room_summary, signed_in_core};
 
 const ROOM: &str = "!books:example.org";
 const BOB: &str = "@bob:example.org";
 const EVE: &str = "@eve:example.org";
+const ZOE: &str = "@zoe:example.org";
 
 fn member(user_id: &str, power_level: i64) -> RoomMember {
     RoomMember {
@@ -162,9 +164,130 @@ fn a_member_list_without_its_banned_still_opens() {
 }
 
 #[test]
+fn an_invited_person_is_listed_until_the_invite_is_taken_back() {
+    let (core, session, client) = in_books(100);
+    client.set_invited(ROOM, ZOE);
+    list_members(&core, &session);
+    let with_invite = [
+        (MemberGroup::Admins, 1),
+        (MemberGroup::Members, 1),
+        (MemberGroup::Invited, 1),
+        (MemberGroup::Banned, 1),
+    ];
+    assert_eq!(groups(&core), with_invite);
+    let count = |core: &FakeCore| {
+        let shown = core.members().snapshot();
+        shown.as_ref().as_ref().expect("the list is open").count
+    };
+    assert_eq!(count(&core), 2, "someone who is not in the room is counted");
+
+    open(&core, &session, ZOE);
+    core.ask_moderation(ModerationStep::TakeBackInvite);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    let without = [
+        (MemberGroup::Admins, 1),
+        (MemberGroup::Members, 1),
+        (MemberGroup::Banned, 1),
+    ];
+    assert_eq!(groups(&core), without);
+    list_members(&core, &session);
+    assert_eq!(groups(&core), without);
+}
+
+#[test]
+fn a_member_list_without_its_invited_still_opens() {
+    let (core, session, client) = in_books(0);
+    client.set_invited(ROOM, ZOE);
+    client.fail_next(Operation::InvitedPeople, "down");
+    list_members(&core, &session);
+    assert_eq!(groups(&core), [(MemberGroup::Members, 2)]);
+    list_members(&core, &session);
+    assert_eq!(
+        groups(&core),
+        [(MemberGroup::Members, 2), (MemberGroup::Invited, 1)]
+    );
+}
+
+#[test]
 fn signing_out_forgets_the_person() {
     let (core, session, _) = in_books(100);
     open(&core, &session, BOB);
     drop(core.sign_out(session));
     assert!(core.moderation().snapshot().is_none());
+}
+
+/// Books with three messages from Bob and one from Eve on screen, for someone who may delete
+/// them or, without `may_delete`, may not.
+fn reading_books(may_delete: bool) -> (FakeCore, Session<SignedIn>, FakeClient) {
+    let powers = RoomPowers {
+        redact_others: may_delete,
+        ..RoomPowers::default()
+    };
+    let from = |id: &str, user: &str| {
+        let mut item = message_from_other(id, id);
+        if let ItemBody::Event(event) = &mut item.body {
+            user.clone_into(&mut event.sender.user_id);
+        }
+        item
+    };
+    let messages = vec![from("1", BOB), from("2", EVE), from("3", BOB), from("4", BOB)];
+    let room = RoomSummary {
+        powers,
+        ..room_summary(ROOM)
+    };
+    let client = fake_client().with_room(room, messages);
+    let (core, session) = signed_in_core(&client);
+    let own = session.user().user_id.to_string();
+    let client = client.with_members(ROOM, vec![member(&own, 0), member(BOB, 0)]);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    block_on(core.open_room(&session, RoomId::new(ROOM))).expect("it opens");
+    core.show_room(Some(ROOM));
+    core.pump();
+    (core, session, client)
+}
+
+/// The messages on screen that can still be deleted.
+fn left(core: &FakeCore) -> Vec<String> {
+    core.pump();
+    let timeline = core.timeline().snapshot();
+    let rows = timeline.rows.iter().filter(|row| row.redact.is_some());
+    rows.filter_map(|row| row.event_id.as_ref().map(ToString::to_string))
+        .collect()
+}
+
+#[test]
+fn someones_loaded_messages_are_deleted_and_nobody_elses() {
+    let (core, session, _client) = reading_books(true);
+    open(&core, &session, BOB);
+    assert_eq!(vm(&core).messages, 3);
+    core.ask_moderation(ModerationStep::DeleteMessages);
+    assert_eq!(left(&core).len(), 4, "deleted before the yes");
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    assert_eq!(left(&core), ["$2"]);
+    let vm = vm(&core);
+    assert_eq!((vm.asking, vm.messages), (None, 0));
+    assert!(!vm.steps.contains(&ModerationStep::DeleteMessages));
+}
+
+#[test]
+fn a_message_that_was_refused_can_be_tried_again_without_the_rest() {
+    let (core, session, client) = reading_books(true);
+    open(&core, &session, BOB);
+    core.ask_moderation(ModerationStep::DeleteMessages);
+    client.fail_next(Operation::Redact, "no");
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    assert_eq!(vm(&core).messages, 1);
+    let asking = vm(&core).asking.expect("the question stays");
+    assert!(asking.failure.is_some() && !asking.busy);
+    block_on(core.confirm_moderation(&session, "").expect("asked again"));
+    assert_eq!(left(&core), ["$2"]);
+}
+
+#[test]
+fn deleting_someones_messages_is_not_offered_without_the_power() {
+    let (core, session, _client) = reading_books(false);
+    open(&core, &session, BOB);
+    assert_eq!(vm(&core).messages, 0);
+    assert!(vm(&core).steps.is_empty());
 }

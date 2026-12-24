@@ -8,6 +8,7 @@ use photon_api::Observable;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError, SettingsVm};
 
 use super::store::{MemoryStorage, Setting, SettingsError, SettingsStorage, read, write};
+use super::transfer::{self, TransferError};
 
 /// What a page did with an edit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +103,9 @@ impl Entry for Shown {
     }
 }
 
+/// Rows shown beside a page's own, by the page's id.
+type Beside = Mutex<Vec<(&'static str, Vec<Row>)>>;
+
 /// The pages, the values behind them and where they are kept.
 pub struct SettingsService {
     storage: Arc<dyn SettingsStorage>,
@@ -110,7 +114,9 @@ pub struct SettingsService {
     /// Values kept with no page of their own; a page the core builds shows them.
     kept: Mutex<Vec<Box<dyn Any + Send>>>,
     /// Rows the core shows below a page's own, by the page's id. Locked after `entries`.
-    more: Mutex<Vec<(&'static str, Vec<Row>)>>,
+    more: Beside,
+    /// Rows the core shows above a page's own, as `more` has those below.
+    above: Beside,
     vm: Observable<SettingsVm>,
 }
 
@@ -124,15 +130,20 @@ impl std::fmt::Debug for SettingsService {
 
 impl SettingsService {
     /// A service keeping its files in `dir` of `storage`. With no `dir` nothing is kept.
-    /// `wake` asks the UI for a frame after every publish.
+    /// `wake` asks the UI for a frame after every publish. Settings waiting there from a file
+    /// ([`Self::keep_for_next_start`]) are put in place first.
     #[must_use]
     pub fn new(storage: Arc<dyn SettingsStorage>, dir: Option<PathBuf>, wake: fn()) -> Self {
+        if let Some(dir) = &dir {
+            transfer::take_waiting(storage.as_ref(), dir);
+        }
         Self {
             storage,
             dir,
             entries: Mutex::new(Vec::new()),
             kept: Mutex::new(Vec::new()),
             more: Mutex::default(),
+            above: Mutex::default(),
             vm: Observable::new(SettingsVm::default(), wake),
         }
     }
@@ -202,6 +213,24 @@ impl SettingsService {
         Ok(Applied::Changed)
     }
 
+    /// The settings that mean the same on every computer, as a file to take to another one.
+    ///
+    /// # Errors
+    /// [`TransferError::Storage`] when they can't be read, or are not kept at all.
+    pub(crate) fn gather(&self) -> Result<Vec<u8>, TransferError> {
+        let dir = self.dir.as_deref().ok_or(TransferError::Storage)?;
+        transfer::gather(self.storage.as_ref(), dir)
+    }
+
+    /// Use the settings in `file`, as [`Self::gather`] made it, from the next start.
+    ///
+    /// # Errors
+    /// [`TransferError`]; nothing changes then.
+    pub(crate) fn keep_for_next_start(&self, file: &[u8]) -> Result<(), TransferError> {
+        let dir = self.dir.as_deref().ok_or(TransferError::Storage)?;
+        transfer::keep_for_next_start(self.storage.as_ref(), dir, file)
+    }
+
     /// `S` as kept in storage, or its default when there is none or it cannot be read.
     fn load<S: Setting>(&self) -> S {
         let Some(dir) = &self.dir else {
@@ -248,8 +277,17 @@ impl SettingsService {
     /// Shows `rows`, which the core builds from its other state, below `page`'s own, in place
     /// of those shown so before. Their edits are handled before the service sees them.
     pub fn show_more(&self, page: &'static str, rows: Vec<Row>) {
+        self.show_beside(&self.more, page, rows);
+    }
+
+    /// As [`Self::show_more`], above `page`'s own.
+    pub fn show_above(&self, page: &'static str, rows: Vec<Row>) {
+        self.show_beside(&self.above, page, rows);
+    }
+
+    fn show_beside(&self, place: &Beside, page: &'static str, rows: Vec<Row>) {
         let entries = self.lock();
-        let mut more = self.more();
+        let mut more = place.lock().unwrap_or_else(PoisonError::into_inner);
         let before = more.iter().position(|(id, _)| *id == page);
         let before = before.map(|at| more.swap_remove(at).1).unwrap_or_default();
         let moved = before != rows;
@@ -332,23 +370,25 @@ impl SettingsService {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn more(&self) -> MutexGuard<'_, Vec<(&'static str, Vec<Row>)>> {
-        self.more.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn publish(&self, entries: &[Box<dyn Entry>]) {
-        let more = self.more();
+        let above = self.above.lock().unwrap_or_else(PoisonError::into_inner);
+        let more = self.more.lock().unwrap_or_else(PoisonError::into_inner);
         let pages: Arc<[Page]> = entries
             .iter()
             .map(|entry| {
                 let info = entry.info();
-                let mut rows = entry.rows();
-                let below = more.iter().find(|(id, _)| *id == info.id);
-                rows.extend(below.into_iter().flat_map(|(_, rows)| rows.iter().cloned()));
+                let beside = |place: &[(&'static str, Vec<Row>)]| {
+                    let rows = place.iter().find(|(id, _)| *id == info.id);
+                    rows.map(|(_, rows)| rows.clone()).unwrap_or_default()
+                };
+                let mut rows = beside(&above);
+                rows.extend(entry.rows());
+                rows.extend(beside(&more));
                 Page { info, rows }
             })
             .collect();
         drop(more);
+        drop(above);
         self.vm.publish(SettingsVm { pages });
     }
 }
