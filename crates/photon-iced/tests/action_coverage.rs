@@ -47,6 +47,10 @@ use photon_iced::search::SearchMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::stage::RETRY_PAUSED;
+use photon_platform::call_media::ParticipantId;
+use photon_platform::call_media::PausedMedia;
+use photon_platform::call_media::TrackKind;
 
 const USER: &str = "@alice:example.org";
 const PASSWORD: &str = "test password";
@@ -422,6 +426,21 @@ impl GuiHarness for Iced {
                 support::settle_shows(self.shell()?, "In the call.");
                 self.take_requests();
             }
+            UserAction::RetryPausedMedia => {
+                self.called()?;
+                support::click(self.shell()?, "Join");
+                support::settle_shows(self.shell()?, "In the call.");
+                self.port.pause_call_media(PausedMedia {
+                    participant: ParticipantId {
+                        user_id: "@bob:example.org".to_owned(),
+                        device_id: "BOB".to_owned(),
+                    },
+                    track: TrackKind::Camera,
+                    can_retry: true,
+                });
+                support::settle_shows(self.shell()?, RETRY_PAUSED);
+                self.take_requests();
+            }
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
             UserAction::AcceptIdentity => {
                 self.signed_in_shell()?;
@@ -492,6 +511,7 @@ impl GuiHarness for Iced {
                 support::click(self.shell()?, "\u{1f44d}");
             }
             UserAction::AcceptIdentity => self.click(photon_iced::identity::ACCEPT)?,
+            UserAction::RetryPausedMedia => support::click(self.shell()?, RETRY_PAUSED),
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
             UserAction::SearchMessages => {
@@ -685,6 +705,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "RaiseHand",
         "ReactInCall",
+        "RetryPausedMedia",
         "PinMessage",
         "ToggleRoomInfo",
         "ViewSource",

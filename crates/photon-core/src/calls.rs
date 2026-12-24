@@ -22,6 +22,7 @@ use tracing::Instrument as _;
 use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::missing_servers;
+use crate::call::paused;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
@@ -592,6 +593,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         presence: None,
         missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
+        paused: paused::vms(&detail.paused).into(),
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         own_camera: own_camera_of(&detail.tiles),

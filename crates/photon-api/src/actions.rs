@@ -193,6 +193,8 @@ user_actions! {
     ToggleWatchChat,
     /// Watch another person's shared screen, or stop.
     WatchShare,
+    /// Receive a person's stream again that was paused for crashing the decoder.
+    RetryPausedMedia,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.

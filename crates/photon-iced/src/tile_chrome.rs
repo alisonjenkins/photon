@@ -14,6 +14,7 @@ use iced::Widget as _;
 use iced::widget::{Space, column, container, row, stack, text};
 use iced::{Background, Border, Color, Element, Fit, Length, Shadow, Vector};
 use photon_api::calls::LinkQuality;
+use photon_api::calls::PausedVm;
 use photon_api::calls::SpeakingLook;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
@@ -66,6 +67,8 @@ pub struct TileChrome {
     pub speaking: bool,
     pub avatar: bool,
     pub notice: Option<String>,
+    /// The person's paused tracks. The stage draws them, as only it can offer a retry.
+    pub paused: Vec<PausedVm>,
     /// The person's place in the line of raised hands, while theirs is up.
     pub hand: Option<usize>,
     pub reaction: Option<String>,
@@ -217,6 +220,10 @@ impl TileParts for TileChrome {
         self.notice = Some(notice.to_owned());
     }
 
+    fn paused(&mut self, paused: &PausedVm) {
+        self.paused.push(paused.clone());
+    }
+
     fn raised_hand(&mut self, place: usize) {
         self.hand = Some(place);
     }
@@ -323,6 +330,7 @@ mod tests {
             music: false,
             connection: LinkQuality::Fine,
             unsupported: None,
+            paused: Arc::default(),
             hand: None,
             reaction: None,
         }

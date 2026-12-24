@@ -1629,6 +1629,14 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::RetryPaused(user, track) => {
+                if let Some(call) = &self.joined {
+                    self.core.retry_paused(call, &user, track);
+                } else {
+                    tracing::debug!(%user, "retry ignored: not in a call");
+                }
+                return Task::none();
+            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {

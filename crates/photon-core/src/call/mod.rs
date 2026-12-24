@@ -14,6 +14,7 @@ pub mod missing_servers;
 pub mod multi_sfu;
 pub mod owner;
 pub mod participants;
+pub mod paused;
 pub mod presence_feed;
 pub mod pump;
 pub mod remote;

@@ -177,6 +177,17 @@ pub struct UnsupportedVm {
     pub notice: Arc<str>,
 }
 
+/// One person's track that is not received for now, because it kept crashing the decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PausedVm {
+    pub user: UserId,
+    pub track: UnsupportedTrack,
+    /// What the GUI shows, such as "Paused: this camera kept crashing the decoder".
+    pub notice: Arc<str>,
+    /// Whether to offer a retry, by [`CallApi::retry_paused`].
+    pub can_retry: bool,
+}
+
 /// Another homeserver's media server the call cannot join, and the sentence that says so.
 /// Everyone who sends through it is neither seen nor heard.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,6 +259,8 @@ pub struct CallVm {
     pub missing_servers: Arc<[MissingServerVm]>,
     /// The tracks of the running call that cannot be shown, oldest first, each once.
     pub unsupported: Arc<[UnsupportedVm]>,
+    /// The others' tracks that are paused, each once.
+    pub paused: Arc<[PausedVm]>,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,
@@ -385,6 +398,9 @@ pub trait CallApi: Sized {
     /// Leave the call. The membership is removed and the media released before the future
     /// resolves.
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
+
+    /// Receive `user`'s paused `track` again now, on every device it is paused for.
+    fn retry_paused(&self, call: &Call<Joined>, user: &UserId, track: UnsupportedTrack);
 
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
 

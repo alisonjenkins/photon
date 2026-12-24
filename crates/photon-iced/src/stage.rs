@@ -13,6 +13,8 @@ use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row
 use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::calls::LinkQuality;
+use photon_api::calls::PausedVm;
+use photon_api::calls::UnsupportedTrack;
 use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
@@ -68,6 +70,8 @@ pub enum StageMsg {
     SetVolume(UserId, u8),
     /// Silence this person for the user alone, or play them again.
     ToggleMute(UserId),
+    /// Receive this person's paused track again.
+    RetryPaused(UserId, UnsupportedTrack),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -117,6 +121,8 @@ pub struct Stage {
     own_camera: Option<FrameTarget>,
     /// The hands that are up and the emoji that show, for the tiles.
     reactions: CallReactionsVm,
+    /// The tracks that are paused, for the tiles to say so.
+    paused: Arc<[PausedVm]>,
 }
 
 impl Stage {
@@ -161,8 +167,9 @@ impl Stage {
                 }
                 None
             }
-            // The windows are the call area's: it opens or closes them and tells the stage.
-            StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
+            // The windows are the call area's: it opens or closes them and tells the stage. A
+            // retry is the core's.
+            StageMsg::RetryPaused(..) | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
     }
 
@@ -212,6 +219,11 @@ impl Stage {
     /// The hands that are up and the emoji that show now.
     pub fn show_reactions(&mut self, reactions: &CallReactionsVm) {
         self.reactions.clone_from(reactions);
+    }
+
+    /// The tracks that are paused now.
+    pub fn show_paused(&mut self, paused: &Arc<[PausedVm]>) {
+        self.paused.clone_from(paused);
     }
 
     #[must_use]
@@ -294,6 +306,8 @@ pub struct TileSizes {
 
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
+/// The button that receives a paused track again.
+pub const RETRY_PAUSED: &str = "Retry";
 /// The speaker's gap from the tile's corner, and its height: its icon and padding.
 const CORNER: f32 = 8.0;
 const SPEAKER: f32 = 28.0;
@@ -344,7 +358,12 @@ fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
 /// The tile for `slot`: a person's name, whether they speak, whether their microphone is off,
 /// whether they send music and how their connection holds up; on their face, not on their
 /// screen, their raised hand and the emoji they sent.
-fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) -> TileVm {
+fn tile_vm(
+    slot: &Slot,
+    people: &[ParticipantRow],
+    reactions: &CallReactionsVm,
+    paused: Arc<[PausedVm]>,
+) -> TileVm {
     let screen = matches!(slot, Slot::Video(target) if target.track == VideoTrack::Screen);
     let reactions = (!screen).then_some(reactions);
     let user = slot.user();
@@ -362,9 +381,49 @@ fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) 
         music: person.is_some_and(|person| person.music),
         connection: person.map_or_else(LinkQuality::default, |person| person.connection),
         unsupported: None,
+        paused,
         hand: reactions.and_then(|now| now.place(user)),
         reaction: reactions.and_then(|now| now.reaction(user)).cloned(),
     }
+}
+
+/// Whether `slot` is the first of its person's cells.
+fn is_first(slot: &Slot, slots: &[Slot]) -> bool {
+    slots.iter().find(|other| other.user() == slot.user()) == Some(slot)
+}
+
+/// The words over a person's tile for each of their paused tracks, with a retry where one can
+/// help; `None` when nothing is paused.
+fn paused_card<'a>(paused: Vec<PausedVm>) -> Option<Element<'a, StageMsg>> {
+    if paused.is_empty() {
+        return None;
+    }
+    let lines = paused.into_iter().map(|paused| {
+        let words = text(String::from(&*paused.notice)).size(look::size::SMALL);
+        let mut line = column![words].spacing(6).align_x(iced::Center);
+        if paused.can_retry {
+            line = line.push(
+                focusable_button(
+                    text(RETRY_PAUSED).size(look::size::SMALL),
+                    StageMsg::RetryPaused(paused.user, paused.track),
+                )
+                .padding([4, 10])
+                .style(look::secondary)
+                .boxed(),
+            );
+        }
+        line.boxed()
+    });
+    let card = container(column(lines).spacing(10).align_x(iced::Center))
+        .padding(10)
+        .style(look::raised);
+    // Along the top, clear of the person's picture and of the speaker in the corner.
+    Some(
+        container(opaque(card))
+            .center_x(Length::Fill)
+            .padding([CORNER, CORNER + SPEAKER + 8.0])
+            .boxed(),
+    )
 }
 
 const fn change(user: UserId, level: Level) -> VolumeChange {
@@ -454,7 +513,7 @@ impl Stage {
         responsive(move |size| {
             let sizes = TileSizes::fit(size, slots.len(), focus.is_some());
             let tile = |slot: &Slot, height: f32| {
-                self.tile(slot, people, frames, (windows, &faces), zoomable.as_ref(), height)
+                self.tile((slot, is_first(slot, &slots)), people, frames, (windows, &faces), zoomable.as_ref(), height)
             };
             if let Some(focus) = &focus {
                 let strip = column(
@@ -489,14 +548,21 @@ impl Stage {
 
     fn tile<'a>(
         &self,
-        slot: &Slot,
+        (slot, first): (&Slot, bool),
         people: &[ParticipantRow],
         frames: &'a VideoFrames,
         (windows, faces): (&Windows, &Faces),
         zoomable: Option<&FrameTarget>,
         height: f32,
     ) -> Element<'a, StageMsg> {
-        let tile = tile_vm(slot, people, &self.reactions);
+        // One tile of a person says what of theirs is paused: the paused track itself has no
+        // picture, so it may have no tile of its own.
+        let paused = if first {
+            self.paused.iter().filter(|paused| &paused.user == slot.user()).cloned().collect()
+        } else {
+            Arc::default()
+        };
+        let tile = tile_vm(slot, people, &self.reactions, paused);
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
             Slot::Video(target) => frames.picture(target).map(|picture| {
@@ -523,7 +589,9 @@ impl Stage {
             }),
             Slot::Person(_) => None,
         };
-        let face = TileChrome::of(&tile).into_view(self.look, picture, faces.get(slot.user()), height);
+        let mut chrome = TileChrome::of(&tile);
+        let paused = paused_card(std::mem::take(&mut chrome.paused));
+        let face = chrome.into_view(self.look, picture, faces.get(slot.user()), height);
         let mut cell = column![].spacing(4).width(Length::Fill);
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Screen
@@ -562,7 +630,7 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(user))).boxed(),
+                stack(std::iter::once(face).chain(paused).chain(self.volume_layers(user))).boxed(),
             );
         } else {
             cell = cell.push(face);
