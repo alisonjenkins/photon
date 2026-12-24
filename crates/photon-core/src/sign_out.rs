@@ -78,9 +78,10 @@ impl Flow {
     }
 }
 
-/// Whether signing out loses this device's encrypted history: true unless recovery is set up
-/// and the keys are backed up, all of them as far as is known. Not knowing whether there is a
-/// backup counts as losing it.
+/// Whether signing out loses this device's encrypted history.
+///
+/// True unless recovery is set up and the keys are backed up, all of them as far as is known.
+/// Not knowing whether there is a backup counts as losing it.
 #[must_use]
 pub fn loses_history(status: Option<&EncryptionStatus>) -> bool {
     !status.is_some_and(|status| {
