@@ -21,6 +21,7 @@ use support::{block_on, fake_client, message_from_other, room_summary, signed_in
 const ROOM: &str = "!books:example.org";
 const BOB: &str = "@bob:example.org";
 const EVE: &str = "@eve:example.org";
+const ZOE: &str = "@zoe:example.org";
 
 fn member(user_id: &str, power_level: i64) -> RoomMember {
     RoomMember {
@@ -159,6 +160,51 @@ fn a_member_list_without_its_banned_still_opens() {
     assert_eq!(
         groups(&core),
         [(MemberGroup::Admins, 1), (MemberGroup::Members, 1)]
+    );
+}
+
+#[test]
+fn an_invited_person_is_listed_until_the_invite_is_taken_back() {
+    let (core, session, client) = in_books(100);
+    client.set_invited(ROOM, ZOE);
+    list_members(&core, &session);
+    let with_invite = [
+        (MemberGroup::Admins, 1),
+        (MemberGroup::Members, 1),
+        (MemberGroup::Invited, 1),
+        (MemberGroup::Banned, 1),
+    ];
+    assert_eq!(groups(&core), with_invite);
+    let count = |core: &FakeCore| {
+        let shown = core.members().snapshot();
+        shown.as_ref().as_ref().expect("the list is open").count
+    };
+    assert_eq!(count(&core), 2, "someone who is not in the room is counted");
+
+    open(&core, &session, ZOE);
+    core.ask_moderation(ModerationStep::TakeBackInvite);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    let without = [
+        (MemberGroup::Admins, 1),
+        (MemberGroup::Members, 1),
+        (MemberGroup::Banned, 1),
+    ];
+    assert_eq!(groups(&core), without);
+    list_members(&core, &session);
+    assert_eq!(groups(&core), without);
+}
+
+#[test]
+fn a_member_list_without_its_invited_still_opens() {
+    let (core, session, client) = in_books(0);
+    client.set_invited(ROOM, ZOE);
+    client.fail_next(Operation::InvitedPeople, "down");
+    list_members(&core, &session);
+    assert_eq!(groups(&core), [(MemberGroup::Members, 2)]);
+    list_members(&core, &session);
+    assert_eq!(
+        groups(&core),
+        [(MemberGroup::Members, 2), (MemberGroup::Invited, 1)]
     );
 }
 

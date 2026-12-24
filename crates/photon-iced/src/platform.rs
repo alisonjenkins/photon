@@ -149,6 +149,7 @@ fn assemble(
     core.use_background_files(&background_files);
     core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
     core.use_sound_files(Arc::new(sound_files));
+    core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
@@ -182,6 +183,11 @@ fn assemble(
         core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
     }
     core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
+    let spawner = executor.spawner();
+    core.use_music(
+        Arc::new(photon_native::music::DesktopMusic::new()),
+        Arc::new(move |task| spawner.spawn(task)),
+    );
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);

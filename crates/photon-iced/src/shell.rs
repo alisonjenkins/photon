@@ -138,6 +138,7 @@ use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
+use crate::thread_list::ThreadListMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
@@ -186,6 +187,7 @@ mod pins;
 mod polls;
 mod pop_out;
 mod presence;
+mod quote;
 mod read_aloud;
 mod receipts;
 mod refresh;
@@ -212,6 +214,7 @@ mod spelling;
 mod status_end;
 mod suggestions;
 mod switcher;
+mod thread_list;
 mod typed;
 mod unsent;
 mod visibility;
@@ -455,6 +458,8 @@ pub enum Message {
     TalkKey(TalkKeyMsg),
     /// Wait for a person to come online and be told, or stop waiting.
     TellWhenOnline { user: UserId, on: bool },
+    /// Something about the list of the open room's threads.
+    ThreadList(ThreadListMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -567,6 +572,8 @@ pub struct Shell<C> {
     background: Option<iced::widget::image::Handle>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
+    /// The look, in the accent the user chose.
+    theme: iced::Theme,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
     /// The gate's token between steps.
@@ -711,6 +718,7 @@ impl<C: PhotonCore> Shell<C> {
             session,
             background: None,
             shown: Shown::default(),
+            theme: crate::look::theme(),
             sign_out: SignOutWait::default(),
             gate: GateArea::default(),
             vault: None,
@@ -900,6 +908,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
+            Message::ThreadList(message) => self.thread_list(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -1570,6 +1579,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::Quote { event, selected } => self.quote(&event, &selected),
             ComposerMsg::PasteAsText => self.paste_as_text(),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
@@ -1769,7 +1779,10 @@ impl<C: PhotonCore> Shell<C> {
                 let reply = self.core.reply_to(&draft, &event);
                 self.gui.composer_area().show_reply(reply);
                 self.drafts_changed = true;
-                return iced::widget::operation::focus(composer::FIELD_ID);
+                return Task::batch([
+                    iced::widget::operation::focus(composer::FIELD_ID),
+                    quote::selected(event),
+                ]);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
                 return self.start_edit(event, &body, cap);
@@ -1846,6 +1859,10 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::HideReactions(user, hidden) => {
+                self.core.hide_call_reactions(&user, hidden);
+                return Task::none();
+            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {
@@ -2206,6 +2223,12 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn scale_factor(&self) -> f32 {
         self.core.appearance().snapshot().scale()
+    }
+
+    /// Photon's look, in the accent the user chose.
+    #[must_use]
+    pub fn theme(&self) -> iced::Theme {
+        self.theme.clone()
     }
 
     #[must_use]
