@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::ZonedDateTime;
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
 /// A minute, in milliseconds.
@@ -67,6 +68,20 @@ impl Clock {
     #[must_use]
     pub fn day(&self, unix_ms: u64) -> String {
         self.at(unix_ms).strftime("%A %-d %B %Y").to_string()
+    }
+
+    /// The date at a timestamp in milliseconds since the Unix epoch.
+    #[must_use]
+    pub fn date(&self, unix_ms: u64) -> Date {
+        self.at(unix_ms).date()
+    }
+
+    /// When `day` starts, in milliseconds since the Unix epoch; `None` for a day no clock here
+    /// can show.
+    #[must_use]
+    pub fn start_of(&self, day: Date) -> Option<u64> {
+        let start = day.to_zoned_datetime(self.zone.clone()).ok()?;
+        u64::try_from(start.timestamp().as_millisecond()).ok()
     }
 
     /// Minutes since midnight at a timestamp in milliseconds since the Unix epoch.
