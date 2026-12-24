@@ -858,6 +858,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShowMentions => control("rooms.mentions"),
         // Copy link in the message's action bar.
         UserAction::CopyPermalink => control("timeline.copy_link"),
+        UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::SaveFile => control("timeline.save_file"),
         // A message's picture, which opens the picture viewer.

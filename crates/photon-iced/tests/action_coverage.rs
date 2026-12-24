@@ -269,6 +269,7 @@ impl GuiHarness for Iced {
             | UserAction::FindPeople
             | UserAction::ManageSessions
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::SearchMessages
             | UserAction::ShowMentions => {
@@ -465,6 +466,7 @@ impl GuiHarness for Iced {
             UserAction::MarkRoomUnread => {
                 self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
             }
+            UserAction::CopyRoomLink => self.pick_in_room_menu(photon_iced::room_menu::COPY_LINK)?,
             UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
@@ -643,6 +645,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "MarkAllRead",
         "MarkRoomRead",
         "MarkRoomUnread",
+        "CopyRoomLink",
         "TagRoom",
         "FindPeople",
         "BrowseRooms",

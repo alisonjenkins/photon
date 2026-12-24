@@ -367,6 +367,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkAllRead
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
+            | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms

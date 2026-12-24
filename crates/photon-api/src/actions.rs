@@ -79,6 +79,8 @@ user_actions! {
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
     MarkRoomUnread,
+    /// Copy a link to a room of the list.
+    CopyRoomLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Look for people by name, to chat with or invite.

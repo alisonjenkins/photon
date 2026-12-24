@@ -21,6 +21,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.core.close_room_menu();
                 Task::none()
             }
+            RoomMenuMsg::CopyLink(room) => {
+                self.core.close_room_menu();
+                self.copy_room_link(&room)
+            }
             RoomMenuMsg::MarkRead => self.ask_room_menu(C::mark_room_read),
             RoomMenuMsg::MarkUnread => self.ask_room_menu(C::mark_room_unread),
             RoomMenuMsg::Marked => Task::none(),

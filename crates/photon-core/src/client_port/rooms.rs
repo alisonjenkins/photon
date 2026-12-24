@@ -108,6 +108,21 @@ pub trait RoomsPort {
         Box::pin(async move { Ok(link) })
     }
 
+    /// A `matrix.to` permalink to `room_id`, for others to open or join the room. The default
+    /// routes as [`Self::event_permalink`]'s does; the real client uses the room's address, if
+    /// it has one.
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let via: Vec<String> = crate::links::server_of(&room_id)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let link = crate::links::room_link(&room_id, &via);
+        Box::pin(async move { Ok(link) })
+    }
+
     /// Create `room` with the signed-in account and return its id. The room reaches the room
     /// list through [`Self::poll_room_list`] once the homeserver reports it.
     fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
@@ -477,6 +492,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         event_id: String,
     ) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).event_permalink(room_id, event_id)
+    }
+
+    fn room_permalink(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).room_permalink(room_id)
     }
 
     fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
