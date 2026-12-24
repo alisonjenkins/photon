@@ -693,6 +693,7 @@ impl<C: PhotonCore> Shell<C> {
     /// One line per message, in the enum's alphabetical order; a message whose handling
     /// takes more than one call gets a method, which a new feature puts in its own file
     /// under `shell/`.
+    #[allow(clippy::too_many_lines, reason = "one line for each message")]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
