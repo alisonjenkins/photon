@@ -38,6 +38,7 @@ use super::Shell;
 pub(super) struct Shown {
     /// How large everything is drawn, to tell what a change makes of the window.
     appearance: Seen<Appearance>,
+    background: Seen,
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
@@ -127,6 +128,7 @@ impl<C: PhotonCore> Shell<C> {
     #[tracing::instrument(name = "iced.refresh", level = "trace", skip_all)]
     pub(super) fn refresh(&mut self) {
         self.show_appearance();
+        self.show_background();
         self.show_call();
         self.show_call_frames();
         self.show_call_prefs();
@@ -211,6 +213,17 @@ impl<C: PhotonCore> Shell<C> {
             self.gui
                 .call()
                 .show_connection(connection.snapshot().as_ref().as_ref());
+        }
+    }
+
+    fn show_background(&mut self) {
+        let background = self.core.background();
+        let version = background.version();
+        if self.shown.background.moved(version) {
+            let shown = background.snapshot();
+            let picture = shown.as_ref().as_ref();
+            self.background = picture
+                .map(|shown| crate::media::handle_from(shown.width, shown.height, &shown.rgba));
         }
     }
 
