@@ -425,6 +425,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
     use iced_test::simulator::Simulator;
     use photon_api::calls::{CallStatus, CallVm};
     use photon_api::camera_effects::{CameraEffect, CameraEffectPrefs, CameraEffectVm};
+    use photon_api::keymap::KeymapVm;
     use photon_iced::call_bar::{self, BarMenu};
 
     let call = CallVm {
@@ -448,6 +449,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
                 Some(&camera),
                 &CallReactionsVm::default(),
                 menu,
+                &KeymapVm::default(),
             ),
         ]
         .boxed();
