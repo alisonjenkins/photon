@@ -239,9 +239,9 @@ fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
     let words = hit.text.iter().map(|piece| {
         let words = span(piece.text.to_string());
         if piece.matched {
-            words.font(bold).color(look::ACCENT)
+            words.font(bold)
         } else {
-            words
+            words.color(look::TEXT_2)
         }
     });
     let words: Vec<iced::widget::text::Span<'a, ()>> = words.collect();
@@ -262,7 +262,9 @@ fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
     if let Some(issue) = hit.trust {
         lines = lines.push(trust::mark(issue));
     }
-    lines = lines.push(rich_text(words).size(look::size::BODY).boxed());
+    lines = lines.push(rich_text(words)
+            .size(look::size::BODY)
+            .style(look::accent_text).boxed());
     focusable_button(
         lines.spacing(2),
         send(SearchMsg::Chosen(hit.room.clone(), hit.event.clone())),

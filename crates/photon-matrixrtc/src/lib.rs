@@ -16,6 +16,7 @@ pub mod membership_send;
 pub mod namespace;
 pub mod sfu_grant;
 pub mod sfu_plan;
+pub mod share_watch;
 pub mod to_device;
 pub mod topic;
 pub mod transports;
