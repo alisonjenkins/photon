@@ -126,6 +126,7 @@ fn tile_vm<S: BuildHasher>(
         speaking: false,
         microphone_muted: false,
         music: false,
+        trust: None,
         connection: LinkQuality::Fine,
         unsupported: None,
         hand: None,
@@ -161,6 +162,8 @@ impl TileParts for TilePieces {
 
     // Bevy's pill has no badges yet (no mute badge either); iced draws it.
     fn music_badge(&mut self) {}
+
+    fn trust_badge(&mut self, _badge: &str) {}
 
     fn connection_badge(&mut self, _connection: LinkQuality) {}
 
