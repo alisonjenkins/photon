@@ -15,6 +15,7 @@ use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
+use photon_client::Reacted;
 use photon_client::Removed;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
@@ -287,6 +288,19 @@ pub trait RoomsPort {
         })
     }
 
+    /// The people invited to the room `room_id` who have not answered yet.
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who is invited",
+            })
+        })
+    }
+
     /// The people banned from the room `room_id`.
     fn banned_members(
         &self,
@@ -333,6 +347,12 @@ pub trait RoomsPort {
     /// newest mention when `mention` is set. `None` where the port does not keep them.
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         let _ = (room_id, mention);
+        None
+    }
+
+    /// The next reaction by someone else to a message of this account, in a room that is not
+    /// muted. `None` when nothing waits. Never blocks.
+    fn poll_reacted(&self) -> Option<Reacted> {
         None
     }
 
@@ -761,6 +781,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).notified_message(room_id, mention)
     }
 
+    fn poll_reacted(&self) -> Option<Reacted> {
+        (**self).poll_reacted()
+    }
+
     fn poll_removed(&self) -> Option<Removed> {
         (**self).poll_removed()
     }
@@ -808,6 +832,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         (**self).banned_members(room_id)
+    }
+
+    fn invited_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        (**self).invited_members(room_id)
     }
 
     fn moderate(

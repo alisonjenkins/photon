@@ -12,6 +12,7 @@ use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
 use crate::close_room::CloseRoomApi;
 use crate::commands::CommandsApi;
+use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -73,6 +74,7 @@ use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
@@ -154,7 +156,9 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + ThreadListApi
     + CommandsApi
+    + ConnectionApi
     + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
@@ -230,7 +234,9 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + ThreadListApi
         + CommandsApi
+        + ConnectionApi
         + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi

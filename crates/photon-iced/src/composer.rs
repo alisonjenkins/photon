@@ -89,6 +89,9 @@ pub enum ComposerMsg {
     Pasted(Pasted),
     /// Something about editing the attached picture.
     EditPicture(PictureEditMsg),
+    /// The words selected on screen when a reply to `event` began: quote them, if they are a
+    /// part of that message.
+    Quote { event: EventId, selected: String },
     /// Paste as text: put the long paste that waits as a file in the field instead.
     PasteAsText,
     /// Escape or Remove: drop the shown draft's attachment.

@@ -3,6 +3,7 @@
 //! This crate depends on `photon-types` only: no async runtime, no GUI toolkit, no
 //! Matrix SDK. GUIs depend on it and never on `photon-core`.
 
+pub mod accent;
 pub mod account_notify;
 pub mod actions;
 pub mod call_reactions;
@@ -12,6 +13,7 @@ pub mod capabilities;
 pub mod chat_log;
 pub mod close_room;
 pub mod commands;
+pub mod connection;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;
@@ -61,6 +63,7 @@ pub mod polls;
 pub mod picture_edit;
 pub mod pins;
 pub mod profiles;
+pub mod quote;
 pub mod removed;
 pub mod report;
 pub mod ring_in;
@@ -91,6 +94,7 @@ pub mod streamer;
 pub mod strings;
 pub mod style;
 pub mod sync;
+pub mod thread_list;
 pub mod timeline;
 pub mod vault;
 pub mod verification_ended;
