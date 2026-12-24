@@ -28,6 +28,11 @@ impl SessionPort for RealPort {
         })
     }
 
+    fn last_homeserver(&self) -> Option<String> {
+        let file = self.inner.config.session_file.as_ref()?;
+        file.last_homeserver()
+    }
+
     fn sign_in_password(
         &self,
         request: PasswordSignIn,

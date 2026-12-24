@@ -99,7 +99,7 @@ jobs:
       # A prebuilt binary from GitHub releases. cargo-deny-action builds a Docker
       # image from Docker Hub's rust image on every run, and Docker Hub refuses
       # GitHub's shared runner IPs at times (401/429), failing every PR at once.
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-deny
       - run: cargo deny --locked check
