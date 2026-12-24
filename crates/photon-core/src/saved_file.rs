@@ -23,6 +23,20 @@ pub type OpenFile = dyn Fn(&Path) -> io::Result<()> + Send + Sync;
 /// # Errors
 /// The folder cannot be made or written, or every variant up to "(999)" is taken.
 pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    write_as(dir, name, bytes, 0o644)
+}
+
+/// [`write_new`], for a file only this computer's user may read.
+///
+/// # Errors
+/// As [`write_new`].
+pub fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    write_as(dir, name, bytes, 0o600)
+}
+
+/// Unix takes `mode` for the new file; other systems have no such thing.
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     for n in 0..=MAX_VARIANTS {
         let path = dir.join(variant(name, n));
@@ -31,7 +45,7 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o644);
+            options.mode(mode);
         }
         match options.open(&path) {
             Ok(mut file) => {
