@@ -63,6 +63,8 @@ pub struct PrivacyPrefs {
     pub link_previews: bool,
     /// So do links in encrypted rooms, which tells the homeserver of them.
     pub link_previews_encrypted: bool,
+    /// Photos and videos go without the place, time and device they were made with.
+    pub strip_photo_details: bool,
 }
 
 impl Default for PrivacyPrefs {
@@ -71,6 +73,7 @@ impl Default for PrivacyPrefs {
             read_receipts: true,
             link_previews: true,
             link_previews_encrypted: false,
+            strip_photo_details: true,
         }
     }
 }
@@ -106,6 +109,18 @@ impl SettingsPage for PrivacyPrefs {
                 "Your homeserver cannot read encrypted messages. With this on, it learns which \
                  links are in them.",
             ),
+            Row::toggle(
+                "strip_photo_details",
+                "Remove location from photos and videos",
+                self.strip_photo_details,
+            )
+            .hint(
+                "Phones save where and when a photo was taken, and with what. Photon takes that \
+                 out before sending, and the picture looks the same. A video also loses its \
+                 subtitles, as some cameras write the place there. Works on JPEG, PNG, WebP, \
+                 HEIC, AVIF, MP4 and MOV files. Any other kind goes as it is, such as TIFF, \
+                 camera RAW, GIF, WebM and MKV.",
+            ),
         ]
     }
 
@@ -115,6 +130,9 @@ impl SettingsPage for PrivacyPrefs {
             ("link_previews", Edit::Toggle(on)) => Applied::of(&mut self.link_previews, *on),
             ("link_previews_encrypted", Edit::Toggle(on)) => {
                 Applied::of(&mut self.link_previews_encrypted, *on)
+            }
+            ("strip_photo_details", Edit::Toggle(on)) => {
+                Applied::of(&mut self.strip_photo_details, *on)
             }
             _ => Applied::NotMine,
         }

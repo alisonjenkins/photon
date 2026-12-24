@@ -17,6 +17,9 @@ impl<C: PhotonCore> Shell<C> {
     /// Open or close the menu, or do what one of its lines asks.
     pub(super) fn room_menu(&mut self, message: RoomMenuMsg) -> Task<Message> {
         let task = match message {
+            RoomMenuMsg::Archive(archived) => {
+                self.ask_room_menu(|core, session| core.archive_room(session, archived))
+            }
             RoomMenuMsg::Close => {
                 self.core.close_room_menu();
                 Task::none()

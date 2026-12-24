@@ -23,6 +23,7 @@ mod call_reactions;
 mod call_members;
 mod chat_history;
 mod create_room;
+mod create_space;
 mod devices;
 mod diff;
 mod dm;
@@ -45,6 +46,7 @@ mod key_backfill;
 mod leave;
 mod legacy_keys;
 mod link_preview;
+mod link_device;
 mod markdown;
 mod media;
 mod mention_names;
@@ -66,6 +68,7 @@ mod public_rooms;
 pub mod recovery;
 mod removed;
 mod room_access;
+mod room_files;
 mod room_info;
 mod room_rules;
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,6 +76,7 @@ pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
+mod saved;
 mod search;
 mod send_queue;
 mod server_page;
@@ -109,6 +113,7 @@ pub use call_alerts::{
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
+pub use create_space::create_space;
 pub use devices::{
     AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,
     sign_out_devices,
@@ -135,6 +140,7 @@ pub use invites::{InviteError, accept_invite, decline_invite};
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
 pub use link_preview::{LinkPreviewError, LinkedPage, link_preview};
+pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
 pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
@@ -173,14 +179,18 @@ pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
+pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, set_room_tag};
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
     RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
+};
+pub use saved::{
+    MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::{
