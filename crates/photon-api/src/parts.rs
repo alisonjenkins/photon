@@ -479,7 +479,10 @@ mod tests {
             edited: true,
             edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
-            acts: MessageActs { forward: true },
+            acts: MessageActs {
+                forward: true,
+                unlock: None,
+            },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
                 caption: None,

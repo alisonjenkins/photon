@@ -1730,7 +1730,7 @@ impl TimelinePager {
 }
 
 /// Fetch the key of Megolm session `session_id` in `room` from the key backup.
-async fn fetch_room_key(room: &Room, session_id: &str) -> key_backfill::Fetched {
+pub async fn fetch_room_key(room: &Room, session_id: &str) -> key_backfill::Fetched {
     match room
         .client()
         .encryption()

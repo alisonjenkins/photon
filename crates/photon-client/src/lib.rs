@@ -16,6 +16,7 @@ use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
 mod account_notify;
+mod ask_for_key;
 mod attachment;
 pub mod auth;
 mod call_alerts;
@@ -76,6 +77,8 @@ pub mod verification;
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };
+pub use ask_for_key::KeyAsked;
+pub use ask_for_key::ask_for_key;
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,

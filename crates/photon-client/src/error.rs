@@ -356,6 +356,12 @@ pub enum TimelineError {
         #[source]
         source: Box<matrix_sdk::Error>,
     },
+    #[error("asking the account's other sessions for a key of {room_id}")]
+    AskForKey {
+        room_id: String,
+        #[source]
+        source: Box<matrix_sdk::HttpError>,
+    },
     #[error("paginating the timeline of {room_id}")]
     Paginate {
         room_id: String,

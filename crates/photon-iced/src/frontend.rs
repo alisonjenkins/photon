@@ -902,6 +902,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // View source in the message's action menu.
         UserAction::ViewSource => control("timeline.view_source"),
+        // Under a message that will not decrypt.
+        UserAction::AskForKey => control("timeline.ask_for_key"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),

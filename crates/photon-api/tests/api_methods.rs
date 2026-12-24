@@ -281,6 +281,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VaultApi", "forget_saved", User(&[ForgetSavedSignIn])),
     ("VaultApi", "gate", Gui(START)),
     ("VaultApi", "opened", Gui(START)),
+    ("UnreadableApi", "ask_for_key", User(&[AskForKey])),
     ("VaultApi", "probe", Gui(START)),
     ("VaultApi", "retry", User(&[UnlockStore])),
     ("VaultApi", "submit", User(&[UnlockStore])),

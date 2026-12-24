@@ -76,8 +76,8 @@ fn is_forwardable(event: &EventItem) -> bool {
 }
 
 fn body_text(event: &EventItem, sender: &str) -> String {
-    if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
-        return "Unable to decrypt this message.".to_owned();
+    if let Decryption::UnableToDecrypt { reason } = event.decryption {
+        return crate::unreadable::words(reason).to_owned();
     }
     content_text(&event.content, sender)
 }
@@ -698,6 +698,10 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
             .then(CanRedact::granted),
         acts: MessageActs {
             forward: is_forwardable(event) && kind == RowKind::Message,
+            unlock: match event.decryption {
+                Decryption::UnableToDecrypt { reason } => crate::unreadable::unlock(reason),
+                _ => None,
+            },
         },
         attachment: attachment(event),
         poll: poll(event),

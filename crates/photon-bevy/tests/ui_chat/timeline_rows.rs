@@ -149,7 +149,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
     assert_eq!(
         bodies,
         [
-            "Unable to decrypt this message.",
+            "This message can't be read yet: its key has not reached you.",
             "Message deleted.",
             "alice shared their live location",
             "* alice waves"

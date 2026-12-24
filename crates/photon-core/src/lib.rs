@@ -93,6 +93,7 @@ pub mod thread;
 pub mod timeline;
 mod typing;
 mod unread;
+pub mod unreadable;
 mod vault;
 pub mod verify_user;
 pub mod voice;

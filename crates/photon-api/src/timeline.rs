@@ -13,6 +13,7 @@ use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::polls::PollRow;
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::unreadable::Unlock;
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -565,6 +566,8 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// It will not decrypt, and this may help.
+    pub unlock: Option<Unlock>,
 }
 
 /// One line of the conversation, formatted and ready to draw.

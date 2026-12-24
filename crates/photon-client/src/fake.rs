@@ -94,6 +94,7 @@ pub enum Operation {
     RoomDetails,
     Pins,
     SetPinned,
+    AskForKey,
     EditRoom,
     AccountDevices,
     RenameDevice,
@@ -235,6 +236,8 @@ struct State {
     no_invites: Vec<String>,
     /// The ids of each room's pinned messages, oldest pin first.
     pinned: HashMap<String, Vec<String>>,
+    /// The key backup holds the keys that are asked for.
+    keys_in_backup: bool,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
     /// The account's sessions.
@@ -364,6 +367,7 @@ impl FakeClient {
                 },
                 profiles: HashMap::new(),
                 presence: None,
+                keys_in_backup: false,
                 busy_presence: true,
                 devices: Vec::new(),
                 device_sign_out: devices::SignOutBy::default(),
@@ -1759,6 +1763,32 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Have the key backup hold the keys that are asked for.
+    #[must_use]
+    pub fn with_keys_in_backup(self) -> Self {
+        self.state().keys_in_backup = true;
+        self
+    }
+
+    /// Ask again for the key of a message; the message itself does not change.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn ask_for_key(
+        &self,
+        _room_id: &str,
+        _event_id: &str,
+    ) -> Result<crate::KeyAsked, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::AskForKey)?;
+        Ok(if state.keys_in_backup {
+            crate::KeyAsked::Found
+        } else {
+            crate::KeyAsked::Asked
+        })
     }
 
     /// A stand-in for the source of the message `event_id` of `room_id`: only its id.

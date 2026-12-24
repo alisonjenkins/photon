@@ -10,6 +10,7 @@ use photon_client::{
 };
 use photon_api::{UnsentId, UserId};
 use photon_api::drafts::MentionSpan;
+use photon_api::unreadable::Unlock;
 use photon_api::timeline::{
     Attachment, NotSentReason, ReactionChip, RowKind, SendStatus, TrustIssue, Unsent,
 };
@@ -264,7 +265,11 @@ fn an_unreadable_message_says_so_and_cannot_be_deleted() {
         reason: photon_client::UtdReason::MissingKey,
     };
     let rows = rows(&[item("a", locked)]);
-    assert_eq!(&*rows[0].body, "Unable to decrypt this message.");
+    assert_eq!(
+        &*rows[0].body,
+        "This message can't be read yet: its key has not reached you."
+    );
+    assert_eq!(rows[0].acts.unlock, Some(Unlock::AskForKey));
     assert!(rows[0].edit.is_none());
 }
 
