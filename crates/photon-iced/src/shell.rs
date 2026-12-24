@@ -172,6 +172,7 @@ mod refresh;
 mod report;
 mod call_reactions;
 mod call_trust;
+mod recording;
 mod ring_in;
 mod ringing;
 mod room_filter;
@@ -1091,6 +1092,11 @@ impl<C: PhotonCore> Shell<C> {
                     return Task::none();
                 };
                 self.core.play_to_call(call, sound);
+            CallBarMsg::Record(on) => return self.record_call(on),
+            CallBarMsg::ForgetRecording => {
+                self.core.forget_recording();
+                self.refresh();
+                return Task::none();
             }
             CallBarMsg::PushToTalk(on) => {
                 self.gui.call_area().close_bar_menu();
@@ -1158,6 +1164,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::Record(_)
+            | CallBarMsg::ForgetRecording
             | CallBarMsg::React(_)
             | CallBarMsg::PlaySound(_)
             | CallBarMsg::Profile(_)

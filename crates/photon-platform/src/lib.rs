@@ -24,6 +24,7 @@ pub mod local_actor;
 pub mod loudness;
 pub mod maybe_send;
 pub mod network;
+pub mod recording;
 pub mod screen;
 pub mod secret;
 pub mod share_audio;
