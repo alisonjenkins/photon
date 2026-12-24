@@ -25,6 +25,8 @@ use crate::shell::Message;
 /// What the room menu reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomMenuMsg {
+    /// Archive its room, or bring it back.
+    Archive(bool),
     /// Close the menu.
     Close,
     /// Copy a link to its room.
@@ -58,6 +60,8 @@ pub const FAVOURITE: &str = "Add to favourites";
 pub const NOT_FAVOURITE: &str = "Remove from favourites";
 pub const LOW_PRIORITY: &str = "Make low priority";
 pub const NOT_LOW_PRIORITY: &str = "Remove from low priority";
+pub const ARCHIVE: &str = "Archive until a new message";
+pub const UNARCHIVE: &str = "Bring back from the archive";
 pub const SNOOZE_HOUR: &str = "Mute for 1 hour";
 pub const SNOOZE_EIGHT_HOURS: &str = "Mute for 8 hours";
 pub const MUTE: &str = "Mute room";
@@ -111,12 +115,14 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
     } else {
         (LOW_PRIORITY, RoomTag::LowPriority)
     };
+    let archive = if menu.archived { UNARCHIVE } else { ARCHIVE };
     let mute = if menu.muted { UNMUTE } else { MUTE };
     let mut lines = Column::new()
         .spacing(2)
         .push(line(mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed())
         .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
-        .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed());
+        .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
+        .push(line(archive, Message::RoomMenu(RoomMenuMsg::Archive(!menu.archived))).boxed());
     // A room that is muted has nothing to hold back.
     if !menu.muted {
         let snooze = |snooze| Message::RoomMenu(RoomMenuMsg::Snooze(snooze));

@@ -32,9 +32,11 @@ use crate::join_requests::JoinRequestsApi;
 use crate::jump::JumpApi;
 use crate::kept_drafts::KeptDraftsApi;
 use crate::jump_date::JumpDateApi;
+use crate::key_check::KeyCheckApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
+use crate::link_device::LinkDeviceApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
@@ -49,10 +51,12 @@ use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
 use crate::ring_in::RingInApi;
 use crate::ringing::RingingApi;
+use crate::room_files::RoomFilesApi;
 use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
+use crate::saved::SavedApi;
 use crate::search::SearchApi;
 use crate::server_page::ServerPageApi;
 use crate::session::SessionApi;
@@ -62,6 +66,7 @@ use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
+use crate::spaces::SpacesApi;
 use crate::spelling::SpellingApi;
 use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
@@ -104,6 +109,7 @@ pub trait PhotonCore:
     + SoundsApi
     + EditsApi
     + SourceApi
+    + SpacesApi
     + SpellingApi
     + StatusEndApi
     + StreamerApi
@@ -111,6 +117,7 @@ pub trait PhotonCore:
     + ForwardApi
     + JoinApi
     + JoinRequestsApi
+    + KeyCheckApi
     + KeymapApi
     + KeysApi
     + MediaApi
@@ -119,6 +126,7 @@ pub trait PhotonCore:
     + PollsApi
     + PinsApi
     + ExploreApi
+    + SavedApi
     + ExportApi
     + FindServerApi
     + SearchApi
@@ -129,6 +137,7 @@ pub trait PhotonCore:
     + IgnoreApi
     + InviteBlockApi
     + ModerationApi
+    + RoomFilesApi
     + RoomInfoApi
     + MarkAllReadApi
     + RoomMenuApi
@@ -141,6 +150,7 @@ pub trait PhotonCore:
     + KeptDraftsApi
     + JumpDateApi
     + LeaveApi
+    + LinkDeviceApi
     + ReportApi
     + LinksApi
     + EmojiApi
@@ -176,6 +186,7 @@ impl<T> PhotonCore for T where
         + SoundsApi
         + EditsApi
         + SourceApi
+        + SpacesApi
         + SpellingApi
         + StatusEndApi
         + StreamerApi
@@ -183,6 +194,7 @@ impl<T> PhotonCore for T where
         + ForwardApi
         + JoinApi
         + JoinRequestsApi
+        + KeyCheckApi
         + KeymapApi
         + KeysApi
         + MediaApi
@@ -191,6 +203,7 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PinsApi
         + ExploreApi
+        + SavedApi
         + ExportApi
         + FindServerApi
         + SearchApi
@@ -201,6 +214,7 @@ impl<T> PhotonCore for T where
         + IgnoreApi
         + InviteBlockApi
         + ModerationApi
+        + RoomFilesApi
         + RoomInfoApi
         + MarkAllReadApi
         + RoomMenuApi
@@ -213,6 +227,7 @@ impl<T> PhotonCore for T where
         + KeptDraftsApi
         + JumpDateApi
         + LeaveApi
+        + LinkDeviceApi
         + ReportApi
         + LinksApi
         + EmojiApi

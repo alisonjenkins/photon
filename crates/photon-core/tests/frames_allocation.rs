@@ -46,6 +46,11 @@ impl FrameSink for Summing {
 /// Frames shown after the first, which may warm up anything lazy.
 const FRAMES: u64 = 120;
 
+/// How often the frames are shown and counted. The test runner's own thread allocates a little
+/// when it gets to run, which on a busy machine is while frames are counted; a frame that
+/// allocates does so in every round.
+const ROUNDS: usize = 8;
+
 #[test]
 fn showing_a_frame_allocates_nothing() {
     // dhat writes its report when the profiler drops; keep it out of the source tree.
@@ -75,18 +80,22 @@ fn showing_a_frame_allocates_nothing() {
             timestamp_us: 0,
         })
     };
-    // The decoder's allocations, made before counting starts.
-    let decoded: Vec<_> = (0..FRAMES).flat_map(|_| [i420(), rgba()]).collect();
     let mut sink = Summing::default();
     frames::show(&mut sink, &target, i420()).expect("shown");
     frames::show(&mut sink, &target, rgba()).expect("shown");
 
-    let before = dhat::HeapStats::get();
-    for picture in decoded {
-        frames::show(&mut sink, &target, picture).expect("shown");
-    }
-    let after = dhat::HeapStats::get();
+    let fewest = (0..ROUNDS)
+        .map(|_| {
+            // The decoder's allocations, made before counting starts.
+            let decoded: Vec<_> = (0..FRAMES).flat_map(|_| [i420(), rgba()]).collect();
+            let before = dhat::HeapStats::get().total_blocks;
+            for picture in decoded {
+                frames::show(&mut sink, &target, picture).expect("shown");
+            }
+            dhat::HeapStats::get().total_blocks.saturating_sub(before)
+        })
+        .min();
 
-    dhat::assert_eq!(after.total_blocks, before.total_blocks);
+    dhat::assert_eq!(fewest, Some(0));
     assert!(sink.0 > 0, "the sink saw the pixels");
 }
