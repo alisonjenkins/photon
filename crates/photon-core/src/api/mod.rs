@@ -9,6 +9,7 @@ mod call_reactions;
 mod calls;
 mod camera_effects;
 mod chat_log;
+mod close_room;
 mod commands;
 mod device_check;
 mod drafts;

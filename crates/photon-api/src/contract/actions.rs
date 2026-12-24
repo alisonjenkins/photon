@@ -120,6 +120,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ImportRoomKeys => Ok("import_room_keys"),
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
+        | UserAction::CloseRoom
         | UserAction::CheckDevices
         | UserAction::ToggleDeafen
         | UserAction::OpenSettings

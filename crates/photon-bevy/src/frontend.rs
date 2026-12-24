@@ -362,6 +362,7 @@ impl Frontend for BevyFrontend {
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::AcceptIdentity
+            | UserAction::CloseRoom
             | UserAction::FindServer
             | UserAction::LeaveRoom
             | UserAction::ReportMessage

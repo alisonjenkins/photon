@@ -838,6 +838,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SortRooms => control("room_list.sort"),
         UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
+        // A line of the open room's menu in the list.
+        UserAction::CloseRoom => control("room_menu.close_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
         // Report in the message's action menu, then Send report on the card.
