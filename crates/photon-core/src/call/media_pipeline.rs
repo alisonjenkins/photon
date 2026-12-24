@@ -222,11 +222,12 @@ const MICROPHONE_AUDIO: AudioProfile = AudioProfile {
     tuning: AudioTuning::Voice,
 };
 
+/// What a share plays: a film, a game or music, so nothing in it is taken for speech.
 const SCREEN_AUDIO: AudioProfile = AudioProfile {
     label: "screen audio",
     track: TrackKind::ScreenAudio,
     stereo: true,
-    tuning: AudioTuning::Voice,
+    tuning: AudioTuning::Music,
 };
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -2074,6 +2075,14 @@ mod tests {
         );
         assert_eq!(out.failed, 0, "a picture at the track's size was scaled");
         assert_eq!(out.packets.len(), 1);
+    }
+
+    /// The speech encoder would leave out much of a song or a film.
+    #[test]
+    fn screen_audio_is_sent_as_music() {
+        let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
+        assert_eq!(screen.push(&buffer(2)).packets.len(), 1);
+        assert_eq!(screen.tuning, AudioTuning::Music);
     }
 
     #[test]
