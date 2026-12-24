@@ -73,6 +73,6 @@ fn asking_again_says_who_had_the_key() {
     assert_eq!(ask(), KeyAnswer::Asked);
     client.fail_next(Operation::AskForKey, "down");
     assert_eq!(ask(), KeyAnswer::Failed);
-    let _ = client.clone().with_keys_in_backup();
+    let _ = client.with_keys_in_backup();
     assert_eq!(ask(), KeyAnswer::Found);
 }
