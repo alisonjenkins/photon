@@ -19,7 +19,7 @@ impl<P: RoomsPort + Clone + Send + 'static> EditRoomApi for Core<P> {
         Some(Box::pin(
             async move {
                 for edit in edits {
-                    if let Err(error) = port.edit_room(room.to_string(), port_edit(edit)).await {
+                    if let Err(error) = port.edit_room(room.to_string(), edit).await {
                         tracing::warn!(%error, "room not changed");
                         shared.save_ended(generation, false);
                         return false;
@@ -30,16 +30,5 @@ impl<P: RoomsPort + Clone + Send + 'static> EditRoomApi for Core<P> {
             }
             .instrument(span),
         ))
-    }
-}
-
-fn port_edit(edit: RoomEdit) -> photon_client::RoomEdit {
-    match edit {
-        RoomEdit::Name(name) => photon_client::RoomEdit::Name(name),
-        RoomEdit::Topic(topic) => photon_client::RoomEdit::Topic(topic),
-        RoomEdit::Picture(bytes) => photon_client::RoomEdit::Picture(bytes),
-        RoomEdit::NoPicture => photon_client::RoomEdit::NoPicture,
-        RoomEdit::Joins(choice) => photon_client::RoomEdit::Joins(choice),
-        RoomEdit::Reads(who) => photon_client::RoomEdit::Reads(who),
     }
 }
