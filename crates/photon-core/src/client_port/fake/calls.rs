@@ -10,6 +10,8 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
+use photon_api::call_trust::CallTrust;
+use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
 use photon_platform::{AudioScope, BoxFuture, ShareSource};
@@ -131,6 +133,8 @@ enum ConnectionEvent {
     Sharing(Vec<String>),
     /// This person's track is paused now; they are in the call.
     Paused(PausedMedia),
+    /// These devices of others are in the call now.
+    Others(Vec<ParticipantId>),
 }
 
 /// The scripted call: the failure the next join gets, the commands received, and a line to
@@ -152,6 +156,12 @@ pub struct FakeCalls {
     emoji: Vec<(String, String)>,
     /// Hands and emoji are refused, as by a homeserver that is away.
     refuse_reactions: bool,
+    /// What is known about each device; the last word on a device counts.
+    trust: Vec<((String, String), CallTrust)>,
+    /// `trust` changed since the last poll.
+    trust_changed: bool,
+    /// How often devices were looked up.
+    trust_looks: usize,
     /// The room, the person and the kind of call of each who was rung in, oldest first.
     rung: Vec<(String, String, CallIntent)>,
 }
@@ -209,6 +219,29 @@ impl FakePort {
     #[must_use]
     pub fn sent_call_reactions(&self) -> Vec<(String, String)> {
         lock(&self.calls).emoji.clone()
+    }
+
+    /// Tell the running call that these devices of others, (user id, device id), are in it now.
+    pub fn set_call_devices(&self, devices: &[(&str, &str)]) {
+        let others = devices.iter().map(|(user, device)| ParticipantId {
+            user_id: (*user).to_owned(),
+            device_id: (*device).to_owned(),
+        });
+        self.script(ConnectionEvent::Others(others.collect()));
+    }
+
+    /// `trust` is what is known about `device` of `user` from now on, and that is news.
+    pub fn set_call_trust(&self, user: &str, device: &str, trust: CallTrust) {
+        let mut calls = lock(&self.calls);
+        let device = (user.to_owned(), device.to_owned());
+        calls.trust.push((device, trust));
+        calls.trust_changed = true;
+    }
+
+    /// How often the devices in the call were looked up.
+    #[must_use]
+    pub fn call_trust_looks(&self) -> usize {
+        lock(&self.calls).trust_looks
     }
 
     /// The room, the person and the kind of call of each who was rung in, oldest first.
@@ -294,6 +327,34 @@ impl CallsPort for FakePort {
 
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         lock(&self.calls).reactions.pop_front()
+    }
+
+    fn poll_trust_changed(&self) -> bool {
+        std::mem::take(&mut lock(&self.calls).trust_changed)
+    }
+
+    fn call_device_trust(
+        &self,
+        devices: Vec<(String, String)>,
+    ) -> BoxFuture<'static, Result<Vec<(String, CallTrust)>, ClientPortError>> {
+        let mut calls = lock(&self.calls);
+        calls.trust_looks = calls.trust_looks.saturating_add(1);
+        let known = calls.trust.clone();
+        drop(calls);
+        let trust = |device: &(String, String)| {
+            let mut words = known.iter().rev();
+            words
+                .find(|(of, _)| of == device)
+                .map_or(CallTrust::UnknownDevice, |(_, trust)| *trust)
+        };
+        let answers = devices
+            .into_iter()
+            .map(|device| {
+                let trust = trust(&device);
+                (device.0, trust)
+            })
+            .collect();
+        Box::pin(std::future::ready(Ok(answers)))
     }
 
     fn ring_person(
@@ -467,6 +528,7 @@ fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
             }
             detail.paused.push(media);
         }
+        ConnectionEvent::Others(others) => detail.members.others = others,
     }
 }
 

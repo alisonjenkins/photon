@@ -9,6 +9,7 @@ use matrix_sdk::ruma::room_id;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::mocks::RoomMessagesResponseTemplate;
 use photon_client::ChatHistoryError;
+use photon_client::Decryption;
 use photon_client::ItemContent;
 use photon_client::PasswordCredentials;
 use photon_client::Said;
@@ -84,6 +85,12 @@ fn says(words: &str) -> ItemContent {
 async fn messages_and_edits_come_newest_first_with_nothing_else() {
     let store = tempfile::tempdir().unwrap();
     let (alice, server) = alice(&store).await;
+    server
+        .mock_room_state_encryption()
+        .expect_any_access_token()
+        .plain()
+        .mount()
+        .await;
     let mut edit = text("* second");
     edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": "$2" });
     edit["m.new_content"] = text("second");
@@ -123,7 +130,23 @@ async fn messages_and_edits_come_newest_first_with_nothing_else() {
     assert_eq!(message.said, Said::Message(says("first")));
     assert_eq!(message.event_id, "$2");
     assert_eq!(message.sender.user_id, "@bob:example.org");
-    assert_eq!((message.timestamp_ms, message.encrypted), (20, false));
+    assert_eq!(message.timestamp_ms, 20);
+    assert_eq!(message.decryption, Decryption::Plain);
+}
+
+#[tokio::test]
+async fn a_plain_message_in_an_encrypted_room_is_told_apart() {
+    let store = tempfile::tempdir().unwrap();
+    let (alice, server) = alice(&store).await;
+    server
+        .mock_room_state_encryption()
+        .expect_any_access_token()
+        .encrypted()
+        .mount()
+        .await;
+    serve(&server, None, vec![event("$1", 10, &text("hello"))], None).await;
+    let part = chat_history(&alice, ROOM, None).await.unwrap();
+    assert_eq!(part.events[0].decryption, Decryption::SentInClear);
 }
 
 #[tokio::test]

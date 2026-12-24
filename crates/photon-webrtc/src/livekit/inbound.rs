@@ -19,8 +19,9 @@ use photon_codec::opus_codec::DECODE_FAILURE_REPORT_EVERY;
 use photon_codec::{Pause, RemoteAudioDecoder, RemoteDecoders, RemoteVideoDecoder, VideoCodec};
 use photon_media::audio_playback::AudioSink;
 use photon_media::even_loudness::Leveller;
+use photon_media::panning::Panner;
 use photon_platform::{FrameSlot, SlotFrame};
-use photon_types::PlaintextMedia;
+use photon_types::{AudioFrame, PlaintextMedia};
 
 use crate::keyframe_needs::{DecodeWatch, KeyframeNeeds};
 use crate::livekit::room::ShareSubscriptions;
@@ -47,6 +48,28 @@ fn apply_gain(samples: &mut [f32], gain: f32) {
     }
 }
 
+/// How one track is to be played here.
+#[derive(Debug, Clone, Copy)]
+pub struct Heard {
+    /// Whether it is brought to the loudness of the others.
+    even: bool,
+    /// Its volume, 1 being as sent.
+    gain: f32,
+    /// Where between the speakers: -1 is the far left, 1 the far right.
+    place: f32,
+}
+
+impl Heard {
+    /// What `router` says of the track `mid`.
+    pub fn of(mid: &str, router: &RemoteVideoRouter) -> Self {
+        Self {
+            even: router.evens_loudness(mid),
+            gain: router.audio_gain(mid),
+            place: router.voice_place(mid),
+        }
+    }
+}
+
 /// Everyone's audio.
 pub struct InboundAudio {
     decoders: Arc<dyn RemoteDecoders>,
@@ -58,8 +81,24 @@ struct AudioTrack {
     decoder: Box<dyn RemoteAudioDecoder>,
     /// Beside the decoder, as it too must not carry one person's level over to the next.
     leveller: Leveller,
+    /// From where it was last heard, so that a move is gradual.
+    panner: Panner,
     decoded: u64,
     failed: u64,
+}
+
+impl AudioTrack {
+    /// Make `frame` sound as `heard` says. It is evened out first, so that a volume set by hand
+    /// stays what it says.
+    fn shape(&mut self, frame: &mut AudioFrame, heard: Heard) {
+        if heard.even {
+            self.leveller.apply(&mut frame.data);
+        }
+        apply_gain(&mut frame.data, heard.gain);
+        if frame.channels == 2 {
+            self.panner.apply(&mut frame.data, heard.place);
+        }
+    }
 }
 
 impl InboundAudio {
@@ -79,8 +118,7 @@ impl InboundAudio {
         self.tracks.remove(mid);
     }
 
-    /// Decode one Opus packet and play it at `gain` times its level, after evening it out if
-    /// `even`, so that a volume set by hand stays what it says. Returns whether it decoded.
+    /// Decode one Opus packet and play it as `heard` says. Returns whether it decoded.
     ///
     /// A packet at gain 0 is still decoded, so the track's decoder stays in step and it
     /// resumes cleanly when the gain comes back up.
@@ -94,8 +132,7 @@ impl InboundAudio {
         stream: impl Fn() -> Option<Stream>,
         packet: &PlaintextMedia,
         player: Option<&AudioSink>,
-        even: bool,
-        gain: f32,
+        heard: Heard,
     ) -> bool {
         if !self.tracks.contains_key(mid) {
             let name = stream().map(|stream| stream.to_string());
@@ -104,6 +141,7 @@ impl InboundAudio {
                     let track = AudioTrack {
                         decoder,
                         leveller: Leveller::default(),
+                        panner: Panner::default(),
                         decoded: 0,
                         failed: 0,
                     };
@@ -163,10 +201,7 @@ impl InboundAudio {
             );
         }
         if let Some(player) = player {
-            if even {
-                track.leveller.apply(&mut frame.data);
-            }
-            apply_gain(&mut frame.data, gain);
+            track.shape(&mut frame, heard);
             // Keyed by `mid`, so the mixer plays this track's frames one after another
             // while summing it with the others' -- see `AudioSink::play`.
             player.play(mid, frame);
@@ -543,7 +578,6 @@ mod tests {
     use std::sync::mpsc::{Sender, channel};
 
     use photon_codec::RemoteDecodeError;
-    use photon_types::AudioFrame;
 
     use super::*;
 
@@ -664,6 +698,42 @@ mod tests {
 
     /// As the second byte: decoded without waiting to be allowed.
     const AT_ONCE: u8 = 5;
+
+    const AS_SENT: Heard = Heard {
+        even: false,
+        gain: 1.0,
+        place: 0.0,
+    };
+
+    #[test]
+    fn a_track_is_heard_at_its_volume_and_from_its_place() {
+        let (decoders, _seen) = watched(None);
+        let mut track = AudioTrack {
+            decoder: decoders.audio(None).unwrap(),
+            leveller: Leveller::default(),
+            panner: Panner::default(),
+            decoded: 0,
+            failed: 0,
+        };
+        let heard = Heard {
+            gain: 0.5,
+            place: -1.0,
+            ..AS_SENT
+        };
+        let frame = |channels| AudioFrame {
+            sample_rate: 48_000,
+            channels,
+            data: vec![1.0; 4],
+            timestamp_us: 0,
+        };
+        let mut stereo = frame(2);
+        track.shape(&mut stereo, heard);
+        assert_eq!(stereo.data, [0.5, 0.125, 0.5, 0.125]);
+        let mut mono = frame(1);
+        track.shape(&mut mono, heard);
+        assert_eq!(mono.data, [0.5; 4]);
+    }
+
     /// VP8 calls an even first byte a keyframe.
     const KEYFRAME: u8 = 0;
     const DELTA: u8 = 1;
@@ -766,12 +836,12 @@ mod tests {
         let (decoders, seen) = watched(None);
         let mut audio = InboundAudio::new(decoders, subscriptions());
         for mid in ["3", "4"] {
-            assert!(audio.play(mid, || None, &packet(&[0]), None, false, 1.0));
+            assert!(audio.play(mid, || None, &packet(&[0]), None, AS_SENT));
         }
         audio.forget("3");
-        assert!(audio.play("3", || None, &packet(&[0]), None, false, 1.0));
+        assert!(audio.play("3", || None, &packet(&[0]), None, AS_SENT));
         assert!(
-            !audio.play("4", || None, &packet(&[0, 1]), None, false, 1.0),
+            !audio.play("4", || None, &packet(&[0, 1]), None, AS_SENT),
             "a refused packet"
         );
         let numbers: Vec<_> = seen.try_iter().map(|(number, _)| number).collect();
@@ -920,8 +990,7 @@ mod tests {
                 || router.stream_of("1"),
                 &packet(&[0]),
                 None,
-                false,
-                1.0,
+                AS_SENT,
             );
         }
         dropped("TR_m");
