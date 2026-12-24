@@ -133,8 +133,8 @@ impl CallArea {
         &self.windows
     }
 
-    /// Opens a window of its own for the watched screen `target`. Nothing happens when it is
-    /// not a screen with a picture, or already has a window.
+    /// Opens a window of its own for the watched screen or camera `target`. Nothing happens
+    /// when it has no picture, or already has a window.
     pub fn pop_out(&mut self, target: &FrameTarget) -> Task<Message> {
         let Some((width, height)) = self
             .frames
@@ -143,11 +143,11 @@ impl CallArea {
         else {
             return Task::none();
         };
-        if target.track != VideoTrack::Screen || self.windows.is_popped(target) {
+        if self.windows.is_popped(target) {
             return Task::none();
         }
         let leave_fullscreen = self.leave_main_fullscreen_on(target);
-        let (width, height) = open_size(width, height);
+        let (width, height) = open_size(target.track, width, height);
         let (id, open) = window::open(window::Settings {
             size: Size::new(width, height),
             // A close request is the shell's to answer, so it can put the screen back.
@@ -156,7 +156,7 @@ impl CallArea {
         });
         self.windows.pop_out(target.clone(), id);
         self.stage.unpin(&Slot::Video(target.clone()));
-        tracing::info!(user = %target.user, "screen share popped out into its own window");
+        tracing::info!(user = %target.user, track = ?target.track, "popped out into its own window");
         Task::batch([open.map(|_| Message::Done), leave_fullscreen])
     }
 
@@ -183,15 +183,16 @@ impl CallArea {
     }
 
     /// Takes `target`'s window full screen, or out of it: the pop-out's own, or else the main
-    /// window, which then shows nothing but the screen.
+    /// window, which then shows nothing but the screen. A camera fills only its own window.
     pub fn fullscreen(&mut self, target: &FrameTarget) -> Task<Message> {
-        if target.track != VideoTrack::Screen || self.frames.picture(target).is_none() {
+        let fills = target.track == VideoTrack::Screen || self.windows.is_popped(target);
+        if !fills || self.frames.picture(target).is_none() {
             return Task::none();
         }
         let Some((id, on)) = self.windows.toggle_fullscreen(target, Instant::now()) else {
             return Task::none();
         };
-        tracing::info!(user = %target.user, on, "screen share full screen");
+        tracing::info!(user = %target.user, on, "full screen");
         let mode = if on {
             window::Mode::Fullscreen
         } else {
@@ -241,7 +242,7 @@ impl CallArea {
     /// Closes `target`'s window, which puts the screen back on the stage.
     pub fn put_back(&mut self, target: &FrameTarget) -> Task<Message> {
         self.windows.put_back(target).map_or_else(Task::none, |id| {
-            tracing::info!(user = %target.user, "screen share put back");
+            tracing::info!(user = %target.user, track = ?target.track, "put back on the stage");
             window::close(id)
         })
     }
@@ -297,7 +298,7 @@ impl CallArea {
             .iter()
             .any(|person| person.user == target.user);
         let name = theirs.then(|| fallback_name(&target.user));
-        Some(window_title(name.as_deref()))
+        Some(window_title(target.track, name.as_deref()))
     }
 
     /// Take the user's call settings: how a speaking person's tile shows it, and which tiles

@@ -334,6 +334,8 @@ pub struct TileSizes {
 
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
+/// Moves a screen or camera into a window of its own.
+const POP_OUT: &str = "Pop out";
 /// The speaker's gap from the tile's corner, and its height: its icon and padding.
 const CORNER: f32 = 8.0;
 const SPEAKER: f32 = 28.0;
@@ -368,7 +370,7 @@ impl TileSizes {
     }
 }
 
-/// What a popped-out screen's tile shows on the stage while the picture is in its own window.
+/// What a popped-out screen's or camera's tile shows on the stage while the picture is in its own window.
 fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
     container(
         text("Popped out into its own window")
@@ -487,7 +489,10 @@ impl Stage {
         if slots.is_empty() {
             return Space::new().boxed();
         }
-        let focus = self.shown_focus(&slots, people);
+        // What is in a window of its own is seen there: speaking does not make its place large.
+        let here = |slot: &&Slot| !matches!(slot, Slot::Video(t) if windows.is_popped(t));
+        let on_stage: Vec<Slot> = slots.iter().filter(here).cloned().collect();
+        let focus = self.shown_focus(&on_stage, people);
         let zoomable = self.zoomable(&slots, people);
         let faces = faces.clone();
         // The tiles grow to fill the stage, as large as its size allows.
@@ -572,7 +577,7 @@ impl Stage {
             let first = if popped {
                 focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed()
             } else {
-                focusable_button(text("Pop out"), StageMsg::PopOut(target.clone())).boxed()
+                focusable_button(text(POP_OUT), StageMsg::PopOut(target.clone())).boxed()
             };
             // A popped-out screen goes full screen in its own window.
             let mut buttons = row![first].spacing(8);
@@ -602,7 +607,7 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(user))).boxed(),
+                stack(std::iter::once(face).chain(self.volume_layers(slot, windows))).boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -611,9 +616,10 @@ impl Stage {
     }
 
     /// The layers over a person's tile: a small speaker in its top right corner, and while
-    /// it is open their volume card along the tile's foot. Nothing is stacked under the tile,
+    /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
-    fn volume_layers<'a>(&self, user: &UserId) -> Vec<Element<'a, StageMsg>> {
+    fn volume_layers<'a>(&self, slot: &Slot, windows: &Windows) -> Vec<Element<'a, StageMsg>> {
+        let user = slot.user();
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
         let speaker = focusable_button(
@@ -659,6 +665,20 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
+        let mut card = column![card].spacing(6);
+        if let Slot::Video(target) = slot
+            && target.track == VideoTrack::Camera
+        {
+            let (label, message) = if windows.is_popped(target) {
+                (BRING_BACK, StageMsg::PutBack(target.clone()))
+            } else {
+                (POP_OUT, StageMsg::PopOut(target.clone()))
+            };
+            let window = focusable_button(text(label).size(look::size::SMALL), message)
+                .padding([4, 8])
+                .style(look::ghost);
+            card = card.push(window.boxed());
+        }
         let card = opaque(
             container(card)
                 .padding([6, 10])
