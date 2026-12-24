@@ -53,6 +53,7 @@ use crate::emoji_suggestions::EmojiSuggester;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
+use crate::export::ExportArea;
 use crate::image_viewer::ViewerArea;
 use crate::forward::ForwardArea;
 use crate::identity_reset::IdentityResetArea;
@@ -62,6 +63,7 @@ use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::link_warning::LinkWarning;
 use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -88,6 +90,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::edits::EditsArea;
 use crate::source::SourceArea;
+use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
@@ -118,6 +121,7 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
+    pub(crate) export: ExportArea,
     pub(crate) forward: ForwardArea,
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
@@ -125,9 +129,12 @@ pub struct IcedFrontend {
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) link_warning: LinkWarning,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
+    /// The sign-ins to the account that the user has not said are theirs.
+    pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
@@ -154,6 +161,8 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    /// What can be done about a misspelled word; part of the composer, as `mentions` is.
+    pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -180,6 +189,7 @@ impl IcedFrontend {
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
+            export: ExportArea::default(),
             forward: ForwardArea::default(),
             identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
@@ -187,8 +197,10 @@ impl IcedFrontend {
             keymap: ShortcutsArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
@@ -210,6 +222,7 @@ impl IcedFrontend {
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
+            spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
@@ -300,7 +313,11 @@ impl IcedFrontend {
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
         let base = layout::arrange(Areas {
-            banner: self.banner.view(),
+            banner: column![
+                self.banner.view(),
+                crate::new_sessions::line(&self.new_sessions),
+            ]
+            .boxed(),
             sign_in: self.sign_in.view(),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
@@ -321,6 +338,11 @@ impl IcedFrontend {
                         .view()
                         .map(|list| list.map(Message::Mention).boxed()),
                 )
+                .extend(
+                    self.spelling
+                        .view(self.composer.draft())
+                        .map(|list| list.map(Message::Spelling).boxed()),
+                )
                 .boxed(),
             composer: column![
                 crate::identity::line(
@@ -335,13 +357,13 @@ impl IcedFrontend {
                 covers: !self.panels.side_fits(&placed),
             }),
             stage: self.watch.over_stage(if self.watch.calm() {
-                self.call.view(&self.call_faces())
+                self.call_view()
             } else {
                 let stage = column![
                     self.screen_share.view(self.call.vm()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
-                    iced::widget::container(self.call.view(&self.call_faces()))
+                    iced::widget::container(self.call_view())
                         .height(if self.call.held() {
                             iced::Length::Fill
                         } else {
@@ -430,6 +452,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card() {
             return Some(card);
         }
+        if let Some(card) = self.link_warning.card() {
+            return Some(card);
+        }
         if let Some(card) = self.report.card() {
             return Some(card);
         }
@@ -449,6 +474,9 @@ impl IcedFrontend {
             return Some(card);
         }
         // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.export.card() {
+            return Some(card);
+        }
         if let Some(card) = self.jump_date.card() {
             return Some(card);
         }
@@ -532,6 +560,12 @@ impl IcedFrontend {
             .filter_map(|person| Some((&person.user, person.avatar.as_ref()?)))
     }
 
+    /// The call's tiles and its line.
+    fn call_view(&self) -> Element<'_, Message> {
+        let outgoing = self.ringing.outgoing();
+        self.call.view_waiting(&self.call_faces(), outgoing)
+    }
+
     /// The loaded pictures of the people in the call, for their avatar cards.
     fn call_faces(&self) -> Faces {
         self.call_avatars()
@@ -609,6 +643,7 @@ impl IcedFrontend {
         self.commands.is_open(self.composer.draft())
             || self.emoji_suggestions.is_open(self.composer.draft())
             || self.mentions.is_open()
+            || self.spelling.is_open(self.composer.draft())
     }
 
     /// The device picker, for its own messages.
@@ -824,6 +859,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
         UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
         UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+        UserAction::RoomBack => WayIn::Shortcut(KeyAction::RoomBack),
+        UserAction::RoomForward => WayIn::Shortcut(KeyAction::RoomForward),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
         // The filter beside the room list's heading.
@@ -831,6 +868,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SortRooms => control("room_list.sort"),
         UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
+        // A line of the open room's menu in the list.
+        UserAction::CloseRoom => control("room_menu.close_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
         // Report in the message's action menu, then Send report on the card.
@@ -863,6 +902,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A row of the list that opens above the composer on a typed `:name`.
         UserAction::PickCommand => control("composer.command"),
         UserAction::PickEmoji => control("composer.emoji"),
+        // A row of the list a right-click or the Menu key opens on a misspelled word.
+        UserAction::FixSpelling | UserAction::LearnWord => control("composer.spelling"),
         // A row of the @mention list that opens above the composer on `@`.
         UserAction::PickMention => control("composer.mention"),
         UserAction::EditPicture => control("composer.edit_picture"),
@@ -930,6 +971,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RaiseHand => control("call_bar.hand"),
         UserAction::RingPerson => control("profile.ring_in"),
         UserAction::ReactInCall => control("call_bar.react"),
+        UserAction::PlayCallSound => control("call_bar.soundboard"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
@@ -938,6 +980,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
+        UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
         // Watch in the share prompt or on the person's tile.
@@ -949,6 +992,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         ),
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
+        // On the line at the top of the window about a new sign-in.
+        UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
@@ -974,6 +1019,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        UserAction::ExportChat => control("room_info.export"),
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
@@ -982,6 +1028,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
+        // Let in or Refuse under the person, on the room panel.
+        UserAction::AnswerJoinRequest => control("room_info.answer"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
