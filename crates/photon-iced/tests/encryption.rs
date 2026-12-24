@@ -5,6 +5,7 @@
 mod support;
 
 use photon_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
+use photon_api::verification_ended::CancelReason;
 use photon_api::encryption::{
     EncryptionVm, RecoveryVm, VerificationCommand, VerificationSession, VerificationState,
     VerificationVm,
@@ -353,6 +354,24 @@ fn a_verified_session_is_named_as_this_one() {
     }
     let (lines, _) = photon_iced::encryption::verification_view(&vm, None);
     assert_eq!(lines, ["This session is verified."]);
+}
+
+#[test]
+fn a_cancelled_verification_says_why_and_offers_another() {
+    let (lines, actions) = photon_iced::encryption::verification_view(
+        &incoming(VerificationState::Cancelled {
+            reason: CancelReason::Mismatch,
+            by_us: false,
+        }),
+        None,
+    );
+    let said: Vec<_> = lines.iter().map(String::as_str).collect();
+    assert!(
+        matches!(said.as_slice(), [why, next]
+            if why.contains("did not match") && next.contains("Start again")),
+        "{said:?}"
+    );
+    assert_eq!(actions, [photon_iced::encryption::VerificationAction::Start]);
 }
 
 fn ana() -> photon_api::encryption::DirectPerson {
