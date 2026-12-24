@@ -78,6 +78,18 @@ impl CallsPort for RealPort {
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Checking who is in the call",
+    fn tell_call(
+        &self,
+        room_id: String,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::tell_call(&signed_in, &room_id, &words)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Telling the call's room",
                     source: cause(&error),
                 })
         })

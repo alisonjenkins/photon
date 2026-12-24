@@ -81,6 +81,16 @@ pub trait CallsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Checking who is in a call",
+    /// Tell `room_id`, where this device is in a call, `words` about it, in a message that
+    /// every client shows. Resolves once the homeserver took it.
+    fn tell_call(
+        &self,
+        _room_id: String,
+        _words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Telling the call's room",
             })
         })
     }
@@ -165,6 +175,12 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         devices: Vec<(String, String)>,
     ) -> BoxFuture<'static, Result<Vec<(String, CallTrust)>, ClientPortError>> {
         (**self).call_device_trust(devices)
+    fn tell_call(
+        &self,
+        room_id: String,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).tell_call(room_id, words)
     }
 
     fn ring_person(

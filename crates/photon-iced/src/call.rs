@@ -14,6 +14,7 @@ use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
+use photon_api::recording::RecordingVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
 use photon_api::ringing::OutgoingCallVm;
@@ -38,6 +39,7 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    recording: RecordingVm,
     stage: Stage,
     windows: Windows,
 }
@@ -81,6 +83,17 @@ impl CallArea {
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
         self.stage.reactions()
+    }
+
+    /// Show how recording the call stands.
+    pub fn show_recording(&mut self, recording: &RecordingVm) {
+        self.recording.clone_from(recording);
+    }
+
+    /// How recording the call stands, as the core last showed it.
+    #[must_use]
+    pub const fn recording(&self) -> &RecordingVm {
+        &self.recording
     }
 
     /// The call bar's menu open above it, if any.

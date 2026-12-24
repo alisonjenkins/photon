@@ -20,6 +20,7 @@ use photon_api::voice::{Encoding, VoicePrefs, VoiceStages};
 
 use super::CallSounds;
 use super::{PlayedReference, TalkGate, UpstreamFinding, VoiceChain};
+use super::{CallTape, PlayedReference, TalkGate, UpstreamFinding, VoiceChain};
 
 /// What the microphone sends, from the voice choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +92,8 @@ pub struct VoiceControl {
     sounds: CallSounds,
     /// What the speakers played, kept while echo cancellation runs.
     played: PlayedReference,
+    /// The call's sound, for a recording.
+    tape: Arc<CallTape>,
     /// What processes the microphone before Photon, as the platform last found it.
     upstream: Mutex<Option<UpstreamFinding>>,
     /// Told when `upstream` changes: the Voice page, which republishes.
@@ -123,6 +126,7 @@ impl Default for VoiceControl {
             held: AtomicBool::new(false),
             sounds: CallSounds::default(),
             played,
+            tape: Arc::default(),
             upstream: Mutex::new(None),
             on_upstream: Mutex::new(None),
         }
@@ -183,6 +187,13 @@ impl VoiceControl {
     #[must_use]
     pub const fn played(&self) -> &PlayedReference {
         &self.played
+    }
+
+    /// Where the call's sound goes for a recording. What the microphone sends is offered here
+    /// already; the playback thread offers what it plays.
+    #[must_use]
+    pub const fn tape(&self) -> &Arc<CallTape> {
+        &self.tape
     }
 
     /// What the platform found processing the microphone before Photon (`None`: nothing).
@@ -324,6 +335,10 @@ impl VoiceProcessor {
             self.control.held_to_talk(),
         );
         self.control.sounds.mix(interleaved, channels);
+        // After every stage: a recording has what the others hear, and nothing they do not.
+        self.control
+            .tape()
+            .offer_said(interleaved, STAGE_RATE, u16::try_from(channels).unwrap_or(1));
     }
 
     fn run_chains(&mut self, interleaved: &mut [f32], channels: usize) {
