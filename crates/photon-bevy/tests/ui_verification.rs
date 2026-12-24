@@ -135,13 +135,17 @@ fn recovery_actions(app: &App) -> Vec<RecoveryAction> {
     recovery::view_model(app.world().resource::<RecoveryFlow>()).actions
 }
 
+/// Waits for the state and for the step that led to it to end: the state can show a moment
+/// before, and the panel ignores a press while a step is under way.
 fn wait_for_state(app: &mut App, wanted: impl Fn(&VerificationState) -> bool) {
     assert!(
         run_until(app, |w| {
-            w.resource::<VerificationFlow>()
+            let flow = w.resource::<VerificationFlow>();
+            let reached = flow
                 .session
                 .as_ref()
-                .is_some_and(|session| wanted(&session.state))
+                .is_some_and(|session| wanted(&session.state));
+            reached && !flow.busy
         }),
         "state was {:?}",
         state(app)
