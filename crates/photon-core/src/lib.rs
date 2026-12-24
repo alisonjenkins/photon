@@ -112,6 +112,7 @@ pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
 mod snooze;
+mod smaller;
 pub mod sounds;
 mod source;
 pub mod speakers;
