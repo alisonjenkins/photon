@@ -159,13 +159,8 @@ async fn read_later(
     let encrypted: Raw<OriginalSyncRoomEncryptedEvent> = raw.cast_unchecked();
     for wait in RETRY_READ_MS {
         matrix_sdk::sleep::sleep(Duration::from_millis(wait)).await;
-        let read = room.decrypt_event(&encrypted, None).await;
-        if let Ok(event) = read
-            && matches!(
-                kind_of_raw(event.raw()),
-                Some(Kind::Notification | Kind::Decline)
-            )
-        {
+        if let Ok(event) = room.decrypt_event(&encrypted, None).await {
+            // Most are messages, which `pass_on` leaves alone. Either way it is read now.
             pass_on(event.raw(), &room, &sender).await;
             return;
         }
