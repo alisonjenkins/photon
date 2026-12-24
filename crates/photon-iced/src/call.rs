@@ -199,7 +199,7 @@ impl CallArea {
         voice: Option<&VoiceVm>,
         keys: &KeymapVm,
     ) -> Element<'_, Message> {
-        let shown = slots(
+        let shown = self.stage.slots(
             &self.call.participants,
             self.frames.pictures().map(|(target, _)| target),
         );
