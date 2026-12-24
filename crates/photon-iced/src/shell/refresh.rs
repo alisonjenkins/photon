@@ -82,8 +82,8 @@ pub(super) struct Shown {
     room_rows: Seen<usize>,
     /// The room list's and the rooms view-model's versions.
     rooms: Seen<(u64, u64)>,
-    scheduled: Seen,
     saved: Seen,
+    scheduled: Seen,
     search: Seen,
     session: Seen,
     sessions: Seen,
