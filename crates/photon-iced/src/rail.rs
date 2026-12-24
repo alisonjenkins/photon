@@ -278,9 +278,9 @@ fn icon_style(theme: &Theme, status: button::Status, shown: bool) -> button::Sty
         };
     }
     button::Style {
-        background: Some(Background::Color(look::color(style::SELECTED_ROW))),
+        background: Some(Background::Color(look::selected_fill(theme))),
         border: Border {
-            color: look::ACCENT,
+            color: look::accent(theme),
             width: 1.5,
             radius: look::radius::CARD.into(),
         },
