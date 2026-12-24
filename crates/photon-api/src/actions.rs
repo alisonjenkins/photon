@@ -262,6 +262,8 @@ user_actions! {
     ChangeRecoveryKey,
     /// Save the room keys to a file behind a passphrase.
     ExportRoomKeys,
+    /// Read room keys from a file another session or app saved.
+    ImportRoomKeys,
     /// Give the account a new identity, after the card says what is lost.
     ResetIdentity,
     // App.
