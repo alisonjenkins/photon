@@ -37,6 +37,7 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
+use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
@@ -44,10 +45,12 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
+use crate::report::ReportMsg;
 use crate::look;
 use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
+use crate::jump_date::JumpDateMsg;
 use crate::jump::JumpMsg;
 use crate::jump::Land;
 use crate::jump::Landing;
@@ -61,6 +64,7 @@ use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
+use crate::readers;
 use crate::pins::PinsArea;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
@@ -681,12 +685,17 @@ impl TimelineArea {
             .any(|open| **open == *row)
     }
 
-    /// The animated picture of `row`, while its actions are open.
+    /// The animated picture or sticker of `row`, while its actions are open.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
         match &row.attachment {
-            Some(Attachment::Image {
-                key, moves: true, ..
-            }) if self.bar_open(&row.id) => Some(key),
+            Some(
+                Attachment::Image {
+                    key, moves: true, ..
+                }
+                | Attachment::Sticker {
+                    key, moves: true, ..
+                },
+            ) if self.bar_open(&row.id) => Some(key),
             _ => None,
         }
     }
@@ -729,7 +738,8 @@ impl TimelineArea {
                     .as_ref()
                     .filter(|_| !self.compact)
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-                picture.into_iter().chain(playing).chain(avatar)
+                let readers = row.readers.iter().flat_map(readers::wanted);
+                picture.into_iter().chain(playing).chain(avatar).chain(readers)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
@@ -957,6 +967,7 @@ let look = Look {
             day_line: None,
             face: None,
             head: None,
+            readers: None,
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -967,6 +978,7 @@ let look = Look {
             face,
             head,
             bar,
+            readers,
             ..
         } = parts;
         let mut words = Column::<Element<'_, Message>>::new()
@@ -985,6 +997,7 @@ let look = Look {
                 .align_y(iced::Alignment::Center)
                 .height(BAR_HEIGHT)
                 .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
+                .extend(readers)
                 .extend(bar);
             words = words.push(head.boxed());
         }
@@ -1234,13 +1247,17 @@ fn new_messages_rule(theme: &Theme) -> rule::Style {
     }
 }
 
-/// The line that starts a new day: its name between two rules.
+/// The line that starts a new day: its name between two rules. The name opens the card that goes
+/// to another day.
 fn day_divider<'a>(day: &str) -> Element<'a, Message> {
     row![
         rule::horizontal(1).style(hairline_rule),
-        text(day.to_owned())
-            .size(look::size::SMALL)
-            .color(look::TEXT_3),
+        focusable_button(
+            text(day.to_owned()).size(look::size::SMALL),
+            Message::JumpDate(JumpDateMsg::Open),
+        )
+        .padding([0, 4])
+        .style(look::ghost),
         rule::horizontal(1).style(hairline_rule)
     ]
     .spacing(8)
@@ -1425,6 +1442,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The menu line that reports a message to whoever runs the homeserver.
+pub const REPORT: &str = "Report…";
 /// The menu line that shows the JSON a message came as.
 pub const VIEW_SOURCE: &str = "View source";
 /// The label of the bar button that copies a permalink to the message.
@@ -1487,6 +1506,8 @@ struct RowLines<'a> {
     file: Option<(MediaKey, Arc<str>)>,
     /// What copies that file, when it is a picture.
     copy: Option<Message>,
+    /// Who has read up to the message, at the name line's end.
+    readers: Option<Element<'a, Message>>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1564,6 +1585,10 @@ impl RowParts for RowLines<'_> {
         if let Some(head) = &mut self.head {
             head.push(trust::mark(issue));
         }
+    }
+
+    fn readers(&mut self, readers: &ReadersRow) {
+        self.readers = Some(readers::faces(readers, self.look.pictures));
     }
 
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
@@ -1687,7 +1712,7 @@ impl RowParts for RowLines<'_> {
 
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
-        | Attachment::Sticker { name, key }
+        | Attachment::Sticker { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
@@ -1955,6 +1980,10 @@ impl<'a> RowLines<'a> {
                 ));
             }
         }
+        if actions.acts.report {
+            let report = Message::Report(ReportMsg::Open(event.clone()));
+            menu = menu.push(menu_line(REPORT, report));
+        }
         let source = Message::Source(SourceMsg::Open(event.clone()));
         menu = menu.push(menu_line(VIEW_SOURCE, source));
         if let Some(cap) = actions.redact {
@@ -2012,6 +2041,7 @@ pub(crate) mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
@@ -2469,6 +2499,7 @@ pub(crate) mod tests {
         sticker.attachment = Some(Attachment::Sticker {
             name: Arc::from("wave"),
             key: Arc::from("mxc://example.org/wave"),
+            moves: false,
         });
         let area = area_with(vec![sticker]);
         assert_eq!(
