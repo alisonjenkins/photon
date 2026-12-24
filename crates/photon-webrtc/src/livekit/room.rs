@@ -21,6 +21,7 @@ use livekit_protocol::{
 use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
+use photon_media::even_loudness::Leveller;
 use photon_media::panning::Panner;
 use photon_types::LinkQuality;
 use photon_types::{
@@ -1752,8 +1753,9 @@ impl<'a> Heard<'a> {
     }
 }
 
-/// Decode one inbound subscriber Opus packet and play it as `heard` says. Returns the updated
-/// decoded-frame counter.
+/// Decode one inbound subscriber Opus packet and play it as `heard` says, evened out by
+/// `leveller` first when there is one, so that a volume set by hand stays what it says.
+/// Returns the updated decoded-frame counter.
 ///
 /// A packet at gain 0 is still decoded, so the track's decoder state stays in step and it
 /// resumes cleanly when the gain comes back up.
@@ -1769,6 +1771,7 @@ fn decode_and_play_subscriber_audio(
     opus_data: &photon_types::PlaintextMedia,
     opus_decoders: &mut HashMap<String, photon_codec::OpusDecoder>,
     player: Option<&photon_media::audio_playback::AudioSink>,
+    leveller: Option<&mut Leveller>,
     heard: Heard<'_>,
     mut decoded_audio_count: u64,
 ) -> u64 {
@@ -1816,6 +1819,9 @@ fn decode_and_play_subscriber_audio(
                 // Keyed by `mid` so the mixer plays this track's consecutive frames
                 // sequentially while summing it with other participants' tracks sharing
                 // the same output stream -- see `AudioSink::play`.
+                if let Some(leveller) = leveller {
+                    leveller.apply(&mut frame.data);
+                }
                 heard.apply(&mut frame);
                 p.play(mid, frame);
             }
@@ -1933,6 +1939,8 @@ struct MidDecoders {
     // native WebRTC path -- see `audio_pipeline.rs` -- and the same risk existed here
     // under an earlier, incorrect "only ever one subscriber stream" assumption).
     opus: HashMap<String, photon_codec::OpusDecoder>,
+    // Beside the decoders, as it too must not carry one person's level over to the next.
+    levellers: HashMap<String, Leveller>,
     // Keyed by mid *and* codec: two remote participants on one subscriber connection can
     // publish different codecs, and a decoder built for the wrong one silently decodes
     // nothing.
@@ -1959,6 +1967,7 @@ impl MidDecoders {
     /// go on counting two senders as one. A first announcement finds nothing to drop.
     fn forget(&mut self, mid: &str) {
         self.opus.remove(mid);
+        self.levellers.remove(mid);
         self.video.retain(|(of, _), _| of != mid);
         self.video_tally.remove(mid);
         self.panners.remove(mid);
@@ -2018,11 +2027,14 @@ fn process_transport_events(
                 contiguous: _,
             })) => {
                 let before = decoded_audio_count;
+                let leveller = (video_router.evens_loudness(&mid))
+                    .then(|| decoders.levellers.entry(mid.clone()).or_default());
                 decoded_audio_count = decode_and_play_subscriber_audio(
                     &mid,
                     &opus_data,
                     &mut decoders.opus,
                     player.sink(),
+                    leveller,
                     Heard::of(&mid, video_router, &mut decoders.panners),
                     decoded_audio_count,
                 );

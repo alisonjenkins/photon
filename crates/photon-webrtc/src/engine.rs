@@ -921,6 +921,7 @@ fn io_loop(
 // photon_platform::CallMediaBackend over LiveKit signalling and str0m.
 // ---------------------------------------------------------------------------------------
 
+use photon_platform::loudness::EvenLoudness;
 use photon_platform::voice_places::VoicePlaces;
 use photon_platform::{BoxFuture, call_media as platform, codec as platform_codec};
 
@@ -932,6 +933,7 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct LiveKitCallMedia {
     connect_timeout: Duration,
     e2ee: photon_e2ee::E2eeOptions,
+    even_loudness: EvenLoudness,
     voice_places: VoicePlaces,
 }
 
@@ -947,6 +949,7 @@ impl LiveKitCallMedia {
         Self {
             connect_timeout,
             e2ee: photon_e2ee::E2eeOptions::default(),
+            even_loudness: EvenLoudness::default(),
             voice_places: VoicePlaces::default(),
         }
     }
@@ -955,6 +958,13 @@ impl LiveKitCallMedia {
     #[must_use]
     pub fn with_e2ee_options(mut self, options: photon_e2ee::E2eeOptions) -> Self {
         self.e2ee = options;
+        self
+    }
+
+    /// Bring everyone's voice to one loudness while `switch` is on.
+    #[must_use]
+    pub fn with_even_loudness(mut self, switch: EvenLoudness) -> Self {
+        self.even_loudness = switch;
         self
     }
 
@@ -1049,6 +1059,7 @@ impl platform::CallMediaBackend for LiveKitCallMedia {
             };
             ctx.set_local_identity(&room.local_identity);
             let session = LiveKitMediaSession::new(room, events, ctx);
+            session.video.use_even_loudness(self.even_loudness.clone());
             session.video.use_voice_places(self.voice_places.clone());
             let session: Box<dyn platform::MediaSession> = Box::new(session);
             Ok(session)
