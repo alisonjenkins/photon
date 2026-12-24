@@ -58,9 +58,10 @@ impl RulesArea {
         }
     }
 
-    /// The button, and the list while it is open; nothing until the room is read.
+    /// The button, and the list while it is open; nothing until the room is read. A `space`'s
+    /// list leaves out what only a room with messages has.
     #[must_use]
-    pub fn view(&self, panel: &RoomInfoVm) -> Vec<Element<'static, Message>> {
+    pub fn view(&self, panel: &RoomInfoVm, space: bool) -> Vec<Element<'static, Message>> {
         if panel.rules.is_empty() {
             return Vec::new();
         }
@@ -72,7 +73,9 @@ impl RulesArea {
         .boxed();
         let mut lines = vec![opener];
         if self.shown {
-            let rules = panel.rules.iter().flat_map(|rule| self.rule(rule));
+            let rules = panel.rules.iter();
+            let rules = rules.filter(|rule| !(space && rule.action.needs_a_chat()));
+            let rules = rules.flat_map(|rule| self.rule(rule));
             lines.push(Column::with_children(rules).spacing(4).boxed());
         }
         lines

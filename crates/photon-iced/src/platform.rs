@@ -17,6 +17,7 @@ use std::sync::Arc;
 use photon_platform::BoxAny;
 use photon_platform::SecretStore;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
 use photon_core::call::presence_feed::ClientPresence;
@@ -168,9 +169,12 @@ fn assemble(
     core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let even_loudness = EvenLoudness::default();
     core.use_even_loudness(even_loudness.clone());
+    let voice_places = VoicePlaces::default();
+    core.use_voice_places(voice_places.clone());
     let calls = calls
         .with_stream_provider(obs.provider())
-        .with_even_loudness(even_loudness);
+        .with_even_loudness(even_loudness)
+        .with_voice_places(voice_places);
     let spawner = executor.spawner();
     core.calls()
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
@@ -179,6 +183,9 @@ fn assemble(
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
     if let Some(login) = photon_native::start_at_login::Autostart::new() {
         core.use_start_at_login(Arc::new(login));
+    }
+    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
+        core.use_matrix_links(Arc::new(links));
     }
     if let Some(games) = photon_native::games::SteamGames::new() {
         let spawner = executor.spawner();
