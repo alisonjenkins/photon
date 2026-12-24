@@ -27,6 +27,8 @@ pub mod emoji;
 mod encryption;
 mod events;
 mod explore;
+mod export;
+pub mod export_file;
 pub mod file_uri;
 mod find_server;
 pub mod formatted;
@@ -34,6 +36,7 @@ mod forward;
 mod ignore;
 mod join;
 mod keep_awake;
+mod kept_drafts;
 mod identity_reset;
 pub mod keymap;
 mod keys;
@@ -59,6 +62,7 @@ pub mod passphrase;
 pub mod paths;
 mod people;
 mod pins;
+mod playing;
 pub mod picture;
 pub mod polls;
 mod presence;
@@ -76,6 +80,7 @@ pub mod replies;
 mod report;
 mod room_filter;
 mod room_info;
+mod room_rules;
 pub mod room_label;
 mod room_menu;
 pub mod room_panel;
@@ -100,6 +105,7 @@ mod snooze;
 pub mod sounds;
 mod source;
 pub mod speakers;
+mod spelling;
 pub mod store_lock;
 mod status_end;
 mod streamer;
@@ -112,6 +118,7 @@ mod typing;
 mod unread;
 mod vault;
 pub mod verify_user;
+mod visits;
 pub mod voice;
 pub mod watch_calm;
 
@@ -162,6 +169,7 @@ pub struct Core<P> {
     appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    spelling: spelling::Spelling,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
@@ -182,13 +190,14 @@ pub struct Core<P> {
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
-    drafts: DraftStore,
+    drafts: Arc<DraftStore>,
     emoji: emoji::EmojiShared,
-    replies: replies::ReplyStore,
+    replies: Arc<replies::ReplyStore>,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
     pins: Arc<pins::PinsShared>,
+    playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
@@ -205,11 +214,13 @@ pub struct Core<P> {
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
+    export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
     join: Arc<join::JoinShared>,
+    kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
@@ -277,17 +288,20 @@ impl<P> Core<P> {
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
         let rooms = Arc::new(RoomsShared::new(Arc::clone(&tray)));
+        let playing = Arc::new(playing::Playing::default());
         let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
+            spelling: spelling::Spelling::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
+                Arc::clone(&playing),
                 Arc::clone(&sign_out),
             )),
             sessions: Arc::new(sessions::SessionsShared::new()),
@@ -316,12 +330,13 @@ impl<P> Core<P> {
             )),
             rooms,
             sync: Arc::new(sync::SyncShared::new()),
-            drafts: DraftStore::default(),
+            drafts: Arc::default(),
             emoji: emoji::EmojiShared::default(),
-            replies: replies::ReplyStore::default(),
+            replies: Arc::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            playing,
             pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
@@ -336,11 +351,13 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            export: Arc::new(export::ExportShared::new()),
             find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             join: Arc::new(join::JoinShared::new()),
+            kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),

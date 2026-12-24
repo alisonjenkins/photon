@@ -54,6 +54,7 @@ use crate::emoji_suggestions::EmojiSuggester;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
+use crate::export::ExportArea;
 use crate::image_viewer::ViewerArea;
 use crate::forward::ForwardArea;
 use crate::identity_reset::IdentityResetArea;
@@ -89,6 +90,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::edits::EditsArea;
 use crate::source::SourceArea;
+use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
@@ -120,6 +122,7 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
+    pub(crate) export: ExportArea,
     pub(crate) forward: ForwardArea,
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
@@ -158,6 +161,8 @@ pub struct IcedFrontend {
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
+    /// What can be done about a misspelled word; part of the composer, as `mentions` is.
+    pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -185,6 +190,7 @@ impl IcedFrontend {
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
+            export: ExportArea::default(),
             forward: ForwardArea::default(),
             identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
@@ -216,6 +222,7 @@ impl IcedFrontend {
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
+            spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
@@ -330,6 +337,11 @@ impl IcedFrontend {
                     self.mentions
                         .view()
                         .map(|list| list.map(Message::Mention).boxed()),
+                )
+                .extend(
+                    self.spelling
+                        .view(self.composer.draft())
+                        .map(|list| list.map(Message::Spelling).boxed()),
                 )
                 .boxed(),
             composer: column![
@@ -459,6 +471,9 @@ impl IcedFrontend {
             return Some(card);
         }
         // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.export.card() {
+            return Some(card);
+        }
         if let Some(card) = self.jump_date.card() {
             return Some(card);
         }
@@ -622,6 +637,7 @@ impl IcedFrontend {
         self.commands.is_open(self.composer.draft())
             || self.emoji_suggestions.is_open(self.composer.draft())
             || self.mentions.is_open()
+            || self.spelling.is_open(self.composer.draft())
     }
 
     /// The device picker, for its own messages.
@@ -837,6 +853,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
         UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
         UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+        UserAction::RoomBack => WayIn::Shortcut(KeyAction::RoomBack),
+        UserAction::RoomForward => WayIn::Shortcut(KeyAction::RoomForward),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
         // The filter beside the room list's heading.
@@ -878,6 +896,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A row of the list that opens above the composer on a typed `:name`.
         UserAction::PickCommand => control("composer.command"),
         UserAction::PickEmoji => control("composer.emoji"),
+        // A row of the list a right-click or the Menu key opens on a misspelled word.
+        UserAction::FixSpelling | UserAction::LearnWord => control("composer.spelling"),
         // A row of the @mention list that opens above the composer on `@`.
         UserAction::PickMention => control("composer.mention"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
@@ -990,6 +1010,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        UserAction::ExportChat => control("room_info.export"),
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.

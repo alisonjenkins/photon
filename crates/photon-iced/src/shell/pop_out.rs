@@ -41,13 +41,14 @@ impl<C: PhotonCore> Shell<C> {
 
     fn close_main(&mut self, id: window::Id) -> Task<Message> {
         if !self.core.stays_when_closed() {
-            return iced::exit();
+            return self.quit();
         }
         tracing::info!("the main window closed; going on without it");
         self.gui.call_area().clear_main_window();
+        let keeping = self.keep_drafts();
         // No window says that it lost the keyboard once it is gone.
         let unfocused = self.window_focused(false);
-        Task::batch([unfocused, window::close(id)])
+        Task::batch([keeping, unfocused, window::close(id)])
     }
 
     /// The main window; `None` while the app goes on without one.

@@ -167,8 +167,13 @@ fn assemble(
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
     if let Some(login) = photon_native::start_at_login::Autostart::new() {
         core.use_start_at_login(Arc::new(login));
+    }
+    if let Some(games) = photon_native::games::SteamGames::new() {
+        let spawner = executor.spawner();
+        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
     }
     core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
     // Who is in the open room's call, for its join button.

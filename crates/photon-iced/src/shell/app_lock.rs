@@ -98,10 +98,13 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
             iced::window::resize_events()
-                .map(|(_, size)| Message::Panels(crate::panels::PanelMsg::Resized(size))),
+                .with(self.gui.call.windows().main())
+                .filter_map(crate::panels::resized),
             iced::window::close_requests().map(Message::CloseRequested),
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(super::receipts::window_focus),
+            // What was typed just before the lock is still to be kept.
+            self.drafts_due(),
             self.talk_subscription(),
         ])
     }
