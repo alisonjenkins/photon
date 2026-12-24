@@ -15,6 +15,7 @@ use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
 use photon_api::app_lock::PinProblem;
 use photon_api::contract::events::Recorder;
+use photon_api::encryption::EncryptionApi;
 use photon_api::events::Event;
 use photon_api::events::EventsApi;
 use photon_api::events::Surface;
@@ -24,6 +25,7 @@ use photon_api::settings::Control;
 use photon_api::settings::Edit;
 use photon_api::settings::Row;
 use photon_api::settings::SettingsApi;
+use photon_client::fake::FakeClient;
 use photon_core::Core;
 use photon_core::FakeCore;
 use photon_core::app_lock::SECRET_KEY;
@@ -52,8 +54,13 @@ struct Computer {
 impl Computer {
     /// Photon as it starts on this computer.
     fn start(&self) -> FakeCore {
+        self.start_with(fake_client())
+    }
+
+    /// [`Self::start`], over `client`.
+    fn start_with(&self, client: FakeClient) -> FakeCore {
         let files = Arc::<MemoryStorage>::clone(&self.files);
-        let core = Core::new(FakePort::new(fake_client()))
+        let core = Core::new(FakePort::new(client))
             .0
             .with_settings(SettingsService::new(
                 files,
@@ -405,4 +412,31 @@ fn the_buttons_open_the_card_or_lock_at_once() {
     core.edit_setting("privacy", "lock-now", Edit::Action("lock-now"))
         .expect("the button is there");
     assert!(locked(&core));
+}
+
+#[test]
+fn a_new_sign_in_is_told_while_locked_without_its_name() {
+    let computer = Computer::default();
+    drop(computer.with_pin());
+    let client = fake_client();
+    let core = computer.start_with(client.clone());
+    let session = fresh_signed_in(&core);
+    core.poll_encryption(&session);
+    let recorder = Arc::new(Recorder::default());
+    core.attach_events(Arc::<Recorder>::clone(&recorder));
+    let told = |name| {
+        client.sign_in_elsewhere(name, Some(name));
+        core.poll_encryption(&session);
+        recorder.events().into_iter().rev().find_map(|event| match event {
+            Event::NewSession(words) => Some(words),
+            _ => None,
+        })
+    };
+
+    assert!(locked(&core));
+    let words = told("PHONE").expect("told while locked");
+    assert!(words.contains("sign-in") && !words.contains("PHONE"), "{words}");
+    unlock(&core, PIN);
+    let words = told("TABLET").expect("told");
+    assert!(words.contains("TABLET"), "{words}");
 }

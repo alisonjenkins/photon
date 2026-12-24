@@ -90,6 +90,7 @@ use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
+use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
@@ -309,6 +310,8 @@ pub enum Message {
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
+    /// Something about a link that is not what it says.
+    LinkWarning(LinkWarningMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
     MembersPresenceRefreshed,
     /// The member list's read ended; the core has published what it found.
@@ -787,6 +790,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::JumpDate(message) => self.jump_date(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
+            Message::LinkWarning(message) => self.link_warning(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
@@ -1010,12 +1014,16 @@ impl<C: PhotonCore> Shell<C> {
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
         self.refresh();
+        let check_sessions = self.alerts.take_new_session_clicked();
         let mut tasks: Vec<_> = self
             .alerts
             .take_clicked()
             .into_iter()
             .map(|clicked| self.notice_pressed(&clicked))
             .collect();
+        if check_sessions {
+            tasks.push(self.sessions(SessionsMsg::Open));
+        }
         tasks.push(ringing);
         tasks.push(reactions);
         tasks.push(self.poll_account_notify());
@@ -1304,6 +1312,7 @@ impl<C: PhotonCore> Shell<C> {
                 Event::ShowWindow => tasks.push(self.bring_back()),
                 Event::Quit => tasks.push(quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
+                Event::NewSession(words) => self.alerts.notify_new_session(words),
                 Event::Notify(notice) => self.alerts.notify(&notice),
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
                 Event::SignInFailed(_) | Event::Toast(_) => {
@@ -1330,6 +1339,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.link_warning.is_open() {
+            self.gui.link_warning.close();
         } else if self.gui.report.is_open() {
             return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {

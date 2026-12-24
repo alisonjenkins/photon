@@ -156,6 +156,31 @@ impl Events {
     /// gone: turning them on again does not replay it. While Photon is locked a notice says only
     /// that there is something.
     pub fn notify(&self, notice: NotificationVm) {
+        if self.snoozer().holds(&notice) {
+            tracing::debug!("notice held back; its room is snoozed");
+        } else if self.wants_notices() {
+            self.push(Event::Notify(if self.lock.is_locked() {
+                wordless(notice)
+            } else {
+                notice
+            }));
+        }
+    }
+
+    /// Say `words` about a new sign-in to the account, unless notices are held back as for
+    /// [`Self::notify`]. While Photon is locked it does not name the session.
+    pub fn notify_new_session(&self, words: String) {
+        if self.wants_notices() {
+            self.push(Event::NewSession(if self.lock.is_locked() {
+                LOCKED_NEW_SESSION.to_owned()
+            } else {
+                words
+            }));
+        }
+    }
+
+    /// Whether a notice goes out now.
+    fn wants_notices(&self) -> bool {
         let (wanted, quiet, in_call, at_rest) = {
             let gates = self.gates();
             let prefs = gates
@@ -177,17 +202,12 @@ impl Events {
             tracing::debug!("notice held back; the user is in a call");
         } else if at_rest {
             tracing::debug!("notice held back; quiet hours or snoozed");
-        } else if self.snoozer().holds(&notice) {
-            tracing::debug!("notice held back; its room is snoozed");
         } else if wanted {
-            self.push(Event::Notify(if self.lock.is_locked() {
-                wordless(notice)
-            } else {
-                notice
-            }));
+            return true;
         } else {
             tracing::debug!("notice held back; desktop notifications are off");
         }
+        false
     }
 
     /// Push `sound` at the volume set, unless the user switched it off or it was pushed
@@ -295,6 +315,10 @@ impl Events {
     }
 }
 
+/// What a notice of a new sign-in says while Photon is locked.
+const LOCKED_NEW_SESSION: &str =
+    "New sign-in to your account. Unlock Photon to see which device it is.";
+
 /// `notice` with nothing of the account in it.
 fn wordless(notice: NotificationVm) -> NotificationVm {
     let body = match notice.kind {
@@ -323,6 +347,7 @@ const fn kind_of(event: &Event) -> &'static str {
     match event {
         Event::SignInFailed(_) => "sign_in_failed",
         Event::Notify(_) => "notify",
+        Event::NewSession(_) => "new_session",
         Event::PlaySound { .. } => "play_sound",
         Event::Toast(_) => "toast",
         Event::Open(_) => "open",
