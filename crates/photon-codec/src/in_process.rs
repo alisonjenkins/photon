@@ -19,13 +19,17 @@ use crate::video::{VideoCodec, VideoDecoder};
 pub struct InProcessDecoders;
 
 impl RemoteDecoders for InProcessDecoders {
-    fn video(&self, codec: VideoCodec) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
+    fn video(
+        &self,
+        codec: VideoCodec,
+        _: Option<&str>,
+    ) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
         NegotiatedDecoder::new(codec)
             .map(|decoder| -> Box<dyn RemoteVideoDecoder> { Box::new(decoder) })
             .map_err(RemoteDecodeError::new)
     }
 
-    fn audio(&self) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
+    fn audio(&self, _: Option<&str>) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError> {
         crate::OpusDecoder::new(48_000, 2)
             .map(|decoder| -> Box<dyn RemoteAudioDecoder> { Box::new(decoder) })
             .map_err(RemoteDecodeError::new)

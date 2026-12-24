@@ -47,6 +47,7 @@ pub mod jump;
 pub mod jump_date;
 pub mod launch;
 pub mod layout;
+pub mod key_check;
 pub mod keys;
 pub mod leave;
 pub mod link_device;
@@ -110,6 +111,7 @@ pub mod suggestions;
 pub mod switcher;
 #[cfg(feature = "test-account")]
 pub mod test_account;
+pub mod thread_list;
 pub mod tile;
 pub mod tile_chrome;
 pub mod timeline;
