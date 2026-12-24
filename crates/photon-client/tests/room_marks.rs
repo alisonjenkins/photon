@@ -7,12 +7,13 @@
 mod homeserver;
 
 use matrix_sdk::ruma::events::tag::{TagInfo, TagName, Tags};
-use matrix_sdk::ruma::{event_id, room_id, user_id};
+use matrix_sdk::ruma::{RoomVersionId, event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
-    PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, SignedIn, mark_room_read,
+    PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, RoomVersions, SignedIn,
+    mark_room_read,
     mark_room_unread, set_room_tag, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
@@ -93,12 +94,16 @@ impl Alice {
     }
 
     async fn marks(&self) -> RoomMarks {
+        self.summary().await.marks
+    }
+
+    async fn summary(&self) -> RoomSummary {
         let room = self
             .session
             .client
             .get_room(room_id!("!marks:example.org"))
             .expect("alice is in the room");
-        RoomSummary::from_room(&room).await.marks
+        RoomSummary::from_room(&room).await
     }
 }
 
@@ -175,7 +180,7 @@ async fn reading_a_room_never_opened_moves_its_receipt_to_the_newest_message() {
     .await;
     assert!(alice.marks().await.unread);
 
-    mark_room_read(&alice.session, ROOM).await.expect("read");
+    mark_room_read(&alice.session, ROOM, false).await.expect("read");
     let asked = alice.asked().await;
     let markers = asked
         .iter()
@@ -216,7 +221,7 @@ async fn a_room_marked_unread_after_it_was_read_loses_the_mark_when_read_again()
     })
     .await;
 
-    mark_room_read(&alice.session, ROOM).await.expect("read");
+    mark_room_read(&alice.session, ROOM, false).await.expect("read");
     let asked = alice.asked().await;
     assert!(
         asked
@@ -232,7 +237,7 @@ async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
     for room in ["!nowhere:example.org", "not a room"] {
         for result in [
             set_room_tag(&alice.session, room, RoomTag::Favourite).await,
-            mark_room_read(&alice.session, room).await,
+            mark_room_read(&alice.session, room, false).await,
             mark_room_unread(&alice.session, room).await,
         ] {
             assert!(
@@ -242,4 +247,45 @@ async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
         }
     }
     assert!(alice.asked().await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_read_in_private_tells_nobody_else() {
+    let f = EventFactory::new()
+        .room(room_id!("!marks:example.org"))
+        .sender(user_id!("@bob:example.org"));
+    let alice =
+        alice(|room| room.add_timeline_event(f.text_msg("one").event_id(event_id!("$1")))).await;
+
+    mark_room_read(&alice.session, ROOM, true).await.expect("read");
+    let asked = alice.asked().await;
+    let markers = asked
+        .iter()
+        .find(|(_, end, _)| end == "read_markers")
+        .expect("a receipt went out");
+    assert_eq!(markers.2["m.read.private"], "$1", "{asked:?}");
+    assert!(markers.2.get("m.read").is_none(), "{asked:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_upgraded_room_names_the_rooms_before_and_after_it() {
+    let f = EventFactory::new().sender(user_id!("@bob:example.org"));
+    let plain = alice(|room| room).await;
+    assert_eq!(plain.summary().await.versions, RoomVersions::default());
+
+    let create = f
+        .create(user_id!("@bob:example.org"), RoomVersionId::V11)
+        .predecessor(room_id!("!before:example.org"));
+    let upgraded = alice(|room| {
+        room.add_state_event(create)
+            .add_state_event(f.room_tombstone("Moved", room_id!("!after:example.org")))
+    })
+    .await;
+    assert_eq!(
+        upgraded.summary().await.versions,
+        RoomVersions {
+            before: Some("!before:example.org".to_owned()),
+            after: Some("!after:example.org".to_owned()),
+        }
+    );
 }

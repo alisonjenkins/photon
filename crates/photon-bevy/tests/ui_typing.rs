@@ -45,6 +45,7 @@ fn client() -> FakeClient {
     let room = RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: ROOM.to_owned(),
@@ -83,6 +84,7 @@ fn client() -> FakeClient {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     };
