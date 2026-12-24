@@ -334,6 +334,10 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         traced_call(&span, || self.inner.set_frame_key(participant, index, key))
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.inner.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         op_span!(self, "media_session.stats").in_scope(|| self.inner.stats())
     }
@@ -587,6 +591,8 @@ mod media_session_tests {
         ) -> Result<(), SessionError> {
             Ok(())
         }
+
+        fn forget_frame_keys(&self, _participant: &ParticipantId) {}
 
         fn stats(&self) -> TransportStats {
             TransportStats::default()

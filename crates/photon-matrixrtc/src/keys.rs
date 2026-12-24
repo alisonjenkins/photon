@@ -374,10 +374,25 @@ impl<S: KeySource> CallKeyRing<S> {
     }
 
     /// Forgets everything a participant sent, and every key send to them still waiting for a
-    /// retry. Called when they leave.
+    /// retry.
     pub fn forget(&mut self, sender: &Recipient) {
         self.remote_keys.remove(sender);
         self.unsent.retain(|(recipient, _), _| recipient != sender);
+    }
+
+    /// Gives up the sends still waiting to be tried again for `recipient`, who is not in the
+    /// call any more. What they sent us stays.
+    pub fn stop_sending_to(&mut self, recipient: &Recipient) {
+        self.unsent.retain(|(unsent, _), _| unsent != recipient);
+    }
+
+    /// Every key `sender` gave us, by index.
+    pub fn remote_keys_of(&self, sender: &Recipient) -> impl Iterator<Item = (u8, &CallKey)> {
+        self.remote_keys
+            .get(sender)
+            .into_iter()
+            .flatten()
+            .map(|(index, key)| (*index, key))
     }
 
     /// How many key sends failed and still wait for a retry.

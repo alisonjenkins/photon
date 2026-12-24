@@ -930,6 +930,18 @@ where
         Ok(())
     }
 
+    /// Drops every frame key `participant` has: from the media session, and from those a later
+    /// one is given.
+    pub fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.frame_keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|stored| stored.participant != *participant);
+        if let Some(media) = self.media.as_ref() {
+            media.forget_frame_keys(participant);
+        }
+    }
+
     /// Starts sending `track` mid-call. Publishing a kind that is already published returns its
     /// existing id. While the call is reconnecting there is no media session: the kind is queued
     /// for the attempt that connects and a placeholder id (`pending-<kind>`) is returned.

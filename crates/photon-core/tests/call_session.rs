@@ -140,6 +140,12 @@ impl MediaSession for SpySession {
         self.inner.set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.log
+            .note_media(format!("forget_frame_keys {}", participant.device_id));
+        self.inner.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         self.inner.stats()
     }

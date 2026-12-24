@@ -510,6 +510,16 @@ impl Links {
         }
     }
 
+    pub(super) fn forget_frame_keys(&self, participant: &ParticipantId) {
+        let mut state = self.lock();
+        state
+            .keys
+            .retain(|stored| stored.participant != *participant);
+        for up in state.sessions() {
+            up.session.forget_frame_keys(participant);
+        }
+    }
+
     pub(super) fn set_identities(&self, identities: Vec<(String, ParticipantId)>) {
         let mut state = self.lock();
         state.identities = identities;

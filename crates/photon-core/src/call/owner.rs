@@ -240,6 +240,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .retain_present(&now_in_call);
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&joined));
+                    keys.follow_participants(&session, &now_in_call);
                     // Media before keys: the key sends are one homeserver request per device,
                     // and a slow one must not hold back the newcomers' tiles.
                     let before = known.clone();

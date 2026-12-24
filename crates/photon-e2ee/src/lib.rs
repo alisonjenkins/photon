@@ -710,6 +710,39 @@ impl E2eeContext {
         self.note_key_installed(participant, index);
     }
 
+    /// Drop every key held for `participant`, so no frame decrypts under them any more.
+    ///
+    /// The local participant's keys are what outbound frames are encrypted with, and are
+    /// kept. If an internal lock has been poisoned by a panic in another thread, this call
+    /// is a documented no-op for what that lock guards.
+    pub fn forget_keys(&self, participant: &str) {
+        let participant = ParticipantId::new(participant);
+        {
+            let Ok(mut inner) = self.inner.write() else {
+                tracing::error!(
+                    reason = "lock_poisoned",
+                    participant = %participant,
+                    "E2EE lock poisoned; failed to forget keys"
+                );
+                return;
+            };
+            if inner.key_manager.local_identity.as_ref() == Some(&participant)
+                || inner.key_manager.participants.remove(&participant).is_none()
+            {
+                return;
+            }
+        }
+        if let Ok(mut hints) = self.stream_hints.lock() {
+            hints.retain(|_, sender| *sender != participant);
+        }
+        if let Ok(mut pending) = self.first_use.lock() {
+            pending.retain(|(of, _), _| *of != participant);
+            self.awaiting_first_use
+                .store(pending.len(), std::sync::atomic::Ordering::Relaxed);
+        }
+        tracing::info!(participant = %participant, "E2EE keys forgotten for participant");
+    }
+
     /// Start the clock on a newly installed key.
     ///
     /// Overwrites any previous entry for the same slot: a re-sent key restarts the
@@ -1644,6 +1677,39 @@ mod tests {
 
     /// Re-installing a key restarts its clock, because the interval that matters is from
     /// the material actually in use -- not from an earlier copy that never worked.
+    #[test]
+    fn forgotten_keys_decrypt_nothing_and_the_others_still_do() {
+        let frame = PlaintextMedia::from_encoder(vec![0x78, 1, 2, 3, 4, 5]);
+        let sent_by = |who: &str, material: &[u8]| {
+            let ctx = E2eeContext::new(E2eeOptions::default());
+            ctx.set_local_identity(who);
+            ctx.set_key(who, 0, material);
+            ctx.encrypt_frame(&frame, MediaKind::Audio).expect("encrypted")
+        };
+        let from_alice = sent_by("alice", b"alice-key-material-1234567890ab");
+        let from_bob = sent_by("bob", b"bob-key-material-abcdefghijklmn");
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        receiver.set_local_identity("me");
+        receiver.set_key("me", 0, b"my-own-key-material-1234567890a");
+        receiver.set_key("alice", 0, b"alice-key-material-1234567890ab");
+        receiver.set_key("bob", 0, b"bob-key-material-abcdefghijklmn");
+        let hears = |sent: &WireMedia| {
+            matches!(
+                receiver.decrypt_frame_from_stream(sent, MediaKind::Audio, "0"),
+                Ok(Some(_))
+            )
+        };
+        assert!(hears(&from_alice));
+
+        receiver.forget_keys("alice");
+        receiver.forget_keys("me");
+
+        assert!(!hears(&from_alice), "a forgotten key still decrypts");
+        assert!(hears(&from_bob));
+        assert!(receiver.has_encryption_key(), "our own key was forgotten");
+        assert!(!receiver.key_inventory().contains("alice"));
+    }
+
     #[test]
     #[allow(clippy::unwrap_used, clippy::expect_used)]
     fn reinstalling_a_key_does_not_double_count_it() {

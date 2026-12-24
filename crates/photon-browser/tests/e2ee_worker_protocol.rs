@@ -50,6 +50,24 @@ fn commands_install_the_identity_and_key_the_codec_uses() {
 }
 
 #[test]
+fn a_command_forgets_the_keys_of_someone_gone() {
+    let sender = FrameCodec::new(E2eeOptions::default());
+    sender.set_local_identity(ME);
+    sender.set_key(ME, 2, &[7; 16]);
+    let wire = sender.encrypt(&frame(), MediaKind::Audio).unwrap();
+    let codec = FrameCodec::new(E2eeOptions::default());
+    set_key(&[7; 16]).apply(&codec);
+    assert!(codec.decrypt(&wire, ME, MediaKind::Audio).is_ok());
+
+    WorkerCommand::ForgetKeys {
+        participant: ME.into(),
+    }
+    .apply(&codec);
+
+    assert!(codec.decrypt(&wire, ME, MediaKind::Audio).is_err());
+}
+
+#[test]
 fn debug_redacts_key_bytes() {
     let text = format!("{:?}", set_key(&[0xAB; 16]));
     assert!(text.contains("redacted"), "{text}");
@@ -77,6 +95,9 @@ mod js {
                 participant: ME.into(),
                 key_index: 255,
                 key: KeyBytes::new(&[9; 32]),
+            },
+            WorkerCommand::ForgetKeys {
+                participant: ME.into(),
             },
         ] {
             let back = WorkerCommand::from_js(&command.to_js()).unwrap();

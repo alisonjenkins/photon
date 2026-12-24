@@ -205,6 +205,11 @@ impl MediaSession for MultiSession {
         self.home.set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.links.forget_frame_keys(participant);
+        self.home.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         let mut stats = self.home.stats();
         for (_, session) in self.links.sessions() {

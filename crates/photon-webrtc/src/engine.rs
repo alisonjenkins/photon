@@ -1630,6 +1630,10 @@ impl platform::MediaSession for LiveKitMediaSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &platform::ParticipantId) {
+        self.e2ee.forget_keys(&identity_of(participant));
+    }
+
     fn frame_slot(&self, track_id: &platform::TrackId) -> Option<platform::FrameSlot> {
         let (identity, source) = frame_slot_key(track_id)?;
         Some(self.video.slot(identity, source))

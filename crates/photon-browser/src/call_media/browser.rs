@@ -1234,6 +1234,12 @@ impl MediaSession for WebMediaSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        if let Some(e2ee) = &self.inner.e2ee {
+            e2ee.forget_keys(&identity_of(participant));
+        }
+    }
+
     /// The browser room does not report remote track mutes yet, so every camera stays shown.
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {
         None

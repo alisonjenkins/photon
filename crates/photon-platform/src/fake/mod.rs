@@ -817,6 +817,10 @@ impl MediaSession for FakeMediaSession {
         Ok(())
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        lock(&self.keys).retain(|(of, _)| of != participant);
+    }
+
     fn frame_slot(&self, track_id: &TrackId) -> Option<FrameSlot> {
         lock(&self.frames).get(track_id).cloned()
     }
