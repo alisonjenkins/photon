@@ -9,6 +9,7 @@ use crate::account_notify::AccountNotifyApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::chat_log::ChatLogApi;
 use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
@@ -21,6 +22,7 @@ use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
+use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::jump_date::JumpDateApi;
@@ -44,6 +46,7 @@ use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
 use crate::search::SearchApi;
+use crate::server_page::ServerPageApi;
 use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
@@ -82,6 +85,7 @@ pub trait PhotonCore:
     + InviteApi
     + CallApi
     + CameraEffectsApi
+    + ChatLogApi
     + ShareApi
     + SettingsApi
     + SoundsApi
@@ -98,7 +102,9 @@ pub trait PhotonCore:
     + PollsApi
     + PinsApi
     + ExploreApi
+    + FindServerApi
     + SearchApi
+    + ServerPageApi
     + SessionsApi
     + ProfilesApi
     + MembersApi
@@ -137,7 +143,8 @@ impl<T> PhotonCore for T where
         + IdentityResetApi
         + InviteApi
         + CallApi
-    + CameraEffectsApi
+        + CameraEffectsApi
+        + ChatLogApi
         + ShareApi
         + SettingsApi
         + SoundsApi
@@ -154,7 +161,9 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PinsApi
         + ExploreApi
+        + FindServerApi
         + SearchApi
+        + ServerPageApi
         + SessionsApi
         + ProfilesApi
         + MembersApi

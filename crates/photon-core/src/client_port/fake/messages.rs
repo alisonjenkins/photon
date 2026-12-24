@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::FetchWatch;
 use photon_client::MessageSource;
 
 use super::*;
@@ -142,6 +143,7 @@ impl MessagesPort for FakePort {
             filename,
             bytes,
             caption,
+            in_reply_to,
         } = file;
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
@@ -166,7 +168,7 @@ impl MessagesPort for FakePort {
                 return Ok(());
             }
             client
-                .send_file(&room_id, &filename, &bytes, caption)
+                .send_file(&room_id, &filename, &bytes, caption, in_reply_to.as_deref())
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let items = client
@@ -326,13 +328,14 @@ impl MessagesPort for FakePort {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Deleting a message";
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         Box::pin(async move {
             client
-                .redact(&room_id, &event_id)
+                .redact(&room_id, &event_id, reason.as_deref())
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let items = client
@@ -353,6 +356,20 @@ impl MessagesPort for FakePort {
         Box::pin(async move {
             client
                 .fetch_media(&media, size)
+                .await
+                .map_err(|error| map_error("Fetching media", error))
+        })
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .fetch_media_watched(&media, watch)
                 .await
                 .map_err(|error| map_error("Fetching media", error))
         })
