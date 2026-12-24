@@ -4,6 +4,7 @@
 
 mod support;
 
+use iced::futures::FutureExt as _;
 use iced::futures::StreamExt as _;
 use iced::futures::stream::BoxStream;
 use iced_test::runtime::{Action, task};
@@ -13,6 +14,9 @@ use photon_core::FakeCore;
 use photon_iced::phone_sign_in::PhoneSignInMsg;
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, find_server, shell, shows};
+
+/// More than iced's task wrappers need to hand a message through.
+const POLLS: usize = 16;
 
 type Running = BoxStream<'static, Message>;
 
@@ -34,20 +38,13 @@ fn started(client: &FakeClient) -> (Shell<FakeCore>, Running) {
 
 /// Run the sign-in until it waits, and hand its end to the window. Whether it ended.
 fn go_on(shell: &mut Shell<FakeCore>, running: &mut Running) -> bool {
-    let next = {
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        running.poll_next_unpin(&mut cx)
-    };
-    let ended = match next {
-        std::task::Poll::Ready(Some(message)) => {
-            support::send(shell, message);
-            true
-        }
-        std::task::Poll::Ready(None) => true,
-        std::task::Poll::Pending => false,
-    };
+    // Nothing outside the fake wakes it, so a few polls bring it as far as it gets.
+    let next = (0..POLLS).find_map(|_| running.next().now_or_never());
+    if let Some(Some(message)) = next.clone() {
+        support::send(shell, message);
+    }
     support::send(shell, Message::CoreChanged);
-    ended
+    next.is_some()
 }
 
 fn type_digits(shell: &mut Shell<FakeCore>, digits: u8) {
