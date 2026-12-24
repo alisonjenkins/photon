@@ -100,6 +100,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
         UserAction::EditRoom => Ok("edit_room"),
@@ -120,6 +121,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ResetIdentity => Ok("start_identity_reset"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
+        | UserAction::ToggleDeafen
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -389,6 +391,7 @@ mod tests {
                 UserAction::ReactInCall,
                 UserAction::PinMessage,
                 UserAction::ToggleRoomInfo,
+                UserAction::SeeEdits,
                 UserAction::ToggleRoomFiles,
                 UserAction::ViewSource,
                 UserAction::EditRoom,
