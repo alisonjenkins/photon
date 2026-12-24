@@ -376,6 +376,15 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
+            UserAction::ExportChat => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                let folder = std::env::temp_dir().join("photon-export-coverage");
+                shell.core().use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
+                support::click(shell, "Export chat");
+            }
             UserAction::SeeEdits | UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
                 drop(self.port.client().clone().with_history(ROOM, vec![said]));
@@ -601,6 +610,7 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::ExportChat => support::click(self.shell()?, "Export"),
             UserAction::SeeEdits => {
                 let open = EditsMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Edits(open))?;
@@ -685,6 +695,8 @@ impl GuiHarness for Iced {
             | UserAction::PreviousRoom
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
+            | UserAction::RoomBack
+            | UserAction::RoomForward
             | UserAction::OpenSwitcher
             | UserAction::PickSpace
             | UserAction::FilterRooms
@@ -698,6 +710,8 @@ impl GuiHarness for Iced {
             | UserAction::DeclineInvite
             | UserAction::EditDraft
             | UserAction::PickCommand
+            | UserAction::FixSpelling
+            | UserAction::LearnWord
             | UserAction::PickEmoji
             | UserAction::PickMention
             | UserAction::Send
@@ -796,6 +810,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ReactInCall",
         "PinMessage",
         "ToggleRoomInfo",
+        "ExportChat",
         "SeeEdits",
         "ViewSource",
         "EditRoom",
