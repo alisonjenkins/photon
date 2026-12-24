@@ -1,10 +1,13 @@
-//! [`SoundOutput`] over cpal: plays short sound effects on the default output.
+//! [`SoundOutput`] over cpal: plays short sound effects on the picked speaker.
 //!
 //! During a call the shared output stream is already open (see
 //! [`crate::audio_playback::shared_sink`]), so a sound is mixed into it as one more track: two
 //! streams on one device glitch each other. Outside a call a sound opens an output of its own and
 //! closes it shortly after the last sound ends, so nothing keeps the device open, or a callback
 //! running, while the app sits idle.
+//!
+//! An incoming call can ring on a speaker of its own. That one is always opened apart from the
+//! call's output, and both can play at once.
 //!
 //! The sounds are played on one thread that sleeps on a channel between them. A clip is handed
 //! to the mixer in 20 ms frames, paced in real time a little ahead of the output, because the
@@ -17,6 +20,7 @@ use photon_platform::sound::{SoundClip, SoundError, SoundOutput};
 use photon_types::AudioFrame;
 
 use crate::audio_playback::{AudioPlayer, AudioSink, SharedSink, shared_sink_progress};
+use crate::speakers::picked;
 
 /// One frame handed to the mixer.
 const FRAME: Duration = Duration::from_millis(20);
@@ -29,7 +33,7 @@ const LEAD: Duration = Duration::from_millis(100);
 /// sounds does not reopen the device for each.
 const LINGER: Duration = Duration::from_secs(2);
 
-/// The default output, for sounds.
+/// The picked speaker, for sounds.
 #[derive(Debug)]
 pub struct CpalSoundOutput {
     queue: mpsc::Sender<(SoundClip, f32)>,
@@ -45,10 +49,21 @@ impl CpalSoundOutput {
     /// Start the sound thread. It opens nothing until a sound is played.
     #[must_use]
     pub fn new() -> Self {
+        Self::playing(false)
+    }
+
+    /// Like [`Self::new`], on the speaker picked for ringing
+    /// ([`choose_ring_speaker`](crate::speakers::choose_ring_speaker)).
+    #[must_use]
+    pub fn for_ringing() -> Self {
+        Self::playing(true)
+    }
+
+    fn playing(ringing: bool) -> Self {
         let (queue, inbox) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("sound-effects".to_owned())
-            .spawn(move || run(&inbox, &mut CpalOutputs::default()));
+            .spawn(move || run(&inbox, &mut CpalOutputs { ringing, own: None }));
         if let Err(error) = spawned {
             // The inbox went with the closure, so every play answers `Stopped`.
             tracing::error!(%error, "could not start the sound effects thread");
@@ -78,13 +93,41 @@ trait Outputs {
     fn wait_until(&mut self, deadline: Instant);
 }
 
-#[derive(Default)]
 struct CpalOutputs {
-    own: Option<AudioPlayer>,
+    /// Plays incoming calls, on the speaker picked for them.
+    ringing: bool,
+    own: Option<Own>,
+}
+
+/// The output opened for sounds alone.
+struct Own {
+    /// The speaker picked when it was opened.
+    speaker: Option<String>,
+    player: AudioPlayer,
+}
+
+/// Open `speaker`, or the system default for `None` and while that one cannot be opened.
+fn open(speaker: Option<&str>) -> Option<AudioPlayer> {
+    if let Some(speaker) = speaker {
+        match AudioPlayer::start_on_speaker(speaker) {
+            Ok(player) => return Some(player),
+            Err(error) => {
+                tracing::warn!(%error, "could not open the picked speaker for a sound; using the default");
+            }
+        }
+    }
+    AudioPlayer::start()
+        .inspect_err(|error| {
+            tracing::warn!(%error, "could not open the audio output for a sound");
+        })
+        .ok()
 }
 
 impl Outputs for CpalOutputs {
     fn shared(&mut self) -> Option<AudioSink> {
+        if picked().is_apart(self.ringing) {
+            return None;
+        }
         match shared_sink_progress() {
             SharedSink::Ready(sink) => Some(sink),
             SharedSink::Opening | SharedSink::Unavailable => None,
@@ -92,16 +135,17 @@ impl Outputs for CpalOutputs {
     }
 
     fn own(&mut self) -> Option<AudioSink> {
+        let picked = picked();
+        let speaker = picked.speaker(self.ringing);
+        // Another speaker may have been picked since the last sound.
+        self.own.take_if(|own| own.speaker.as_deref() != speaker);
         if self.own.is_none() {
-            match AudioPlayer::start() {
-                Ok(player) => self.own = Some(player),
-                Err(error) => {
-                    tracing::warn!(%error, "could not open the audio output for a sound");
-                    return None;
-                }
-            }
+            self.own = open(speaker).map(|player| Own {
+                speaker: speaker.map(str::to_owned),
+                player,
+            });
         }
-        self.own.as_ref().map(AudioPlayer::sink)
+        self.own.as_ref().map(|own| own.player.sink())
     }
 
     fn close_own(&mut self) {

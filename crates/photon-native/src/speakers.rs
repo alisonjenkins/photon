@@ -29,4 +29,8 @@ impl SpeakerOutput for NativeSpeakers {
     fn choose(&self, speaker: Option<&str>) {
         photon_media::audio_playback::choose_speaker(speaker.map(str::to_owned));
     }
+
+    fn choose_ringing(&self, speaker: Option<&str>) {
+        photon_media::speakers::choose_ring_speaker(speaker.map(str::to_owned));
+    }
 }
