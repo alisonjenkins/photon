@@ -49,11 +49,17 @@ pub const fn length(sound: Sound) -> f32 {
         Sound::CallDropped => 0.8,
         Sound::Mention => 0.6,
         Sound::Ring => 1.6,
-        Sound::Board(BoardSound::RightAnswer) => 0.9,
-        Sound::Board(BoardSound::Buzzer | BoardSound::AirHorn) => 1.0,
-        Sound::Board(BoardSound::TaDa) => 1.2,
-        Sound::Board(BoardSound::SadTrombone) => 2.0,
-        Sound::Board(BoardSound::Suspense) => 2.4,
+        Sound::Board(sound) => board_length(sound),
+    }
+}
+
+const fn board_length(sound: BoardSound) -> f32 {
+    match sound {
+        BoardSound::RightAnswer => 0.9,
+        BoardSound::Buzzer | BoardSound::AirHorn => 1.0,
+        BoardSound::TaDa => 1.2,
+        BoardSound::SadTrombone => 2.0,
+        BoardSound::Suspense => 2.4,
     }
 }
 
