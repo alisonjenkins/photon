@@ -43,6 +43,7 @@ mod settings;
 mod share;
 mod sounds;
 mod source;
+mod status_end;
 mod streamer;
 mod strings;
 mod voice;

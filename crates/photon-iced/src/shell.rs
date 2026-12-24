@@ -170,6 +170,7 @@ mod shortcuts;
 mod side;
 mod sign_out;
 mod source;
+mod status_end;
 mod suggestions;
 mod switcher;
 mod typed;
@@ -1695,6 +1696,7 @@ impl<C: PhotonCore> Shell<C> {
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
             self.read_ignored(),
+            self.wait_status_end(),
         ])
     }
 
@@ -1770,33 +1772,6 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.refresh();
         Task::none()
-    }
-
-    /// Hand `message` to the profile editor, and save the edits a Save asks for, one after
-    /// another, stopping at the first the core refuses.
-    fn edit_profile(&mut self, message: ProfileMsg) -> Task<Message> {
-        let edits = self.gui.profile_area_mut().update(message);
-        if edits.is_empty() {
-            return Task::none();
-        }
-        let Held::SignedIn(session) = &self.session else {
-            tracing::debug!("profile edit ignored: nobody is signed in");
-            return Task::none();
-        };
-        tracing::info!(fields = edits.len(), "saving profile");
-        let saves: Vec<_> = edits
-            .into_iter()
-            .map(|edit| self.core.save_profile(session, edit))
-            .collect();
-        Task::perform(
-            async move {
-                for save in saves {
-                    save.await?;
-                }
-                Ok(())
-            },
-            |result| Message::Profile(ProfileMsg::Saved(result)),
-        )
     }
 
     /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.

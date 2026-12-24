@@ -73,6 +73,7 @@ pub(super) struct Shown {
     settings: Seen,
     sign_out: Seen,
     source: Seen,
+    status_end: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -345,6 +346,10 @@ impl<C: PhotonCore> Shell<C> {
         let mine = self.core.my_presence();
         if self.shown.my_presence.moved(mine.version()) {
             self.gui.profile.show_my_presence(&mine.snapshot());
+        }
+        let end = self.core.status_end();
+        if self.shown.status_end.moved(end.version()) {
+            self.gui.profile.show_status_end(&end.snapshot());
         }
     }
 
