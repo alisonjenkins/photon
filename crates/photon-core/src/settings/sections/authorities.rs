@@ -8,6 +8,7 @@ use photon_client::Authority;
 
 use crate::authorities::AuthorityError;
 use crate::authorities::AuthoritySettings;
+use crate::authorities::FileError;
 use crate::settings::sections::network::PAGE;
 
 const FILE: &str = "authority";
@@ -58,7 +59,7 @@ pub(super) fn rows(settings: &AuthoritySettings) -> Vec<Row> {
     rows
 }
 
-fn details(authority: &Authority) -> String {
+pub(super) fn details(authority: &Authority) -> String {
     let validity = authority.valid_until.map_or_else(
         || "No readable end date".to_owned(),
         |until| {
@@ -112,7 +113,10 @@ fn refused(error: &AuthorityError) -> SettingsEditError {
     tracing::warn!(%error, cause = ?std::error::Error::source(error), "certificate authority not changed");
     let page = PAGE.id.to_owned();
     let reason = error.to_string();
-    if matches!(error, AuthorityError::Settings(_) | AuthorityError::NoPlace) {
+    if matches!(
+        error,
+        AuthorityError::Settings(_) | AuthorityError::File(FileError::NoPlace)
+    ) {
         SettingsEditError::Save { page, reason }
     } else {
         SettingsEditError::Refused { page, reason }

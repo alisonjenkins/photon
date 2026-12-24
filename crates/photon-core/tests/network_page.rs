@@ -23,6 +23,9 @@ use photon_client::ProxyChoice;
 use photon_core::FakeCore;
 use photon_core::authorities::AuthorityPrefs;
 use photon_core::authorities::AuthoritySettings;
+use photon_core::own_certificate::OwnCertificatePrefs;
+use photon_core::own_certificate::OwnCertificateSettings;
+use photon_core::own_certificate::OwnCertificateSettingsError;
 use photon_core::proxy::ProxyError;
 use photon_core::proxy::ProxyPrefs;
 use photon_core::proxy::ProxySettings;
@@ -376,4 +379,83 @@ fn a_damaged_copy_is_said_and_can_be_forgotten() {
         .expect("forgotten");
     assert!(trusted(&network).is_empty());
     assert!(!network.text().contains("cannot connect"));
+}
+
+/// The path every test's own certificate is at.
+const OWN: &str = "/home/me/me.pem";
+
+fn show(network: &Network, file: &str) -> Result<(), SettingsEditError> {
+    network
+        .storage
+        .write(Path::new(OWN), file.as_bytes())
+        .expect("written");
+    network.edit("own_certificate", Edit::Text(OWN.to_owned()))
+}
+
+fn own(network: &Network) -> Result<Option<Vec<Vec<u8>>>, OwnCertificateSettingsError> {
+    let settings = OwnCertificateSettings::beside(network.settings.clone());
+    let own = block_on(settings.certificate(&*network.secrets))?;
+    Ok(own.map(|own| own.chain().der().to_vec()))
+}
+
+#[test]
+fn an_own_certificate_is_kept_with_its_key_in_the_secret_store_alone() {
+    let network = Network::new();
+    let mine = TestAuthority::new().server(2090);
+    show(&network, &mine.pem()).expect("kept");
+    assert_eq!(own(&network).expect("usable"), Some(vec![mine.der.to_vec()]));
+
+    let file = network
+        .storage
+        .read(&setting_path::<OwnCertificatePrefs>(Path::new(DIR)))
+        .expect("read")
+        .expect("a file");
+    assert!(!String::from_utf8_lossy(&file).contains("PRIVATE"));
+    let page = network.text();
+    assert!(page.contains("Your certificate"), "{page}");
+    assert!(!page.contains("PRIVATE"), "{page}");
+    assert!(!page.contains("cannot connect"), "{page}");
+
+    let changed = TestAuthority::new().server(2090);
+    show(&network, &changed.pem()).expect("changed");
+    assert_eq!(
+        own(&network).expect("usable"),
+        Some(vec![changed.der.to_vec()])
+    );
+
+    network
+        .edit(
+            "own_certificate_shown",
+            Edit::Action("forget_own_certificate"),
+        )
+        .expect("forgotten");
+    assert_eq!(own(&network).expect("none"), None);
+    assert!(block_on(network.secrets.get("network_own_certificate")).is_err());
+}
+
+#[test]
+fn a_file_without_a_key_changes_nothing() {
+    let network = Network::new();
+    let mine = TestAuthority::new().server(2090);
+    show(&network, &mine.pem()).expect("kept");
+    let whole = mine.pem();
+    let (certificate, _) = whole.split_once("-----BEGIN PRIVATE").expect("a key");
+    let refused = show(&network, certificate).expect_err("no key");
+    assert!(refused.to_string().contains("no private key"), "{refused}");
+    assert_eq!(own(&network).expect("usable"), Some(vec![mine.der.to_vec()]));
+}
+
+#[test]
+fn an_own_certificate_whose_key_is_gone_connects_to_nothing_and_says_so() {
+    let network = Network::new();
+    show(&network, &TestAuthority::new().server(2090).pem()).expect("kept");
+    block_on(network.secrets.delete("network_own_certificate")).expect("deleted");
+    assert!(matches!(
+        own(&network),
+        Err(OwnCertificateSettingsError::KeyMissing)
+    ));
+    network.edit("mode", Edit::Choose(SYSTEM)).expect("system");
+    let page = network.text();
+    assert!(page.contains("Photon cannot connect"), "{page}");
+    assert!(page.contains("add its file again"), "{page}");
 }

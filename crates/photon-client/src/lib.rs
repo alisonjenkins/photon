@@ -50,6 +50,7 @@ mod join;
 mod mentions;
 mod moderation;
 mod notified;
+mod own_certificate;
 mod people;
 mod permalink;
 mod polls;
@@ -80,6 +81,7 @@ pub mod verification;
 
 pub use authorities::{Authorities, AuthoritiesError, Authority};
 pub use connection::{CertificateProblem, Connection};
+pub use own_certificate::{OwnCertificate, OwnCertificateError};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };

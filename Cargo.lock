@@ -9348,6 +9348,7 @@ dependencies = [
 name = "photon-client"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "futures-channel",
  "futures-util",
  "getrandom 0.4.4",
@@ -9411,6 +9412,7 @@ dependencies = [
 name = "photon-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "dhat",
  "dirs",
  "emojis",
@@ -9735,6 +9737,7 @@ dependencies = [
 name = "photon-webrtc"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "futures-util",
  "h264-reader",
  "httparse",

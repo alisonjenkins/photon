@@ -40,6 +40,7 @@ whip-ingest = ["dep:httparse", "dep:subtle", "dep:h264-reader"]
 
 [dev-dependencies]
 # A server behind TLS with an authority of its own (photon-client/tests/tls).
+base64 = "0.23"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tracing-subscriber = { workspace = true }

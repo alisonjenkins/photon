@@ -5,6 +5,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use base64::Engine;
 use rcgen::BasicConstraints;
 use rcgen::CertificateParams;
 use rcgen::CertifiedIssuer;
@@ -15,9 +16,12 @@ use tokio::io::copy_bidirectional;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsAcceptor;
+use tokio_rustls::rustls::RootCertStore;
 use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::pki_types::CertificateDer;
 use tokio_rustls::rustls::pki_types::PrivateKeyDer;
+use tokio_rustls::rustls::server::WebPkiClientVerifier;
+use tokio_rustls::rustls::server::danger::ClientCertVerifier;
 
 pub const NAME: &str = "Home Lab CA";
 
@@ -26,7 +30,19 @@ pub struct TestAuthority(CertifiedIssuer<'static, KeyPair>);
 /// A server's certificate and the key to it.
 pub struct ServerCertificate {
     pub der: CertificateDer<'static>,
-    key: PrivateKeyDer<'static>,
+    pub key: PrivateKeyDer<'static>,
+}
+
+impl ServerCertificate {
+    /// The certificate and its key as one PEM file.
+    pub fn pem(&self) -> String {
+        let part = |label: &str, der: &[u8]| {
+            let text = base64::engine::general_purpose::STANDARD.encode(der);
+            format!("-----BEGIN {label}-----\n{text}\n-----END {label}-----\n")
+        };
+        let key = part("PRIVATE KEY", self.key.secret_der());
+        format!("{}{key}", part("CERTIFICATE", &self.der))
+    }
 }
 
 fn params(name: &str, year: i32) -> CertificateParams {
@@ -80,15 +96,38 @@ pub fn self_signed_server(ca: bool) -> ServerCertificate {
     self_signed(&params)
 }
 
+/// Serve `behind` as [`in_front_of`] does, to those with a certificate from `members` alone.
+pub async fn in_front_of_members(
+    behind: SocketAddr,
+    certificate: ServerCertificate,
+    members: &TestAuthority,
+) -> u16 {
+    let mut roots = RootCertStore::empty();
+    roots.add(members.0.der().clone()).expect("an authority");
+    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+        .build()
+        .expect("a verifier");
+    serve(behind, certificate, verifier).await
+}
+
 /// Serve `behind`, which speaks plain HTTP, over TLS on another port, as a reverse proxy does.
 /// Returns that port.
 pub async fn in_front_of(behind: SocketAddr, certificate: ServerCertificate) -> u16 {
+    serve(behind, certificate, WebPkiClientVerifier::no_client_auth()).await
+}
+
+async fn serve(
+    behind: SocketAddr,
+    certificate: ServerCertificate,
+    members: Arc<dyn ClientCertVerifier>,
+) -> u16 {
     let config = ServerConfig::builder_with_provider(Arc::new(
         tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("versions")
-    .with_no_client_auth()
+    .with_client_cert_verifier(members)
     .with_single_cert(vec![certificate.der], certificate.key)
     .expect("a server");
     let acceptor = TlsAcceptor::from(Arc::new(config));

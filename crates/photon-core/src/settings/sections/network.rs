@@ -17,6 +17,9 @@ use photon_client::ProxyAddress;
 use photon_platform::SecretStore;
 
 use crate::authorities::AuthoritySettings;
+use crate::own_certificate::OwnCertificateSettings;
+use crate::own_certificate::OwnCertificateSettingsError;
+use crate::own_certificate::keep_key;
 use crate::proxy::ProxyError;
 use crate::proxy::ProxyMode;
 use crate::proxy::ProxyPrefs;
@@ -26,6 +29,8 @@ use crate::runtime::Spawner;
 use crate::settings::SettingsError;
 use crate::settings::SettingsService;
 use crate::settings::sections::authorities;
+use crate::settings::sections::own_certificate;
+use crate::settings::sections::own_certificate::Key;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -66,7 +71,7 @@ enum State {
     /// The secret store is being asked.
     Checking,
     Ready,
-    /// The choice works, but the password it no longer uses could not be removed.
+    /// The choice works, but a secret it no longer uses could not be removed.
     NotForgotten(String),
     /// Why nothing can connect.
     Unusable(String),
@@ -75,7 +80,7 @@ enum State {
 /// The page's rows for the choice as read from its file.
 fn rows(
     prefs: &Result<ProxyPrefs, SettingsError>,
-    authorities: &AuthoritySettings,
+    certificates: Vec<Row>,
     state: &State,
 ) -> Vec<Row> {
     let selected = prefs
@@ -127,14 +132,14 @@ fn rows(
         }
         State::Ready => {}
         State::NotForgotten(problem) => rows.push(
-            Row::note("state", "The old password is still saved")
+            Row::note("state", "An old secret is still saved")
                 .hint(format!("Because {problem}.")),
         ),
         State::Unusable(problem) => rows.push(Row::note("state", "Photon cannot connect").hint(
-            format!("Because {problem}. It will not connect directly instead."),
+            format!("Because {problem}. Until that is mended, it sends nothing."),
         )),
     }
-    rows.extend(authorities::rows(authorities));
+    rows.extend(certificates);
     rows.push(Row::note("when", "When it applies").hint(
         "To your next sign-in. If you are signed in already, restart Photon to use a change.",
     ));
@@ -168,6 +173,8 @@ pub struct NetworkPage {
     shown: Mutex<Shown>,
     /// The newest password change not yet handed to the secret store.
     password: Mutex<Option<Password>>,
+    /// The same for the key of the person's own certificate.
+    key: Mutex<Option<Key>>,
     /// Held over each secret store change, so an older one cannot land after a newer one.
     storing: futures_util::lock::Mutex<()>,
 }
@@ -194,6 +201,7 @@ impl NetworkPage {
                 state: State::Ready,
             }),
             password: Mutex::new(None),
+            key: Mutex::new(None),
             storing: futures_util::lock::Mutex::new(()),
         }
     }
@@ -239,6 +247,14 @@ impl NetworkPage {
             let trusted = AuthoritySettings::beside(place.settings);
             authorities::edit(&trusted, row, edit)?;
             self.show(&lock(&self.shown).state);
+            return Ok(());
+        }
+        if own_certificate::owns(row) {
+            let own = OwnCertificateSettings::beside(place.settings);
+            if let Some(key) = own_certificate::edit(&own, row, edit)? {
+                *lock(&self.key) = Some(key);
+                self.settle();
+            }
             return Ok(());
         }
         let kept = place.settings.read();
@@ -291,29 +307,63 @@ impl NetworkPage {
         let spawner = place.spawner.clone();
         spawner.spawn(async move {
             let storing = page.storing.lock().await;
-            let password = lock(&page.password).take();
-            let stored = match &password {
-                Some(Password::Keep(address)) => {
-                    keep_password(&*place.secrets, Some(address)).await
+            // Both, whatever comes of the first: each took its newest change.
+            let proxy = page.settle_proxy(&place).await;
+            let own = page.settle_own_certificate(&place).await;
+            let state = match (proxy, own) {
+                (State::Unusable(problem), _) | (_, State::Unusable(problem)) => {
+                    State::Unusable(problem)
                 }
-                Some(Password::Forget) => keep_password(&*place.secrets, None).await,
-                None => Ok(()),
-            };
-            let usable = place.settings.choice(&*place.secrets).await;
-            let state = match (stored, usable) {
-                (Ok(()), Ok(_)) => State::Ready,
-                (Err(error @ ProxyError::ForgetPassword(_)), Ok(_)) => {
-                    log_problem(&error);
-                    State::NotForgotten(error.to_string())
-                }
-                (Err(error), _) | (Ok(()), Err(error)) => {
-                    log_problem(&error);
-                    State::Unusable(error.to_string())
-                }
+                (State::Ready, own) => own,
+                (proxy, _) => proxy,
             };
             page.settled(change, state);
             drop(storing);
         });
+    }
+
+    /// Bring the proxy's password up to date. How the proxy stands then.
+    async fn settle_proxy(&self, place: &Place) -> State {
+        let password = lock(&self.password).take();
+        let stored = match &password {
+            Some(Password::Keep(address)) => keep_password(&*place.secrets, Some(address)).await,
+            Some(Password::Forget) => keep_password(&*place.secrets, None).await,
+            None => Ok(()),
+        };
+        let usable = place.settings.choice(&*place.secrets).await;
+        match (stored, usable) {
+            (Ok(()), Ok(_)) => State::Ready,
+            (Err(error @ ProxyError::ForgetPassword(_)), Ok(_)) => {
+                log_problem(&error);
+                State::NotForgotten(error.to_string())
+            }
+            (Err(error), _) | (Ok(()), Err(error)) => {
+                log_problem(&error);
+                State::Unusable(error.to_string())
+            }
+        }
+    }
+
+    /// The same for the person's own certificate and its key.
+    async fn settle_own_certificate(&self, place: &Place) -> State {
+        let key = lock(&self.key).take();
+        let stored = match &key {
+            Some(Key::Keep(own)) => keep_key(&*place.secrets, Some(own)).await,
+            Some(Key::Forget) => keep_key(&*place.secrets, None).await,
+            None => Ok(()),
+        };
+        let own = OwnCertificateSettings::beside(place.settings.clone());
+        match (stored, own.certificate(&*place.secrets).await) {
+            (Ok(()), Ok(_)) => State::Ready,
+            (Err(error @ OwnCertificateSettingsError::ForgetKey(_)), Ok(_)) => {
+                log_problem(&error);
+                State::NotForgotten(error.to_string())
+            }
+            (Err(error), _) | (Ok(()), Err(error)) => {
+                log_problem(&error);
+                State::Unusable(error.to_string())
+            }
+        }
     }
 
     /// Show how `change` ended, unless a newer one is under way.
@@ -329,11 +379,12 @@ impl NetworkPage {
         let Some(place) = lock(&self.place).clone() else {
             return;
         };
-        let rows = rows(
-            &place.settings.read(),
-            &AuthoritySettings::beside(place.settings),
-            state,
-        );
+        let mut certificates =
+            authorities::rows(&AuthoritySettings::beside(place.settings.clone()));
+        certificates.extend(own_certificate::rows(&OwnCertificateSettings::beside(
+            place.settings.clone(),
+        )));
+        let rows = rows(&place.settings.read(), certificates, state);
         lock(&self.settings).show(Page { info: PAGE, rows });
     }
 }
@@ -374,8 +425,8 @@ fn addressed(
     Ok((prefs, password))
 }
 
-fn log_problem(error: &ProxyError) {
-    tracing::warn!(%error, cause = ?std::error::Error::source(error), "the proxy choice has a problem");
+fn log_problem(error: &dyn std::error::Error) {
+    tracing::warn!(%error, cause = ?error.source(), "the network settings have a problem");
 }
 
 fn unknown_row(row: &str) -> SettingsEditError {

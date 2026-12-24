@@ -1,6 +1,7 @@
 //! How every request to the homeserver is made: the way there, and whose certificates count.
 
 use crate::Authorities;
+use crate::OwnCertificate;
 use crate::ProxyChoice;
 
 /// How the homeserver is reached. By default as the system says.
@@ -9,18 +10,20 @@ pub struct Connection {
     pub proxy: ProxyChoice,
     /// Trusted beside the system's own.
     pub authorities: Authorities,
+    /// Shown to a server that asks who connects.
+    pub own_certificate: Option<OwnCertificate>,
 }
 
 impl From<ProxyChoice> for Connection {
     fn from(proxy: ProxyChoice) -> Self {
         Self {
             proxy,
-            authorities: Authorities::default(),
+            ..Self::default()
         }
     }
 }
 
-/// What is wrong with the certificate a server showed, for the person signing in.
+/// What a server's certificate, or its wish for one of ours, stopped, for the person signing in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CertificateProblem {
     #[error(
@@ -41,6 +44,13 @@ pub enum CertificateProblem {
     AuthoritysOwn,
     #[error("its certificate is not valid")]
     Invalid,
+    #[error(
+        "it lets in only those who show a certificate of their own. Add yours in Settings, then \
+         Network"
+    )]
+    WantsOurs,
+    #[error("it did not accept your certificate")]
+    RefusedOurs,
 }
 
 impl CertificateProblem {
@@ -67,11 +77,26 @@ impl CertificateProblem {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn found(error: &(dyn std::error::Error + 'static)) -> Option<CertificateProblem> {
+    use rustls::AlertDescription;
     use rustls::CertificateError;
     use rustls::Error;
 
-    let Error::InvalidCertificate(problem) = error.downcast_ref::<Error>()? else {
-        return None;
+    let problem = match error.downcast_ref::<Error>()? {
+        Error::InvalidCertificate(problem) => problem,
+        Error::AlertReceived(AlertDescription::CertificateRequired) => {
+            return Some(CertificateProblem::WantsOurs);
+        }
+        Error::AlertReceived(
+            AlertDescription::AccessDenied
+            | AlertDescription::BadCertificate
+            | AlertDescription::CertificateExpired
+            | AlertDescription::CertificateRevoked
+            | AlertDescription::CertificateUnknown
+            | AlertDescription::DecryptError
+            | AlertDescription::UnknownCA
+            | AlertDescription::UnsupportedCertificate,
+        ) => return Some(CertificateProblem::RefusedOurs),
+        _ => return None,
     };
     Some(match problem {
         // A bad signature is one by another key than that of the known authority of this name.

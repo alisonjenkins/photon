@@ -62,6 +62,7 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod own_certificate;
 pub mod proxy;
 pub mod quiet_hours;
 pub mod rail;

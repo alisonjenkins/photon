@@ -19,6 +19,8 @@ use photon_core::client_port::ClientPortError;
 use photon_core::client_port::RealPort;
 use photon_core::client_port::RealPortConfig;
 use photon_core::client_port::SessionPort;
+use photon_core::own_certificate::OwnCertificateSettings;
+use photon_core::own_certificate::keep_key;
 use photon_core::proxy::ProxyMode;
 use photon_core::proxy::ProxyPrefs;
 use photon_core::proxy::ProxySettings;
@@ -217,6 +219,50 @@ async fn a_homeserver_of_the_users_own_authority_is_reached_once_that_is_trusted
     AuthoritySettings::beside(settings)
         .trust_file("/ca.crt")
         .expect("trusted");
+    port.sign_in_password(alice(&address))
+        .await
+        .expect("sign in");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_homeserver_for_members_lets_in_who_shows_a_certificate() {
+    let server = homeserver().await;
+    let authority = tls::TestAuthority::new();
+    let certificate = authority.server(2090);
+    let port_number =
+        tls::in_front_of_members(*server.address(), certificate, &authority).await;
+    let address = format!("https://localhost:{port_number}");
+    let storage = Arc::new(MemoryStorage::default());
+    let files: Arc<dyn SettingsStorage> = Arc::<MemoryStorage>::clone(&storage);
+    let settings = ProxySettings::kept_in(files, Some("/settings".into()));
+    let dir = tempfile::tempdir().expect("tempdir");
+    let secrets = Arc::new(FakeSecretStore::default());
+    let port = port(dir.path(), &secrets, &settings);
+    storage
+        .write(Path::new("/ca.crt"), &authority.der())
+        .expect("written");
+    AuthoritySettings::beside(settings.clone())
+        .trust_file("/ca.crt")
+        .expect("trusted");
+
+    let error = port
+        .find_server(address.clone())
+        .await
+        .expect_err("turned away");
+    let said = "only those who show a certificate";
+    assert!(error.to_string().contains(said), "{error}");
+
+    let mine = authority.server(2090).pem();
+    storage
+        .write(Path::new("/me.pem"), mine.as_bytes())
+        .expect("written");
+    let kept = OwnCertificateSettings::beside(settings);
+    let own = kept.from_file("/me.pem").expect("a certificate and key");
+    kept.write(Some(&own)).expect("kept");
+    // Half kept is an error, not a connection without it.
+    let half = port.find_server(address.clone()).await;
+    assert!(matches!(half, Err(ClientPortError::Proxy { .. })), "{half:?}");
+    keep_key(&*secrets, Some(&own)).await.expect("kept");
     port.sign_in_password(alice(&address))
         .await
         .expect("sign in");

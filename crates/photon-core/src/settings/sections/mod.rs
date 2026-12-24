@@ -12,6 +12,8 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+#[cfg(not(target_arch = "wasm32"))]
+mod own_certificate;
 pub mod privacy;
 pub mod search;
 pub mod shortcuts;

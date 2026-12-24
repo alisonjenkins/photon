@@ -34,14 +34,21 @@ pub enum AuthorityError {
     Settings(#[from] SettingsError),
     #[error("the kept certificate authority is damaged: {0}")]
     Kept(#[source] AuthoritiesError),
+    #[error(transparent)]
+    File(#[from] FileError),
+    #[error("{0}")]
+    Entered(#[from] AuthoritiesError),
+}
+
+/// Why the file somebody named was not read. Its text is for the person.
+#[derive(Debug, thiserror::Error)]
+pub enum FileError {
     #[error("the file's whole path is needed, such as /home/me/ca.pem")]
     NotAPath,
     #[error("there is no such file")]
-    NoFile,
+    Missing,
     #[error("the file cannot be read")]
-    File(#[source] std::io::Error),
-    #[error("{0}")]
-    Entered(#[from] AuthoritiesError),
+    Read(#[source] std::io::Error),
     #[error("this system has no settings folder")]
     NoPlace,
 }
@@ -78,13 +85,7 @@ impl AuthoritySettings {
     /// # Errors
     /// [`AuthorityError`] when the file has none or cannot be read; what was kept stays.
     pub fn trust_file(&self, path: &str) -> Result<Authorities, AuthorityError> {
-        let (storage, _) = self.beside.place().ok_or(AuthorityError::NoPlace)?;
-        let path = whole_path(path)?;
-        let file = storage
-            .read(&path)
-            .map_err(AuthorityError::File)?
-            .ok_or(AuthorityError::NoFile)?;
-        let authorities = Authorities::read(&file)?;
+        let authorities = Authorities::read(&named_file(&self.beside, path)?)?;
         self.keep(authorities.pem())?;
         Ok(authorities)
     }
@@ -98,24 +99,31 @@ impl AuthoritySettings {
     }
 
     fn keep(&self, certificates: String) -> Result<(), AuthorityError> {
-        let (storage, dir) = self.beside.place().ok_or(AuthorityError::NoPlace)?;
+        let (storage, dir) = self.beside.place().ok_or(FileError::NoPlace)?;
         settings::write(&**storage, dir, &AuthorityPrefs { certificates })?;
         Ok(())
     }
 }
 
+/// What is in the file at the path somebody typed.
+pub(crate) fn named_file(settings: &ProxySettings, path: &str) -> Result<Vec<u8>, FileError> {
+    let (storage, _) = settings.place().ok_or(FileError::NoPlace)?;
+    storage
+        .read(&whole_path(path)?)
+        .map_err(FileError::Read)?
+        .ok_or(FileError::Missing)
+}
+
 /// The path somebody typed, with `~` for their home folder.
-fn whole_path(typed: &str) -> Result<PathBuf, AuthorityError> {
+fn whole_path(typed: &str) -> Result<PathBuf, FileError> {
     let typed = typed.trim();
     let path = match typed.strip_prefix("~/") {
-        Some(rest) => std::env::home_dir()
-            .ok_or(AuthorityError::NotAPath)?
-            .join(rest),
+        Some(rest) => std::env::home_dir().ok_or(FileError::NotAPath)?.join(rest),
         None => Path::new(typed).to_path_buf(),
     };
     if path.is_absolute() {
         Ok(path)
     } else {
-        Err(AuthorityError::NotAPath)
+        Err(FileError::NotAPath)
     }
 }

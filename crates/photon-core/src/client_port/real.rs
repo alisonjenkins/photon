@@ -27,6 +27,7 @@ use super::{
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
 use crate::authorities::AuthoritySettings;
+use crate::own_certificate::OwnCertificateSettings;
 use crate::proxy::ProxySettings;
 use crate::session_meta::SessionMetaFile;
 #[cfg(not(target_arch = "wasm32"))]
@@ -305,7 +306,18 @@ impl Inner {
                 reason: error.to_string(),
                 source: cause(&error),
             })?;
-        Ok(Connection { proxy, authorities })
+        let own_certificate = OwnCertificateSettings::beside(settings.clone())
+            .certificate(&*self.config.secrets)
+            .await
+            .map_err(|error| ClientPortError::Proxy {
+                reason: error.to_string(),
+                source: cause(&error),
+            })?;
+        Ok(Connection {
+            proxy,
+            authorities,
+            own_certificate,
+        })
     }
 
     fn live(&self) -> std::sync::MutexGuard<'_, Option<Live>> {

@@ -226,6 +226,10 @@ pub fn http_client(connection: &Connection) -> Result<Option<reqwest::Client>, r
         .map(|certificate| reqwest::Certificate::from_der(certificate))
         .collect::<Result<Vec<_>, _>>()?;
     let builder = reqwest::Client::builder().tls_certs_merge(authorities);
+    let builder = match &connection.own_certificate {
+        Some(own) => builder.identity(reqwest::Identity::from_pem(own.secret_text().as_bytes())?),
+        None => builder,
+    };
     let builder = match &connection.proxy {
         ProxyChoice::System => builder,
         ProxyChoice::Direct => builder.no_proxy(),
