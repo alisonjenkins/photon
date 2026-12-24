@@ -29,6 +29,7 @@ mod forward;
 mod ignore;
 mod join;
 mod keep_awake;
+mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
@@ -184,6 +185,7 @@ pub struct Core<P> {
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
+    identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
@@ -292,6 +294,7 @@ impl<P> Core<P> {
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
+            identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,

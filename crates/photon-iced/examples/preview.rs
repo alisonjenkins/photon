@@ -5,6 +5,7 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
@@ -36,6 +37,7 @@ use photon_client::{
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
@@ -691,6 +693,11 @@ fn main() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_RESET").map_or_else(Task::none, |_| {
+                    Task::done(Message::IdentityReset(IdentityResetMsg::Ask))
                 }),
             );
             (shell, Task::batch([open, sign_in]))

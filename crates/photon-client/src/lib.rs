@@ -33,6 +33,7 @@ pub mod fake;
 mod forward;
 mod http;
 mod identity_changes;
+pub mod identity_reset;
 mod ignore;
 mod invite_user;
 mod invites;

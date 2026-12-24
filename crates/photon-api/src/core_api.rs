@@ -17,6 +17,7 @@ use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
+use crate::identity_reset::IdentityResetApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::forward::ForwardApi;
@@ -76,6 +77,7 @@ pub trait PhotonCore:
     + DraftsApi
     + EditRoomApi
     + EncryptionApi
+    + IdentityResetApi
     + InviteApi
     + CallApi
     + CameraEffectsApi
@@ -130,6 +132,7 @@ impl<T> PhotonCore for T where
         + DraftsApi
         + EditRoomApi
         + EncryptionApi
+        + IdentityResetApi
         + InviteApi
         + CallApi
     + CameraEffectsApi

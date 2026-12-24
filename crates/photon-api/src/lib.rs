@@ -25,6 +25,7 @@ pub mod frames;
 pub mod explore;
 pub mod frontend;
 pub mod ids;
+pub mod identity_reset;
 pub mod ignore;
 pub mod invite;
 pub mod join;

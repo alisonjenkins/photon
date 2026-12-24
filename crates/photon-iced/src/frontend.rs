@@ -54,6 +54,7 @@ use crate::encryption::Words;
 use crate::explore::ExploreArea;
 use crate::image_viewer::ViewerArea;
 use crate::forward::ForwardArea;
+use crate::identity_reset::IdentityResetArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
@@ -112,6 +113,7 @@ pub struct IcedFrontend {
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
     pub(crate) forward: ForwardArea,
+    pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
     pub(crate) jump_date: JumpDateArea,
     pub(crate) keymap: ShortcutsArea,
@@ -170,6 +172,7 @@ impl IcedFrontend {
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
             forward: ForwardArea::default(),
+            identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
             jump_date: JumpDateArea::default(),
             keymap: ShortcutsArea::default(),
@@ -429,6 +432,10 @@ impl IcedFrontend {
         }
         if let Some(viewer) = self.viewer.card(&self.pictures) {
             return Some(viewer);
+        }
+        // Over the encryption panel, which opens it.
+        if let Some(card) = self.identity_reset.card() {
+            return Some(card);
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys));
@@ -906,6 +913,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Each opens a form under the key backup, whose last button does it.
         UserAction::ChangeRecoveryKey => control("keys.change"),
         UserAction::ExportRoomKeys => control("keys.export"),
+        UserAction::ResetIdentity => control("identity_reset.confirm"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
         UserAction::EditProfile => control("profile.save"),

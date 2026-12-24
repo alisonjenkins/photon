@@ -45,6 +45,7 @@ pub(super) struct Shown {
     encryption: Seen,
     explore: Seen,
     forward: Seen,
+    identity_reset: Seen,
     ignored: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
@@ -122,6 +123,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_encryption();
         self.show_explore();
         self.show_forward();
+        self.show_identity_reset();
         self.show_ignored();
         self.show_join();
         self.show_keymap();
@@ -254,6 +256,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.forward.moved(version) {
             self.gui.forward.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the forward card");
+        }
+    }
+
+    fn show_identity_reset(&mut self) {
+        let card = self.core.identity_reset();
+        let version = card.version();
+        if self.shown.identity_reset.moved(version) {
+            self.gui.identity_reset.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the identity reset");
         }
     }
 

@@ -30,6 +30,7 @@ use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
 use photon_iced::encryption::EncryptionMsg;
+use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::polls::END_NOW;
 use photon_iced::polls::END_POLL;
@@ -399,6 +400,10 @@ impl GuiHarness for Iced {
                     .use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
                 support::send(shell, Message::Encryption(EncryptionMsg::Toggle));
             }
+            UserAction::ResetIdentity => {
+                self.signed_in_shell()?;
+                self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
+            }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RaiseHand | UserAction::ReactInCall => {
                 self.called()?;
@@ -556,6 +561,9 @@ impl GuiHarness for Iced {
                 }
                 support::click(shell, photon_iced::keys::EXPORT);
             }
+            UserAction::ResetIdentity => {
+                support::click(self.shell()?, photon_iced::identity_reset::RESET);
+            }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -679,6 +687,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "AcceptIdentity",
         "ChangeRecoveryKey",
         "ExportRoomKeys",
+        "ResetIdentity",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {
