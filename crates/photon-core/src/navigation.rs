@@ -17,7 +17,7 @@ use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::Core;
-use crate::rail::{filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread};
+use crate::rail::{Inside, filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread};
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
@@ -49,8 +49,9 @@ pub fn nav_of(
         })
         .collect();
     let mut listed = filtered_rooms(rows, shown, how.filter, kept);
-    in_order(&mut listed, how.sort);
-    let sections = sections_of(&listed, how, open).into();
+    let inside = Inside::of(rows, shown);
+    in_order(&mut listed, &inside, how.sort);
+    let sections = sections_of(rows, &listed, &inside, how, open).into();
     let unread = listed.iter().any(|row| can_be_marked(row));
     let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {

@@ -71,41 +71,24 @@ impl RoomSort {
 }
 
 /// A part of the room list with a heading of its own, in the order they come.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RoomSection {
     /// The rooms the user is asked into.
     Invites,
     Favourites,
     /// The rooms in none of the others.
     Rooms,
+    /// In a space's list, the rooms of this space inside it.
+    Space(RoomId),
     LowPriority,
-}
-
-impl RoomSection {
-    /// The sections in list order.
-    pub const ALL: [Self; 4] = [
-        Self::Invites,
-        Self::Favourites,
-        Self::Rooms,
-        Self::LowPriority,
-    ];
-
-    /// What its heading says.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Invites => "Invites",
-            Self::Favourites => "Favourites",
-            Self::Rooms => "Rooms",
-            Self::LowPriority => "Low priority",
-        }
-    }
 }
 
 /// One section of the list as it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionVm {
     pub section: RoomSection,
+    /// What the heading says: the section's name, or its space's.
+    pub title: Arc<str>,
     /// The user folded its rooms away.
     pub folded: bool,
     /// The rooms under the heading, in order. Folded, that is only the open room.

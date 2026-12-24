@@ -153,7 +153,7 @@ fn the_filter_the_order_and_the_folds_are_kept_for_the_next_launch() {
     core.poll_room_list(&session);
     core.filter_rooms(RoomFilter::All);
     let nav = core.navigation().snapshot();
-    let folded = nav.sections.iter().map(|section| (section.section, section.folded));
+    let folded = nav.sections.iter().map(|section| (section.section.clone(), section.folded));
     let folded: Vec<_> = folded.collect();
     assert_eq!(folded, [(RoomSection::Invites, false), (RoomSection::Rooms, true)]);
 }
@@ -205,7 +205,7 @@ fn sections(core: &FakeCore) -> Vec<(RoomSection, Vec<String>, u32)> {
         .iter()
         .map(|section| {
             let rooms = section.rooms.iter().map(ToString::to_string).collect();
-            (section.section, rooms, section.unread.count)
+            (section.section.clone(), rooms, section.unread.count)
         })
         .collect()
 }
@@ -229,4 +229,43 @@ fn a_folded_section_is_stepped_over_until_something_in_it_is_unread() {
 
     block_on(core.open_room(&session, RoomId::new(UNREAD))).expect("it opens");
     assert_eq!(sections(&core)[1], (RoomSection::Rooms, one(UNREAD), 0));
+}
+
+#[test]
+fn a_space_shows_the_rooms_of_the_spaces_inside_it_under_their_names() {
+    const TOP: &str = "!top:example.org";
+    const INNER: &str = "!inner:example.org";
+    let space = |id: &str, name: &str, children: &[&str]| RoomSummary {
+        kind: RoomKind::Space {
+            children: children.iter().map(ToString::to_string).collect(),
+        },
+        display_name: name.to_owned(),
+        ..room_summary(id)
+    };
+    let client = [
+        space(TOP, "Top", &[INNER, PLAIN, "!second:example.org"]),
+        space(INNER, "Inner", &[UNREAD, PLAIN]),
+        space("!second:example.org", "Second", &[BOB, UNREAD]),
+        room_summary(BOB),
+        with(3, 0, UNREAD),
+        room_summary(PLAIN),
+    ]
+    .into_iter()
+    .fold(fake_client(), |client, room| client.with_room(room, Vec::new()));
+    let (core, _session) = started(&client);
+    core.show_rail_entry(RailEntry::Space(RoomId::new(TOP)));
+    let headings = || {
+        let nav = core.navigation().snapshot();
+        let headings = nav.sections.iter();
+        headings
+            .map(|section| (section.title.to_string(), section.rooms.len()))
+            .collect::<Vec<_>>()
+    };
+    let named = |name: &str, rooms: usize| (name.to_owned(), rooms);
+    // Plain is in Top itself too, and Unread is in the first space that has it.
+    assert_eq!(headings(), [named("Rooms", 1), named("Inner", 1), named("Second", 1)]);
+    assert_eq!(listed(&core), [PLAIN, UNREAD, BOB]);
+
+    core.fold_section(RoomSection::Space(RoomId::new(INNER)), true);
+    assert_eq!(headings(), [named("Rooms", 1), named("Inner", 0), named("Second", 1)]);
 }

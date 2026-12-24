@@ -8,6 +8,7 @@
 //!
 //! Spaces never show as rows: they are not chats.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 
 use photon_api::RoomId;
@@ -131,24 +132,76 @@ pub fn filtered_rooms<'a>(
     rows
 }
 
-/// The section of the list `room` is in.
-#[must_use]
-pub fn section_of(room: &RoomRow) -> RoomSection {
-    match room.tag {
-        _ if room.membership == Membership::Invited => RoomSection::Invites,
-        RoomTag::Favourite => RoomSection::Favourites,
-        RoomTag::None => RoomSection::Rooms,
-        RoomTag::LowPriority => RoomSection::LowPriority,
+/// Which space inside the one shown each of its rooms belongs to: its place among them, and
+/// its id. A room that is also in the shown space itself is in none, and one in several is in
+/// the first.
+#[derive(Debug, Default)]
+pub struct Inside<'a>(HashMap<&'a str, (usize, &'a RoomId)>);
+
+impl<'a> Inside<'a> {
+    /// The spaces inside the one `entry` shows, in the order it gives them. An entry that is no
+    /// space has none.
+    #[must_use]
+    pub fn of(rooms: &'a [RoomRow], entry: &RailEntry) -> Self {
+        let RailEntry::Space(shown) = entry else {
+            return Self::default();
+        };
+        let Some(shown) = rooms.iter().find(|room| room.id == *shown) else {
+            return Self::default();
+        };
+        let own: HashSet<&str> = children(shown).iter().map(RoomId::as_str).collect();
+        let mut places = HashMap::new();
+        let spaces = children(shown)
+            .iter()
+            .filter(|child| rooms.iter().any(|room| is_space(room) && room.id == **child));
+        for (place, space) in spaces.enumerate() {
+            for room in reachable(rooms, space.as_str()) {
+                if !own.contains(room) {
+                    places.entry(room).or_insert((place, space));
+                }
+            }
+        }
+        Self(places)
+    }
+
+    /// The section of the list `room` is in.
+    #[must_use]
+    pub fn section(&self, room: &RoomRow) -> RoomSection {
+        match room.tag {
+            _ if room.membership == Membership::Invited => RoomSection::Invites,
+            RoomTag::Favourite => RoomSection::Favourites,
+            RoomTag::None => self
+                .0
+                .get(room.id.as_str())
+                .map_or(RoomSection::Rooms, |(_, space)| {
+                    RoomSection::Space((*space).clone())
+                }),
+            RoomTag::LowPriority => RoomSection::LowPriority,
+        }
+    }
+
+    /// Where `room`'s section comes in the list.
+    fn rank(&self, room: &RoomRow) -> (u8, usize) {
+        match self.section(room) {
+            RoomSection::Invites => (0, 0),
+            RoomSection::Favourites => (1, 0),
+            RoomSection::Rooms => (2, 0),
+            RoomSection::Space(_) => {
+                let place = self.0.get(room.id.as_str()).map_or(0, |(place, _)| *place);
+                (3, place)
+            }
+            RoomSection::LowPriority => (4, 0),
+        }
     }
 }
 
 /// Put `rows`, which are in room-list order, in their sections, each in the order of `sort`.
-pub fn in_order(rows: &mut [&RoomRow], sort: RoomSort) {
+pub fn in_order(rows: &mut [&RoomRow], inside: &Inside<'_>, sort: RoomSort) {
     match sort {
         // Stable, so each section keeps the list's order.
-        RoomSort::Newest => rows.sort_by_key(|row| section_of(row)),
+        RoomSort::Newest => rows.sort_by_key(|row| inside.rank(row)),
         RoomSort::Name => {
-            rows.sort_by_cached_key(|row| (section_of(row), row.name.to_lowercase()));
+            rows.sort_by_cached_key(|row| (inside.rank(row), row.name.to_lowercase()));
         }
     }
 }
