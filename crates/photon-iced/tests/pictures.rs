@@ -54,6 +54,7 @@ fn picture(id: &str, name: &str, mxc: &str) -> TimelineItem {
             media: Media::plain(mxc),
             width: Some(32),
             height: Some(16),
+            moves: name == "wave.gif",
         },
     )
 }
@@ -71,6 +72,7 @@ fn file(id: &str, name: &str, mxc: &str) -> TimelineItem {
         id,
         ItemContent::File {
             name: name.to_owned(),
+            caption: None,
             size: Some(3),
             media: Media::plain(mxc),
         },
@@ -396,4 +398,87 @@ fn saving_where_there_is_no_downloads_folder_says_so() {
         shows(&shell, "Saving files isn't available here yet."),
         "a save with no folder did not say why"
     );
+}
+
+/// Two frames, black then red.
+fn gif(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+    for red in [0, 255] {
+        let frame = image::RgbaImage::from_pixel(width, height, image::Rgba([red, 0, 0, 255]));
+        encoder
+            .encode_frame(image::Frame::new(frame))
+            .expect("encode test gif");
+    }
+    drop(encoder);
+    bytes
+}
+
+#[test]
+fn an_animated_picture_plays_only_while_it_is_pointed_at_or_viewed() {
+    const WAVE: &str = "mxc://example.org/wave";
+    let client = client().with_room(
+        room(GENERAL, "General"),
+        vec![picture("w1", "wave.gif", WAVE)],
+    );
+    client.set_media(WAVE, gif(32, 16));
+    let mut shell = support::shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    let held = |shell: &mut Shell<FakeCore>| shown(shell, WAVE, PictureSize::Moving).is_some();
+    let plays = |shell: &mut Shell<FakeCore>| {
+        send(shell, Message::CoreChanged);
+        matches!(
+            shown(shell, WAVE, PictureSize::Moving),
+            Some(Shown::Moving { .. })
+        )
+    };
+    assert!(shows(&shell, "▶ wave.gif"));
+    assert!(!plays(&mut shell), "it plays with nobody looking");
+
+    let row: Arc<str> = Arc::from("w1");
+    let hover = Message::Timeline(TimelineMsg::Hover(Arc::clone(&row)));
+    send(&mut shell, hover);
+    assert!(held(&mut shell), "its frames wait for something else to happen");
+    assert!(plays(&mut shell), "it does not play under the pointer");
+    send(&mut shell, Message::Timeline(TimelineMsg::Unhover(row)));
+    assert!(!held(&mut shell), "it plays on after the pointer left");
+
+    let open = ViewerMsg::Open {
+        key: Arc::from(WAVE),
+        name: Arc::from("wave.gif"),
+    };
+    send(&mut shell, Message::Viewer(open));
+    assert!(held(&mut shell), "the viewer's frames wait for something else to happen");
+    assert!(plays(&mut shell), "it does not play in the viewer");
+    send(&mut shell, Message::Viewer(ViewerMsg::Close));
+    assert!(!held(&mut shell), "it plays on after the viewer closed");
+}
+
+#[test]
+fn an_animated_sticker_plays_while_it_is_pointed_at() {
+    const DANCE: &str = "mxc://example.org/dance";
+    let sticker = ItemContent::Sticker {
+        body: "dance".to_owned(),
+        media: photon_client::Media::plain(DANCE),
+        moves: true,
+    };
+    let client = client().with_room(room(GENERAL, "General"), vec![from_bob("s1", sticker)]);
+    client.set_media(DANCE, gif(32, 32));
+    let mut shell = support::shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
+
+    let row: Arc<str> = Arc::from("s1");
+    send(&mut shell, Message::Timeline(TimelineMsg::Hover(Arc::clone(&row))));
+    send(&mut shell, Message::CoreChanged);
+    let playing = shown(&mut shell, DANCE, PictureSize::Moving);
+    assert!(matches!(playing, Some(Shown::Moving { .. })), "{playing:?}");
+    send(&mut shell, Message::Timeline(TimelineMsg::Unhover(row)));
+    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
 }

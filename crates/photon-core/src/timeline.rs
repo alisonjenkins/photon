@@ -20,7 +20,7 @@ use photon_api::jump::Jump;
 use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
-    EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
+    EditFailed, FileToSend, MarkRead, MessageStyle, OutgoingMessage, OutgoingStatus, SendFileFailed,
     ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
 };
 use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
@@ -32,8 +32,8 @@ pub use jump::Jumping;
 pub use jump::has_event;
 
 use crate::client_port::{
-    ClientPortError, MessagesPort, OutgoingText, ReceiptsPort, ThreadsPort, TimelineUpdate,
-    TypingPort, TypingUpdate,
+    ClientPortError, MessagesPort, OutgoingFile, OutgoingText, ReceiptsPort, ThreadsPort,
+    TimelineUpdate, TypingPort, TypingUpdate,
 };
 use crate::present::HiddenNotices;
 use crate::settings::sections::privacy::PrivacyPrefs;
@@ -765,6 +765,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     end: span.end,
                 })
                 .collect(),
+            style: match message.style {
+                MessageStyle::Action => photon_client::MessageStyle::Action,
+                MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
+                MessageStyle::Plain => photon_client::MessageStyle::Plain,
+            },
         });
         let pending = PendingSend::begin(Arc::clone(&self.timeline));
         Box::pin(
@@ -796,8 +801,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let sent = self.port.send_file(
             showing.room.clone(),
             file.thread_root.map(|id| id.to_string()),
-            file.filename,
-            file.bytes,
+            OutgoingFile {
+                filename: file.filename,
+                bytes: file.bytes,
+                caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+            },
         );
         Box::pin(
             async move {

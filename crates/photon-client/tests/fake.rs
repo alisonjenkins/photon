@@ -20,11 +20,13 @@ fn room() -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: ROOM.into(),
         display_name: "Team".into(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Joined,
         kind: RoomKind::Room,
@@ -437,10 +439,10 @@ async fn sending_a_file_appends_a_picture_or_a_file_card() {
         .with_room(room(), Vec::new());
     fake.sign_in_with_oauth().await.expect("sign in");
 
-    fake.send_file(ROOM, "cat.png", b"png")
+    fake.send_file(ROOM, "cat.png", b"png", None)
         .await
         .expect("picture");
-    fake.send_file(ROOM, "notes.pdf", b"pdf!")
+    fake.send_file(ROOM, "notes.pdf", b"pdf!", None)
         .await
         .expect("file");
     let items = fake.open_timeline(ROOM).await.expect("timeline");
@@ -455,7 +457,7 @@ async fn sending_a_file_appends_a_picture_or_a_file_card() {
     assert_eq!(common::event(&items[1]).send_state, Some(SendState::Sent));
 
     fake.fail_next(Operation::SendFile, "upload refused");
-    assert!(fake.send_file(ROOM, "more.png", b"x").await.is_err());
+    assert!(fake.send_file(ROOM, "more.png", b"x", None).await.is_err());
 }
 
 #[tokio::test]

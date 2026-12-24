@@ -261,6 +261,7 @@ async fn a_join_reaches_the_timeline_as_a_member_change() {
 fn room_state_changes_map_to_room_changes() {
     use matrix_sdk::ruma::events::StateEventContentChange;
     use matrix_sdk::ruma::events::room::{
+        create::{PreviousRoom, RoomCreateEventContent},
         encryption::RoomEncryptionEventContent, join_rules::RoomJoinRulesEventContent,
         name::RoomNameEventContent, tombstone::RoomTombstoneEventContent,
         topic::RoomTopicEventContent,
@@ -278,6 +279,8 @@ fn room_state_changes_map_to_room_changes() {
         }
     }
 
+    let mut create = RoomCreateEventContent::new_v11();
+    create.predecessor = Some(PreviousRoom::new(room_id!("!old:example.org").to_owned()));
     let cases = [
         (
             Any::RoomName(original(RoomNameEventContent::new("Selfies".to_owned()))),
@@ -300,6 +303,9 @@ fn room_state_changes_map_to_room_changes() {
                 to: Some("!new:example.org".to_owned()),
             },
         ),
+        (Any::RoomCreate(original(create)), RoomChange::Created {
+            from: Some("!old:example.org".to_owned()),
+        }),
         (
             Any::RoomEncryption(original(
                 RoomEncryptionEventContent::with_recommended_defaults(),
@@ -1150,7 +1156,7 @@ async fn an_unsent_file_can_be_retried_and_deleted() {
     let mut mirror = ListMirror::default();
     handle
         .sender()
-        .send_file("notes.txt", b"hello".to_vec())
+        .send_file("notes.txt", b"hello".to_vec(), Some("From today"))
         .await
         .expect("queued");
 

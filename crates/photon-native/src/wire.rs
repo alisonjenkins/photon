@@ -23,7 +23,8 @@ use crate::sounds::SoundPlayer;
 pub struct Options {
     /// Opens the secrets' encrypted file instead of the system keyring. For the test harness.
     pub secret_passphrase: Option<String>,
-    /// Called with the room id of a clicked notification, from a background thread.
+    /// Called with the room id of a notification and what was pressed on it, from a background
+    /// thread.
     pub on_notification_click: OnClick,
 }
 
@@ -130,7 +131,7 @@ mod tests {
     fn options() -> Options {
         Options {
             secret_passphrase: Some("test-passphrase".to_owned()),
-            on_notification_click: Arc::new(|_| {}),
+            on_notification_click: Arc::new(|_, _| {}),
         }
     }
 

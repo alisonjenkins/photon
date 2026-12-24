@@ -45,11 +45,13 @@ fn client() -> FakeClient {
     let room = RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: ROOM.to_owned(),
         display_name: "General".to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: 0,

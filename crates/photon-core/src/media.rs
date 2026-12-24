@@ -18,6 +18,8 @@ use tracing::Instrument as _;
 
 use crate::client_port::MessagesPort;
 use crate::download_name::{may_open, safe_name};
+use crate::moving::MovingLimits;
+use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
 use crate::saved_file::{OpenFile, saving_line, write_new};
 use crate::{Core, request_ui_wake};
@@ -79,6 +81,17 @@ impl Default for MediaShared {
     }
 }
 
+impl MediaShared {
+    /// The folder files are saved to, when there is one.
+    pub(crate) fn downloads(&self) -> Option<PathBuf> {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .dir
+            .clone()
+    }
+}
+
 /// How one picture size is fetched and decoded.
 struct Limits {
     fetch: MediaSize,
@@ -98,7 +111,7 @@ const fn limits(size: PictureSize) -> Limits {
             max_side: THUMBNAIL_SIDE,
             max_bytes: crate::picture::MAX_DECODE_BYTES,
         },
-        PictureSize::Full => Limits {
+        PictureSize::Full | PictureSize::Moving => Limits {
             fetch: MediaSize::Full,
             max_side: FULL_SIDE,
             max_bytes: FULL_DECODE_BYTES,
@@ -127,7 +140,7 @@ static OFF_THREAD: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(OF
         reason = "the page has no threads to move work to"
     )
 )]
-async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         if tokio::runtime::Handle::try_current().is_ok() {
@@ -139,7 +152,21 @@ async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
     Some(work())
 }
 
-fn decode(bytes: &[u8], limits: &Limits) -> Result<Picture, MediaFailed> {
+fn decode(
+    bytes: &[u8],
+    size: PictureSize,
+    limits: &Limits,
+) -> Result<PictureState, MediaFailed> {
+    if size == PictureSize::Moving {
+        let moving = decode_moving(bytes, MovingLimits::default()).map_err(|error| {
+            MediaFailed::Decode {
+                cause: error.to_string().into(),
+            }
+        })?;
+        if let Some(moving) = moving {
+            return Ok(PictureState::Moving(moving));
+        }
+    }
     let decoded = decode_bounded(bytes, limits.max_side, limits.max_bytes).map_err(|error| {
         MediaFailed::Decode {
             cause: error.to_string().into(),
@@ -147,11 +174,11 @@ fn decode(bytes: &[u8], limits: &Limits) -> Result<Picture, MediaFailed> {
     })?;
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
-    Ok(Picture {
+    Ok(PictureState::Ready(Picture {
         width,
         height,
         rgba: rgba.into_raw().into(),
-    })
+    }))
 }
 
 impl<P> Core<P> {
@@ -201,7 +228,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
                 return;
             }
             let outcome = match fetched {
-                Ok(bytes) => off_thread(move || decode(&bytes, &limits))
+                Ok(bytes) => off_thread(move || decode(&bytes, size, &limits))
                     .await
                     .unwrap_or(Err(MediaFailed::DecodeStopped)),
                 Err(error) => Err(MediaFailed::Fetch {
@@ -210,7 +237,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
                 }),
             };
             let next = match outcome {
-                Ok(picture) => PictureState::Ready(picture),
+                Ok(ready) => ready,
                 Err(failed) => {
                     tracing::warn!(%key, error = %failed, "picture not loaded");
                     PictureState::Failed(failed)
@@ -236,14 +263,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
         key: &MediaKey,
         name: &str,
     ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
-        let dir = self
-            .media
-            .files
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .dir
-            .clone()
-            .ok_or(MediaFailed::NoDownloads)?;
+        let dir = self.media.downloads().ok_or(MediaFailed::NoDownloads)?;
         let name: Arc<str> = safe_name(name).into();
         let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
         let work = async move {

@@ -9,8 +9,12 @@ use photon_client::LinkPreviewError;
 use photon_client::LinkedPage;
 use photon_client::link_preview;
 
+use photon_client::MessageSource;
+
 use super::*;
 use crate::client_port::MessagesPort;
+use photon_client::NewPoll;
+use crate::client_port::OutgoingFile;
 
 impl MessagesPort for RealPort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
@@ -77,6 +81,21 @@ impl MessagesPort for RealPort {
         })
     }
 
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .source(&event_id)
+                .await
+                .map_err(|error| map_timeline("Reading a message's source", &room_id, &error))
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -133,15 +152,14 @@ impl MessagesPort for RealPort {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             // The thread's own timeline marks what it sends as in the thread.
             let sender = live_sender(inner.live().as_ref(), &room_id, thread_root.as_deref())?;
             sender
-                .send_file(&filename, bytes)
+                .send_file(&file.filename, file.bytes, file.caption.as_deref())
                 .await
                 .map_err(|error| map_timeline("Sending a file", &room_id, &error))
         })
@@ -177,6 +195,52 @@ impl MessagesPort for RealPort {
         })
     }
 
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .vote(&event_id, answers)
+                .await
+                .map_err(|error| map_timeline("Voting in a poll", &room_id, &error))
+        })
+    }
+
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .end_poll(&event_id)
+                .await
+                .map_err(|error| map_timeline("Ending a poll", &room_id, &error))
+        })
+    }
+
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .create_poll(&poll)
+                .await
+                .map_err(|error| map_timeline("Starting a poll", &room_id, &error))
+        })
+    }
+
     fn forward_message(
         &self,
         room_id: String,
@@ -190,6 +254,22 @@ impl MessagesPort for RealPort {
                 .forward(&event_id, &to)
                 .await
                 .map_err(|error| map_timeline("Forwarding a message", &to, &error))
+        })
+    }
+
+    fn report_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        reason: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .report(&event_id, reason)
+                .await
+                .map_err(|error| map_timeline("Reporting a message", &room_id, &error))
         })
     }
 

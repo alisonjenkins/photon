@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use photon_api::RoomId;
 use photon_api::rooms::RoomsApi;
+use photon_api::search::HitRow;
+use photon_api::search::REACTIONS_TO_ME;
 use photon_api::search::SearchApi;
 use photon_api::search::SearchScope;
 use photon_api::search::SearchVm;
@@ -19,6 +21,8 @@ use photon_api::timeline::TimelineApi;
 use photon_client::ItemBody;
 use photon_client::Mention;
 use photon_client::MentionTarget;
+use photon_client::Reaction;
+use photon_client::Reactor;
 use photon_client::TimelineItem;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
@@ -140,6 +144,62 @@ fn mentions_come_from_every_room_whatever_was_searched_for() {
     block_on(core.open_mentions(&session));
     let narrower = core.type_search(&session, "mentions:me coffee");
     block_on(narrower.expect("a search"));
+    assert_eq!(search(&core).hits.len(), 1);
+}
+
+/// `body` by the account, with `key` from each of `people`.
+fn mine(id: &str, body: &str, key: &str, people: &[&str]) -> TimelineItem {
+    let mut item = message_from_other(id, body);
+    if let ItemBody::Event(event) = &mut item.body {
+        USER.clone_into(&mut event.sender.user_id);
+        event.reactions = vec![Reaction {
+            key: key.to_owned(),
+            count: 2,
+            mine: false,
+            others: people
+                .iter()
+                .map(|name| Reactor {
+                    user_id: format!("@{name}:example.org"),
+                    display_name: Some((*name).to_owned()),
+                })
+                .collect(),
+        }];
+    }
+    item
+}
+
+#[test]
+fn each_reaction_to_my_messages_is_a_result() {
+    let client = fake_client()
+        .with_room(
+            room_summary(ROOM),
+            vec![mine("a", "tea?", "👍", &["ann", "bob"]), message_from_other("b", "no")],
+        )
+        .with_room(
+            room_summary(OTHER),
+            vec![mine("c", "coffee?", "mxc://example.org/cat", &["ann"])],
+        );
+    let core = fake_core(&client);
+    core.set_search_pause(Duration::ZERO);
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    block_on(core.open_mentions(&session));
+    block_on(core.type_search(&session, REACTIONS_TO_ME).expect("a search"));
+
+    let found = search(&core);
+    assert_eq!(found.scope, SearchScope::Everywhere);
+    let mut who: Vec<_> = found.hits.iter().map(HitRow::who).collect();
+    who.sort_unstable();
+    assert_eq!(
+        who,
+        [
+            "ann reacted with a picture",
+            "ann reacted with 👍",
+            "bob reacted with 👍"
+        ]
+    );
+    block_on(core.type_search(&session, "reactions:me from:bob").expect("a search"));
     assert_eq!(search(&core).hits.len(), 1);
 }
 

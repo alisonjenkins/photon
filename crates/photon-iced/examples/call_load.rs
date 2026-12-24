@@ -203,11 +203,13 @@ mod linux {
         RoomSummary {
             powers: RoomPowers::default(),
             marks: photon_client::RoomMarks::default(),
+            versions: photon_client::RoomVersions::default(),
             call,
             avatar: Some(Media::plain(&avatar_uri(&format!("room{index}")))),
             room_id: format!("!room{index}:example.org"),
             display_name: format!("Room number {index}"),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts {
                 messages: 0,
                 notifications: u64::from(index % 5),

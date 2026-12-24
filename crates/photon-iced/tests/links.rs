@@ -11,6 +11,7 @@ use iced_test::core::clipboard::Content;
 use iced_test::runtime::{Action, Task, clipboard, task};
 use photon_api::EventId;
 use photon_api::links::PermalinkFailed;
+use photon_iced::asked::{Ask, Asks};
 use photon_iced::shell::{LINK_NOT_OPENED, LINK_REFUSED, Message, PERMALINK_FAILED, Shell};
 use photon_iced::timeline::TimelineMsg;
 use photon_core::FakeCore;
@@ -145,4 +146,68 @@ fn a_permalink_that_could_not_be_made_says_so() {
     send(&mut shell, Message::PermalinkMade(Err(PermalinkFailed::Unreachable)));
 
     assert!(shows(&shell, PERMALINK_FAILED), "the failure is not shown");
+}
+
+/// [`opened`], with what another app or a second start asks.
+fn asked() -> (Shell<FakeCore>, Arc<Mutex<Vec<String>>>, Asks) {
+    let (shell, opened) = opened();
+    let asks = Asks::default();
+    (shell.with_asks(asks.clone()), opened, asks)
+}
+
+#[test]
+fn a_link_from_another_app_opens_its_room() {
+    let (mut shell, _, asks) = asked();
+    asks.ask(Ask::Show);
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "in random"));
+
+    asks.ask(Ask::Open("matrix:roomid/random:example.org".to_owned()));
+    send(&mut shell, Message::CoreChanged);
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(shows(&shell, "in random"), "the linked room did not open");
+}
+
+#[test]
+fn a_web_link_from_another_app_is_not_passed_on() {
+    let (mut shell, opened, asks) = asked();
+    for link in ["https://a.org", "matrix:nothing", "javascript:alert(1)"] {
+        asks.ask(Ask::Open(link.to_owned()));
+        send(&mut shell, Message::CoreChanged);
+        assert!(shows(&shell, LINK_REFUSED), "{link}");
+    }
+    assert!(opened.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
+}
+
+#[test]
+fn a_link_to_a_person_shows_their_card() {
+    let (mut shell, opened, asks) = asked();
+    asks.ask(Ask::Open("matrix:u/ann:example.org?action=chat".to_owned()));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "@ann:example.org"), "no card from another app");
+
+    let link = Arc::from("https://matrix.to/#/@dan:example.org");
+    send(&mut shell, Message::Timeline(TimelineMsg::OpenLink(link)));
+    assert!(shows(&shell, "@dan:example.org"), "no card from a message");
+    assert!(opened.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
+}
+
+#[test]
+fn a_link_given_at_the_start_waits_for_the_sign_in() {
+    let client = client().with_room(
+        room(RANDOM, "Random"),
+        vec![message_from_bob("r1", "in random")],
+    );
+    let asks = Asks::default();
+    let mut shell = shell(client).with_asks(asks.clone());
+    asks.ask(Ask::Open("matrix:roomid/random:example.org".to_owned()));
+    send(&mut shell, Message::CoreChanged);
+
+    support::sign_in(&mut shell);
+    for _ in 0..3 {
+        send(&mut shell, Message::CoreChanged);
+    }
+
+    assert!(shows(&shell, "in random"), "the link was forgotten");
 }

@@ -32,11 +32,13 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        versions: photon_client::RoomVersions::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: false,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,

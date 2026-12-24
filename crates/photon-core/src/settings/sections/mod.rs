@@ -12,6 +12,8 @@ pub mod privacy;
 pub mod search;
 pub mod shortcuts;
 pub mod sounds;
+pub mod startup;
+pub mod streamer;
 pub mod telemetry;
 pub mod time;
 pub mod voice;

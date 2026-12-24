@@ -1,5 +1,9 @@
-//! The privacy page: what other people learn about this account.
+//! The privacy page: what other people learn about this account, and who may reach it.
+//!
+//! Who is ignored is kept by the homeserver, so its button asks the frontend to open a card
+//! that talks to it.
 
+use photon_api::events::Surface;
 use photon_api::settings::Edit;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
@@ -10,12 +14,31 @@ use crate::settings::Applied;
 use crate::settings::Setting;
 use crate::settings::SettingsPage;
 
-/// The page's place in the list.
+/// The page's place in the list: after the account.
 pub const PAGE: PageInfo = PageInfo {
     id: "privacy",
     title: "Privacy",
-    order: 47,
+    order: 15,
 };
+
+/// The button that opens the card of ignored people.
+pub const OPEN_IGNORED: &str = "open-ignored";
+
+/// The surface a button of this page opens; `None` for an id that is not one of its buttons.
+#[must_use]
+pub fn surface_of(action: &str) -> Option<Surface> {
+    (action == OPEN_IGNORED).then_some(Surface::IgnoredPeople)
+}
+
+/// The row of ignored people, for a GUI that has their card.
+#[must_use]
+pub fn ignored_rows() -> Vec<Row> {
+    vec![
+        Row::note("ignored", "Ignored people")
+            .hint("You see none of their messages or invites. Ignore someone from their profile.")
+            .action(OPEN_IGNORED, "Manage…"),
+    ]
+}
 
 /// What the privacy page keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
