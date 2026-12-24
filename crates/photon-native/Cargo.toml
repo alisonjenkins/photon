@@ -83,7 +83,7 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "f
 zbus = { version = "6", default-features = false, features = ["default-rt"] }
 # The icon in the desktop's tray (tray.rs). Pure Rust, over the zbus 5 that notify-rust and ashpd
 # still build.
-ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+ksni = { version = "0.4", default-features = false, features = ["async-io", "blocking"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }
