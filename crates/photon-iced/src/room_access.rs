@@ -78,9 +78,10 @@ impl AccessArea {
         }
     }
 
-    /// Both lines, and the open list; nothing until the room is read.
+    /// Both lines, and the open list; nothing until the room is read. A space has no messages to
+    /// read, so it has only the first.
     #[must_use]
-    pub fn view<'a>(&'a self, panel: &'a RoomInfoVm) -> Vec<Element<'a, Message>> {
+    pub fn view<'a>(&'a self, panel: &'a RoomInfoVm, space: bool) -> Vec<Element<'a, Message>> {
         let Some(access) = panel.access else {
             return Vec::new();
         };
@@ -92,6 +93,9 @@ impl AccessArea {
         );
         if panel.may.joins && self.open == Some(AccessList::Joins) {
             lines.extend(spaces(panel));
+        }
+        if space {
+            return lines;
         }
         let reads = access.reads.map_or("Not known", |reads| reads.label());
         lines.extend(self.list(
