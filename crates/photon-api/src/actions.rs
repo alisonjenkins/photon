@@ -193,6 +193,10 @@ user_actions! {
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
     ToggleDeafen,
+    /// Ask someone in the call to mute their microphone.
+    AskToMute,
+    /// Send away those who ask this user to mute, without muting.
+    DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Record the call's sound to a file.

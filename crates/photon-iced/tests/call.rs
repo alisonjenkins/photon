@@ -108,9 +108,11 @@ fn the_call_lists_who_is_in_it() {
     let mut area = CallArea::default();
     area.show_call(&CallVm {
         participants: Arc::from([ParticipantRow {
+            me: false,
             user: UserId::new("@bob:example.org"),
             speaking: true,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: photon_api::calls::LinkQuality::Fine,
         }]),

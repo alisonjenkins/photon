@@ -743,6 +743,11 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         cameras_held: detail.cameras_held,
+        mute_asks: detail
+            .mute_asks
+            .iter()
+            .map(|user| UserId::new(user.as_str()))
+            .collect(),
         share_watchers: detail
             .share_watchers
             .iter()
@@ -929,8 +934,14 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
         }
         rows.push(ParticipantRow {
             user: UserId::new(device.user_id.as_str()),
+            me: detail.members.own.as_ref().is_some_and(|own| own.user_id == device.user_id),
             speaking: detail.speaking.user_is_speaking(&device.user_id),
             microphone_muted: detail.mic_muted.user_is_muted(&device.user_id),
+            deafened: if detail.members.own.as_ref() == Some(device) {
+                detail.controls.deafened
+            } else {
+                detail.deafened.contains(&device.user_id)
+            },
             music: detail.music.contains(&device.user_id),
             connection: detail.weak_links.of_user(&device.user_id),
         });
@@ -1113,9 +1124,11 @@ mod tests {
         detail.speaking = Speaking::new(vec![device("@bob:example.org", "B2")]);
         detail.mic_muted = MicMuted::new(vec!["@amy:example.org".to_owned()]);
         let row = |user: &str, speaking, microphone_muted| ParticipantRow {
+            me: user == "@me:example.org",
             user: UserId::new(user),
             speaking,
             microphone_muted,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         };

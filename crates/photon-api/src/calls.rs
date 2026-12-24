@@ -138,10 +138,18 @@ pub enum CallStatus {
 
 /// One other person's device in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent fact about one person"
+)]
 pub struct ParticipantRow {
     pub user: UserId,
+    /// This is the user's own row.
+    pub me: bool,
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// They hear nobody, by their client's own word; only Photon says so.
+    pub deafened: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
     /// How their connection to the call holds up; this user's own on their row.
@@ -275,6 +283,8 @@ pub struct CallVm {
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,
+    /// Who asks this user to mute, the first to ask first. Empty while the microphone is off.
+    pub mute_asks: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,

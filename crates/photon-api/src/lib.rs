@@ -44,6 +44,7 @@ pub mod mark_all_read;
 pub mod media;
 pub mod members;
 pub mod moderation;
+pub mod mute_ask;
 pub mod navigation;
 pub mod observable;
 pub mod parity;

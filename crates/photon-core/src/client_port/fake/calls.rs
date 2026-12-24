@@ -45,6 +45,9 @@ pub enum FakeCallCommand {
     Deafen {
         on: bool,
     },
+    AskToMute {
+        user_id: String,
+    },
     Camera {
         on: bool,
     },
@@ -607,6 +610,13 @@ async fn run_fake_call(
                 }
                 detail.controls.deafened = on;
                 detail.controls.microphone_live = !on && live_before;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::AskToMute { user_id }) => {
+                record(FakeCallCommand::AskToMute { user_id });
+            }
+            Input::Request(CallControlRequest::DismissMuteAsks) => {
+                detail.mute_asks.clear();
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::SetCameraOn(on)) => {

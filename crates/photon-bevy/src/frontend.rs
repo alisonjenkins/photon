@@ -395,6 +395,8 @@ impl Frontend for BevyFrontend {
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
             | UserAction::PushToTalk
+            | UserAction::AskToMute
+            | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo

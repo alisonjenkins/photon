@@ -80,6 +80,8 @@ pub enum StageMsg {
     HideReactions(UserId, bool),
     /// Verify this person.
     Verify(UserId),
+    /// Ask this person to mute their microphone.
+    AskToMute(UserId),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -135,6 +137,8 @@ pub struct Stage {
     also_large: Vec<Slot>,
     menu: Option<UserId>,
     hidden: Hidden,
+    /// The person with the open menu was asked to mute since it opened.
+    asked: bool,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
@@ -175,6 +179,7 @@ impl Stage {
                 None
             }
             StageMsg::ToggleMenu(user) => {
+                self.asked = false;
                 self.menu = if self.menu.as_ref() == Some(&user) {
                     None
                 } else {
@@ -202,6 +207,11 @@ impl Stage {
                     tracing::debug!(scale = zoomed.scale, "share zoom");
                     self.zooms.insert(target, zoomed);
                 }
+                None
+            }
+            // The shell tells the core.
+            StageMsg::AskToMute(_) => {
+                self.asked = true;
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
@@ -578,6 +588,7 @@ pub(crate) fn tile_vm(
         },
         speaking: person.is_some_and(|person| person.speaking),
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
+        deafened: person.is_some_and(|person| person.deafened),
         music: person.is_some_and(|person| person.music),
         trust,
         connection: person.map_or_else(LinkQuality::default, |person| person.connection),
@@ -585,6 +596,31 @@ pub(crate) fn tile_vm(
         hand: reactions.and_then(|now| now.place(user)),
         reaction: reactions.and_then(|now| now.reaction(user)).cloned(),
     }
+}
+
+/// The button that asks `person` to mute, once their microphone is on; what became of it
+/// after the press.
+fn ask_to_mute<'a>(person: &ParticipantRow, asked: bool) -> Option<Element<'a, StageMsg>> {
+    if person.microphone_muted {
+        return None;
+    }
+    if asked {
+        return Some(
+            text("Asked. They see it if they use Photon.")
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed(),
+        );
+    }
+    Some(
+        focusable_button(
+            text("Ask to mute").size(look::size::SMALL),
+            StageMsg::AskToMute(person.user.clone()),
+        )
+        .padding([4, 8])
+        .style(look::ghost)
+        .boxed(),
+    )
 }
 
 const fn change(user: UserId, level: Level) -> VolumeChange {
@@ -809,13 +845,17 @@ impl Stage {
             focusable_button(face, StageMsg::Focus(slot.clone())).boxed();
         let user = slot.user();
         // Only other people have a volume; the local preview is not in the call's list.
-        if people.iter().any(|person| &person.user == user) {
+        if let Some(person) = people.iter().find(|person| &person.user == user && !person.me) {
             // A right click on the tile opens their volume card too, as Bevy's tile menu.
             let face = mouse_area(face)
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(slot, frames, windows))).boxed(),
+                stack(
+                    std::iter::once(face)
+                        .chain(self.volume_layers(person, slot, frames, windows)),
+                )
+                .boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -824,15 +864,16 @@ impl Stage {
     }
 
     /// The layers over a person's tile: a small speaker in its top right corner, and while
-    /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
-    /// so opening it moves no tile.
+    /// it is open the card under it, with their volume, the way to ask them to mute and, for a
+    /// camera, its own window. Nothing is stacked under the tile, so opening it moves no tile.
     fn volume_layers<'a>(
         &self,
+        person: &ParticipantRow,
         slot: &Slot,
         frames: &VideoFrames,
         windows: &Windows,
     ) -> Vec<Element<'a, StageMsg>> {
-        let user = slot.user();
+        let user = &person.user;
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
         let speaker = focusable_button(
@@ -878,7 +919,9 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
-        let mut card = column![card].spacing(6);
+        let mut card = column![card]
+            .extend(ask_to_mute(person, self.asked))
+            .spacing(6);
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Camera
         {
@@ -1000,9 +1043,11 @@ mod tests {
 
     fn person(name: &str, speaking: bool) -> ParticipantRow {
         ParticipantRow {
+            me: false,
             user: user(name),
             speaking,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         }

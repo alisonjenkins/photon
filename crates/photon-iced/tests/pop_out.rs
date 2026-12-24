@@ -38,9 +38,11 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
     area.show_call(&CallVm {
         status: CallStatus::Connected,
         participants: vec![ParticipantRow {
+            me: false,
             user: alice(),
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: photon_api::calls::LinkQuality::Fine,
         }]
