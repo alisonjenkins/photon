@@ -111,6 +111,19 @@ pub trait EncryptionPort {
         })
     }
 
+    /// Whether `key` is the account's recovery key or its passphrase. Changes nothing.
+    fn check_recovery_key(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        drop(key);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Checking the recovery key",
+            })
+        })
+    }
+
     /// Write the room keys this session holds to `path`, behind `passphrase`, in the format
     /// every Matrix client reads. Overwrites the file.
     fn export_room_keys(
@@ -195,6 +208,13 @@ impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
         passphrase: Option<RecoveryKey>,
     ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
         (**self).change_recovery_key(passphrase)
+    }
+
+    fn check_recovery_key(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        (**self).check_recovery_key(key)
     }
 
     fn export_room_keys(

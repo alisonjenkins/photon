@@ -30,6 +30,7 @@ pub mod invite;
 pub mod join;
 pub mod jump;
 pub mod jump_date;
+pub mod key_check;
 pub mod keymap;
 pub mod keys;
 pub mod leave;

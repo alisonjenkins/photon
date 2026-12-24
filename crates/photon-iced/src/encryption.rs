@@ -28,6 +28,7 @@ use photon_api::strings::MessageId;
 pub type Words = fn(MessageId) -> &'static str;
 
 use crate::focusable_button::focusable_button;
+use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::shell::{Handoff, Message};
 
@@ -239,7 +240,11 @@ impl EncryptionArea {
 
     /// The open panel, for the cards layer to show while [`Self::is_open`].
     #[must_use]
-    pub fn view<'a>(&'a self, keys: &'a KeysArea) -> Element<'a, Message> {
+    pub fn view<'a>(
+        &'a self,
+        keys: &'a KeysArea,
+        key_check: &'a KeyCheckArea,
+    ) -> Element<'a, Message> {
         let panel = column![
             focusable_button(
                 text((self.say)(MessageId::Close)),
@@ -253,9 +258,10 @@ impl EncryptionArea {
         // While a new key shows, writing it down is the only thing to do.
         let status = self.vm.status.as_ref().filter(|_| self.new_key.is_none());
         match status {
-            Some(status) => panel
-                .push(keys.view(status.recovery == RecoveryStatus::Enabled))
-                .boxed(),
+            Some(status) if status.recovery == RecoveryStatus::Enabled => {
+                panel.push(keys.view(true)).push(key_check.view()).boxed()
+            }
+            Some(_) => panel.push(keys.view(false)).boxed(),
             None => panel.boxed(),
         }
     }

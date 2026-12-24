@@ -384,7 +384,9 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::Sessions(SessionsMsg::Open));
             }
-            UserAction::ChangeRecoveryKey | UserAction::ExportRoomKeys => {
+            UserAction::ChangeRecoveryKey
+            | UserAction::CheckRecoveryKey
+            | UserAction::ExportRoomKeys => {
                 let status = photon_client::EncryptionStatus {
                     recovery: photon_client::RecoveryStatus::Enabled,
                     backup: photon_client::BackupStatus::Disabled,
@@ -546,6 +548,14 @@ impl GuiHarness for Iced {
                 support::click(shell, photon_iced::keys::ASK_CHANGE);
                 support::click(shell, photon_iced::keys::CHANGE);
             }
+            UserAction::CheckRecoveryKey => {
+                let shell = self.shell()?;
+                support::click(shell, photon_iced::key_check::ASK);
+                let typed = photon_api::encryption::RecoveryKey::new("key".to_owned());
+                let typed = photon_iced::key_check::KeyCheckMsg::Typed(Handoff::new(typed));
+                support::send(shell, Message::KeyCheck(typed));
+                support::click(shell, photon_iced::key_check::CHECK);
+            }
             UserAction::ExportRoomKeys => {
                 let shell = self.shell()?;
                 support::click(shell, photon_iced::keys::ASK_EXPORT);
@@ -611,6 +621,7 @@ impl GuiHarness for Iced {
             | UserAction::EditProfile
             | UserAction::ToggleMemberList
             | UserAction::SetPresence
+            | UserAction::PutOffKeyCheck
             | UserAction::TellWhenOnline
             | UserAction::StartVerification
             | UserAction::AnswerVerification
@@ -678,6 +689,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "VerifySession",
         "AcceptIdentity",
         "ChangeRecoveryKey",
+        "CheckRecoveryKey",
         "ExportRoomKeys",
     ];
     assert_eq!(covered, expected);

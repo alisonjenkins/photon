@@ -4,6 +4,7 @@
 use futures_util::{Stream, StreamExt, stream};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::backups::BackupState;
+use matrix_sdk::encryption::recovery::RecoveryError;
 use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::ruma::api::client::backup::get_latest_backup_info;
 
@@ -202,6 +203,28 @@ pub async fn restore(
         .recover(key.expose())
         .await
         .map_err(mapping::restore_error)
+}
+
+/// Whether `key` is the account's recovery key or its passphrase. Nothing changes: the secret
+/// storage is opened and its secrets are left alone.
+///
+/// # Errors
+/// [`RecoveryRestoreError::NoRecovery`] when the account has no recovery key, and
+/// [`RecoveryRestoreError::Restore`] when the homeserver could not be asked.
+#[tracing::instrument(name = "recovery.check", skip_all, fields(session_id = %session_id))]
+pub async fn check(
+    client: &Client,
+    session_id: &CorrelationId,
+    key: &RecoveryKey,
+) -> Result<bool, RecoveryRestoreError> {
+    let storage = client.encryption().secret_storage();
+    match storage.open_secret_store(key.expose()).await {
+        Ok(_) => Ok(true),
+        Err(error) => match mapping::restore_error(RecoveryError::SecretStorage(error)) {
+            RecoveryRestoreError::InvalidKey => Ok(false),
+            error => Err(error),
+        },
+    }
 }
 
 /// Replace the recovery key: the old one stops working. The returned key is the only copy.

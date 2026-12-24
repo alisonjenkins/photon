@@ -88,6 +88,7 @@ pub enum Operation {
     SetupRecovery,
     ChangeRecoveryKey,
     ExportRoomKeys,
+    CheckRecoveryKey,
     Verify,
     RestartSync,
     Members,
@@ -2586,6 +2587,19 @@ impl FakeClient {
         state.recovery_passphrase = passphrase.map(str::to_owned);
         drop(state);
         Ok(key)
+    }
+
+    /// Whether `key` is the recovery key or its passphrase.
+    ///
+    /// # Errors
+    /// [`FakeError`] when scripted, or nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn check_recovery_key(&self, key: &str) -> Result<bool, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::CheckRecoveryKey)?;
+        Self::signed_in(&state, Operation::CheckRecoveryKey)?;
+        Ok(state.recovery_key.as_deref() == Some(key)
+            || state.recovery_passphrase.as_deref() == Some(key))
     }
 
     /// Write a stand-in for the room keys to `path`. It does not hold the passphrase.

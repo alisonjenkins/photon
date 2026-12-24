@@ -195,6 +195,20 @@ impl EncryptionPort for FakePort {
         })
     }
 
+    fn check_recovery_key(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        self.log_request("check_recovery_key");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .check_recovery_key(key.expose())
+                .await
+                .map_err(|error| map_error("Checking the recovery key", error))
+        })
+    }
+
     fn export_room_keys(
         &self,
         path: PathBuf,

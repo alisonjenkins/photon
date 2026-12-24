@@ -107,6 +107,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
+        UserAction::CheckRecoveryKey => Ok("check_recovery_key"),
         UserAction::ExportRoomKeys => Ok("export_room_keys"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
@@ -121,6 +122,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
+        | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
@@ -383,6 +385,7 @@ mod tests {
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,
+                UserAction::CheckRecoveryKey,
                 UserAction::ExportRoomKeys
             ]
         );

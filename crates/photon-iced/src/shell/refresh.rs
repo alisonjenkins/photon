@@ -49,6 +49,7 @@ pub(super) struct Shown {
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
+    key_check: Seen,
     keys: Seen,
     leave: Seen,
     mark_all_read: Seen,
@@ -125,6 +126,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_ignored();
         self.show_join();
         self.show_keymap();
+        self.show_key_check();
         self.show_keys();
         self.show_leave();
         self.show_mark_all_read();
@@ -291,6 +293,15 @@ impl<C: PhotonCore> Shell<C> {
             let area = &mut self.gui.profile_area_mut().ignore;
             area.show(&ignored.snapshot());
             tracing::debug!(version, "showed who is ignored");
+        }
+    }
+
+    fn show_key_check(&mut self) {
+        let check = self.core.key_check();
+        let version = check.version();
+        if self.shown.key_check.moved(version) {
+            self.gui.key_check.show(*check.snapshot());
+            tracing::debug!(version, "showed the check of the recovery key");
         }
     }
 

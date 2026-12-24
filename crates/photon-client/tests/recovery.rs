@@ -202,6 +202,23 @@ async fn text_that_is_neither_key_nor_passphrase_is_an_invalid_key() {
 }
 
 #[tokio::test]
+async fn a_check_tells_the_right_key_from_any_other_and_from_none() {
+    let (_server, client) = server_with_secret_storage().await;
+    let check = async |typed: &str| {
+        let key = RecoveryKey::new(typed.to_owned());
+        recovery::check(&client, &CorrelationId::new(), &key).await
+    };
+    assert!(check(SECRET).await.expect("asked"));
+    assert!(!check("not a key").await.expect("asked"));
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let key = RecoveryKey::new(SECRET.to_owned());
+    let unasked = recovery::check(&client, &CorrelationId::new(), &key).await;
+    assert!(unasked.is_err(), "a homeserver that does not answer is no answer");
+}
+
+#[tokio::test]
 async fn a_valid_key_with_nothing_stored_is_a_restore_error_with_its_source() {
     let (_server, client) = server_with_secret_storage().await;
     let err = recovery::restore(

@@ -83,6 +83,7 @@ use crate::forward::ForwardMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::jump_date::JumpDateMsg;
+use crate::key_check::KeyCheckMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
 use crate::ignore::IgnoreMsg;
@@ -144,6 +145,7 @@ mod ignore;
 mod join;
 mod jump;
 mod jump_date;
+mod key_check;
 mod keys;
 mod leave;
 mod links;
@@ -271,6 +273,8 @@ pub enum Message {
     Jump(JumpMsg),
     /// Something about going to a day in the open room.
     JumpDate(JumpDateMsg),
+    /// Checking the recovery key, or the line that asks for it.
+    KeyCheck(KeyCheckMsg),
     /// Changing the recovery key or exporting the room keys.
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
@@ -723,6 +727,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
             Message::JumpDate(message) => self.jump_date(message),
+            Message::KeyCheck(message) => self.key_check(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
@@ -911,6 +916,11 @@ impl<C: PhotonCore> Shell<C> {
         );
         if message == EncryptionMsg::Toggle {
             self.close_keys_form();
+            self.close_key_check();
+        }
+        if message == EncryptionMsg::KeyWrittenDown {
+            // Best checked at once, while a slip costs nothing.
+            self.gui.key_check.ask();
         }
         let closes = message == EncryptionMsg::Toggle && self.gui.encryption_area().is_open();
         let request = self.gui.encryption_area().update(message);
@@ -1254,6 +1264,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
             return self.keys(KeysMsg::Cancel);
+        } else if self.gui.encryption_area().is_open() && self.gui.key_check.asks() {
+            return self.key_check(KeyCheckMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
         } else if self.gui.sessions.is_open() {

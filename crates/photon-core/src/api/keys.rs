@@ -29,7 +29,7 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
 
     fn change_recovery_key(
         &self,
-        _: &Session<SignedIn>,
+        session: &Session<SignedIn>,
         passphrase: Option<RecoveryKey>,
     ) -> Option<BoxFuture<Option<RecoveryKey>>> {
         let status = self.encryption.vm().snapshot().status.clone();
@@ -41,10 +41,13 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         let account = self.keys.begin(KeysBusy::ChangingRecoveryKey)?;
         let shared = Arc::clone(&self.keys);
         let change = self.port.change_recovery_key(passphrase);
+        let key_check = Arc::clone(&self.key_check);
+        let user = session.user().user_id.clone();
         let work = async move {
             match change.await {
                 Ok(key) => {
                     tracing::info!("recovery key changed");
+                    key_check.new_key(&user);
                     shared.finish(account, None);
                     Some(key)
                 }

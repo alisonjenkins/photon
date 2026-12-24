@@ -39,6 +39,7 @@ pub mod jump;
 pub mod jump_date;
 pub mod launch;
 pub mod layout;
+pub mod key_check;
 pub mod keys;
 pub mod leave;
 pub mod look;

@@ -21,6 +21,7 @@ mod forward;
 mod join;
 mod jump;
 mod jump_date;
+mod key_check;
 mod keymap;
 mod keys;
 mod leave;
