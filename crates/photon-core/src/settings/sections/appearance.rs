@@ -15,11 +15,14 @@ pub const PAGE: PageInfo = PageInfo {
 };
 
 const COMPACT: &str = "compact";
+const DELETED: &str = "deleted";
 const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
+const PICTURES: &str = "pictures";
 const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
 const TEXT_SIZE: &str = "text-size";
+const UNKNOWN: &str = "unknown";
 
 /// The sizes offered, in percent, with their names.
 const SIZES: [(u16, &str); 6] = [
@@ -41,14 +44,20 @@ const SIZES: [(u16, &str); 6] = [
 pub struct AppearancePrefs {
     /// Messages take as little room as they can.
     pub compact: bool,
+    /// Show that a message was deleted.
+    pub show_deleted: bool,
     /// Each person's name has their own colour.
     pub name_colours: bool,
     /// Enter sends the message being written, rather than adding a line to it.
     pub enter_sends: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
+    /// Show the pictures in messages.
+    pub show_pictures: bool,
     /// Show people changing their name or picture.
     pub show_profile_changes: bool,
+    /// Say where a message is that Photon can't show.
+    pub show_unknown: bool,
     /// In percent of the usual.
     pub text_size: u16,
 }
@@ -57,10 +66,13 @@ impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
             compact: Appearance::default().compact,
+            show_deleted: true,
             name_colours: Appearance::default().name_colours,
             enter_sends: Appearance::default().enter_sends,
             show_joins: true,
+            show_pictures: !Appearance::default().hide_pictures,
             show_profile_changes: true,
+            show_unknown: true,
             text_size: Appearance::default().text_size,
         }
     }
@@ -85,6 +97,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
         .map_or_else(Appearance::default, |(text_size, _)| Appearance {
             text_size: *text_size,
             compact: prefs.compact,
+            hide_pictures: !prefs.show_pictures,
             name_colours: prefs.name_colours,
             enter_sends: prefs.enter_sends,
         })
@@ -94,8 +107,10 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
 pub fn hidden(settings: &SettingsService) -> HiddenNotices {
     let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
     HiddenNotices {
+        deleted: !prefs.show_deleted,
         joins: !prefs.show_joins,
         profiles: !prefs.show_profile_changes,
+        unknown: !prefs.show_unknown,
     }
 }
 
@@ -117,6 +132,9 @@ impl SettingsPage for AppearancePrefs {
             .hint("Buttons, pictures and spacing grow with the text."),
             Row::toggle(COMPACT, "Compact messages", self.compact)
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
+            Row::toggle(PICTURES, "Show pictures in messages", self.show_pictures).hint(
+                "When off, a picture is only fetched once you press its name.",
+            ),
             Row::toggle(NAME_COLOURS, "Colour people's names", self.name_colours)
                 .hint("Off, every name is the colour of the words."),
             Row::toggle(ENTER_SENDS, "Enter sends the message", self.enter_sends)
@@ -128,6 +146,10 @@ impl SettingsPage for AppearancePrefs {
                 "Show name and picture changes",
                 self.show_profile_changes,
             ),
+            Row::toggle(DELETED, "Show deleted messages", self.show_deleted)
+                .hint("As a line in their place. One with replies in a thread shows either way."),
+            Row::toggle(UNKNOWN, "Show what Photon does not know", self.show_unknown)
+                .hint("As a line where another app sent something Photon can't show yet."),
         ]
     }
 
@@ -142,7 +164,10 @@ impl SettingsPage for AppearancePrefs {
             (NAME_COLOURS, Edit::Toggle(on)) => Applied::of(&mut self.name_colours, *on),
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
+            (PICTURES, Edit::Toggle(show)) => Applied::of(&mut self.show_pictures, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
+            (DELETED, Edit::Toggle(show)) => Applied::of(&mut self.show_deleted, *show),
+            (UNKNOWN, Edit::Toggle(show)) => Applied::of(&mut self.show_unknown, *show),
             _ => Applied::NotMine,
         }
     }

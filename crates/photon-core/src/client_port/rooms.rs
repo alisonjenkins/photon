@@ -11,6 +11,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
@@ -143,6 +144,19 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Starting a direct message",
+            })
+        })
+    }
+
+    /// Open the direct chat with all of `user_ids`, new or already there, and return its room id.
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(user_ids);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Starting a chat with several people",
             })
         })
     }
@@ -333,6 +347,20 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing the room's notifications",
+            })
+        })
+    }
+
+    /// What was said in the room `room_id` before `from`, or its newest messages: one part.
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        drop((room_id, from));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the chat",
             })
         })
     }
@@ -556,6 +584,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).start_dm(user_id)
     }
 
+    fn start_group_dm(
+        &self,
+        user_ids: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).start_group_dm(user_ids)
+    }
+
     fn public_rooms(
         &self,
         query: String,
@@ -634,6 +669,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
+    }
+
+    fn chat_history(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<ChatPart, ClientPortError>> {
+        (**self).chat_history(room_id, from)
     }
 
     fn pins(

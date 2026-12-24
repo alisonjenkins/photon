@@ -20,6 +20,7 @@ use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
 
 use crate::attach::Chosen;
+use crate::export::ExportArea;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
 use crate::look;
@@ -31,6 +32,8 @@ use crate::people::Sends;
 use crate::room_access::AccessArea;
 use crate::room_access::AccessMsg;
 use crate::room_list::disc;
+use crate::room_rules::RulesArea;
+use crate::room_rules::RulesMsg;
 use crate::shell::Message;
 use crate::side;
 
@@ -71,6 +74,8 @@ pub enum RoomInfoMsg {
     Saved(bool),
     /// Something about who may join and read.
     Access(AccessMsg),
+    /// Something about what each role may do.
+    Rules(RulesMsg),
     /// Open the search for someone to invite, or close it.
     Invite,
     /// Text typed into that search.
@@ -113,6 +118,8 @@ pub struct RoomInfoArea {
     choose_failure: Option<String>,
     /// The lists of who may join and read.
     access: AccessArea,
+    /// The list of what each role may do.
+    rules: RulesArea,
 }
 
 impl RoomInfoArea {
@@ -124,6 +131,7 @@ impl RoomInfoArea {
             self.invite = None;
             self.choose_failure = None;
             self.access = AccessArea::default();
+            self.rules = RulesArea::default();
         }
         self.panel = panel.cloned();
     }
@@ -203,6 +211,11 @@ impl RoomInfoArea {
         &mut self.access
     }
 
+    /// The list of what each role may do.
+    pub const fn rules_mut(&mut self) -> &mut RulesArea {
+        &mut self.rules
+    }
+
     /// The name and topic as typed, each only if this account may change it.
     #[must_use]
     pub fn edits(&self) -> Vec<RoomEdit> {
@@ -268,8 +281,16 @@ impl RoomInfoArea {
                 typed: |typed| send(RoomInfoMsg::Person(typed)),
                 submit: || send(RoomInfoMsg::SubmitPerson),
                 picked: |user| send(RoomInfoMsg::PickPerson(user)),
+                add: None,
             };
             lines.push(picker.view(INVITE_FIELD, sends, pictures));
+            lines.extend(panel.invite_note().map(|note| {
+                text(note)
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_2)
+                    .width(Fill)
+                    .boxed()
+            }));
             lines.extend(
                 panel
                     .invite
@@ -317,6 +338,7 @@ impl RoomInfoArea {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
         lines = lines.extend(self.access.view(panel));
+        lines = lines.extend(self.rules.view(panel));
         if let Some(people) = panel.people_line() {
             lines = lines.push(
                 focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
@@ -327,7 +349,15 @@ impl RoomInfoArea {
         lines = lines.extend(crate::join_requests::lines(panel, pictures));
         lines = lines.extend(self.invite_lines(panel, pictures));
         lines = lines.extend(notify_lines(panel));
-        lines = lines.push(LeaveArea::opener(panel.room.clone()));
+        // Beside each other, so that leaving stays in view in a low window.
+        lines = lines.push(
+            row![
+                ExportArea::opener(panel.room.clone()),
+                LeaveArea::opener(panel.room.clone())
+            ]
+            .spacing(8)
+            .boxed(),
+        );
         Some(side::page(
             "Room info".to_owned(),
             "Close room info",
@@ -466,6 +496,7 @@ mod tests {
             avatar: Some(Arc::from("mxc://example.org/room")),
             encrypted: Some(true),
             access: None,
+            rules: Arc::default(),
             people: Some(3),
             direct: false,
             loading: false,

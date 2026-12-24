@@ -131,9 +131,22 @@ async fn pump(
     // seconds, so the newest one and what follows it are held until the track can send.
     let mut ready = false;
     let mut held = Held::default();
+    let mut paused = false;
     source.request_keyframe();
     while let Some(media) = source.next().await {
         let video = media.track == TrackKind::Screen;
+        if writer.paused(media.track) {
+            if video {
+                paused = true;
+                held = Held::default();
+            }
+            continue;
+        }
+        if video && std::mem::take(&mut paused) {
+            // What was left out breaks the frames after it until the next keyframe.
+            awaiting_keyframe = true;
+            source.request_keyframe();
+        }
         if video && writer.take_keyframe_request(TrackKind::Screen) {
             source.request_keyframe();
         }
@@ -328,6 +341,72 @@ mod tests {
         futures_lite::future::block_on(media.connect(grant()))
             .ok()
             .and_then(|session| session.media_writer())
+    }
+
+    /// Writes to a fake session, and is paused for the frames the test says.
+    struct Pausing {
+        inner: Arc<dyn MediaWriter>,
+        /// One answer per frame, in order; running once they are used up.
+        paused: std::sync::Mutex<std::vec::IntoIter<bool>>,
+    }
+
+    impl MediaWriter for Pausing {
+        fn write(
+            &self,
+            track: TrackKind,
+            media: PlaintextMedia,
+        ) -> Result<(), photon_platform::call_media::WriteError> {
+            self.inner.write(track, media)
+        }
+
+        fn paused(&self, _track: TrackKind) -> bool {
+            self.paused
+                .lock()
+                .is_ok_and(|mut paused| paused.next().unwrap_or(false))
+        }
+    }
+
+    /// Nothing of a paused stream is sent. Afterwards the source is asked for a keyframe, as
+    /// the frames left out break the ones after them, and the picture goes on from it.
+    #[test]
+    fn a_paused_stream_starts_again_at_a_keyframe() {
+        let media = FakeCallMedia::default();
+        let writer = writer_of(&media);
+        assert!(writer.is_some(), "the fake session has a writer");
+        let Some(inner) = writer else { return };
+        let writer = Arc::new(Pausing {
+            inner,
+            paused: std::sync::Mutex::new(vec![false, true, true].into_iter()),
+        });
+        let source = Arc::new(FakeEncodedShareSource::new(
+            vec![
+                frame(TrackKind::Screen, true, 1),
+                frame(TrackKind::Screen, false, 2),
+                frame(TrackKind::ScreenAudio, false, 3),
+                frame(TrackKind::ScreenAudio, false, 4),
+                frame(TrackKind::Screen, false, 5),
+                frame(TrackKind::Screen, true, 6),
+                frame(TrackKind::Screen, false, 7),
+            ],
+            EncodedShareEnd::SourceStopped,
+        ));
+        let share = Arc::<FakeEncodedShareSource>::clone(&source);
+        let (_feed, pump) = PassthroughFeed::start(share, writer, None);
+        futures_lite::future::block_on(pump);
+        assert_eq!(
+            media.written(),
+            vec![
+                (TrackKind::Screen, 1),
+                (TrackKind::ScreenAudio, 4),
+                (TrackKind::Screen, 6),
+                (TrackKind::Screen, 7)
+            ]
+        );
+        assert_eq!(
+            source.keyframe_requests(),
+            2,
+            "one at the start, one after the pause"
+        );
     }
 
     /// Publishing returns before the far end has answered the track's section, and a frame

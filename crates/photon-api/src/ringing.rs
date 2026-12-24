@@ -59,9 +59,42 @@ pub struct RingingVm {
     pub cut_off: Option<CutOffCallVm>,
 }
 
-/// What the core offers for being called.
+/// What became of a call the user started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutgoingState {
+    Ringing,
+    Declined,
+    NoAnswer,
+}
+
+/// A call the user started in a chat with one other person, who is not in it yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingCallVm {
+    pub room: RoomId,
+    /// What the chat is called: the other person's name.
+    pub name: Arc<str>,
+    pub state: OutgoingState,
+}
+
+impl OutgoingCallVm {
+    /// The line that says how the call stands.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let name = &self.name;
+        match self.state {
+            OutgoingState::Ringing => format!("Ringing {name}\u{2026}"),
+            OutgoingState::Declined => format!("{name} declined the call."),
+            OutgoingState::NoAnswer => format!("{name} did not answer."),
+        }
+    }
+}
+
+/// What the core offers for being called, and for calling.
 pub trait RingingApi: Sized {
     fn ringing(&self) -> &Observable<RingingVm>;
+
+    /// The call the user started and waits in alone; `None` once someone else is in it.
+    fn outgoing_call(&self) -> &Observable<Option<OutgoingCallVm>>;
 
     /// Take in what the homeserver reported about calls since the last time. Never blocks.
     ///
