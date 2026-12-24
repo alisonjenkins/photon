@@ -16,6 +16,7 @@ pub mod connection;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;
+pub mod delete_several;
 pub mod device_check;
 pub mod drafts;
 pub mod edit_room;

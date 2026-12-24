@@ -64,6 +64,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CommandsApi", "suggest_commands", User(&[PickCommand])),
     ("ConnectionApi", "connection", Gui(SHOWN)),
     ("ConnectionApi", "watch_connection", Gui(LOOP)),
+    ("DeleteSeveralApi", "deletable", Gui(SHOWN)),
+    ("DeleteSeveralApi", "delete_several", User(&[Delete])),
     ("DeviceCheckApi", "choose_checked_device", User(&[CheckDevices])),
     ("DeviceCheckApi", "close_device_check", Gui(CLOSES)),
     ("DeviceCheckApi", "device_check", Gui(SHOWN)),
