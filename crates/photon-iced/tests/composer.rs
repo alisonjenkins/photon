@@ -1,8 +1,11 @@
 //! The composer: writing in the open room, sending, and each room keeping its own draft.
 
+#![allow(clippy::expect_used)]
+
 mod support;
 
 use iced::widget::text_editor::{Action, Edit};
+use photon_api::settings::{Edit as SettingEdit, SettingsApi};
 use photon_iced::composer::ComposerMsg;
 use photon_iced::shell::Message;
 use support::{click, client, room, send, shell, shows};
@@ -328,4 +331,23 @@ fn deleting_the_message_being_edited_leaves_the_text_to_send_as_a_new_message() 
     assert!(shows(&shell, "@see above"), "the text was not sent");
     assert!(!shows(&shell, EDITED_DELETED), "the notice outlived the send");
     assert_eq!(shell_composer_text(&mut shell), "");
+}
+
+#[test]
+fn turning_off_enter_sends_reaches_the_field() {
+    let client = client().with_room(room(GENERAL, "General"), Vec::new());
+    let (mut shell, core, _port) = support::shell_core_port(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+    let breaks = |shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>| {
+        shell.gui().composer_area().key_state(false).enter_breaks
+    };
+    assert!(!breaks(&mut shell));
+
+    core.edit_setting("appearance", "enter-sends", SettingEdit::Toggle(false))
+        .expect("it is taken");
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(breaks(&mut shell));
 }
