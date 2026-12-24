@@ -13,6 +13,7 @@ pub mod call_reactions;
 pub mod cards;
 pub mod commands;
 pub mod composer;
+pub mod composer_hint;
 pub mod device_check;
 pub mod device_picker;
 pub mod diagnostics;

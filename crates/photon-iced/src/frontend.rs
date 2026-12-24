@@ -43,6 +43,7 @@ use crate::call::CallArea;
 use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::composer_hint;
 use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
@@ -587,7 +588,12 @@ impl IcedFrontend {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().boxed();
         }
-        self.composer.view(self.suggesting())
+        let draft = self.composer.draft();
+        let room = draft
+            .and_then(composer_hint::room_of)
+            .and_then(|room| self.room_list.row(room));
+        self.composer
+            .view(self.suggesting(), composer_hint::hint(draft, room))
     }
 
     /// A suggestion list is open above the composer, so the field hands it the keys that move
