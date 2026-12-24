@@ -114,6 +114,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.search.clear();
         self.sessions.close();
         self.new_sessions.clear();
+        // Before the account is let go: its status goes first.
+        let sign_out = self.playing.sign_out();
         self.forget_presence();
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
@@ -125,7 +127,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.cut_off.forget();
         self.ringing.offer_cut_off(None);
         drop(self.device_check.close());
-        let attempt = self.port.sign_out();
+        let attempt = sign_out.unwrap_or_else(|| self.port.sign_out());
         Box::pin(
             async move {
                 let result = attempt.await;

@@ -60,6 +60,7 @@ pub mod passphrase;
 pub mod paths;
 mod people;
 mod pins;
+mod playing;
 pub mod picture;
 pub mod polls;
 mod presence;
@@ -191,6 +192,7 @@ pub struct Core<P> {
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
     pins: Arc<pins::PinsShared>,
+    playing: Arc<playing::Playing>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
@@ -280,6 +282,7 @@ impl<P> Core<P> {
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
         let rooms = Arc::new(RoomsShared::new(Arc::clone(&tray)));
+        let playing = Arc::new(playing::Playing::default());
         let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
@@ -291,6 +294,7 @@ impl<P> Core<P> {
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
+                Arc::clone(&playing),
                 Arc::clone(&sign_out),
             )),
             sessions: Arc::new(sessions::SessionsShared::new()),
@@ -325,6 +329,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            playing,
             pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),

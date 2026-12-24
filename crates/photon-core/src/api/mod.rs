@@ -37,6 +37,7 @@ mod members;
 mod moderation;
 mod people;
 mod pins;
+mod playing;
 mod polls;
 mod profiles;
 mod removed;
