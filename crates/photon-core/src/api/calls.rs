@@ -94,6 +94,7 @@ impl<P: CallsPort> CallApi for Core<P> {
             CallKind::Video => CallIntent::Video,
         };
         self.calls.start_with(start);
+        self.calls.starts_in(self.rooms.is_direct(room.as_str()));
         let shared = Arc::clone(&self.calls);
         // An answered call, or one with someone else in it, is theirs: the others were told.
         let me = &session.user().user_id;

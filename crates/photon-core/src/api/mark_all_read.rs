@@ -31,11 +31,12 @@ impl<P: RoomsPort> MarkAllReadApi for Core<P> {
             return None;
         }
         let generation = self.mark_all_read.begin()?;
+        let private = !self.read_receipts_shown();
         let span = tracing::info_span!("rooms.mark_all_read", rooms = unread.len());
         // Each request is only sent once it is awaited, so the homeserver gets one at a time.
         let asked: Vec<_> = unread
             .into_iter()
-            .map(|room| (self.port.mark_room_read(room.to_string()), room))
+            .map(|room| (self.port.mark_room_read(room.to_string(), private), room))
             .collect();
         let shared = Arc::clone(&self.mark_all_read);
         let rooms = Arc::clone(&self.rooms);
