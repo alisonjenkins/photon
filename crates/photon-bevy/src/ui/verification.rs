@@ -154,12 +154,6 @@ fn session_view(session: &VerificationSession) -> VerificationView {
                 vec![Start, Close],
             ),
         };
-                (
-                    vec![format!("{by} the verification: {reason}")],
-                    vec![Start, Close],
-                )
-            }
-        };
     VerificationView { lines, actions }
 }
 
