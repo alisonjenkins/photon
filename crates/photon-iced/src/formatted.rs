@@ -27,6 +27,7 @@ use photon_api::formatted::TextRun;
 use photon_api::style as tokens;
 
 use crate::focusable_button::focusable_button;
+use crate::link_warning::LinkWarningMsg;
 use crate::look;
 use crate::shell::Message;
 use crate::timeline::TimelineMsg;
@@ -48,6 +49,8 @@ pub struct Spoilers<'a> {
 /// What a press on a piece of text does.
 #[derive(Debug, Clone)]
 enum Press {
+    /// Open this address, once the user knows it is not on the site its words name.
+    Ask(Arc<str>, Arc<str>),
     Open(Arc<str>),
     Reveal(u32),
 }
@@ -88,7 +91,7 @@ pub fn addresses(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Vec<Arc<st
     let mut found: Vec<Arc<str>> = Vec::new();
     body.for_each_run(&mut |run| {
         let shown = run.spoiler.as_ref().is_none_or(|spoiler| open(spoiler.index));
-        if let Some(RunLink::Address(href)) = &run.link
+        if let Some(RunLink::Address(href) | RunLink::Disguised { href, .. }) = &run.link
             && shown
             && !found.contains(href)
         {
@@ -225,6 +228,9 @@ fn words<'a>(
         .selectable(true)
         .on_link_click(move |press| {
             Message::Timeline(match press {
+                Press::Ask(href, says) => {
+                    return Message::LinkWarning(LinkWarningMsg::Ask { href, says });
+                }
                 Press::Open(href) => TimelineMsg::OpenLink(href),
                 Press::Reveal(index) => TimelineMsg::RevealSpoiler {
                     row: Arc::clone(&row),
@@ -257,14 +263,17 @@ fn piece<'a>(run: &TextRun, heading: bool) -> text::Span<'a, Press> {
         }
     };
     let address = match &run.link {
-        Some(RunLink::Address(href)) => Some(Arc::clone(href)),
+        Some(RunLink::Address(href)) => Some(Press::Open(Arc::clone(href))),
+        Some(RunLink::Disguised { href, says }) => {
+            Some(Press::Ask(Arc::clone(href), Arc::clone(says)))
+        }
         Some(RunLink::Mention(_)) | None => None,
     };
     let piece = span(run.text.to_string())
         .font(font)
         .underline(style.underline || address.is_some())
         .strikethrough(style.strikethrough)
-        .link_maybe(address.map(Press::Open));
+        .link_maybe(address);
     if style.code {
         piece.background(look::color(tokens::FIELD_BACKGROUND))
     } else {

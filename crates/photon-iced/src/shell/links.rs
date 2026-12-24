@@ -11,6 +11,7 @@ use photon_api::links::PermalinkFailed;
 
 use super::Message;
 use super::Shell;
+use crate::link_warning::LinkWarningMsg;
 
 /// What the shell says when a pressed link is not one Photon opens.
 pub const LINK_REFUSED: &str = "That link can't be opened.";
@@ -42,6 +43,25 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 Task::none()
             }
+        }
+    }
+
+    /// Ask about a link that is not what it says, and open it if the user still wants to.
+    pub(super) fn link_warning(&mut self, message: LinkWarningMsg) -> Task<Message> {
+        match message {
+            LinkWarningMsg::Ask { href, says } => {
+                tracing::info!("a link names another site than it opens; asking");
+                self.gui.link_warning.ask(href, says);
+                Task::none()
+            }
+            LinkWarningMsg::Close => {
+                self.gui.link_warning.close();
+                Task::none()
+            }
+            LinkWarningMsg::Open => match self.gui.link_warning.close() {
+                Some(href) => self.open_link(&href),
+                None => Task::none(),
+            },
         }
     }
 

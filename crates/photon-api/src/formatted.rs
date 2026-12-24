@@ -74,6 +74,8 @@ pub struct TextStyle {
 pub enum RunLink {
     /// An address [`crate::links::LinksApi`] opens.
     Address(Arc<str>),
+    /// An address on another site than the one its words name, `says`: ask before opening it.
+    Disguised { href: Arc<str>, says: Arc<str> },
     Mention(MentionTarget),
 }
 
@@ -141,6 +143,7 @@ impl fmt::Debug for RunLink {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Address(_) => "Address(..)",
+            Self::Disguised { .. } => "Disguised(..)",
             Self::Mention(_) => "Mention(..)",
         })
     }

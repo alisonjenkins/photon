@@ -32,6 +32,7 @@ mod keep_awake;
 pub mod keymap;
 mod keys;
 mod leave;
+mod link_disguise;
 pub mod links;
 pub mod local_time;
 pub mod media;

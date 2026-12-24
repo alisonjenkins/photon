@@ -60,6 +60,7 @@ use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::link_warning::LinkWarning;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
@@ -117,6 +118,7 @@ pub struct IcedFrontend {
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) link_warning: LinkWarning,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
@@ -175,6 +177,7 @@ impl IcedFrontend {
             keymap: ShortcutsArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
             notifications: NoticesArea,
@@ -388,6 +391,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.leave.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.link_warning.card() {
             return Some(card);
         }
         if let Some(card) = self.polls.card() {
