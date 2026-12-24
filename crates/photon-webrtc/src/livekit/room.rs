@@ -21,6 +21,7 @@ use livekit_protocol::{
 use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
+use photon_media::panning::Panner;
 use photon_types::LinkQuality;
 use photon_types::{
     CorrelationId, MediaTrackKey, PeerConnectionState, SdpType, SessionDescription, TrackKind,
@@ -1722,8 +1723,8 @@ fn count_decoded_audio(
     }
 }
 
-/// Decode one inbound subscriber Opus packet and play it at `gain` times its level. Returns
-/// the updated decoded-frame counter.
+/// Decode one inbound subscriber Opus packet and play it at `gain` times its level, moved to
+/// `place` between the speakers by the track's `panner`. Returns the updated decoded-frame counter.
 ///
 /// A packet at gain 0 is still decoded, so the track's decoder state stays in step and it
 /// resumes cleanly when the gain comes back up.
@@ -1740,6 +1741,7 @@ fn decode_and_play_subscriber_audio(
     opus_decoders: &mut HashMap<String, photon_codec::OpusDecoder>,
     player: Option<&photon_media::audio_playback::AudioSink>,
     gain: f32,
+    (panner, place): (&mut Panner, f32),
     mut decoded_audio_count: u64,
 ) -> u64 {
     // Opus decoder creation with fixed, known-valid parameters (48kHz, stereo) cannot
@@ -1787,6 +1789,9 @@ fn decode_and_play_subscriber_audio(
                 // sequentially while summing it with other participants' tracks sharing
                 // the same output stream -- see `AudioSink::play`.
                 apply_gain(&mut frame.data, gain);
+                if frame.channels == 2 {
+                    panner.apply(&mut frame.data, place);
+                }
                 p.play(mid, frame);
             }
         }
@@ -1915,6 +1920,8 @@ struct MidDecoders {
     // audio path, and failures counted separately: a decoder handed the wrong codec fails
     // every frame and would otherwise look exactly like a track that never arrived.
     video_tally: HashMap<String, (u64, u64)>,
+    // From where each track was last heard, so that a move is gradual.
+    panners: HashMap<String, Panner>,
     watch: crate::keyframe_needs::DecodeWatch,
 }
 
@@ -1929,6 +1936,7 @@ impl MidDecoders {
         self.opus.remove(mid);
         self.video.retain(|(of, _), _| of != mid);
         self.video_tally.remove(mid);
+        self.panners.remove(mid);
         self.watch.forget(mid);
     }
 }
@@ -1991,6 +1999,10 @@ fn process_transport_events(
                     &mut decoders.opus,
                     player.sink(),
                     video_router.audio_gain(&mid),
+                    (
+                        decoders.panners.entry(mid.clone()).or_default(),
+                        video_router.voice_place(&mid),
+                    ),
                     decoded_audio_count,
                 );
                 let decoded = decoded_audio_count > before;

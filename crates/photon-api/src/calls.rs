@@ -420,6 +420,11 @@ pub trait CallApi: Sized {
     /// not named counts as in full view; a GUI that never calls this gets every camera whole.
     /// Sound is not affected.
     fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]);
+
+    /// Say where across the call each person is, replacing what was said before: -1 is the
+    /// far left and 1 the far right. Someone who wants it hears each voice from there; whoever
+    /// is not named is heard from the middle.
+    fn place_voices(&self, places: &[(UserId, f32)]);
 }
 
 #[cfg(test)]

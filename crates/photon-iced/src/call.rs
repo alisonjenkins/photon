@@ -98,6 +98,13 @@ impl CallArea {
         &self.frames
     }
 
+    /// Where across the stage each person in the call is; see [`crate::stage::places`].
+    #[must_use]
+    pub fn places(&self) -> Vec<(photon_api::UserId, f32)> {
+        let targets = self.frames.pictures().map(|(target, _)| target);
+        crate::stage::places(&crate::stage::slots(&self.call.participants, targets))
+    }
+
     /// Apply a stage message; the volume the core should play a person at, if it changed one.
     pub fn stage_update(&mut self, message: StageMsg) -> Option<VolumeChange> {
         self.stage.update(message)

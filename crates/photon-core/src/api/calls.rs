@@ -66,6 +66,10 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.show_tile_sights(sights);
     }
 
+    fn place_voices(&self, places: &[(UserId, f32)]) {
+        self.calls_page.place_voices(places);
+    }
+
     fn idle_call(&self) -> Call<Idle> {
         Call::idle()
     }

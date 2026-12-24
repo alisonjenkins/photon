@@ -403,6 +403,29 @@ pub fn columns(count: usize) -> usize {
         .unwrap_or(1)
 }
 
+/// Where across the grid each person is, from -1 on the left to 1 on the right. Making one
+/// tile large moves nobody, so voices do not jump about while people take turns.
+#[must_use]
+pub fn places(slots: &[Slot]) -> Vec<(UserId, f32)> {
+    let share = |slot: &Slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen);
+    let mut places: Vec<(UserId, f32)> = Vec::new();
+    // A person is where their face is; a share of theirs counts only without one.
+    for faces in [true, false] {
+        for row in slots.chunks(columns(slots.len()).max(1)) {
+            let count = f32::from(u16::try_from(row.len()).unwrap_or(u16::MAX));
+            let mut middle = -count.recip();
+            for slot in row {
+                middle += 2.0 / count;
+                let known = places.iter().any(|(user, _)| user == slot.user());
+                if share(slot) != faces && !known {
+                    places.push((slot.user().clone(), middle - 1.0));
+                }
+            }
+        }
+    }
+    places
+}
+
 /// The cell to show large for whoever speaks: `last` while its person still speaks or nobody
 /// does, else a speaker's camera, else their screen, else their avatar.
 #[must_use]

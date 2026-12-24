@@ -77,6 +77,7 @@ use crate::stream_share::{SpawnPump, StreamShares};
 use crate::voice::NativeVoiceBackends;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
+use photon_platform::voice_places::VoicePlaces;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -86,6 +87,7 @@ const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
 pub struct RealCallBuilder {
     port: Arc<dyn ClientPort + Send + Sync>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
+    voice_places: VoicePlaces,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -100,6 +102,7 @@ impl RealCallBuilder {
         Self {
             port,
             streams: None,
+            voice_places: VoicePlaces::default(),
         }
     }
 
@@ -107,6 +110,13 @@ impl RealCallBuilder {
     #[must_use]
     pub fn with_stream_provider(mut self, provider: Arc<dyn EncodedShareProvider>) -> Self {
         self.streams = Some(provider);
+        self
+    }
+
+    /// Play each person in a call from where `places` says.
+    #[must_use]
+    pub fn with_voice_places(mut self, places: VoicePlaces) -> Self {
+        self.voice_places = places;
         self
     }
 }
@@ -118,10 +128,9 @@ impl CallBuilder for RealCallBuilder {
         requests: UnboundedReceiver<CallControlRequest>,
         status: Arc<CallShared>,
     ) -> BoxFuture<'static, ()> {
-        let port = Arc::clone(&self.port);
-        let streams = self.streams.clone();
+        let builder = self.clone();
         Box::pin(async move {
-            let account = match port.call_account() {
+            let account = match builder.port.call_account() {
                 Ok(account) => account,
                 Err(error) => {
                     let reason = error.to_string();
@@ -169,7 +178,7 @@ impl CallBuilder for RealCallBuilder {
                 account,
                 &room_id,
                 &service_url.livekit_service_url,
-                streams,
+                builder,
                 voice,
                 Arc::clone(status.camera_effects()),
                 start,
@@ -226,7 +235,7 @@ fn assemble(
     account: CallAccount,
     room_id: &str,
     livekit_service_url: &str,
-    streams: Option<Arc<dyn EncodedShareProvider>>,
+    builder: RealCallBuilder,
     voice: Arc<VoiceControl>,
     camera_effects: Arc<CameraEffectControl>,
     start: CallStart,
@@ -281,8 +290,9 @@ fn assemble(
         // Only a test stack on this machine has a plain-text service of its own.
         livekit_service_url.starts_with("http://"),
     );
+    let media = LiveKitCallMedia::default().with_voice_places(builder.voice_places);
     let media = MultiSfu::new(
-        Arc::new(Traced::new(LiveKitCallMedia::default(), id.clone())),
+        Arc::new(Traced::new(media, id.clone())),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
         livekit_service_url,
         server_name_of(&user_id),
@@ -347,7 +357,7 @@ fn assemble(
     .with_screen_sinks(screen_sink, screen_audio_sink)
     .with_screen_backends(screen_backends)
     .with_media_tap(pipeline);
-    if let Some(provider) = streams {
+    if let Some(provider) = builder.streams {
         let spawn: SpawnPump = Arc::new(|pump| {
             tokio::spawn(pump);
         });

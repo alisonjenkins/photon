@@ -420,6 +420,12 @@ impl<P> Core<P> {
         self.calls_page.use_stay_awake(desktop);
     }
 
+    /// Have the calls page turn `audio`, the places the platform's call audio plays people
+    /// from, on and off, and offer it to the user.
+    pub fn use_voice_places(&self, audio: photon_platform::voice_places::VoicePlaces) {
+        self.calls_page.use_voice_places(audio);
+    }
+
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
     pub fn use_do_not_disturb(
         &self,

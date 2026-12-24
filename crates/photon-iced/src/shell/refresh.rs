@@ -153,6 +153,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_timeline();
         self.show_vault();
         self.show_voice();
+        self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
     }
