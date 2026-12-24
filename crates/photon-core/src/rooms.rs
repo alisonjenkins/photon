@@ -13,7 +13,9 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm, Visit};
+use photon_api::navigation::{
+    NavVm, RailEntry, RoomFilter, RoomSort, RoomStep, SwitcherVm, Visit,
+};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -49,6 +51,8 @@ struct State {
     shown: RailEntry,
     /// Which of them it shows.
     filter: RoomFilter,
+    /// How it orders them.
+    sort: RoomSort,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
     /// The rooms opened since sign-in, to go back and forward through.
@@ -121,6 +125,13 @@ impl RoomsShared {
             .any(|summary| summary.room_id == room && matches!(summary.kind, PortKind::Direct))
     }
 
+    /// What `room` is called in the room list, if it is there.
+    pub fn name_of(&self, room: &str) -> Option<Arc<str>> {
+        let rows = self.list.snapshot();
+        let row = rows.iter().find(|row| row.id.as_str() == room);
+        row.map(|row| Arc::clone(&row.name))
+    }
+
     /// The user ids of the people in `room`'s call, as the room list has them.
     pub fn people_in_call(&self, room: &str) -> Vec<String> {
         self.lock()
@@ -159,6 +170,16 @@ impl RoomsShared {
         let mut state = self.lock();
         if state.filter != filter {
             state.filter = filter;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// Order the list by `sort`.
+    pub fn sort(&self, sort: RoomSort) {
+        let mut state = self.lock();
+        if state.sort != sort {
+            state.sort = sort;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -228,6 +249,7 @@ impl RoomsShared {
             rows,
             &mut state.shown,
             state.filter,
+            state.sort,
             kept,
             state.vm.loaded,
         );
@@ -306,6 +328,7 @@ impl RoomsShared {
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
             filter: state.filter,
+            sort: state.sort,
             ..State::default()
         };
         self.publish_rooms(&mut state);

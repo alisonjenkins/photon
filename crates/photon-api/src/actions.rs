@@ -38,6 +38,8 @@ macro_rules! user_actions {
 
 user_actions! {
     // Session.
+    /// Say which server the account is on, or a user ID to find it from.
+    FindServer,
     /// Send the sign-in form with a password.
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
@@ -71,6 +73,8 @@ user_actions! {
     PickSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
+    /// Order the room list by newest message or by name.
+    SortRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
@@ -144,6 +148,8 @@ user_actions! {
     PastePicture,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Show a saved file in its folder.
+    ShowSavedFile,
     /// View a picture full size.
     ViewPicture,
     /// Copy a message's permalink.
