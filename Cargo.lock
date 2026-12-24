@@ -9455,6 +9455,7 @@ dependencies = [
  "photon-observability-test",
  "photon-platform",
  "photon-types",
+ "qrcode",
  "regex",
  "serde",
  "serde_json",
