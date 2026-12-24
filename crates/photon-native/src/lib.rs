@@ -37,6 +37,8 @@ pub mod otlp;
 #[cfg(target_os = "linux")]
 pub mod obs;
 #[cfg(target_os = "linux")]
+pub mod outside_keys;
+#[cfg(target_os = "linux")]
 pub mod real;
 #[cfg(target_os = "linux")]
 pub mod recorder;
