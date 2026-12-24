@@ -55,6 +55,7 @@ fn someone_never_verified_has_no_badge_and_can_be_verified_from_their_card() {
     open_card(&mut shell);
     assert!(shows(&shell, CallTrust::Unverified.label()));
     click(&mut shell, VERIFY);
+    assert!(!shows(&shell, VERIFY), "the card stayed open");
     send(&mut shell, Message::CoreChanged);
     let vm = photon_api::encryption::EncryptionApi::encryption(shell.core().as_ref()).snapshot();
     let session = vm.verification.session.as_ref();

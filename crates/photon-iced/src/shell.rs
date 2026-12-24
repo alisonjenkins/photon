@@ -1445,6 +1445,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
+        } else if self.gui.timeline_area().selection.is_asking() {
+            return self.selection(SelectionMsg::Keep);
         } else if self.gui.timeline_area().selection.is_on() {
             return self.selection(SelectionMsg::Stop);
         } else {
@@ -1803,12 +1805,16 @@ impl<C: PhotonCore> Shell<C> {
     /// Hand a stage message to the call area, and play any volume it chose.
     fn stage(&mut self, message: StageMsg) -> Task<Message> {
         match message {
+            StageMsg::Verify(user) => {
+                // Closes the person's menu; it sets no volume.
+                self.gui
+                    .call_area()
+                    .stage_update(StageMsg::Verify(user.clone()));
+                return self.update(Message::Encryption(EncryptionMsg::VerifyChanged(user)));
+            }
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
-            StageMsg::Verify(user) => {
-                return self.update(Message::Encryption(EncryptionMsg::VerifyChanged(user)));
-            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {
