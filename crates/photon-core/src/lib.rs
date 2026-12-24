@@ -18,12 +18,14 @@ pub mod client_port;
 mod commands;
 pub mod device_check;
 pub mod download_name;
+mod downloads;
 mod drafts;
 pub mod emoji;
 mod encryption;
 mod events;
 mod explore;
 pub mod file_uri;
+mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
@@ -34,6 +36,7 @@ mod identity_reset;
 pub mod keymap;
 mod keys;
 mod leave;
+mod low_light;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -86,6 +89,7 @@ pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
+mod snooze;
 pub mod sounds;
 mod source;
 pub mod speakers;
@@ -162,6 +166,7 @@ pub struct Core<P> {
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     ringing: Arc<ringing::RingingShared>,
+    cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
@@ -186,6 +191,7 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
+    find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
@@ -270,6 +276,7 @@ impl<P> Core<P> {
             sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,
+            cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),
             encryption: Arc::new(EncryptionShared::new(
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
@@ -308,6 +315,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
@@ -352,7 +360,9 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
-        self.rooms.filter(room_filter::kept_in(&settings));
+        let (filter, sort) = room_filter::kept_in(&settings);
+        self.rooms.filter(filter);
+        self.rooms.sort(sort);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -399,10 +409,11 @@ impl<P> Core<P> {
         self
     }
 
-    /// The core timing the sounds' repeat gap, ringing calls and the waits between restarts of a
-    /// failed sync by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap, ringing calls, the wait for someone who left a
+    /// direct call and the waits between restarts of a failed sync by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.calls.use_clock(Arc::clone(&clock));
         self.sync.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
         self.call_reactions.use_clock(Arc::clone(&clock));
@@ -420,6 +431,17 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn calls(&self) -> &Arc<CallShared> {
         &self.calls
+    }
+
+    /// Have the last run end during `user`'s call in `room`, as a restart in a call would.
+    #[cfg(feature = "fake")]
+    pub fn cut_off_from(
+        &self,
+        user: &photon_api::UserId,
+        room: &photon_api::RoomId,
+        kind: photon_api::ringing::CallKind,
+    ) {
+        self.cut_off.joined(user, room, kind);
     }
 
     /// The device check before a call. A frontend hands it the devices, or none is offered.
@@ -445,6 +467,12 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Have the calls page turn `audio`, the switch the platform's call audio follows, and
+    /// offer it to the user.
+    pub fn use_even_loudness(&self, audio: photon_platform::loudness::EvenLoudness) {
+        self.calls_page.use_even_loudness(audio);
     }
 
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.

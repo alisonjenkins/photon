@@ -18,6 +18,7 @@ use photon_client::{
 };
 use matrix_sdk::ThreadingSupport;
 use matrix_sdk::ruma::events::Mentions;
+use matrix_sdk::send_queue::AbstractProgress;
 use matrix_sdk::ruma::{event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{
     MatrixMockServer, RoomContextResponseTemplate, RoomMessagesResponseTemplate,
@@ -25,6 +26,7 @@ use matrix_sdk::test_utils::mocks::{
 };
 use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
 use matrix_sdk_ui::eyeball_im::VectorDiff;
+use matrix_sdk_ui::timeline::MediaUploadProgress;
 use matrix_sdk_ui::timeline::{EventSendState, TimelineEventShieldState, TimelineItemContent};
 
 #[test]
@@ -49,6 +51,24 @@ fn send_state_maps_each_sdk_state() {
             reason: SendFailure::Other
         }
     );
+}
+
+#[test]
+fn a_file_on_its_way_says_how_much_of_it_has_gone() {
+    let gone = |current, total| {
+        map_send_state(&EventSendState::NotSentYet {
+            progress: Some(MediaUploadProgress {
+                index: 0,
+                progress: AbstractProgress { current, total },
+            }),
+        })
+    };
+    assert_eq!(gone(0, 3000), SendState::Uploading { percent: 0 });
+    assert_eq!(gone(1279, 3000), SendState::Uploading { percent: 42 });
+    assert_eq!(gone(2999, 3000), SendState::Uploading { percent: 99 });
+    // All of it is there: the message that names it is what is being sent now.
+    assert_eq!(gone(3000, 3000), SendState::Sending);
+    assert_eq!(gone(0, 0), SendState::Sending);
 }
 
 #[test]
@@ -1156,7 +1176,7 @@ async fn an_unsent_file_can_be_retried_and_deleted() {
     let mut mirror = ListMirror::default();
     handle
         .sender()
-        .send_file("notes.txt", b"hello".to_vec(), Some("From today"))
+        .send_file("notes.txt", b"hello".to_vec(), Some("From today"), None)
         .await
         .expect("queued");
 
@@ -1198,6 +1218,74 @@ async fn an_unsent_file_can_be_retried_and_deleted() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     panic!("the deleted file is still shown");
+}
+
+/// The percents the timeline showed for the only file in `diffs`, in order.
+fn upload_steps(diffs: &[ListDiff<TimelineItem>]) -> Vec<u8> {
+    let step = |diff: &ListDiff<TimelineItem>| match diff {
+        ListDiff::Set { value, .. } => match &value.body {
+            ItemBody::Event(event) => match event.send_state {
+                Some(SendState::Uploading { percent }) => Some(percent),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
+    diffs.iter().filter_map(step).collect()
+}
+
+#[tokio::test]
+async fn a_large_file_is_shown_going_up_once_for_each_percent() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    client.send_queue().enable_upload_progress(true);
+    let room = server
+        .sync_joined_room(&client, room_id!("!room:example.org"))
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    server
+        .mock_upload()
+        .ok(matrix_sdk::ruma::mxc_uri!("mxc://example.org/large"))
+        .mount()
+        .await;
+    server.mock_room_send().ok(event_id!("$file")).mount().await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    handle
+        .sender()
+        .send_file("large.bin", vec![0; 8_000_000], None, None)
+        .await
+        .expect("queued");
+
+    let mut diffs = Vec::new();
+    let sent = |diff: &ListDiff<TimelineItem>| {
+        matches!(diff, ListDiff::Set { value, .. }
+            if matches!(&value.body, ItemBody::Event(event)
+                if event.send_state == Some(SendState::Sent)))
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !diffs.iter().any(sent) {
+            while let Some(batch) = handle.updates.try_next() {
+                diffs.extend(batch);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the file is sent");
+    let steps = upload_steps(&diffs);
+    assert!(!steps.is_empty(), "the upload never showed how far it was");
+    assert!(
+        steps.is_sorted_by(|step, next| step < next),
+        "a step was repeated: {steps:?}"
+    );
 }
 
 /// Queue `first` while the homeserver answers every send with a 500, and wait until the SDK
@@ -2274,4 +2362,81 @@ async fn a_timeline_is_not_opened_at_an_event_the_homeserver_does_not_give() {
         open("not an event").await,
         Err(TimelineError::InvalidEventId { .. })
     ));
+}
+
+#[tokio::test]
+async fn a_sent_file_answers_the_message_it_was_sent_to() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@bob:example.org"));
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    server
+        .mock_upload()
+        .ok(matrix_sdk::ruma::mxc_uri!("mxc://example.org/notes"))
+        .mount()
+        .await;
+    server.mock_room_send().ok(event_id!("$sent")).mount().await;
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(f.text_msg("the notes?").event_id(event_id!("$ask"))),
+        )
+        .await;
+    let handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let sender = handle.sender();
+
+    sender
+        .send_file("notes.txt", b"hello".to_vec(), None, Some("$ask"))
+        .await
+        .expect("queued");
+
+    for _ in 0..500 {
+        let requests = server
+            .server()
+            .received_requests()
+            .await
+            .expect("requests are recorded");
+        if let Some(sent) = requests
+            .iter()
+            .find(|request| request.url.path().contains("/send/m.room.message/"))
+        {
+            let body: serde_json::Value = sent.body_json().expect("JSON");
+            assert_eq!(body["msgtype"], "m.file");
+            assert_eq!(body["m.relates_to"]["m.in_reply_to"]["event_id"], "$ask");
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the file was never sent");
+}
+
+#[tokio::test]
+async fn a_file_cannot_answer_something_that_is_no_event() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!room:example.org"))
+        .await;
+    let handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let sent = handle
+        .sender()
+        .send_file("notes.txt", b"hello".to_vec(), None, Some("no event"))
+        .await;
+    assert!(
+        matches!(sent, Err(TimelineError::InvalidEventId { .. })),
+        "{sent:?}"
+    );
 }
