@@ -263,6 +263,8 @@ pub struct CallVm {
     /// The user's own sounds for the soundboard, in order. Set apart from the call: they hold
     /// outside one.
     pub own_sounds: Arc<[OwnSoundVm]>,
+    /// Whole minutes since the first person joined the call; `None` until it is up here.
+    pub minutes: Option<u64>,
 }
 
 impl CallVm {

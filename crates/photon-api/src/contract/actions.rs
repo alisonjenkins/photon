@@ -67,6 +67,7 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 #[allow(clippy::too_many_lines, reason = "one line for each action")]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
+        UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignOut => Ok("sign_out"),
@@ -102,9 +103,11 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
+        UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::RenameSession => Ok("rename_device"),
         UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::OpenServerPage => Ok("server_page"),
         UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::AcceptIdentity => Ok("accept_identity"),
         UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
@@ -115,17 +118,20 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
+        | UserAction::PlayCallSound
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
         | UserAction::PickEmoji
         | UserAction::PickSpace
         | UserAction::FilterRooms
-        | UserAction::PlayCallSound
+        | UserAction::SortRooms
         | UserAction::PushToTalk
         | UserAction::CopyCode
+        | UserAction::CopyMessages
         | UserAction::RevealSpoiler
         | UserAction::TellWhenOnline
-        | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
+        | UserAction::ShowShortcuts
+        | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
         | UserAction::NextUnreadRoom
@@ -343,6 +349,7 @@ mod tests {
         assert_eq!(
             coverage.covered().collect::<Vec<_>>(),
             [
+                UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
                 UserAction::SignOut,
@@ -381,9 +388,11 @@ mod tests {
                 UserAction::InvitePerson,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
+                UserAction::MutePerson,
                 UserAction::ManageSessions,
                 UserAction::RenameSession,
                 UserAction::EndSession,
+                UserAction::OpenServerPage,
                 UserAction::VerifySession,
                 UserAction::AcceptIdentity,
                 UserAction::ChangeRecoveryKey,

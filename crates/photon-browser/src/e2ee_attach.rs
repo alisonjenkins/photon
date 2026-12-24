@@ -189,6 +189,13 @@ impl E2eeSession {
         });
     }
 
+    /// Drop every key of `participant`, who is not in the call any more.
+    pub fn forget_keys(&self, participant: &str) {
+        self.send(&WorkerCommand::ForgetKeys {
+            participant: participant.into(),
+        });
+    }
+
     fn send(&self, command: &WorkerCommand) {
         match &self.backend {
             Backend::Worker { worker, .. } => glue::post_to_worker(worker, &command.to_js()),

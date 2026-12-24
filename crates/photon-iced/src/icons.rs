@@ -14,6 +14,7 @@ pub enum Icon {
     AtSign,
     ChevronUp,
     Hand,
+    MessageSquare,
     Mic,
     MicOff,
     MonitorUp,
@@ -48,6 +49,9 @@ impl Icon {
             }
             Self::Music => {
                 r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#
+            }
+            Self::MessageSquare => {
+                r#"<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>"#
             }
             Self::Mic => {
                 r#"<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>"#
@@ -102,10 +106,11 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: &[Self] = &[
         Self::AtSign,
         Self::ChevronUp,
         Self::Hand,
+        Self::MessageSquare,
         Self::Mic,
         Self::MicOff,
         Self::MonitorUp,
