@@ -27,7 +27,7 @@ members = [
     "crates/photon-decoder",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
-exclude = ["vendor"]
+exclude = ["fuzz", "vendor"]
 
 # Warnings that are only ever read once scroll past; these are the groups whose
 # findings we act on, so they fail the build instead.
