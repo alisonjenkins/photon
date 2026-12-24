@@ -156,6 +156,21 @@ fn the_rail_titles_name_people_home_and_the_space() {
 }
 
 #[test]
+fn a_room_names_every_top_level_space_it_is_in() {
+    let mut rooms = rooms();
+    rooms.push(space("!club:example.org", "Club", &[SEED.design]));
+    let (core, _session) = loaded(&seeded(rooms));
+    let spaces = |room: &str| -> Vec<String> {
+        let spaces = core.spaces_of(&id(&core, room));
+        spaces.iter().map(|item| item.title.to_string()).collect()
+    };
+    assert_eq!(spaces(SEED.team), ["Work"]);
+    assert_eq!(spaces(SEED.design), ["Work", "Club"], "one through a subspace");
+    assert!(spaces(SEED.lone).is_empty());
+    assert!(spaces("!unknown:example.org").is_empty());
+}
+
+#[test]
 fn an_entry_with_no_rooms_says_why() {
     let only_spaced = vec![
         space(SEED.space, "Work", &[SEED.team]),

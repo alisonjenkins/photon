@@ -4,7 +4,10 @@
 
 mod support;
 
+use photon_api::RoomId;
+use photon_client::RoomKind;
 use photon_client::RoomMember;
+use photon_client::RoomSummary;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
@@ -86,4 +89,33 @@ fn escape_closes_the_panel_and_another_room_moves_it() {
 
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, "Close room info"), "the panel stayed open");
+}
+
+#[test]
+fn the_panel_names_the_rooms_space_and_leads_to_it() {
+    let work = RoomSummary {
+        kind: RoomKind::Space {
+            children: vec![GENERAL.to_owned(), RANDOM.to_owned()],
+        },
+        ..room("!work:example.org", "Work")
+    };
+    let client = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room(RANDOM, "Random"), Vec::new())
+        .with_room(room("!lone:example.org", "Lone"), Vec::new())
+        .with_room(work, Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Lone");
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Room info");
+    assert!(!shows(&shell, "Space"), "a room in no space names one");
+
+    send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Space"), "the room's space is not named");
+    assert!(!shows(&shell, "Random"), "Home lists a room of the space");
+    click(&mut shell, "Work");
+    assert!(shows(&shell, "Random"), "the list does not show the space");
 }

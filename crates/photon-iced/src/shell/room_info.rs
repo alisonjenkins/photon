@@ -204,4 +204,14 @@ impl<C: PhotonCore> Shell<C> {
                 })
             })
     }
+
+    /// The spaces the open panel's room is in, for the panel to name.
+    pub(super) fn show_room_spaces(&mut self) {
+        let Some(room) = self.gui.room_info.room() else {
+            return;
+        };
+        let spaces = self.core.spaces_of(room);
+        let shown = self.core.navigation().snapshot().shown.clone();
+        self.gui.room_info.show_spaces(spaces, shown);
+    }
 }

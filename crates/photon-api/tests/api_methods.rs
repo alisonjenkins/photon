@@ -151,6 +151,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("NavigationApi", "move_rail", User(&[PickSpace])),
     ("NavigationApi", "navigation", Gui(SHOWN)),
     ("NavigationApi", "show_rail_entry", User(&[PickSpace])),
+    ("NavigationApi", "spaces_of", Gui(SHOWN)),
     (
         "NavigationApi",
         "step_room",

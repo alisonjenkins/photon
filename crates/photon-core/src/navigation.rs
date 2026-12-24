@@ -17,7 +17,9 @@ use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::Core;
-use crate::rail::{filtered_rooms, rail_entries, rail_moved, rail_title, rail_unread};
+use crate::rail::{
+    filtered_rooms, rail_entries, rail_moved, rail_title, rail_unread, visible_rooms,
+};
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
@@ -89,6 +91,17 @@ const fn empty_text(
         RailEntry::Home => MessageId::EveryRoomInASpace,
         RailEntry::Space(_) => MessageId::NoRoomsInSpace,
     })
+}
+
+/// The spaces of `rail` that hold `room`, itself or through a subspace.
+pub fn spaces_of(rows: &[RoomRow], rail: &[RailItem], room: &RoomId) -> Vec<RailItem> {
+    let holds = |item: &&RailItem| {
+        matches!(item.entry, RailEntry::Space(_))
+            && visible_rooms(rows, &item.entry)
+                .iter()
+                .any(|row| row.id == *room)
+    };
+    rail.iter().filter(holds).cloned().collect()
 }
 
 /// The entry to show after a move from `shown`: one of `rows`' rail.
@@ -222,6 +235,10 @@ impl<P> NavigationApi for Core<P> {
 
     fn move_rail(&self, down: bool) {
         self.rooms.move_rail(down);
+    }
+
+    fn spaces_of(&self, room: &RoomId) -> Vec<RailItem> {
+        self.rooms.spaces_of(room)
     }
 
     fn step_room(&self, step: RoomStep) -> Option<RoomId> {

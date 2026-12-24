@@ -337,6 +337,7 @@ impl<C: PhotonCore> Shell<C> {
         let nav = self.core.navigation();
         if self.shown.nav.moved(nav.version()) {
             self.gui.show_nav(&nav.snapshot());
+            self.show_room_spaces();
         }
     }
 
@@ -418,6 +419,7 @@ impl<C: PhotonCore> Shell<C> {
         let version = panel.version();
         if self.shown.room_info.moved(version) {
             self.gui.room_info.show(panel.snapshot().as_ref().as_ref());
+            self.show_room_spaces();
             tracing::debug!(version, "showed the room panel");
         }
     }
@@ -450,6 +452,7 @@ impl<C: PhotonCore> Shell<C> {
         let rows = list.snapshot();
         let shown = rooms.snapshot();
         self.gui.room_list().show_rooms(&rows, &shown);
+        self.show_room_spaces();
         let open = match &shown.open {
             RoomOpenState::Open { room } => Some(room.as_str()),
             _ => None,

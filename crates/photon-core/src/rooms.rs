@@ -13,7 +13,7 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RailItem, RoomFilter, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
@@ -171,6 +171,11 @@ impl RoomsShared {
             navigation::open_room(&state.vm.open),
             step,
         )
+    }
+
+    /// The top-level spaces that hold `room`.
+    pub fn spaces_of(&self, room: &RoomId) -> Vec<RailItem> {
+        navigation::spaces_of(&self.list.snapshot(), &self.nav.snapshot().rail, room)
     }
 
     /// Call `with` with the list's rows and which rooms are encrypted.

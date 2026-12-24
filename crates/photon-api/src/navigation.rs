@@ -177,6 +177,10 @@ pub trait NavigationApi: Sized {
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);
 
+    /// The top-level spaces that hold `room`, itself or through a subspace, in the rail's order.
+    /// Show one with [`Self::show_rail_entry`]. Empty when it is in none, or is not in the list.
+    fn spaces_of(&self, room: &RoomId) -> Vec<RailItem>;
+
     /// The room `step` leads to from the open room, among the rooms the rail shows, or `None`
     /// when there is none that way. With no room open (or one not shown) Next starts at the
     /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
