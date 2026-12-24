@@ -129,6 +129,8 @@ pub struct IcedFrontend {
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
+    /// The sign-ins to the account that the user has not said are theirs.
+    pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
@@ -190,6 +192,7 @@ impl IcedFrontend {
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
@@ -300,7 +303,11 @@ impl IcedFrontend {
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
         let base = layout::arrange(Areas {
-            banner: self.banner.view(),
+            banner: column![
+                self.banner.view(),
+                crate::new_sessions::line(&self.new_sessions),
+            ]
+            .boxed(),
             sign_in: self.sign_in.view(),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
@@ -831,6 +838,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SortRooms => control("room_list.sort"),
         UserAction::HideSpaces => control("room_list.spaces"),
         UserAction::CreateRoom => control("room_list.new_room"),
+        // A line of the open room's menu in the list.
+        UserAction::CloseRoom => control("room_menu.close_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
         // Report in the message's action menu, then Send report on the card.
@@ -948,6 +957,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         ),
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
+        // On the line at the top of the window about a new sign-in.
+        UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
@@ -982,6 +993,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
+        // Let in or Refuse under the person, on the room panel.
+        UserAction::AnswerJoinRequest => control("room_info.answer"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
