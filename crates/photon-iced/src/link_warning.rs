@@ -48,6 +48,14 @@ pub struct LinkWarning {
     link: Option<(Arc<str>, Arc<str>)>,
 }
 
+impl std::fmt::Debug for LinkWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LinkWarning")
+            .field("open", &self.is_open())
+            .finish()
+    }
+}
+
 impl LinkWarning {
     /// Ask about the link to `href` whose words name `says`.
     pub fn ask(&mut self, href: Arc<str>, says: Arc<str>) {
