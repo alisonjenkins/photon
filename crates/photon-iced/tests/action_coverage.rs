@@ -643,6 +643,7 @@ impl GuiHarness for Iced {
             | UserAction::SaveFile
             | UserAction::ShowSavedFile
             | UserAction::ViewPicture
+            | UserAction::CopyMessages
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
