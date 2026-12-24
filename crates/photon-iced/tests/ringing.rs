@@ -8,7 +8,7 @@ use std::time::Duration;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::ringing::CallKind;
-use photon_client::{CallAlert, CallIntent, CallMember, CallNotification};
+use photon_client::{CallAlert, CallIntent, CallMember, CallNotification, RoomKind, RoomSummary};
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
 use support::keyboard::{Key, Keyboard};
@@ -200,4 +200,29 @@ fn not_now_takes_the_offer_away() {
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, STILL_IN));
     assert!(joins(&port).is_empty());
+}
+
+#[test]
+fn a_call_to_someone_says_that_it_rings_and_that_they_declined() {
+    let direct = RoomSummary {
+        kind: RoomKind::Direct,
+        ..room(DM, "Bob Smith")
+    };
+    let (mut shell, port) = shell_with_port(client().with_room(direct, Vec::new()));
+    sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "@");
+    click(&mut shell, "Bob Smith");
+    click(&mut shell, "Video call");
+    settle_until(&mut shell, "it says that it rings", |shell| {
+        shows(shell, "Ringing Bob Smith\u{2026}")
+    });
+    assert!(!shows(&shell, "In the call."));
+    port.deliver_call_alert(CallAlert::Declined {
+        room_id: DM.to_owned(),
+        notification_id: "$ring".to_owned(),
+        user_id: "@bob:example.org".to_owned(),
+    });
+    drop(shell.update(Message::CoreChanged));
+    assert!(shows(&shell, "Bob Smith declined the call."));
 }

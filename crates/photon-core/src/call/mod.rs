@@ -14,6 +14,7 @@ pub mod members;
 pub mod mic_muted;
 pub mod missing_servers;
 pub mod multi_sfu;
+pub mod outgoing;
 pub mod owner;
 pub mod participants;
 pub mod presence_feed;

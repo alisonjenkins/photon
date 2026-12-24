@@ -119,6 +119,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.ringing.clear();
         self.cut_off.forget();
         self.ringing.offer_cut_off(None);
+        self.outgoing.over();
         drop(self.device_check.close());
         let attempt = self.port.sign_out();
         Box::pin(
@@ -160,6 +161,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.ringing.clear();
                 self.cut_off.forget();
                 self.ringing.offer_cut_off(None);
+                self.outgoing.over();
                 drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();

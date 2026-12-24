@@ -22,6 +22,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::ringing::CutOffCallVm;
 use photon_api::ringing::IncomingCallVm;
+use photon_api::ringing::OutgoingCallVm;
 use photon_api::ringing::RingingVm;
 
 use crate::focusable_button::FocusableButton;
@@ -42,11 +43,17 @@ const NOT_NOW: &str = "Not now";
 #[derive(Debug, Default)]
 pub struct RingingArea {
     shown: RingingVm,
+    /// How the call the user started stands.
+    outgoing: Option<OutgoingCallVm>,
 }
 
 impl RingingView for RingingArea {
     fn show_ringing(&mut self, ringing: &RingingVm) {
         self.shown.clone_from(ringing);
+    }
+
+    fn show_outgoing(&mut self, call: Option<&OutgoingCallVm>) {
+        self.outgoing = call.cloned();
     }
 }
 
@@ -58,6 +65,12 @@ impl RingingArea {
             .iter()
             .filter_map(face_key)
             .map(|key| (key, PictureSize::Avatar))
+    }
+
+    /// The call the user started and waits in alone.
+    #[must_use]
+    pub const fn outgoing(&self) -> Option<&OutgoingCallVm> {
+        self.outgoing.as_ref()
     }
 
     /// `base` with the cards over it. The two always share one stack, so a call that starts to

@@ -186,6 +186,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ReportApi", "send_report", User(&[ReportMessage])),
     ("RingingApi", "decline_call", User(&[DeclineCall])),
     ("RingingApi", "dismiss_cut_off_call", Gui(CLOSES)),
+    ("RingingApi", "outgoing_call", Gui(SHOWN)),
     ("RingingApi", "poll_ringing", Gui(LOOP)),
     ("RingingApi", "ringing", Gui(SHOWN)),
     ("RoomInfoApi", "close_room_info", User(&[ToggleRoomInfo])),

@@ -96,7 +96,8 @@ impl RingingShared {
         &self.vm
     }
 
-    fn clock(&self) -> Arc<dyn KeyClock + Send + Sync> {
+    /// The clock the calls are timed by.
+    pub fn clock(&self) -> Arc<dyn KeyClock + Send + Sync> {
         Arc::clone(&self.clock.lock().unwrap_or_else(PoisonError::into_inner))
     }
 

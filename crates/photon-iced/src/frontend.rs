@@ -326,13 +326,13 @@ impl IcedFrontend {
                 covers: !self.panels.side_fits(&placed),
             }),
             stage: self.watch.over_stage(if self.watch.calm() {
-                self.call.view(&self.call_faces())
+                self.call_view()
             } else {
                 let stage = column![
                     self.screen_share.view(self.call.vm()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
-                    iced::widget::container(self.call.view(&self.call_faces()))
+                    iced::widget::container(self.call_view())
                         .height(if self.call.held() {
                             iced::Length::Fill
                         } else {
@@ -508,6 +508,12 @@ impl IcedFrontend {
             .flat_map(|row| row.call.iter())
             .filter(|person| participants.iter().any(|p| p.user == person.user))
             .filter_map(|person| Some((&person.user, person.avatar.as_ref()?)))
+    }
+
+    /// The call's tiles and its line.
+    fn call_view(&self) -> Element<'_, Message> {
+        let outgoing = self.ringing.outgoing();
+        self.call.view_waiting(&self.call_faces(), outgoing)
     }
 
     /// The loaded pictures of the people in the call, for their avatar cards.

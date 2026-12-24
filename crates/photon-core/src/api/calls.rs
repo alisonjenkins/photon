@@ -12,6 +12,7 @@ use photon_api::Volume;
 use photon_api::calls::Call;
 use photon_api::calls::CallApi;
 use photon_api::calls::CallFailure;
+use photon_api::calls::CallStatus;
 use photon_api::calls::CallVm;
 use photon_api::calls::DeviceKind;
 use photon_api::calls::Idle;
@@ -100,6 +101,7 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.start_with(start);
         self.calls.starts_in(self.rooms.is_direct(room.as_str()));
         let shared = Arc::clone(&self.calls);
+        self.outgoing.over();
         // An answered call, or one with someone else in it, is theirs: the others were told.
         let me = &session.user().user_id;
         let people = self.rooms.people_in_call(room.as_str());
@@ -108,6 +110,11 @@ impl<P: CallsPort> CallApi for Core<P> {
             self.port
                 .announce_call(room.as_str().to_owned(), intent)
         });
+        // Only a chat between two people rings.
+        let rung = (starts && self.rooms.is_direct(room.as_str()))
+            .then(|| self.rooms.name_of(room.as_str()))
+            .flatten();
+        let (outgoing, clock) = (Arc::clone(&self.outgoing), self.ringing.clock());
         Box::pin(
             async move {
                 let joining = call.begin();
@@ -117,6 +124,15 @@ impl<P: CallsPort> CallApi for Core<P> {
                         cut_off.joined(&user, &room, kind);
                         if let Some(announced) = announced {
                             shared.spawn(announce(announced, &room));
+                        }
+                        if let Some(name) = rung {
+                            let calls = Arc::clone(&shared);
+                            let held = move || {
+                                let status = &calls.vm().snapshot().status;
+                                !matches!(status, CallStatus::Idle | CallStatus::Failed(_))
+                            };
+                            let ringing = outgoing.rings(room.clone(), name, clock, held);
+                            shared.spawn(Box::pin(ringing));
                         }
                         Ok(joining.connected(room))
                     }
@@ -135,6 +151,7 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>> {
         self.cut_off.forget();
+        self.outgoing.over();
         let left = self.calls.leave();
         Box::pin(
             async move {
