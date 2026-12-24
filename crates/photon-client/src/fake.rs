@@ -322,6 +322,7 @@ impl FakeClient {
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
                 history: HashMap::new(),
+                delete_reasons: Vec::new(),
                 status: EncryptionStatus {
                     recovery: RecoveryStatus::Unknown,
                     backup: BackupStatus::Disabled,
