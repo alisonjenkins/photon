@@ -3,6 +3,7 @@
 
 use iced::Task;
 use photon_api::PhotonCore;
+use photon_api::media::SavedFile;
 
 use super::Message;
 use super::Shell;
@@ -50,19 +51,57 @@ impl<C: PhotonCore> Shell<C> {
                     })
                 }
             },
-            FilesMsg::Saved { result, open } => {
-                let line = match result {
-                    Err(failed) => failed.to_string(),
-                    Ok(file) if !open => file.saved_line(),
-                    Ok(file) => self
+            FilesMsg::Dismiss => {
+                self.file_notice = None;
+                self.saved = None;
+                Task::none()
+            }
+            FilesMsg::OpenSaved => {
+                if let Some((_, file)) = self.saved.take() {
+                    let line = self.open_file(&file);
+                    self.say_of(line, file);
+                }
+                Task::none()
+            }
+            FilesMsg::ShowSaved => {
+                if let Some((line, file)) = self.saved.take() {
+                    tracing::info!("showing a saved file in its folder");
+                    let line = self
                         .core
-                        .open_saved(&file)
-                        .map_or_else(|failed| failed.to_string(), |()| file.opened_line()),
-                };
-                tracing::info!(%line, "file save ended");
-                self.file_notice = Some(line);
+                        .show_saved(&file)
+                        .map_or_else(|failed| failed.to_string(), |()| line);
+                    self.say_of(line, file);
+                }
+                Task::none()
+            }
+            FilesMsg::Saved { result, open } => {
+                match result {
+                    Err(failed) => self.file_notice = Some(failed.to_string()),
+                    Ok(file) => {
+                        let line = if open {
+                            self.open_file(&file)
+                        } else {
+                            file.saved_line()
+                        };
+                        self.say_of(line, file);
+                    }
+                }
+                tracing::info!(line = ?self.file_notice, "file save ended");
                 Task::none()
             }
         }
+    }
+
+    /// Open `file`: the line that says how it went.
+    fn open_file(&self, file: &SavedFile) -> String {
+        self.core
+            .open_saved(file)
+            .map_or_else(|failed| failed.to_string(), |()| file.opened_line())
+    }
+
+    /// Show `line`, which is about `file`, with what can be done with the file.
+    fn say_of(&mut self, line: String, file: SavedFile) {
+        self.file_notice = Some(line.clone());
+        self.saved = Some((line, file));
     }
 }
