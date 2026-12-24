@@ -4,6 +4,8 @@
 //! in a confined child process (spec 010, `photon-decoder`). The call code knows only these
 //! traits, and whoever builds the call says which decoders it gets.
 
+use std::time::Instant;
+
 use photon_platform::{BoxError, SlotFrame};
 use photon_types::{AudioFrame, PlaintextMedia};
 
@@ -21,21 +23,39 @@ impl RemoteDecodeError {
     }
 }
 
+/// A track nothing of is decoded, because its packets kept crashing the decoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pause {
+    /// When it is tried again by itself. `None`: never, not even when asked.
+    pub retry_at: Option<Instant>,
+}
+
 /// Makes the decoders for a call's remote tracks, one per track.
+///
+/// `stream` names whose track it is, the same each time that person publishes it. What the
+/// decoder remembers against it, crashes above all, then outlives the track.
 pub trait RemoteDecoders: Send + Sync {
     /// A decoder for a new video track.
     ///
     /// # Errors
     ///
     /// [`RemoteDecodeError`] when there is none for `codec`.
-    fn video(&self, codec: VideoCodec) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError>;
+    fn video(
+        &self,
+        codec: VideoCodec,
+        stream: Option<&str>,
+    ) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError>;
 
     /// A decoder for a new audio track. It gives 48 kHz stereo.
     ///
     /// # Errors
     ///
     /// [`RemoteDecodeError`] when the decoder cannot start.
-    fn audio(&self) -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError>;
+    fn audio(&self, stream: Option<&str>)
+    -> Result<Box<dyn RemoteAudioDecoder>, RemoteDecodeError>;
+
+    /// Try `stream` again now if it is paused, rather than when its wait is over.
+    fn retry(&self, _stream: &str) {}
 }
 
 /// Decodes one remote video track.
@@ -52,6 +72,11 @@ pub trait RemoteVideoDecoder: Send {
         packet: &PlaintextMedia,
         on_gpu: bool,
     ) -> Result<Option<SlotFrame>, RemoteDecodeError>;
+
+    /// Whether the track is paused.
+    fn paused(&self) -> Option<Pause> {
+        None
+    }
 }
 
 /// Decodes one remote audio track.
@@ -62,4 +87,9 @@ pub trait RemoteAudioDecoder: Send {
     ///
     /// [`RemoteDecodeError`] when the packet was refused.
     fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError>;
+
+    /// Whether the track is paused.
+    fn paused(&self) -> Option<Pause> {
+        None
+    }
 }
