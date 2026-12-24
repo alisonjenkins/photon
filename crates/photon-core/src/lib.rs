@@ -58,6 +58,7 @@ pub mod picture;
 pub mod polls;
 mod presence;
 pub mod present;
+mod private_file;
 mod reactors;
 mod readers;
 pub mod profile;
