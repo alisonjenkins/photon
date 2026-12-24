@@ -146,7 +146,7 @@ mod tests {
         let (player, recorder) = player();
         let bell = Arc::new(Recorder::default());
         let player = player.ringing_on(bell.clone());
-        for sound in SoundId::ALL {
+        for sound in SoundId::ALL.iter().copied() {
             player.play(sound, 100);
         }
         let rung = bell.0.lock().unwrap().clone();
