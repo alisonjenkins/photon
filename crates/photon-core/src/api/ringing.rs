@@ -21,6 +21,7 @@ impl<P: CallsPort> RingingApi for Core<P> {
 
     fn poll_ringing(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>> {
         let me = &session.user().user_id;
+        self.call_log.of(me);
         while let Some(alert) = self.port.poll_call_alert() {
             let reading = self.timeline.reading();
             let attention = Attention {
@@ -43,6 +44,14 @@ impl<P: CallsPort> RingingApi for Core<P> {
             |room| self.rooms.people_in_call(room),
             |room| self.rooms.name_of(room),
         ));
+        if matches!(
+            self.calls.vm().snapshot().status,
+            CallStatus::Idle | CallStatus::Failed(_)
+        ) {
+            self.call_log.left();
+        } else {
+            self.call_log.follow(|room| self.rooms.people_in_call(room));
+        }
         let calls = Arc::clone(&self.calls);
         let busy = move || calls.vm().snapshot().status != CallStatus::Idle;
         let ringing = self.ringing.start(busy)?;

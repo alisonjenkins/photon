@@ -18,6 +18,7 @@ use photon_platform::loudness::EvenLoudness;
 use serde::{Deserialize, Serialize};
 
 use crate::call::cut_off::KeptCall;
+use crate::call_log::KeptPastCalls;
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::video_quality::{VideoQuality, VideoQualityControl};
 use crate::device_check::CallStart;
@@ -727,6 +728,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptDevices>();
     settings.keep::<KeptLoudness>();
     settings.keep::<KeptOn>();
+    settings.keep::<KeptPastCalls>();
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();

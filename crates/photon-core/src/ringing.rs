@@ -21,6 +21,7 @@ use photon_api::{Observable, RoomId, UserId};
 use photon_client::{CallAlert, CallIntent, CallNotification};
 use photon_platform::MaybeSend;
 
+use crate::call_log::{CallEnd, CallLog};
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::rooms::{RoomsShared, person_of};
@@ -56,6 +57,8 @@ pub struct RingingShared {
     events: Arc<Events>,
     /// Told of the calls that were missed.
     rooms: Arc<RoomsShared>,
+    /// Told how each call ended.
+    log: Arc<CallLog>,
     clock: Mutex<Arc<dyn KeyClock + Send + Sync>>,
 }
 
@@ -78,12 +81,13 @@ pub struct Attention<'a> {
 
 impl RingingShared {
     #[must_use]
-    pub fn new(events: Arc<Events>, rooms: Arc<RoomsShared>) -> Self {
+    pub fn new(events: Arc<Events>, rooms: Arc<RoomsShared>, log: Arc<CallLog>) -> Self {
         Self {
             vm: Observable::new(RingingVm::default(), request_ui_wake),
             state: Mutex::default(),
             events,
             rooms,
+            log,
             clock: Mutex::new(shared_clock()),
         }
     }
@@ -141,6 +145,27 @@ impl RingingShared {
         self.clock().now_ms()
     }
 
+    /// Stop the calls `ended` picks because this account took or turned them down, which the
+    /// list of past calls says as `end`.
+    fn settle(
+        &self,
+        why: &'static str,
+        end: CallEnd,
+        mut ended: impl FnMut(&mut Ringing) -> bool,
+    ) {
+        let mut over = Vec::new();
+        self.stop(why, |call| {
+            let ends = ended(call);
+            if ends {
+                over.push((call.vm.room.clone(), call.vm.kind));
+            }
+            ends
+        });
+        for (room, kind) in over {
+            self.log.rang(&room, kind, end);
+        }
+    }
+
     /// Stop the calls `ended` picks, logging `why`.
     fn stop(&self, why: &'static str, mut ended: impl FnMut(&mut Ringing) -> bool) {
         self.edit(|calls| {
@@ -161,12 +186,13 @@ impl RingingShared {
         self.stop(why, |call| {
             let ends = ended(call);
             if ends {
-                missed.push(call.vm.room.clone());
+                missed.push((call.vm.room.clone(), call.vm.kind));
             }
             ends
         });
-        for room in missed {
+        for (room, kind) in missed {
             self.rooms.call_missed(&room);
+            self.log.rang(&room, kind, CallEnd::Missed);
         }
     }
 
@@ -186,7 +212,7 @@ impl RingingShared {
                 ..
             } => {
                 if user_id == me.as_str() {
-                    self.stop("declined on another device", |call| {
+                    self.settle("declined on another device", CallEnd::Declined, |call| {
                         call.notification_id == notification_id
                     });
                 }
@@ -253,7 +279,7 @@ impl RingingShared {
         if self.state().calls.is_empty() {
             return;
         }
-        self.stop("answered on another device", |call| {
+        self.settle("answered on another device", CallEnd::Elsewhere, |call| {
             let people = people(call.vm.room.as_str());
             people.iter().any(|user| user == me.as_str())
         });
@@ -280,7 +306,7 @@ impl RingingShared {
     /// The user declines `room`'s call: it stops, and the notification to answer comes back.
     pub fn declined(&self, room: &RoomId) -> Option<String> {
         let mut answered = None;
-        self.stop("declined", |call| {
+        self.settle("declined", CallEnd::Declined, |call| {
             let this = call.vm.room == *room;
             if this {
                 answered = Some(call.notification_id.clone());

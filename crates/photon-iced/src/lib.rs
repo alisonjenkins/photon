@@ -53,6 +53,7 @@ pub mod moderation;
 pub mod near_rows;
 pub mod own_picture;
 pub mod panels;
+pub mod past_calls;
 pub mod people;
 pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]

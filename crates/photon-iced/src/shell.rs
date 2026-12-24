@@ -99,6 +99,7 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
+use crate::past_calls::PastCallsMsg;
 use crate::own_picture::OwnPictureMsg;
 use crate::pins::PinsMsg;
 use crate::polls::PollsMsg;
@@ -161,6 +162,7 @@ mod links;
 mod members;
 mod moderation;
 mod own_picture;
+mod past_calls;
 mod people;
 mod pictures;
 mod pins;
@@ -318,6 +320,8 @@ pub enum Message {
     OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// Something on the card of past calls.
+    PastCalls(PastCallsMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Something about pinned messages.
@@ -779,6 +783,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenRoom(room) => self.pick_room(room),
             Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
+            Message::PastCalls(message) => self.past_calls(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::Pins(message) => self.pins(message),
             Message::Polls(message) => self.polls(message),
@@ -1313,6 +1318,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.jump_date.is_open() {
             return self.jump_date(JumpDateMsg::Close);
+        } else if self.gui.past_calls.is_open() {
+            self.gui.past_calls.close();
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
         } else if self.gui.dialogs().is_open() {

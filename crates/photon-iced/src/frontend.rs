@@ -61,6 +61,7 @@ use crate::layout::Areas;
 use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::past_calls::PastCallsArea;
 use crate::report::ReportArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -114,6 +115,7 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
+    pub(crate) past_calls: PastCallsArea,
     pub(crate) forward: ForwardArea,
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
@@ -174,6 +176,7 @@ impl IcedFrontend {
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
+            past_calls: PastCallsArea::default(),
             forward: ForwardArea::default(),
             identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
@@ -440,6 +443,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.explore.card(&self.pictures) {
+            return Some(card);
+        }
+        if let Some(card) = self.past_calls.card() {
             return Some(card);
         }
         if self.dialogs.is_open() {
@@ -884,6 +890,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
+        // The Calls line under it.
+        UserAction::ShowPastCalls => control("rooms.past_calls"),
         // Copy link in the message's action bar.
         // Copy on the bar that shows while messages are being picked.
         UserAction::CopyMessages => control("timeline.copy_messages"),

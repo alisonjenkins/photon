@@ -19,6 +19,7 @@ pub enum Icon {
     MicOff,
     MonitorUp,
     MonitorX,
+    Phone,
     PhoneOff,
     Plus,
     Radio,
@@ -61,6 +62,9 @@ impl Icon {
             Self::MonitorX => {
                 r#"<path d="m14.5 12.5-5-5"/><path d="m9.5 12.5 5-5"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4"/><path d="M8 21h8"/>"#
             }
+            Self::Phone => {
+                r#"<path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/>"#
+            }
             Self::PhoneOff => {
                 r#"<path d="M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272"/><path d="M22 2 2 22"/><path d="M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473"/>"#
             }
@@ -102,7 +106,7 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: &[Self] = &[
         Self::AtSign,
         Self::ChevronUp,
         Self::Hand,
@@ -111,6 +115,7 @@ impl Icon {
         Self::MicOff,
         Self::MonitorUp,
         Self::MonitorX,
+        Self::Phone,
         Self::PhoneOff,
         Self::Plus,
         Self::Radio,
@@ -157,7 +162,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_well_formed_svg() {
-        for icon in Icon::ALL {
+        for icon in Icon::ALL.iter().copied() {
             let svg = icon.svg();
             assert!(svg.starts_with("<svg "), "{icon:?}");
             assert!(svg.ends_with("</svg>"), "{icon:?}");

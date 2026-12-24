@@ -156,7 +156,7 @@ fn lasted(items: &[TimelineItem]) -> Option<u64> {
 }
 
 /// `minutes` in words: "12 min", or "1 h 5 min" from an hour on.
-fn length(minutes: u64) -> String {
+pub fn length(minutes: u64) -> String {
     match (minutes / 60, minutes % 60) {
         (0, 0) => "less than a minute".to_owned(),
         (0, minutes) => format!("{minutes} min"),
