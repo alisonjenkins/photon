@@ -9,6 +9,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::DeviceId;
+use crate::new_sessions::NewSession;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Password, Session, SignedIn};
 
@@ -57,10 +58,11 @@ impl SessionRow {
     }
 }
 
-/// The question whether to sign a session out.
+/// The question whether to sign sessions out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EndSession {
-    pub device: DeviceId,
+    /// Never empty, and never this app's own.
+    pub devices: Arc<[DeviceId]>,
     /// The homeserver wants the account's password with the answer.
     pub needs_password: bool,
 }
@@ -90,11 +92,11 @@ impl fmt::Display for SessionsNotice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::OnWebsite => {
-                "Finish signing that session out in your browser, then press Refresh."
+                "Finish signing out in your browser, then press Refresh."
             }
             Self::ReadFailed => "Your sessions could not be read. The log has details.",
             Self::RenameFailed => "The session could not be renamed. The log has details.",
-            Self::SignOutFailed => "The session could not be signed out. The log has details.",
+            Self::SignOutFailed => "Signing out did not work. The log has details.",
             Self::SignOutNotOffered => {
                 "Your server does not let Photon sign other sessions out. Use the server's own account page."
             }
@@ -110,7 +112,7 @@ pub struct SessionsVm {
     pub reading: bool,
     /// This app's session first, then the one heard from last.
     pub rows: Arc<[SessionRow]>,
-    /// The session the user is asked about signing out.
+    /// The sessions the user is asked about signing out.
     pub ending: Option<EndSession>,
     /// A rename or sign-out runs; another waits for it.
     pub busy: bool,
@@ -128,6 +130,12 @@ pub trait SessionsApi: Sized {
     /// Close the list.
     fn close_sessions(&self);
 
+    /// The sessions that signed in lately and that nobody has said are the user's.
+    fn new_sessions(&self) -> &Observable<Arc<[NewSession]>>;
+
+    /// The user said that the new sessions `shown` are theirs.
+    fn accept_sessions(&self, session: &Session<SignedIn>, shown: &[DeviceId]);
+
     /// Call the session `device` `name`. `None` when the name is empty or the one it has, or
     /// the list is busy.
     fn rename_session(
@@ -137,14 +145,14 @@ pub trait SessionsApi: Sized {
         name: &str,
     ) -> Option<BoxFuture<()>>;
 
-    /// Ask the user whether to sign the session `device` out. This app's own session has its
-    /// own card: [`SessionApi::ask_sign_out`](crate::session::SessionApi::ask_sign_out).
-    fn ask_end_session(&self, device: &DeviceId);
+    /// Ask the user whether to sign the sessions `devices` out. This app's own is left out: it
+    /// has its own card, [`SessionApi::ask_sign_out`](crate::session::SessionApi::ask_sign_out).
+    fn ask_end_session(&self, devices: &[DeviceId]);
 
     /// The user said no.
     fn keep_other_session(&self);
 
-    /// The user said yes: sign out the session asked about. When the homeserver wants the
+    /// The user said yes: sign out the sessions asked about. When the homeserver wants the
     /// account's password, the question comes back with [`EndSession::needs_password`]. The
     /// answer is a web page to open when the homeserver has it done there. `None` when nothing
     /// is asked, a password is wanted and missing, or the list is busy.

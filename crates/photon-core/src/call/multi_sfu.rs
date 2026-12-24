@@ -205,6 +205,11 @@ impl MediaSession for MultiSession {
         self.home.set_frame_key(participant, index, key)
     }
 
+    fn forget_frame_keys(&self, participant: &ParticipantId) {
+        self.links.forget_frame_keys(participant);
+        self.home.forget_frame_keys(participant);
+    }
+
     fn stats(&self) -> TransportStats {
         let mut stats = self.home.stats();
         for (_, session) in self.links.sessions() {
@@ -303,6 +308,11 @@ impl MediaSession for MultiSession {
     fn set_share_audio_heard(&self, user_id: &str, heard: bool) {
         self.home.set_share_audio_heard(user_id, heard);
         self.links.set_share_audio_heard(user_id, heard);
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        self.home.set_deafened(deafened);
+        self.links.set_deafened(deafened);
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {

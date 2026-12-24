@@ -21,7 +21,7 @@ use matrix_sdk_ui::sync_service::{Error, State};
 fn every_room_state_maps_to_a_membership() {
     assert_eq!(map_membership(RoomState::Joined), Membership::Joined);
     assert_eq!(map_membership(RoomState::Invited), Membership::Invited);
-    assert_eq!(map_membership(RoomState::Knocked), Membership::Invited);
+    assert_eq!(map_membership(RoomState::Knocked), Membership::Left);
     assert_eq!(map_membership(RoomState::Left), Membership::Left);
     assert_eq!(map_membership(RoomState::Banned), Membership::Left);
 }

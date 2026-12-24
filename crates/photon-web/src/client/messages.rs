@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_client::FetchWatch;
 use photon_core::client_port::MessagesPort;
 use photon_core::client_port::OutgoingFile;
 
@@ -35,6 +36,16 @@ impl MessagesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Replying to a message", move |port| {
             port.send_reply(room_id, in_reply_to, body)
+        })
+    }
+
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::MessageVersion>, ClientPortError>> {
+        self.forward("Reading a message's edits", move |port| {
+            port.message_edits(room_id, event_id)
         })
     }
 
@@ -127,9 +138,10 @@ impl MessagesPort for WebClientPort {
         &self,
         room_id: String,
         event_id: String,
+        reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Deleting a message", move |port| {
-            port.delete_message(room_id, event_id)
+            port.delete_message(room_id, event_id, reason)
         })
     }
 
@@ -139,5 +151,15 @@ impl MessagesPort for WebClientPort {
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
         self.forward("Fetching media", move |port| port.fetch_media(media, size))
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        self.forward("Fetching media", move |port| {
+            port.fetch_media_watched(media, watch)
+        })
     }
 }

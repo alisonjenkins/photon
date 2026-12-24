@@ -183,7 +183,7 @@ fn the_card_warns_until_recovery_and_a_backup_keep_the_history() {
 
     client.set_encryption_status(status(
         RecoveryStatus::Enabled,
-        BackupStatus::Enabled { version: None },
+        BackupStatus::Enabled { saved: Some(12_345), left: Some(0) },
     ));
     block_on(core.refresh_encryption(&session));
     assert_eq!(card(&core).map(|card| card.loses_history), Some(false));
@@ -229,11 +229,23 @@ fn signing_in_has_to_wait_for_the_sign_out_to_hand_back_its_token() {
 
 #[test]
 fn only_recovery_with_a_backup_keeps_the_history() {
-    let backed_up = BackupStatus::Enabled { version: None };
+    let backed_up = BackupStatus::Enabled { saved: Some(12_345), left: Some(0) };
     assert!(!loses_history(Some(&status(
         RecoveryStatus::Enabled,
         backed_up.clone()
     ))));
+    for not_all in [
+        BackupStatus::Locked { saved: Some(9) },
+        BackupStatus::Enabled {
+            saved: Some(9),
+            left: Some(1),
+        },
+    ] {
+        assert!(loses_history(Some(&status(
+            RecoveryStatus::Enabled,
+            not_all
+        ))));
+    }
     assert!(loses_history(Some(&status(
         RecoveryStatus::Enabled,
         BackupStatus::Disabled

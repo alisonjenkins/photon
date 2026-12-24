@@ -32,11 +32,24 @@ pub enum FilesMsg {
         name: Arc<str>,
         open: bool,
     },
+    /// Put away the line that says how a save went.
+    Dismiss,
+    /// Open the file that was just saved.
+    OpenSaved,
+    /// Show the file that was just saved in its folder.
+    ShowSaved,
     /// A save ended.
     Saved {
         result: Result<SavedFile, MediaFailed>,
         open: bool,
     },
+}
+
+/// What to want of the picture at the `mxc://` URI `avatar`, for a disc beside a name.
+#[must_use]
+pub fn avatar_key(avatar: Option<&Arc<str>>) -> Option<Wanted> {
+    let key = MediaKey::new(Arc::clone(avatar?));
+    Some((key, PictureSize::Avatar))
 }
 
 /// One picture as the window draws it.
