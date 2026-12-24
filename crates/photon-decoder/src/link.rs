@@ -4,9 +4,12 @@ use std::fmt;
 use std::io;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use photon_codec::vaapi::prime::PrimeError;
+use photon_types::dmabuf::{DmaBufLease, LeaseReturns};
 use thiserror::Error;
 
-use crate::wire::{Layers, MediaKind, Reply, Request, SetupStep, WireError};
+use crate::wire::{Layers, LentPicture, MediaKind, Reply, Request, SetupStep, WireError};
 
 /// Starts confined decoder children. One implementation per operating system.
 pub trait DecoderSandbox: Send + Sync {
@@ -48,6 +51,20 @@ pub trait DecoderLink: Send {
     ///
     /// As [`Self::send`].
     fn output(&mut self, len: u32) -> Result<Vec<u8>, LinkError>;
+
+    /// Take the picture the last reply lent, once its buffers are what it says they are.
+    /// Dropping it hands it back through `returns`.
+    ///
+    /// # Errors
+    ///
+    /// [`LentError`], always where no child can lend pictures.
+    fn lent(
+        &mut self,
+        _picture: &LentPicture,
+        _returns: &LeaseReturns,
+    ) -> Result<DmaBufLease, LentError> {
+        Err(LentError::Count(0))
+    }
 
     /// Stop the child, if it has not stopped by itself, and say how it ended.
     fn end(&mut self) -> ChildEnd;
@@ -113,6 +130,20 @@ pub enum LinkError {
     Malformed(#[from] WireError),
     #[error("the shared buffer or the socket failed")]
     Io(#[from] io::Error),
+}
+
+/// Why a lent picture was not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum LentError {
+    #[error("it came with {0} buffers")]
+    Count(usize),
+    #[error("what came with it is not a graphics buffer")]
+    NotABuffer,
+    #[error("its pixel order {0:#018x} is not one this takes")]
+    Modifier(u64),
+    #[cfg(target_os = "linux")]
+    #[error("it does not fit its buffers")]
+    Layout(#[source] PrimeError),
 }
 
 /// Why no confined child is running.

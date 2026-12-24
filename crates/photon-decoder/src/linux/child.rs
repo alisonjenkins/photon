@@ -5,8 +5,9 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io;
-use std::os::fd::{AsFd as _, OwnedFd};
+use std::io::{self, IoSlice};
+use std::mem::MaybeUninit;
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt as _;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -15,15 +16,17 @@ use photon_codec::h264_codec::H264Decoder;
 use photon_codec::vaapi::Display;
 use photon_codec::vaapi::h264_decode::H264Decoder as CardDecoder;
 use photon_codec::{OpusDecoder, VideoDecoder, Vp8Decoder};
-use photon_types::{I420Frame, PlaintextMedia};
-use rustix::net::{RecvFlags, SendFlags};
+use photon_platform::SlotFrame;
+use photon_types::dmabuf::{DmaBufLease, DmaBufPlane, LeaseKey, MAX_PLANES};
+use photon_types::{I420Frame, PlaintextMedia, VideoPicture};
+use rustix::net::{RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
 
 use super::card;
 use super::confine::{ConfineError, confine, drop_inherited};
 use super::trap;
 use crate::wire::{
-    MAX_SAMPLES, MediaKind, REQUEST_BYTES, Refusal, Reply, Request, SetupStep, TrackCodec,
-    picture_bytes,
+    LentPicture, LentPlane, MAX_SAMPLES, MediaKind, REQUEST_BYTES, Refusal, Reply, Request,
+    SetupStep, TrackCodec, picture_bytes,
 };
 
 /// Samples a second per channel, and channels, that every track is decoded to.
@@ -103,6 +106,28 @@ impl Channel {
     /// As [`Self::reply`].
     pub fn send(&self, bytes: &[u8]) -> io::Result<()> {
         rustix::net::send(self.socket.as_fd(), bytes, SendFlags::NOSIGNAL)?;
+        Ok(())
+    }
+
+    /// Lend Photon `picture`, which is in `buffers`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::reply`].
+    pub fn lend(
+        &self,
+        seq: u32,
+        picture: LentPicture,
+        buffers: &[BorrowedFd<'_>],
+    ) -> io::Result<()> {
+        let bytes = Reply::Lent { seq, picture }.to_bytes();
+        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MAX_PLANES))];
+        let mut attached = SendAncillaryBuffer::new(&mut space);
+        if !attached.push(SendAncillaryMessage::ScmRights(buffers)) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let bytes = [IoSlice::new(&bytes)];
+        rustix::net::sendmsg(&self.socket, &bytes, &mut attached, SendFlags::NOSIGNAL)?;
         Ok(())
     }
 
@@ -195,6 +220,7 @@ enum Decoder {
 enum Decoded {
     Samples(Vec<f32>),
     Picture(I420Frame),
+    Lent(DmaBufLease),
     Nothing,
 }
 
@@ -220,7 +246,7 @@ impl Decoder {
         }
     }
 
-    fn decode(&mut self, packet: &PlaintextMedia) -> Result<Decoded, Refusal> {
+    fn decode(&mut self, packet: &PlaintextMedia, lend: bool) -> Result<Decoded, Refusal> {
         let pictures = match self {
             Self::Opus(decoder) => {
                 return decoder
@@ -230,6 +256,16 @@ impl Decoder {
             }
             Self::Vp8(decoder) => decoder.decode(packet),
             Self::H264(decoder) => decoder.decode(packet),
+            Self::OnCard(decoder) if lend => {
+                return match decoder.decode_packet_for_slot(packet.as_bytes()) {
+                    Ok(Some(SlotFrame::Gpu(lease))) => Ok(Decoded::Lent(lease)),
+                    Ok(Some(SlotFrame::Picture(VideoPicture::I420(picture)))) => {
+                        Ok(Decoded::Picture(picture))
+                    }
+                    Ok(None) => Ok(Decoded::Nothing),
+                    Ok(Some(SlotFrame::Picture(_))) | Err(_) => Err(Refusal::Packet),
+                };
+            }
             Self::OnCard(decoder) => VideoDecoder::decode(decoder.as_mut(), packet),
         };
         // A slot shows only the newest picture, so an older one is not worth sending.
@@ -241,20 +277,50 @@ impl Decoder {
 
 fn serve(kind: MediaKind, channel: &Channel, card: Option<&Arc<Display>>) -> io::Result<()> {
     let mut decoders: HashMap<u32, (TrackCodec, Decoder)> = HashMap::new();
+    // Pictures Photon has, by track. Dropping one frees its surface for the next.
+    let mut lent: HashMap<u32, Vec<DmaBufLease>> = HashMap::new();
     while let Some(request) = channel.next()? {
         match request {
             Request::Forget { track } => {
                 decoders.remove(&track);
+                lent.remove(&track);
+            }
+            Request::Return {
+                track,
+                generation,
+                surface,
+            } => {
+                let key = LeaseKey {
+                    generation: generation.into(),
+                    surface,
+                };
+                if let Some(lent) = lent.get_mut(&track) {
+                    lent.retain(|lease| lease.key() != key);
+                }
             }
             Request::Decode {
                 seq,
                 track,
                 codec,
                 len,
+                lend,
             } => {
                 let packet = channel.read_packet(len)?;
-                let decoded = decode(&mut decoders, card, (track, codec), &packet);
-                channel.reply(answer(kind, channel, seq, decoded)?)?;
+                let decoded = decode(&mut decoders, card, (track, codec), (&packet, lend));
+                match decoded {
+                    Ok(Decoded::Lent(lease)) => {
+                        let Some(picture) = description(&lease) else {
+                            let refusal = Refusal::Packet;
+                            channel.reply(Reply::Refused { seq, refusal })?;
+                            continue;
+                        };
+                        let buffers: Vec<_> =
+                            (0..MAX_PLANES).map_while(|at| lease.fd(at)).collect();
+                        channel.lend(seq, picture, &buffers)?;
+                        lent.entry(track).or_default().push(lease);
+                    }
+                    other => channel.reply(answer(kind, channel, seq, other)?)?,
+                }
             }
         }
     }
@@ -265,7 +331,7 @@ fn decode(
     decoders: &mut HashMap<u32, (TrackCodec, Decoder)>,
     card: Option<&Arc<Display>>,
     (track, codec): (u32, TrackCodec),
-    packet: &PlaintextMedia,
+    (packet, lend): (&PlaintextMedia, bool),
 ) -> Result<Decoded, Refusal> {
     // A track that changes codec starts over.
     if decoders.get(&track).is_none_or(|(of, _)| *of != codec) {
@@ -275,7 +341,30 @@ fn decode(
         .get_mut(&track)
         .ok_or(Refusal::Start)?
         .1
-        .decode(packet)
+        .decode(packet, lend)
+}
+
+/// What Photon needs to know of a picture it is lent, or `None` if it cannot be said.
+fn description(lease: &DmaBufLease) -> Option<LentPicture> {
+    let layout = lease.layout();
+    let &[y, uv] = lease.planes() else {
+        return None;
+    };
+    let plane = |plane: DmaBufPlane| {
+        Some(LentPlane {
+            object: u32::try_from(plane.object).ok()?,
+            offset: plane.offset,
+            pitch: plane.pitch,
+        })
+    };
+    Some(LentPicture {
+        width: layout.width,
+        height: layout.height,
+        modifier: layout.modifier,
+        planes: [plane(y)?, plane(uv)?],
+        generation: u32::try_from(lease.key().generation).ok()?,
+        surface: lease.key().surface,
+    })
 }
 
 /// Put what was decoded in the shared buffer and say what is there.
@@ -288,7 +377,8 @@ fn answer(
     let refused = |refusal| Ok(Reply::Refused { seq, refusal });
     match decoded {
         Err(refusal) => refused(refusal),
-        Ok(Decoded::Nothing) => Ok(Reply::Nothing { seq }),
+        // Lent ones do not come here; see `serve`.
+        Ok(Decoded::Nothing | Decoded::Lent(_)) => Ok(Reply::Nothing { seq }),
         Ok(Decoded::Samples(samples)) => {
             let count = u32::try_from(samples.len()).unwrap_or(u32::MAX);
             if count > MAX_SAMPLES {

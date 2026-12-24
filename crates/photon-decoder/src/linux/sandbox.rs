@@ -2,7 +2,8 @@
 
 use std::ffi::OsString;
 use std::fs::File;
-use std::io;
+use std::io::{self, IoSliceMut};
+use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt as _;
 use std::os::unix::process::ExitStatusExt as _;
@@ -11,13 +12,19 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
+use photon_types::dmabuf::{DmaBufLease, LeaseReturns, MAX_PLANES};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::{MemfdFlags, SealFlags};
-use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketFlags, SocketType};
+use rustix::net::{
+    AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendFlags, SocketFlags,
+    SocketType,
+};
 
 use crate::DECODER_ARGUMENT;
-use crate::link::{ChildEnd, DecoderLink, DecoderSandbox, LinkError, SpawnError, Started};
-use crate::wire::{Layers, MediaKind, REPLY_BYTES, Reply, Request};
+use crate::link::{
+    ChildEnd, DecoderLink, DecoderSandbox, LentError, LinkError, SpawnError, Started,
+};
+use crate::wire::{Layers, LentPicture, MediaKind, REPLY_BYTES, Reply, Request};
 
 /// How long a child may take to start and confine itself.
 const START_PATIENCE: Duration = Duration::from_secs(5);
@@ -100,6 +107,7 @@ impl DecoderSandbox for LinuxSandbox {
             buffer,
             kind,
             closed: false,
+            attached: Vec::new(),
         };
         let greeting = link
             .receive(START_PATIENCE)
@@ -195,6 +203,8 @@ struct LinuxLink {
     kind: MediaKind,
     /// The child has closed its end.
     closed: bool,
+    /// Descriptors that came with the last message.
+    attached: Vec<OwnedFd>,
 }
 
 impl LinuxLink {
@@ -246,20 +256,43 @@ impl DecoderLink for LinuxLink {
         let mut bytes = [0; REPLY_BYTES];
         // `TRUNC` makes the second length the message's own, so a longer one cannot pass for
         // a good one.
-        let flags = RecvFlags::DONTWAIT | RecvFlags::TRUNC;
-        let (got, sent) =
-            rustix::net::recv(&self.socket, &mut bytes, flags).map_err(socket_error)?;
+        let flags = RecvFlags::DONTWAIT | RecvFlags::TRUNC | RecvFlags::CMSG_CLOEXEC;
+        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MAX_PLANES))];
+        let mut attached = RecvAncillaryBuffer::new(&mut space);
+        let sent = {
+            let mut into = [IoSliceMut::new(&mut bytes)];
+            rustix::net::recvmsg(&self.socket, &mut into, &mut attached, flags)
+                .map_err(socket_error)?
+                .bytes
+        };
+        // More than fit are closed by the kernel. What came with the last message goes too.
+        self.attached = attached
+            .drain()
+            .filter_map(|message| match message {
+                RecvAncillaryMessage::ScmRights(fds) => Some(fds),
+                _ => None,
+            })
+            .flatten()
+            .collect();
         if sent == 0 {
             self.closed = true;
             return Err(LinkError::Closed);
         }
-        if sent != got {
+        if sent != REPLY_BYTES {
             return Err(LinkError::Malformed(crate::wire::WireError::Length {
                 got: sent,
                 expected: REPLY_BYTES,
             }));
         }
-        Ok(Reply::from_bytes(bytes.get(..got).unwrap_or_default())?)
+        Ok(Reply::from_bytes(&bytes)?)
+    }
+
+    fn lent(
+        &mut self,
+        picture: &LentPicture,
+        returns: &LeaseReturns,
+    ) -> Result<DmaBufLease, LentError> {
+        super::lent::take(picture, std::mem::take(&mut self.attached), returns)
     }
 
     fn output(&mut self, len: u32) -> Result<Vec<u8>, LinkError> {

@@ -37,13 +37,16 @@ mod probe {
     use std::fs::File;
     use std::io;
     use std::net::{TcpStream, UdpSocket};
+    use std::os::fd::AsFd as _;
     use std::os::unix::net::UnixStream;
     use std::process::{Command, ExitCode};
     use std::time::Duration;
 
     use photon_decoder::linux::child::Channel;
     use photon_decoder::linux::confine::{confine, drop_inherited};
-    use photon_decoder::wire::{Layers, MediaKind, REPLY_BYTES, Reply, Request};
+    use photon_decoder::wire::{
+        Layers, LentPicture, LentPlane, MediaKind, REPLY_BYTES, Reply, Request,
+    };
 
     use super::outcome;
 
@@ -147,6 +150,25 @@ mod probe {
         }
     }
 
+    const fn lent(modifier: u64) -> LentPicture {
+        LentPicture {
+            width: 64,
+            height: 64,
+            modifier,
+            planes: [plane_at(0), plane_at(4096)],
+            generation: 1,
+            surface: 1,
+        }
+    }
+
+    const fn plane_at(offset: u32) -> LentPlane {
+        LentPlane {
+            object: 0,
+            offset,
+            pitch: 64,
+        }
+    }
+
     /// A child that greets like a real one and then does something else. Not confined: the
     /// parent has to stand up to it either way.
     fn hostile(how: &str, kind: MediaKind) -> io::Result<()> {
@@ -206,6 +228,20 @@ mod probe {
                 "flood" => loop {
                     channel.reply(Reply::Nothing { seq })?;
                 },
+                // A lent picture that is no graphics buffer, that is not there, and that is
+                // in an order the GPU would read more than the picture for.
+                "lends-a-file" => {
+                    let file = File::open("/proc/self/exe")?;
+                    channel.lend(seq, lent(0), &[file.as_fd()])?;
+                }
+                "lends-nothing" => channel.reply(Reply::Lent {
+                    seq,
+                    picture: lent(0),
+                })?,
+                "lends-compressed" => {
+                    let file = File::open("/dev/null")?;
+                    channel.lend(seq, lent(0x0200_0000_0000_2901), &[file.as_fd()])?;
+                }
                 "ready-again" => channel.reply(Reply::Ready { layers })?,
                 _ => return Err(io::ErrorKind::InvalidInput.into()),
             }

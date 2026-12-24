@@ -125,18 +125,18 @@ enum VideoTrack {
 }
 
 impl RemoteVideoDecoder for VideoTrack {
-    /// Pictures come back as pixels, whatever `on_gpu` says: no child lends them yet.
     fn decode(
         &mut self,
         packet: &PlaintextMedia,
-        _on_gpu: bool,
+        on_gpu: bool,
     ) -> Result<Option<SlotFrame>, RemoteDecodeError> {
         let decoded = match self {
             Self::Software(track) => track.decode(packet.as_bytes()),
-            Self::CardFirst(track) => track.decode(packet.as_bytes()),
+            Self::CardFirst(track) => track.decode(packet.as_bytes(), on_gpu),
         };
         match decoded {
             Ok(Output::Picture(picture)) => Ok(Some(SlotFrame::Picture(picture.into()))),
+            Ok(Output::Lent(lease)) => Ok(Some(SlotFrame::Gpu(lease))),
             // The host lets a child answer a video packet with nothing but a picture.
             Ok(Output::Nothing | Output::Samples(_)) => Ok(None),
             Err(error) => Err(RemoteDecodeError::new(error)),
@@ -158,7 +158,7 @@ impl RemoteAudioDecoder for AudioTrack {
     fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
         let data = match self.0.decode(packet.as_bytes()) {
             Ok(Output::Samples(samples)) => samples,
-            Ok(Output::Nothing | Output::Picture(_)) => Vec::new(),
+            Ok(Output::Nothing | Output::Picture(_) | Output::Lent(_)) => Vec::new(),
             Err(error) => return Err(RemoteDecodeError::new(error)),
         };
         Ok(AudioFrame {

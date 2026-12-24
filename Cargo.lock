@@ -9487,6 +9487,8 @@ version = "0.1.0"
 dependencies = [
  "photon-api",
  "photon-codec",
+ "photon-decoder",
+ "photon-platform",
  "photon-types",
  "pollster",
  "thiserror 2.0.24",

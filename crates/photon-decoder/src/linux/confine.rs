@@ -306,6 +306,9 @@ fn driver_calls() -> Result<BTreeMap<i64, Vec<SeccompRule>>, seccompiler::Backen
         // Its threads were just started, and set themselves up on their own time.
         (libc::SYS_prctl, vec![argument(0, SeccompCmpOp::Eq, name)?]),
         (libc::SYS_rseq, Vec::new()),
+        // Lent pictures are descriptors, and only this call carries them. The socket is
+        // connected to Photon and there is no other.
+        (libc::SYS_sendmsg, Vec::new()),
         (libc::SYS_sched_setaffinity, Vec::new()),
         (libc::SYS_set_robust_list, Vec::new()),
         (libc::SYS_setpriority, Vec::new()),

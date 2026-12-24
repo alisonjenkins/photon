@@ -20,9 +20,12 @@ use std::time::{Duration, Instant};
 
 use photon_platform::DecoderStats;
 use photon_types::I420Frame;
+use photon_types::dmabuf::{DmaBufLease, LeaseReturns};
 use thiserror::Error;
 
-use crate::link::{ChildEnd, DecoderLink, DecoderSandbox, LinkError, SpawnError, Started};
+use crate::link::{
+    ChildEnd, DecoderLink, DecoderSandbox, LentError, LinkError, SpawnError, Started,
+};
 use crate::tally::Tally;
 use crate::wire::{
     MAX_SAMPLES, MediaKind, Refusal, Reply, Request, TrackCodec, WireError, picture_bytes,
@@ -56,6 +59,8 @@ const fn patience(kind: MediaKind) -> Duration {
 #[derive(Debug)]
 pub enum Output {
     Picture(I420Frame),
+    /// A picture still in the card's memory, which goes back to the child when dropped.
+    Lent(DmaBufLease),
     /// Interleaved 48 kHz stereo.
     Samples(Vec<f32>),
     /// The packet was taken and completed nothing.
@@ -71,6 +76,8 @@ pub enum MalformedAnswer {
     Unasked,
     #[error("the picture is impossible or does not fit the shared buffer")]
     Picture,
+    #[error("the picture it lends is not one: {0}")]
+    Lent(LentError),
     #[error("the samples are impossible or do not fit the shared buffer")]
     Samples,
 }
@@ -211,6 +218,8 @@ struct Track {
     decoder_in: Option<u64>,
     /// Its decoder is new and has shown nothing yet.
     fresh: bool,
+    /// Where pictures lent by [`Self::decoder_in`] come back.
+    returns: LeaseReturns,
     crashes: VecDeque<Instant>,
     /// Times it has been paused, for the next wait.
     pauses: usize,
@@ -228,6 +237,7 @@ impl Track {
             own: Slot::default(),
             decoder_in: None,
             fresh: false,
+            returns: LeaseReturns::default(),
             crashes: VecDeque::new(),
             pauses: 0,
             on_trial: None,
@@ -380,12 +390,12 @@ impl Host {
         }
     }
 
-    fn decode(&mut self, id: u32, packet: &[u8]) -> Result<Output, SandboxError> {
+    fn decode(&mut self, id: u32, packet: &[u8], lend: bool) -> Result<Output, SandboxError> {
         let now = (self.clock)();
         let Some(mut track) = self.tracks.remove(&id) else {
             return Err(SandboxError::Paused);
         };
-        let result = self.decode_track(id, &mut track, packet, now);
+        let result = self.decode_track(id, &mut track, (packet, lend), now);
         self.tally.packet(result.is_ok());
         self.tracks.insert(id, track);
         result
@@ -395,7 +405,7 @@ impl Host {
         &mut self,
         id: u32,
         track: &mut Track,
-        packet: &[u8],
+        (packet, lend): (&[u8], bool),
         now: Instant,
     ) -> Result<Output, SandboxError> {
         let len = u32::try_from(packet.len())
@@ -416,6 +426,8 @@ impl Host {
             // the ordinary start of a call and is asked for elsewhere.
             track.fresh = track.decoder_in.is_some() || track.state != TrackState::Shared;
             track.decoder_in = Some(slot.generation);
+            // What the last child lent went with it.
+            track.returns = LeaseReturns::default();
         }
         slot.seq = slot.seq.wrapping_add(1);
         let request = Request::Decode {
@@ -423,12 +435,14 @@ impl Host {
             track: id,
             codec: track.codec,
             len,
+            lend,
         };
         let Some(link) = slot.link.as_mut() else {
             return Err(SandboxError::Restarting);
         };
         let asked_at = (self.clock)();
-        let answer = exchange(link.as_mut(), self.kind, request, slot.seq, packet);
+        let answer = hand_back(link.as_mut(), id, &track.returns)
+            .and_then(|()| exchange(link.as_mut(), self.kind, request, &track.returns, packet));
         if answer.is_ok() {
             let took = (self.clock)().saturating_duration_since(asked_at);
             self.tally.round_trip(took);
@@ -549,14 +563,39 @@ impl From<MalformedAnswer> for Failure {
     }
 }
 
+/// Give the child back what it lent and nobody reads any more.
+fn hand_back(
+    link: &mut dyn DecoderLink,
+    track: u32,
+    returns: &LeaseReturns,
+) -> Result<(), Failure> {
+    for key in returns.returned() {
+        // Always fits: the child named it in 32 bits.
+        let generation = u32::try_from(key.generation).unwrap_or(u32::MAX);
+        let request = Request::Return {
+            track,
+            generation,
+            surface: key.surface,
+        };
+        link.send(request, &[])?;
+    }
+    Ok(())
+}
+
 /// Ask, wait, and check the answer against what was asked and what is possible.
 fn exchange(
     link: &mut dyn DecoderLink,
     kind: MediaKind,
     request: Request,
-    asked: u32,
+    returns: &LeaseReturns,
     packet: &[u8],
 ) -> Result<Answer, Failure> {
+    let Request::Decode {
+        seq: asked, lend, ..
+    } = request
+    else {
+        return Err(MalformedAnswer::Unasked.into());
+    };
     link.send(request, packet)?;
     let reply = link.receive(patience(kind))?;
     match (reply, kind) {
@@ -585,6 +624,16 @@ fn exchange(
             Ok(Answer::Decoded(Output::Picture(
                 picture.ok_or(MalformedAnswer::Picture)?,
             )))
+        }
+        (Reply::Lent { seq, picture }, MediaKind::VideoOnCard) if seq == asked && lend => {
+            // The same bounds as for one in the shared buffer.
+            let (width, height) = (picture.width, picture.height);
+            picture_bytes(width, height, width, width.div_ceil(2), kind.output_room())
+                .ok_or(MalformedAnswer::Picture)?;
+            let lease = link
+                .lent(&picture, returns)
+                .map_err(MalformedAnswer::Lent)?;
+            Ok(Answer::Decoded(Output::Lent(lease)))
         }
         (Reply::Samples { seq, samples }, MediaKind::Audio) if seq == asked => {
             let len = samples
@@ -697,7 +746,16 @@ impl TrackDecoder {
     /// [`SandboxError`]. None of them ends the track: go on handing it packets, and it
     /// recovers by itself. After a crash, video needs a keyframe.
     pub fn decode(&mut self, packet: &[u8]) -> Result<Output, SandboxError> {
-        self.host.lock().decode(self.id, packet)
+        self.host.lock().decode(self.id, packet, false)
+    }
+
+    /// As [`Self::decode`], and the picture may come as [`Output::Lent`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::decode`].
+    pub fn decode_for_gpu(&mut self, packet: &[u8]) -> Result<Output, SandboxError> {
+        self.host.lock().decode(self.id, packet, true)
     }
 
     /// Where this track is on the way down.

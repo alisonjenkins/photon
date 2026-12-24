@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use photon_codec::h264_codec::{H264Decoder, H264Encoder};
 use photon_codec::{OpusDecoder, OpusEncoder, VideoDecoder, VideoEncoder, Vp8Decoder, Vp8Encoder};
 use photon_decoder::host::{CrashCause, DecoderHost, MalformedAnswer, Output, SandboxError};
-use photon_decoder::link::{ChildEnd, DecoderSandbox as _, SpawnError};
+use photon_decoder::link::{ChildEnd, DecoderSandbox as _, LentError, SpawnError};
 use photon_decoder::linux::LinuxSandbox;
 use photon_decoder::wire::{Layers, MediaKind, Refusal, TrackCodec};
 use photon_types::{AudioFrame, I420Frame, PlaintextMedia};
@@ -315,6 +315,38 @@ fn a_flood_of_answers_is_caught() {
         )
     });
     assert!(caught, "{results:?}");
+}
+
+/// A lent picture is taken only as graphics buffers in a plain order, and only when asked for.
+#[test]
+fn a_false_loan_is_caught() {
+    type Expected = fn(MalformedAnswer) -> bool;
+    let caught: [(&str, bool, Expected); 4] = [
+        ("lends-a-file", true, |why| {
+            why == MalformedAnswer::Lent(LentError::NotABuffer)
+        }),
+        ("lends-nothing", true, |why| {
+            why == MalformedAnswer::Lent(LentError::Count(0))
+        }),
+        ("lends-compressed", true, |why| {
+            matches!(why, MalformedAnswer::Lent(LentError::Modifier(_)))
+        }),
+        ("lends-a-file", false, |why| why == MalformedAnswer::Unasked),
+    ];
+    for (how, asked, expected) in caught {
+        let mut track = host(hostile(how), MediaKind::VideoOnCard).track(TrackCodec::H264);
+        let result = if asked {
+            track.decode_for_gpu(b"packet")
+        } else {
+            track.decode(b"packet")
+        };
+        match result {
+            Err(SandboxError::Crashed(CrashCause::Malformed(why))) => {
+                assert!(expected(why), "{how}: {why:?}");
+            }
+            other => panic!("{how}: {other:?}"),
+        }
+    }
 }
 
 /// Samples are not an answer to a picture's question, nor the other way round.

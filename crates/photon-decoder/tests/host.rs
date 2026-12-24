@@ -11,11 +11,19 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use photon_decoder::host::{CrashCause, MalformedAnswer};
 use photon_decoder::host::{
     DecoderHost, Output, RETRY_WAITS, SandboxError, TrackDecoder, TrackState, WINDOW,
 };
+#[cfg(unix)]
+use photon_decoder::link::LentError;
 use photon_decoder::link::{ChildEnd, DecoderLink, DecoderSandbox, LinkError, SpawnError, Started};
 use photon_decoder::wire::{Layers, MediaKind, Refusal, Reply, Request, TrackCodec};
+#[cfg(unix)]
+use photon_decoder::wire::{LentPicture, LentPlane};
+#[cfg(unix)]
+use photon_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns};
 
 const KEYFRAME: &[u8] = b"keyframe";
 const DELTA: &[u8] = b"delta";
@@ -23,12 +31,16 @@ const CRASH: &[u8] = b"crash";
 const LIE: &[u8] = b"lie";
 const HANG: &[u8] = b"hang";
 const BROKEN: &[u8] = b"broken";
+#[cfg(unix)]
+const LEND: &[u8] = b"lend";
 
 #[derive(Default)]
 struct Seen {
     spawned: usize,
     running: usize,
     forgotten: Vec<u32>,
+    /// Surfaces handed back, and the child each went to, counted from 1.
+    returned: Vec<(usize, u32)>,
     /// How many of the next spawns fail.
     refuse_spawns: usize,
 }
@@ -45,19 +57,20 @@ impl FakeSandbox {
 
 impl DecoderSandbox for FakeSandbox {
     fn spawn(&self, _: MediaKind) -> Result<Started, SpawnError> {
-        self.seen(|seen| {
+        let number = self.seen(|seen| {
             if seen.refuse_spawns > 0 {
                 seen.refuse_spawns -= 1;
                 return Err(SpawnError::Start(io::ErrorKind::NotFound.into()));
             }
             seen.spawned += 1;
             seen.running += 1;
-            Ok(())
+            Ok(seen.spawned)
         })?;
         Ok(Started {
             link: Box::new(FakeLink {
                 sandbox: self.clone(),
                 with_picture: Vec::new(),
+                number,
                 next: None,
             }),
             layers: Layers::SYSCALLS,
@@ -69,6 +82,8 @@ struct FakeLink {
     sandbox: FakeSandbox,
     /// Tracks this child has decoded a keyframe of.
     with_picture: Vec<u32>,
+    /// Which child it is, counted from 1.
+    number: usize,
     next: Option<Result<Reply, LinkError>>,
 }
 
@@ -80,6 +95,12 @@ impl DecoderLink for FakeLink {
                 self.sandbox.seen(|seen| seen.forgotten.push(track));
                 return Ok(());
             }
+            Request::Return { surface, .. } => {
+                let child = self.number;
+                self.sandbox
+                    .seen(|seen| seen.returned.push((child, surface)));
+                return Ok(());
+            }
         };
         if packet == KEYFRAME {
             self.with_picture.push(track);
@@ -87,6 +108,11 @@ impl DecoderLink for FakeLink {
         self.next = Some(match packet {
             CRASH => Err(LinkError::Closed),
             HANG => Err(LinkError::TimedOut),
+            #[cfg(unix)]
+            LEND => Ok(Reply::Lent {
+                seq,
+                picture: lent(seq),
+            }),
             LIE => Ok(Reply::Nothing { seq: seq + 1 }),
             BROKEN => Ok(Reply::Refused {
                 seq,
@@ -112,6 +138,33 @@ impl DecoderLink for FakeLink {
         Ok(vec![0; usize::try_from(len).unwrap()])
     }
 
+    #[cfg(unix)]
+    fn lent(
+        &mut self,
+        picture: &LentPicture,
+        returns: &LeaseReturns,
+    ) -> Result<DmaBufLease, LentError> {
+        let key = LeaseKey {
+            generation: picture.generation.into(),
+            surface: picture.surface,
+        };
+        let layout = DmaBufLayout {
+            fourcc: 0,
+            modifier: picture.modifier,
+            width: picture.width,
+            height: picture.height,
+        };
+        let buffer = std::fs::File::open("/dev/null").unwrap().into();
+        let plane = DmaBufPlane {
+            object: 0,
+            offset: 0,
+            pitch: 2,
+        };
+        Ok(returns
+            .lend(key, layout, vec![buffer], &[plane, plane])
+            .unwrap())
+    }
+
     fn end(&mut self) -> ChildEnd {
         ChildEnd::Signalled { signal: 11 }
     }
@@ -123,6 +176,24 @@ impl Drop for FakeLink {
     }
 }
 
+/// A tiny picture on surface `surface`.
+#[cfg(unix)]
+const fn lent(surface: u32) -> LentPicture {
+    const PLANE: LentPlane = LentPlane {
+        object: 0,
+        offset: 0,
+        pitch: 2,
+    };
+    LentPicture {
+        width: 2,
+        height: 2,
+        modifier: 0,
+        planes: [PLANE; 2],
+        generation: 1,
+        surface,
+    }
+}
+
 struct Bench {
     sandbox: FakeSandbox,
     now: Arc<Mutex<Instant>>,
@@ -131,13 +202,16 @@ struct Bench {
 
 impl Bench {
     fn new() -> Self {
+        Self::of(MediaKind::Video)
+    }
+
+    fn of(kind: MediaKind) -> Self {
         let sandbox = FakeSandbox::default();
         let now = Arc::new(Mutex::new(Instant::now()));
         let clock = Arc::clone(&now);
-        let host =
-            DecoderHost::with_clock(Arc::new(sandbox.clone()), MediaKind::Video, move || {
-                *clock.lock().unwrap()
-            });
+        let host = DecoderHost::with_clock(Arc::new(sandbox.clone()), kind, move || {
+            *clock.lock().unwrap()
+        });
         Self { sandbox, now, host }
     }
 
@@ -462,4 +536,58 @@ fn crashes_and_packets_that_were_not_decoded_are_counted() {
     let stats = bench.host.stats();
     assert_eq!((stats.children, stats.crashes), (2, 1));
     assert_eq!((stats.packets, stats.dropped), (4, 2));
+}
+
+#[cfg(unix)]
+fn borrowed(track: &mut TrackDecoder) -> DmaBufLease {
+    match track.decode_for_gpu(LEND) {
+        Ok(Output::Lent(lease)) => lease,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lent_picture_goes_back_before_the_next_packet() {
+    let bench = Bench::of(MediaKind::VideoOnCard);
+    let mut track = bench.host.track(TrackCodec::H264);
+    let first = borrowed(&mut track);
+    let second = borrowed(&mut track);
+    assert!(bench.sandbox.seen(|seen| seen.returned.is_empty()));
+    let surface = first.key().surface;
+    drop(first);
+    let _third = borrowed(&mut track);
+    assert_eq!(
+        bench.sandbox.seen(|seen| seen.returned.clone()),
+        [(1, surface)]
+    );
+    drop(second);
+}
+
+/// Its surfaces have the same names in the next child, and are not free there.
+#[cfg(unix)]
+#[test]
+fn what_a_crashed_child_lent_is_not_returned_to_the_next() {
+    let bench = Bench::of(MediaKind::VideoOnCard);
+    let mut track = bench.host.track(TrackCodec::H264);
+    let old = borrowed(&mut track);
+    bench.crash(&mut track);
+    let _new = borrowed(&mut track);
+    drop(old);
+    let _newer = borrowed(&mut track);
+    assert_eq!(bench.spawned(), 2);
+    assert!(bench.sandbox.seen(|seen| seen.returned.is_empty()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_picture_lent_without_being_asked_is_a_lie() {
+    let bench = Bench::of(MediaKind::VideoOnCard);
+    let mut track = bench.host.track(TrackCodec::H264);
+    assert!(matches!(
+        track.decode(LEND),
+        Err(SandboxError::Crashed(CrashCause::Malformed(
+            MalformedAnswer::Unasked
+        )))
+    ));
 }

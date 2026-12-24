@@ -155,3 +155,38 @@ fn the_card_decodes_inside_the_sandbox() {
         (1, 0, 60, 0)
     );
 }
+
+/// As above, on the same card: pictures stay in its memory, two at a time, and a surface that
+/// comes back is used again.
+#[test]
+#[ignore = "needs a graphics card this knows"]
+fn the_card_lends_its_pictures() {
+    let decoders = SandboxedDecoders::new(Arc::new(real()));
+    let mut video = decoders.video(VideoCodec::H264, None).unwrap();
+    let packets = stream(60);
+    let mut decode = |n: usize| match video.decode(&packets[n], true) {
+        Ok(Some(SlotFrame::Gpu(lease))) => Some(lease),
+        Ok(Some(SlotFrame::Picture(_))) => None,
+        Ok(None) => panic!("packet {n} showed nothing"),
+        Err(error) => panic!("packet {n}: {error}"),
+    };
+    let first = decode(0).expect("the first is lent");
+    let second = decode(1).expect("and the second");
+    assert_ne!(first.key(), second.key());
+    let layout = first.layout();
+    assert_eq!((layout.width, layout.height), (WIDTH, HEIGHT));
+    assert!(decode(2).is_none(), "the decoder keeps the rest for itself");
+    let back = first.key();
+    drop(first);
+    let mut used_again = false;
+    for n in 3..packets.len() {
+        let lease = decode(n).unwrap_or_else(|| panic!("packet {n} was not lent"));
+        assert_ne!(
+            lease.key(),
+            second.key(),
+            "one still being read is left alone"
+        );
+        used_again |= lease.key() == back;
+    }
+    assert!(used_again);
+}

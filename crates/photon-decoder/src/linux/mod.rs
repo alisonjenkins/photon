@@ -5,6 +5,7 @@ mod card;
 pub mod child;
 pub mod confine;
 mod descriptors;
+mod lent;
 mod sandbox;
 mod trap;
 

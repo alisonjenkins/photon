@@ -78,12 +78,17 @@ impl CardFirst {
         &self.in_software
     }
 
-    /// As [`TrackDecoder::decode`].
-    pub fn decode(&mut self, packet: &[u8]) -> Result<Output, SandboxError> {
+    /// As [`TrackDecoder::decode_for_gpu`] with `on_gpu`, else as [`TrackDecoder::decode`].
+    pub fn decode(&mut self, packet: &[u8], on_gpu: bool) -> Result<Output, SandboxError> {
         let Some((card, track)) = &mut self.on_card else {
             return self.in_software.decode(packet);
         };
-        let error = match track.decode(packet) {
+        let decoded = if on_gpu {
+            track.decode_for_gpu(packet)
+        } else {
+            track.decode(packet)
+        };
+        let error = match decoded {
             Ok(output) => return Ok(output),
             Err(error) => error,
         };
