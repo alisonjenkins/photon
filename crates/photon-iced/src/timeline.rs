@@ -2762,6 +2762,7 @@ pub(crate) mod tests {
                 event: EventId::new("$e1"),
                 sender: None,
                 text: Arc::from("pinned words"),
+                trust: None,
             }]),
             may_pin: false,
         }));
