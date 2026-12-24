@@ -10,6 +10,7 @@ pub mod banner;
 pub mod call;
 pub mod call_bar;
 pub mod call_reactions;
+pub mod call_window;
 pub mod cards;
 pub mod chat_with;
 pub mod commands;
