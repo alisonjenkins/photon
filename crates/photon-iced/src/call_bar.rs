@@ -34,6 +34,10 @@ pub enum CallBarMsg {
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
+    /// Send all of the live share again.
+    ShareAll,
+    /// Mark a part of the live share, or start a share of a part.
+    SharePart,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
     /// Turn "Follow active tab" on or off for the live share.
@@ -65,12 +69,16 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// How much of a screen to share.
+    Share,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
 pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
+/// The ▾ beside the share button, which opens how much of a screen to share.
+pub const SHARE_MENU: &str = "call-bar-share-menu";
 
 /// What the camera's background menu calls [`BackgroundPick::Brighten`].
 pub const BRIGHTEN: &str = "Brighten when dark";
@@ -363,7 +371,10 @@ pub fn view<'a>(
         } else {
             control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
         };
-        controls = controls.push(key_tip(share, keys, Action::ToggleScreenShare));
+        let share = key_tip(share, keys, Action::ToggleScreenShare);
+        let card = (menu == Some(BarMenu::Share))
+            .then(|| menu_card("Share", crate::share_part::menu(call)));
+        controls = controls.push(with_menu(share, Some((BarMenu::Share, SHARE_MENU)), card));
     }
     if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
         let style = if stream { Style::On } else { Style::Quiet };
@@ -466,8 +477,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // Each opens from its own control: `call_reactions::react`, and `share_part::menu`.
+        (_, BarMenu::Reactions | BarMenu::Share) | (false, _) => None,
     }
 }
 
@@ -684,6 +695,7 @@ mod tests {
     use std::sync::Arc;
 
     use photon_api::share::SharedAudio;
+    use photon_api::share_cut::ShareCut;
 
     use super::*;
 
@@ -705,6 +717,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            cut: ShareCut::default(),
         }
     }
 

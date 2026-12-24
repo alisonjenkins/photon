@@ -10,6 +10,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
+use photon_api::share_cut::ShareCut;
 use photon_platform::{AudioScope, BoxFuture, ShareSource};
 use photon_types::{MediaDevice, MediaDeviceKind};
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -19,6 +20,7 @@ use futures_util::stream;
 use super::FakePort;
 use crate::CallShared;
 use crate::call::controls::CallControlRequest;
+use crate::call::controls::CutShare;
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
@@ -51,6 +53,7 @@ pub enum FakeCallCommand {
         percent: u16,
     },
     ShareScreen,
+    CutShare(CutShare),
     ShareStream,
     StopShare,
     ShareAudio(AudioScope),
@@ -453,6 +456,7 @@ fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
 fn end_share(detail: &mut CallDetail) {
     detail.controls.screen_live = false;
     detail.controls.screen_indicator = None;
+    detail.controls.screen_cut = ShareCut::default();
     detail.controls.screen_audio_choices.clear();
     detail.controls.stream_waiting = false;
 }
@@ -539,6 +543,12 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::StartScreenShare) => {
                 record(FakeCallCommand::ShareScreen);
                 share_screen(&mut detail, AudioScope::NoAudio);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::CutShare(change)) => {
+                record(FakeCallCommand::CutShare(change));
+                let controls = &mut detail.controls;
+                controls.screen_cut = change.apply(controls.screen_cut, controls.screen_live);
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::StartStreamShare) => {

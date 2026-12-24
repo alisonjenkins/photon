@@ -645,17 +645,18 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         unsupported: detail.unsupported.vms().into(),
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
-        own_camera: own_camera_of(&detail.tiles),
+        own_camera: own_tile_of(&detail.tiles, TrackKind::Camera),
+        own_screen: own_tile_of(&detail.tiles, TrackKind::Screen),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,
     }
 }
 
-/// The tile of this device's own camera preview, if it sends one.
-fn own_camera_of(tiles: &[TileTrack]) -> Option<FrameTarget> {
+/// The tile of this device's own camera preview or shared screen, if it sends one.
+fn own_tile_of(tiles: &[TileTrack], kind: TrackKind) -> Option<FrameTarget> {
     tiles
         .iter()
-        .find(|tile| tile.participant.is_none() && tile.kind == TrackKind::Camera)
+        .find(|tile| tile.participant.is_none() && tile.kind == kind)
         .map(|tile| tile.target.clone())
 }
 
@@ -751,6 +752,7 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
         audio_can_change: controls.screen_audio_choices.len() > 1,
+        cut: controls.screen_cut,
     })
 }
 
@@ -831,6 +833,7 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use photon_api::share_cut::ShareCut;
     use crate::call::indicator::ShareIndicator;
     use crate::call::members::{CallMembers, Speaking};
     use crate::call::mic_muted::MicMuted;
@@ -863,7 +866,7 @@ mod tests {
     }
 
     #[test]
-    fn the_own_camera_is_the_local_camera_tile_only() {
+    fn the_own_camera_and_screen_are_the_local_tiles_only() {
         use photon_api::frames::VideoTrack;
         let own = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Camera);
         let own_screen = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Screen);
@@ -871,10 +874,11 @@ mod tests {
         let mut detail = detail_in("!r:x");
         detail.tiles = vec![
             tile(Some(device("@you:x", "PHONE")), TrackKind::Camera, theirs),
-            tile(None, TrackKind::Screen, own_screen),
+            tile(None, TrackKind::Screen, own_screen.clone()),
             tile(None, TrackKind::Camera, own.clone()),
         ];
         assert_eq!(vm_of(&detail).own_camera, Some(own));
+        assert_eq!(vm_of(&detail).own_screen, Some(own_screen));
         detail
             .tiles
             .retain(|tile| tile.kind == TrackKind::Screen || tile.participant.is_some());
@@ -1116,6 +1120,7 @@ mod tests {
                 follow_active_tab: true,
                 transcoded: false,
                 audio_can_change: false,
+                cut: ShareCut::default(),
             })
         );
     }
@@ -1135,6 +1140,7 @@ mod tests {
                 follow_active_tab: false,
                 transcoded: true,
                 audio_can_change: false,
+                cut: ShareCut::default(),
             })
         );
     }

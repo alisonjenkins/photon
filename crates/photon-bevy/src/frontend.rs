@@ -400,6 +400,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::EditRoom
+            | UserAction::SharePart
             | UserAction::ToggleDeafen
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
@@ -720,6 +721,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            cut: photon_api::share_cut::ShareCut::default(),
         };
         gui.screen_share().show_share(Some(&share));
         gui.screen_share()
