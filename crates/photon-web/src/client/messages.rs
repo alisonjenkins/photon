@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_client::FetchWatch;
 use photon_client::KeyAsked;
 use photon_core::client_port::MessagesPort;
 use photon_core::client_port::OutgoingFile;
@@ -150,5 +151,15 @@ impl MessagesPort for WebClientPort {
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
         self.forward("Fetching media", move |port| port.fetch_media(media, size))
+    }
+
+    fn fetch_media_watched(
+        &self,
+        media: Media,
+        watch: FetchWatch,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        self.forward("Fetching media", move |port| {
+            port.fetch_media_watched(media, watch)
+        })
     }
 }
