@@ -44,7 +44,9 @@ user_actions! {
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
     SignInSso,
-    /// Stop a single sign-on that waits on the browser.
+    /// Sign in with a QR code that a phone scans.
+    SignInWithPhone,
+    /// Stop a sign-in that waits on the browser or a phone.
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
@@ -189,6 +191,8 @@ user_actions! {
     /// List the messages that mention the user, from every room.
     ShowMentions,
     // Calls and sharing.
+    /// List the calls of the past, to call back from.
+    ShowPastCalls,
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
     /// Check the microphone, camera and speaker before joining a call.
@@ -258,6 +262,8 @@ user_actions! {
     ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
+    /// Ask again for the key of a message that will not decrypt.
+    AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.

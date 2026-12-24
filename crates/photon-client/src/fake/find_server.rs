@@ -10,6 +10,7 @@ pub(super) fn everything() -> FoundServer {
         password: true,
         sso: true,
         sign_up: true,
+        phone: true,
     }
 }
 
