@@ -107,6 +107,10 @@ impl CallApi for Fake {
     ) {
         self.core.show_tile_sights(sights);
     }
+
+    fn place_voices(&self, places: &[(photon_api::UserId, f32)]) {
+        self.core.place_voices(places);
+    }
 }
 
 impl ShareApi for Fake {

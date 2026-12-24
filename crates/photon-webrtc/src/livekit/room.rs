@@ -22,6 +22,7 @@ use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
 use photon_media::even_loudness::Leveller;
+use photon_media::panning::Panner;
 use photon_types::LinkQuality;
 use photon_types::{
     CorrelationId, MediaTrackKey, PeerConnectionState, SdpType, SessionDescription, TrackKind,
@@ -1726,8 +1727,37 @@ fn count_decoded_audio(
     }
 }
 
-/// Decode one inbound subscriber Opus packet and play it at `gain` times its level, evened out
-/// by `leveller` first when there is one, so that a volume set by hand stays what it says.
+/// How loud one track plays here, and where between the speakers.
+struct Heard<'a> {
+    gain: f32,
+    panner: &'a mut Panner,
+    place: f32,
+}
+
+impl<'a> Heard<'a> {
+    /// What `router` says of the track `mid`, whose panner is in `panners`.
+    fn of(
+        mid: &str,
+        router: &RemoteVideoRouter,
+        panners: &'a mut HashMap<String, Panner>,
+    ) -> Self {
+        Self {
+            gain: router.audio_gain(mid),
+            panner: panners.entry(mid.to_owned()).or_default(),
+            place: router.voice_place(mid),
+        }
+    }
+
+    fn apply(self, frame: &mut photon_types::AudioFrame) {
+        apply_gain(&mut frame.data, self.gain);
+        if frame.channels == 2 {
+            self.panner.apply(&mut frame.data, self.place);
+        }
+    }
+}
+
+/// Decode one inbound subscriber Opus packet and play it as `heard` says, evened out by
+/// `leveller` first when there is one, so that a volume set by hand stays what it says.
 /// Returns the updated decoded-frame counter.
 ///
 /// A packet at gain 0 is still decoded, so the track's decoder state stays in step and it
@@ -1745,7 +1775,7 @@ fn decode_and_play_subscriber_audio(
     opus_decoders: &mut HashMap<String, photon_codec::OpusDecoder>,
     player: Option<&photon_media::audio_playback::AudioSink>,
     leveller: Option<&mut Leveller>,
-    gain: f32,
+    heard: Heard<'_>,
     mut decoded_audio_count: u64,
 ) -> u64 {
     // Opus decoder creation with fixed, known-valid parameters (48kHz, stereo) cannot
@@ -1795,7 +1825,7 @@ fn decode_and_play_subscriber_audio(
                 if let Some(leveller) = leveller {
                     leveller.apply(&mut frame.data);
                 }
-                apply_gain(&mut frame.data, gain);
+                heard.apply(&mut frame);
                 p.play(mid, frame);
             }
         }
@@ -1926,6 +1956,8 @@ struct MidDecoders {
     // audio path, and failures counted separately: a decoder handed the wrong codec fails
     // every frame and would otherwise look exactly like a track that never arrived.
     video_tally: HashMap<String, (u64, u64)>,
+    // From where each track was last heard, so that a move is gradual.
+    panners: HashMap<String, Panner>,
     watch: crate::keyframe_needs::DecodeWatch,
 }
 
@@ -1941,6 +1973,7 @@ impl MidDecoders {
         self.levellers.remove(mid);
         self.video.retain(|(of, _), _| of != mid);
         self.video_tally.remove(mid);
+        self.panners.remove(mid);
         self.watch.forget(mid);
     }
 }
@@ -2005,7 +2038,7 @@ fn process_transport_events(
                     &mut decoders.opus,
                     player.sink(),
                     leveller,
-                    video_router.audio_gain(&mid),
+                    Heard::of(&mid, video_router, &mut decoders.panners),
                     decoded_audio_count,
                 );
                 let decoded = decoded_audio_count > before;
