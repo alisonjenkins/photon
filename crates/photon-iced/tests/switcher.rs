@@ -9,6 +9,7 @@ use iced::keyboard::Modifiers;
 use photon_api::RoomId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frontend::CallView;
+use photon_api::join::JoinApi;
 use photon_api::keymap::{Action, KeymapApi};
 use photon_api::navigation::RoomStep;
 use photon_core::FakeCore;
@@ -306,4 +307,22 @@ fn a_room_from_the_switcher_closes_the_rooms_drawer_as_a_click_does() {
     send(&mut shell, Message::Switcher(SwitcherMsg::Enter));
 
     assert!(shows(&shell, "Open rooms"), "the pick closed the drawer");
+}
+
+#[test]
+fn a_rooms_address_is_looked_up_on_the_join_card() {
+    let mut shell = signed_in();
+    let before = open(&mut shell);
+    send(&mut shell, Message::Switcher(SwitcherMsg::Open));
+    typed(&mut shell, "#new:example.org");
+    assert!(shows(&shell, "Look up a room"));
+
+    send(&mut shell, Message::Switcher(SwitcherMsg::Enter));
+
+    assert!(!shows(&shell, CARD), "the switcher gives way");
+    assert!(
+        shell.core().joining().snapshot().is_some(),
+        "the join card is open on the address"
+    );
+    assert_eq!(open(&mut shell), before, "and nothing is joined yet");
 }

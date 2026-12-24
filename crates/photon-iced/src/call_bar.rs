@@ -409,7 +409,7 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
         Message::OpenRoom(room),
         look::secondary,
     );
-    Some(hint(button, "Go to the room this call is in"))
+    Some(tip(button, "Go to the room this call is in"))
 }
 
 /// The controls of a live share: its audio, when there is a choice, and following the tab.

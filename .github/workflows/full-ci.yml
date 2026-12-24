@@ -1,13 +1,13 @@
 name: full ci
 
-# `full ci` on the self-hosted home runner, apart from ci.yml so that adding
-# the queue:ready label starts only this job. The hosted `light` and `deny`
-# checks in ci.yml depend only on the commit and are not re-run by a label.
-# The job keeps its name, so the merge train's check gate is unchanged.
+# `full ci` on the self-hosted home runner, for the merge train's PR and main.
+# A queued PR does not run it: the train tests the merged result before main
+# moves, so a run on the PR as well only delayed boarding.
+# On other PRs the job reports `skipped`, which the train counts as passing.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
 
@@ -15,15 +15,12 @@ permissions:
   contents: read
 
 concurrency:
-  # A `labeled` event for any label but queue:ready gets a group of its own, so
-  # adding queue:hold (say) never cancels a full run already under way.
-  group: >-
-    full-ci-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'queue:ready' && format('-{0}', github.run_id) || '' }}
+  group: full-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # `just ci`, the same command as locally. The merge queue lands a PR only once
-  # this job has passed on its head, so a skipped run never counts.
+  # `just ci`, the same command as locally. The train moves main only to a commit
+  # this job has passed on.
   ci:
     name: full ci
     # Self-hosted home nix builder (ARC scale set in alisonjenkins/home-cluster,
@@ -32,16 +29,13 @@ jobs:
     # and this `if:` is the backstop. A fork PR's change lands through a
     # same-repo branch instead.
     runs-on: photon-nix-builder-amd64
-    # Full CI uses a home runner only for pushes to main, for the merge train's
-    # PR (head branch queue/train), and for same-repo PRs labelled
-    # `queue:ready` by the old merge queue. Fork PRs never get here, whatever
-    # their labels or branch names.
+    # Full CI uses a home runner only for pushes to main and for the merge
+    # train's PR (head branch queue/train). Fork PRs never get here, whatever
+    # their branch names.
     if: >-
       github.event_name == 'push' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-       (github.event.pull_request.head.ref == 'queue/train' ||
-        (contains(github.event.pull_request.labels.*.name, 'queue:ready') &&
-         (github.event.action != 'labeled' || github.event.label.name == 'queue:ready'))))
+       github.event.pull_request.head.ref == 'queue/train')
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
