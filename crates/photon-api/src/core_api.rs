@@ -40,6 +40,7 @@ use crate::people::PeopleApi;
 use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
+use crate::ring_in::RingInApi;
 use crate::recording::RecordingApi;
 use crate::ringing::RingingApi;
 use crate::room_info::RoomInfoApi;
@@ -126,6 +127,7 @@ pub trait PhotonCore:
     + SyncApi
     + CommandsApi
     + DeviceCheckApi
+    + RingInApi
     + RecordingApi
     + RingingApi
     + AccountNotifyApi
@@ -186,6 +188,7 @@ impl<T> PhotonCore for T where
         + SyncApi
         + CommandsApi
         + DeviceCheckApi
+        + RingInApi
         + RecordingApi
         + RingingApi
         + AccountNotifyApi

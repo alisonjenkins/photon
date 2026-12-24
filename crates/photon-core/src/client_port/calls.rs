@@ -80,6 +80,20 @@ pub trait CallsPort {
         })
     }
 
+    /// Ring `user_id`, and nobody else, into the call this device is in in `room_id`.
+    fn ring_person(
+        &self,
+        _room_id: String,
+        _user_id: String,
+        _intent: CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Ringing someone",
+            })
+        })
+    }
+
     /// The hands that are up in `room_id`'s call.
     fn raised_hands(
         &self,
@@ -143,6 +157,15 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         words: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).tell_call(room_id, words)
+    }
+
+    fn ring_person(
+        &self,
+        room_id: String,
+        user_id: String,
+        intent: CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).ring_person(room_id, user_id, intent)
     }
 
     fn raised_hands(
