@@ -19,8 +19,8 @@ use iced::advanced::widget::Operation;
 use iced::advanced::widget::operation;
 use iced::advanced::widget::operation::Outcome;
 use iced::widget::{
-    Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable, span,
-    stack, text, text_input,
+    Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable,
+    space, span, stack, text, text_input,
 };
 use iced::widget::sensor;
 use iced::widget::tooltip;
@@ -51,6 +51,7 @@ use crate::formatted;
 use crate::forward::ForwardMsg;
 use crate::report::ReportMsg;
 use crate::look;
+use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
@@ -66,6 +67,8 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::picture_menu;
+use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
 use crate::pins::PinsArea;
 use crate::polls;
@@ -232,9 +235,9 @@ pub enum TimelineRequest {
     PickEmoji { event: EventId },
     /// Load the open room's older history, in the core.
     LoadOlder,
-    /// Find where the "New messages" line is drawn, with [`line_spot`].
+    /// Find where the "New messages" line is drawn, with [`marked_spot`].
     PlaceLine,
-    /// Scroll the "New messages" line into view, with [`line_spot`].
+    /// Scroll the "New messages" line into view, with [`marked_spot`].
     JumpToLine,
 }
 
@@ -255,12 +258,6 @@ const JUMP_MARGIN: f32 = 8.0;
 
 /// How far above the newest message the view goes, in pixels, before the way back shows.
 const AWAY: f32 = 200.0;
-
-/// The id of the room's scrolling timeline.
-#[must_use]
-pub const fn scroll_id() -> iced::widget::Id {
-    iced::widget::Id::new("timeline.rows")
-}
 
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
@@ -295,6 +292,8 @@ pub struct TimelineArea {
     shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The row whose picture has its menu open.
+    pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
     /// The messages picked to copy together.
@@ -314,6 +313,7 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
+    names: Names,
     /// The shortcuts in force, for the tips of the buttons that have one.
     keys: KeymapVm,
     /// Counts the timelines shown, so each one still near its top asks for older history.
@@ -403,6 +403,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            self.picture_menu = None;
             let _ = self.selection.stop();
         }
         self.timeline.clone_from(timeline);
@@ -447,7 +448,15 @@ impl TimelineArea {
         let target = self.landing.target(in_thread)?;
         rows.iter()
             .any(|row| row.event_id.as_ref() == Some(target))
-            .then(|| self.landing.due(in_thread))?
+            .then(|| self.landing.due(in_thread, self.scroll_id()))?
+    }
+
+    /// The id of the open room's scrolling timeline. Each room has its own, and iced starts a
+    /// scrollable afresh when its id changes, so another room opens at its newest message.
+    #[must_use]
+    pub fn scroll_id(&self) -> iced::widget::Id {
+        let room = self.timeline.room.as_ref().map_or("", RoomId::as_str);
+        format!("timeline.rows {room}").into()
     }
 
     /// The scroll that was due is done.
@@ -480,6 +489,11 @@ impl TimelineArea {
         let gap = if self.compact { 0 } else { 6 };
         self.thread_lines
             .place(&self.thread.rows, &[], &self.open_folds, gap, |_| false);
+    }
+
+    /// Draw each name in its person's colour from now on, or all in the colour of the words.
+    pub const fn show_name_colours(&mut self, on: bool) {
+        self.names = if on { Names::Coloured } else { Names::Plain };
     }
 
     /// Draw messages compactly from now on, or with their pictures and name lines.
@@ -832,6 +846,7 @@ let look = Look {
             pins: &self.pins,
             say,
             compact: self.compact,
+            names: self.names,
             shift: self.shift,
         };
         if self.thread_root().is_some() {
@@ -870,7 +885,7 @@ let look = Look {
         let has_line = self.has_line();
         let was_away = self.away;
         let rows = scrollable(lines)
-            .id(scroll_id())
+            .id(self.scroll_id())
             // The timeline takes the card's height, so the composer stays at its foot.
             .height(iced::Length::Fill)
             .anchor_bottom()
@@ -881,15 +896,16 @@ let look = Look {
                     .then_some(Message::Timeline(TimelineMsg::Scrolled { away }))
             });
         let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm, self.away)];
-        let rows = if pills.iter().all(Option::is_none) {
-            rows.boxed()
-        } else {
-            stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
-        };
-        let Some(banner) = self.selection.bar().or_else(|| self.pins.banner()) else {
-            return rows;
-        };
-        column![banner, rows].spacing(6).boxed()
+        // iced finds the scroll offset by the rows' place in the widget tree. That place must be
+        // the same with a pill or a banner as without, or the view jumps back to the newest
+        // message when one comes or goes.
+        let rows = stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten()));
+        let banner = self.selection.bar().or_else(|| self.pins.banner());
+        let banner = banner.map_or_else(
+            || container(space().height(0).boxed()),
+            |banner| container(banner).padding(iced::Padding::ZERO.bottom(6)),
+        );
+        column![banner, rows].boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -1027,6 +1043,7 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
+            picture_menu: self.picture_menu.as_ref(),
             quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
             kind: RowKind::Message,
@@ -1034,6 +1051,7 @@ let look = Look {
             sender: None,
             body: None,
             file: None,
+            copy: None,
             avatar: None,
             look,
             links: Vec::new(),
@@ -1218,7 +1236,7 @@ fn new_messages_pill_button<'a>(words: String) -> Element<'a, Message> {
         .boxed()
 }
 
-/// Where the "New messages" line is drawn in the room's timeline, as [`line_spot`] finds it.
+/// Where the "New messages" line is drawn in the room's timeline, as [`marked_spot`] finds it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LineSpot {
     /// The line is scrolled out of view above.
@@ -1233,13 +1251,8 @@ pub struct LineSpot {
     pub from_top: f32,
 }
 
-/// Find the "New messages" line in the room's timeline: `None` when it is not drawn.
-#[must_use]
-pub fn line_spot() -> impl Operation<Option<LineSpot>> {
-    marked_spot(scroll_id())
-}
-
-/// Find the marked row ([`NearRows::mark`]) of the list that `scroll` scrolls.
+/// Find the marked row ([`NearRows::mark`]) of the list that `scroll` scrolls: the "New
+/// messages" line, unless there is a row to scroll to. `None` when it is not drawn.
 #[must_use]
 pub fn marked_spot(scroll: iced::widget::Id) -> impl Operation<Option<LineSpot>> {
     FindLine::within(scroll)
@@ -1415,6 +1428,24 @@ fn bare(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// How people's names are coloured.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Names {
+    /// Each person's name has their own colour.
+    #[default]
+    Coloured,
+    /// Every name is the colour of the words.
+    Plain,
+}
+
+/// The colour of `sender`'s name when names are coloured as `names` says.
+fn name_colour(sender: &UserId, names: Names) -> iced::Color {
+    match names {
+        Names::Coloured => lighter(look::color(photon_api::style::avatar_color(sender.as_str()))),
+        Names::Plain => look::TEXT,
+    }
+}
+
 /// A sender's avatar colour lifted towards white, so the name reads on the dark card.
 fn lighter(colour: iced::Color) -> iced::Color {
     colour.mix(look::TEXT, 0.35)
@@ -1526,6 +1557,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The mark on an edited message, which shows what it said before.
+pub const EDITED: &str = "(edited)";
 /// The menu line that reports a message to whoever runs the homeserver.
 pub const REPORT: &str = "Report…";
 /// The menu line that shows the JSON a message came as.
@@ -1557,6 +1590,7 @@ struct Look<'a> {
     pins: &'a PinsArea,
     say: Words,
     compact: bool,
+    names: Names,
     /// Shift is held, so Delete does not ask first.
     shift: bool,
 }
@@ -1573,6 +1607,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
+    /// The row whose picture has its menu open.
+    picture_menu: Option<&'a Arc<str>>,
     /// The reactions the bar offers.
     quick: QuickReactions,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
@@ -1590,6 +1626,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// What copies that file, when it is a picture.
+    copy: Option<Message>,
     /// Who has read up to the message, at the name line's end.
     readers: Option<Element<'a, Message>>,
     /// The sender's picture, which the header draws.
@@ -1637,11 +1675,11 @@ impl RowParts for RowLines<'_> {
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
         let compact = self.look.compact;
         self.face = (!compact).then(|| sender_avatar(sender, sender_id, picture));
-        let name_colour = look::color(photon_api::style::avatar_color(sender_id.as_str()));
+        let name_colour = name_colour(sender_id, self.look.names);
         let name = text(sender.to_owned())
             .size(look::size::BODY)
             .font(mention_font())
-            .color(lighter(name_colour));
+            .color(name_colour);
         let name = if compact {
             // A long name takes more lines, not the room of what is said.
             container(name).width(iced::Fit.max(COMPACT_NAME))
@@ -1801,6 +1839,8 @@ impl RowParts for RowLines<'_> {
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
+            self.copy = (!matches!(attachment, Attachment::File { .. }))
+                .then(|| picture_menu::copy(&media, name));
         }
         if let Attachment::File { caption, .. } = attachment {
             self.push(text(name.to_string()).size(12).boxed());
@@ -1845,10 +1885,15 @@ impl RowParts for RowLines<'_> {
                 .padding([4, 8])
                 .style(look::raised);
             self.push(
-                tooltip(picture, says)
-                    .position(tooltip::Position::Bottom)
-                    .gap(4)
-                    .boxed(),
+                picture_menu::under(
+                    tooltip(picture, says)
+                        .position(tooltip::Position::Bottom)
+                        .gap(4)
+                        .boxed(),
+                    self.id,
+                    (&media, name),
+                    self.picture_menu == Some(self.id),
+                ),
             );
             return;
         }
@@ -1856,14 +1901,20 @@ impl RowParts for RowLines<'_> {
             key: Arc::clone(key),
             name: Arc::clone(name),
         });
-        self.push(
-            focusable_button(
-                column![picture, text(format!("{mark}{name}")).size(12)],
-                open,
-            )
-                .style(look::ghost)
-                .boxed(),
-        );
+        let by_key = PictureMenuMsg::OpenByKey(Arc::clone(self.id));
+        let button = focusable_button(
+            column![picture, text(format!("{mark}{name}")).size(12)],
+            open,
+        )
+        .on_menu(Message::PictureMenu(by_key))
+        .style(look::ghost)
+        .boxed();
+        self.push(picture_menu::under(
+            button,
+            self.id,
+            (&media, name),
+            self.picture_menu == Some(self.id),
+        ));
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -1928,12 +1979,15 @@ impl RowParts for RowLines<'_> {
     }
 
     fn edited(&mut self) {
-        self.push(
-            text("(edited)")
-                .size(look::size::SMALL)
-                .color(look::TEXT_3)
-                .boxed(),
-        );
+        let mark = text(EDITED).size(look::size::SMALL).color(look::TEXT_3);
+        // Only the room's own rows know their event.
+        let mark = if let Some(event) = self.event {
+            let see = Message::Edits(EditsMsg::Open(event.clone()));
+            focusable_button(mark, see).padding(0).style(look::ghost).boxed()
+        } else {
+            mark.boxed()
+        };
+        self.push(mark);
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {
@@ -2045,6 +2099,9 @@ impl<'a> RowLines<'a> {
             ));
         }
         if let Some((key, name)) = self.file.take() {
+            if let Some(copy) = self.copy.take() {
+                menu = menu.push(menu_line(picture_menu::COPY, copy));
+            }
             for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
                 menu = menu.push(menu_line(
                     (self.look.say)(label),
@@ -2086,6 +2143,8 @@ pub(crate) mod tests {
 
     use iced_test::simulator;
     use photon_api::RoomId;
+    use photon_api::pins::PinnedRow;
+    use photon_api::pins::PinnedVm;
     use photon_api::timeline::TimelineRow;
 
     use super::*;
@@ -2361,7 +2420,7 @@ pub(crate) mod tests {
         area
     }
 
-    /// Where [`line_spot`] finds the line in `area` drawn `height` pixels tall.
+    /// Where [`marked_spot`] finds the line in `area` drawn `height` pixels tall.
     // expect: the finder answers every time it is run, by design.
     #[allow(clippy::expect_used)]
     fn spot_in(area: &TimelineArea, height: f32) -> Option<LineSpot> {
@@ -2374,7 +2433,7 @@ pub(crate) mod tests {
         ui.draw(&Theme::Light);
         let found = Arc::new(std::sync::Mutex::new(None));
         let keep = Arc::clone(&found);
-        let mut finder = operation::map(Box::new(line_spot()), move |spot| {
+        let mut finder = operation::map(Box::new(marked_spot(area.scroll_id())), move |spot| {
             if let Ok(mut found) = keep.lock() {
                 *found = Some(spot);
             }
@@ -2479,6 +2538,100 @@ pub(crate) mod tests {
         assert!(!shows(&area, jump::SHOW_LATEST), "another room starts at its newest");
     }
 
+    /// How tall everything in `ui`'s timeline is, and how far it is scrolled up from the newest
+    /// message.
+    fn scrolled(ui: &mut Ui<'_>) -> (f32, f32) {
+        struct Scrolled(f32, f32);
+        impl Operation for Scrolled {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: Rectangle,
+                content: Size,
+                translation: Vector,
+                _state: &mut dyn operation::Scrollable,
+            ) {
+                self.0 = content.height;
+                self.1 = content.height - bounds.height - translation.y;
+            }
+        }
+        let mut found = Scrolled(f32::NAN, f32::NAN);
+        ui.operate(&mut found);
+        (found.0, found.1)
+    }
+
+    fn from_newest(ui: &mut Ui<'_>) -> f32 {
+        scrolled(ui).1
+    }
+
+    /// How far up `area` is once it has been scrolled up by 600 pixels and `then` shows in its
+    /// place, as after a message or a sync.
+    fn scrolled_then(area: &TimelineArea, then: &TimelineArea) -> f32 {
+        let pictures = Pictures::default();
+        let mut ui = drawn(area, &pictures, 300.0);
+        wheel_up(&mut ui, 600.0);
+        let up = from_newest(&mut ui);
+        assert!((up - 600.0).abs() < 1.0, "the wheel moved the view by {up}");
+        let mut ui = ui.rebuild(then.view(&pictures, say));
+        ui.draw(&Theme::Light);
+        from_newest(&mut ui)
+    }
+
+    #[test]
+    fn the_view_stays_where_it_was_scrolled_to_when_the_way_back_shows() {
+        let mut away = numbered(0..60);
+        away.update(TimelineMsg::Scrolled { away: true });
+        assert!(shows(&away, jump::SHOW_LATEST));
+        let up = scrolled_then(&numbered(0..60), &away);
+        assert!((up - 600.0).abs() < 1.0, "the view went to {up}");
+        let up = scrolled_then(&away, &numbered(0..60));
+        assert!((up - 600.0).abs() < 1.0, "the view went to {up} as the pill left");
+    }
+
+    #[test]
+    fn the_view_stays_where_it_was_scrolled_to_when_the_new_messages_pill_shows() {
+        let mut above = with_line(60, 3, 57);
+        above.update(TimelineMsg::LinePlaced(true));
+        assert!(above.pill().is_some());
+        let up = scrolled_then(&with_line(60, 3, 57), &above);
+        assert!((up - 600.0).abs() < 1.0, "the view went to {up}");
+    }
+
+    #[test]
+    fn the_view_stays_where_it_was_scrolled_to_when_the_pinned_banner_shows() {
+        let mut pinned = numbered(0..60);
+        pinned.pins.show(Some(&PinnedVm {
+            room: RoomId::new("!room:example.org"),
+            messages: Arc::from([PinnedRow {
+                event: EventId::new("$e1"),
+                sender: None,
+                text: Arc::from("pinned words"),
+            }]),
+            may_pin: false,
+        }));
+        assert!(shows(&pinned, "pinned words"));
+        let up = scrolled_then(&numbered(0..60), &pinned);
+        assert!((up - 600.0).abs() < 1.0, "the view went to {up}");
+        let up = scrolled_then(&pinned, &numbered(0..60));
+        assert!((up - 600.0).abs() < 1.0, "the view went to {up} as the banner left");
+    }
+
+    #[test]
+    fn another_room_opens_at_its_newest_message() {
+        let area = numbered(0..60);
+        let mut other = numbered(0..60);
+        other.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!other:example.org")),
+            ..area.timeline.clone()
+        });
+        let up = scrolled_then(&area, &other);
+        assert!(up.abs() < 1.0, "the new room opened {up} pixels up");
+    }
+
     #[test]
     fn pressing_the_pill_jumps_to_the_line_and_hides_the_pill() {
         let mut area = with_line(5, 3, 2);
@@ -2552,6 +2705,7 @@ pub(crate) mod tests {
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
                 compact: false,
+                names: Names::Coloured,
                 shift: false,
                 pictures,
                 pins: &area.pins,
@@ -2593,9 +2747,7 @@ pub(crate) mod tests {
 
     /// How tall everything in `ui`'s timeline is.
     fn content_height(ui: &mut Ui<'_>) -> f32 {
-        let mut finder = FindLine::within(scroll_id());
-        ui.operate(&mut operation::black_box(&mut finder));
-        finder.sizes.map_or(0.0, |(_, content)| content)
+        scrolled(ui).0
     }
 
     #[test]
@@ -2632,7 +2784,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift };
+            let look = Look { pictures: &pictures, pins: &area.pins, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
@@ -2845,6 +2997,14 @@ pub(crate) mod tests {
         assert!((words.y - name.y).abs() < 4.0, "{words:?} is not level with {name:?}");
         area.show_compact(false);
         assert!((height(&area) - roomy).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn plain_names_are_all_the_colour_of_the_words() {
+        let [ada, bob] = ["@ada:example.org", "@bob:example.org"].map(UserId::new);
+        assert_ne!(name_colour(&ada, Names::Coloured), name_colour(&bob, Names::Coloured));
+        assert_eq!(name_colour(&ada, Names::Plain), look::TEXT);
+        assert_eq!(name_colour(&bob, Names::Plain), look::TEXT);
     }
 
     #[test]

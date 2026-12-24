@@ -1,4 +1,5 @@
-//! The speaker everything plays through: calls and sounds alike (spec 021 T013).
+//! The speaker everything plays through: calls and sounds alike (spec 021 T013). Incoming
+//! calls can ring through one of their own.
 //!
 //! The choice holds outside a call and between launches. It is picked on the calls settings
 //! page and in a call's device picker, which show the same list.
@@ -13,6 +14,7 @@ use photon_types::MediaDevice;
 use crate::calls::CallShared;
 use crate::settings::SettingsError;
 use crate::settings::sections::calls::{CallsPage, SPEAKER, saved_error, unknown_row};
+use crate::settings::sections::ring_speaker::RING_SPEAKER;
 
 /// What there is to pick from and what is picked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,6 +38,27 @@ impl SpeakerChoice {
             listed: found.iter().cloned().chain(away).collect(),
             chosen: kept.map(|kept| Arc::clone(&kept.id)),
         }
+    }
+
+    /// The option picked in a settings row that lists the speakers after a default.
+    pub(crate) fn selected(&self) -> usize {
+        let chosen = self.chosen.as_ref().and_then(|chosen| {
+            let at = self.listed.iter().position(|listed| listed.id == *chosen)?;
+            at.checked_add(1)
+        });
+        chosen.unwrap_or_default()
+    }
+
+    /// The id of the speaker that `edit` picks in such a row, called `row`; `None` is the
+    /// default.
+    fn at(&self, edit: &Edit, row: &'static str) -> Result<Option<Arc<str>>, SettingsEditError> {
+        let Edit::Choose(index) = edit else {
+            return Err(unknown_row(row));
+        };
+        index.checked_sub(1).map_or(Ok(None), |at| {
+            let speaker = self.listed.get(at).ok_or_else(|| unknown_row(row))?;
+            Ok(Some(Arc::clone(&speaker.id)))
+        })
     }
 }
 
@@ -87,6 +110,8 @@ impl Speakers {
             tracing::info!("playing through the speaker picked earlier");
         }
         output.choose(kept.as_ref().map(|speaker| &*speaker.id));
+        let ringing = self.page.kept_ring_speaker();
+        output.choose_ringing(ringing.as_ref().map(|speaker| &*speaker.id));
         self.show();
     }
 
@@ -122,8 +147,22 @@ impl Speakers {
 
     fn publish(&self, found: &[CallDevice]) {
         let choice = SpeakerChoice::new(found, self.page.kept_speaker().as_ref());
+        let ringing = SpeakerChoice::new(found, self.page.kept_ring_speaker().as_ref());
         self.calls.show_speakers(choice.clone());
-        self.page.show_speakers(choice);
+        self.page.show_speakers(choice, ringing);
+    }
+
+    /// The speaker with the id `speaker`, among those found last or `kept`, the one already
+    /// picked: one that is away can only be that.
+    fn offered(&self, speaker: &str, kept: Option<CallDevice>) -> Option<CallDevice> {
+        let found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+        let offered = found.iter().find(|offered| &*offered.id == speaker).cloned();
+        drop(found);
+        let picked = offered.or_else(|| kept.filter(|kept| &*kept.id == speaker));
+        if picked.is_none() {
+            tracing::warn!("speaker choice ignored: it is not on the list");
+        }
+        picked
     }
 
     /// Play through the speaker with this id, or the system default, now and in later runs.
@@ -135,25 +174,33 @@ impl Speakers {
             tracing::warn!("speaker choice ignored: this platform offers none");
             return Ok(());
         };
-        let offered = self.found.lock().unwrap_or_else(PoisonError::into_inner);
-        let picked = offered
-            .iter()
-            .find(|offered| Some(&*offered.id) == speaker)
-            .cloned();
-        drop(offered);
-        // One that is away can only be the one already picked.
-        let picked = picked.or_else(|| {
-            self.page
-                .kept_speaker()
-                .filter(|kept| Some(&*kept.id) == speaker)
-        });
+        let picked = speaker.and_then(|id| self.offered(id, self.page.kept_speaker()));
         if speaker.is_some() && picked.is_none() {
-            tracing::warn!("speaker choice ignored: it is not on the list");
             return Ok(());
         }
         tracing::info!(default = picked.is_none(), "speaker chosen");
         output.choose(speaker);
         let kept = self.page.keep_speaker(picked.as_ref());
+        self.show();
+        kept
+    }
+
+    /// Ring through the speaker with this id, or the one everything plays through, now and
+    /// in later runs.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when the choice could not be kept; it applies until the next start.
+    fn choose_ringing(&self, speaker: Option<&str>) -> Result<(), SettingsError> {
+        let Some(output) = self.output() else {
+            return Ok(());
+        };
+        let picked = speaker.and_then(|id| self.offered(id, self.page.kept_ring_speaker()));
+        if speaker.is_some() && picked.is_none() {
+            return Ok(());
+        }
+        tracing::info!(own = picked.is_some(), "speaker for ringing chosen");
+        output.choose_ringing(speaker);
+        let kept = self.page.keep_ring_speaker(picked.as_ref());
         self.show();
         kept
     }
@@ -164,15 +211,18 @@ impl Speakers {
     /// [`SettingsEditError::UnknownRow`] for an edit that picks nothing on the list,
     /// [`SettingsEditError::Save`] when the choice could not be kept.
     pub(crate) fn edit(&self, edit: &Edit) -> Result<(), SettingsEditError> {
-        let Edit::Choose(index) = edit else {
-            return Err(unknown_row(SPEAKER));
-        };
-        let listed = self.page.speakers().listed;
-        let speaker = match index.checked_sub(1) {
-            None => None,
-            Some(at) => Some(listed.get(at).ok_or_else(|| unknown_row(SPEAKER))?),
-        };
-        self.choose(speaker.map(|speaker| &*speaker.id))
+        let speaker = self.page.speakers().at(edit, SPEAKER)?;
+        self.choose(speaker.as_deref())
+            .map_err(|error| saved_error(&error))
+    }
+
+    /// Apply an edit of the row for ringing.
+    ///
+    /// # Errors
+    /// As for [`Self::edit`].
+    pub(crate) fn edit_ringing(&self, edit: &Edit) -> Result<(), SettingsEditError> {
+        let speaker = self.page.ring_speakers().at(edit, RING_SPEAKER)?;
+        self.choose_ringing(speaker.as_deref())
             .map_err(|error| saved_error(&error))
     }
 }
