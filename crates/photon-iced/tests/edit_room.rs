@@ -14,6 +14,8 @@ use support::{click, client, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
 const RANDOM: &str = "!random:example.org";
+const INVITE_ONLY: &str = "Who can join: Only people who are invited";
+const JOIN_WARNING: &str = "Anyone who finds this room will be able to join it.";
 
 /// General's panel is open, and the file chooser hands over `file`.
 fn in_general(edit_room: bool, file: &'static [u8]) -> (Shell<FakeCore>, FakeClient) {
@@ -93,7 +95,7 @@ fn a_room_the_account_may_not_change_is_read_only() {
 
 #[test]
 fn a_chosen_picture_is_set_and_can_be_removed() {
-    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n");
+    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82");
     click(&mut shell, "Change picture");
     follow(&mut shell);
     click(&mut shell, "Remove picture");
@@ -110,17 +112,103 @@ fn a_file_that_is_no_picture_is_refused() {
 
 #[test]
 fn a_picture_chosen_for_one_room_never_lands_on_the_next() {
-    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n");
+    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82");
     send(
         &mut shell,
         Message::OpenRoom(photon_api::RoomId::new(RANDOM)),
     );
     let file = ChosenFile {
         filename: "picture.png".to_owned(),
-        bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
+        bytes: b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82".to_vec(),
     };
     let late = RoomInfoMsg::Chosen(photon_api::RoomId::new(GENERAL), Ok(Some(file)));
     send(&mut shell, Message::RoomInfo(late));
     follow(&mut shell);
     assert!(!shows(&shell, "Remove picture"), "Random got the picture");
+}
+
+#[test]
+fn letting_anyone_join_is_asked_about_first() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, INVITE_ONLY);
+    click(&mut shell, "Anyone");
+    assert!(shows(&shell, JOIN_WARNING));
+    click(&mut shell, "Keep as it is");
+    follow(&mut shell);
+    assert!(shows(&shell, INVITE_ONLY) && !shows(&shell, JOIN_WARNING));
+
+    click(&mut shell, "Anyone");
+    click(&mut shell, "Let anyone join");
+    follow(&mut shell);
+    assert!(shows(&shell, "Who can join: Anyone"));
+    assert!(!shows(&shell, "Let anyone join"), "the list stayed open");
+}
+
+#[test]
+fn who_can_read_is_chosen_at_once() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, "Who can read messages: Members, from the start");
+    click(&mut shell, "Members, from when they joined");
+    follow(&mut shell);
+    assert!(shows(
+        &shell,
+        "Who can read messages: Members, from when they joined"
+    ));
+}
+
+#[test]
+fn who_gets_in_is_only_read_without_the_power() {
+    let (mut shell, _) = in_general(false, b"");
+    assert!(shows(&shell, INVITE_ONLY));
+    click(&mut shell, INVITE_ONLY);
+    assert!(!shows(&shell, "People who ask and are let in"));
+}
+
+#[test]
+fn another_rooms_panel_does_not_ask_about_the_last_ones_choice() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, INVITE_ONLY);
+    click(&mut shell, "Anyone");
+    click(&mut shell, "Random");
+    send(&mut shell, Message::CoreChanged);
+    if !shows(&shell, INVITE_ONLY) {
+        click(&mut shell, "Room info");
+    }
+    assert!(shows(&shell, INVITE_ONLY) && !shows(&shell, JOIN_WARNING));
+}
+
+#[test]
+fn the_members_of_the_rooms_space_are_let_in_with_a_press() {
+    let (mut shell, server) = in_general(true, b"");
+    server.set_let_in(GENERAL, &["!club:example.org"]);
+    follow(&mut shell);
+    click(&mut shell, INVITE_ONLY);
+    assert!(shows(&shell, "Members of these spaces can join without an invite:"));
+    // It is let in, so a press keeps it out, and then nothing says it could be let in.
+    click(&mut shell, "A space you are not in");
+    follow(&mut shell);
+    assert!(!shows(&shell, "A space you are not in"));
+    assert!(shows(&shell, "People who ask and are let in"), "the list closed");
+}
+
+#[test]
+fn what_a_role_may_do_is_chosen_from_the_panel() {
+    let (mut shell, _) = in_general(true, b"");
+    assert!(!shows(&shell, "Invite people: Everyone"));
+    click(&mut shell, "What each role may do");
+    click(&mut shell, "Invite people: Everyone");
+    click(&mut shell, "Moderators and admins");
+    follow(&mut shell);
+    assert!(shows(&shell, "Invite people: Moderators and admins"));
+    assert!(!shows(&shell, "Admins"), "the choices stayed open");
+    click(&mut shell, "What each role may do");
+    assert!(!shows(&shell, "Invite people: Moderators and admins"));
+}
+
+#[test]
+fn what_a_role_may_do_is_only_read_without_the_power() {
+    let (mut shell, _) = in_general(false, b"");
+    click(&mut shell, "What each role may do");
+    click(&mut shell, "Invite people: Everyone");
+    assert!(!shows(&shell, "Moderators and admins"));
 }

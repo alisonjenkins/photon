@@ -10,10 +10,11 @@
 //! that arrived in the clear (a homeserver or another user injecting one) is dropped, because
 //! the sender of a plaintext event is not authenticated and a call key must not come from there.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::EVENT_TYPE;
+use photon_matrixrtc::share_watch;
 use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
@@ -83,7 +84,8 @@ impl ToDevicePort for ClientToDevice {
 /// it rotates to each device in the call, so this covers several calls' worth of rotations.
 const BACKLOG_LIMIT: usize = 64;
 
-/// The decrypted call key events this device receives, kept from sign-in on.
+/// The decrypted call key events this device receives, kept from sign-in on. The word of
+/// who watches a share ([`share_watch`]) comes the same way, and only reaches a running call.
 ///
 /// A peer that sees this device's membership sends its key at once, and may never send it again.
 /// When this device's membership is still live from a run that ended without leaving, the peer
@@ -132,6 +134,10 @@ impl Shared {
             delivered |= sent;
             sent
         });
+        // Only a key is worth keeping: who watches a share is told to a running call.
+        if event.event_type != EVENT_TYPE {
+            return;
+        }
         if !delivered {
             tracing::info!(
                 sender = %event.user_id,
@@ -139,10 +145,28 @@ impl Shared {
                 "kept a call key that arrived with no call open for its room"
             );
         }
-        if self.backlog.len() >= BACKLOG_LIMIT {
-            self.backlog.pop_front();
-        }
         self.backlog.push_back(event);
+        if self.backlog.len() > BACKLOG_LIMIT {
+            self.drop_one();
+        }
+    }
+
+    /// Drops the oldest event of whoever has the most waiting, so nobody's keys crowd out
+    /// another person's.
+    fn drop_one(&mut self) {
+        let mut waiting: HashMap<&str, usize> = HashMap::new();
+        for event in &self.backlog {
+            let count = waiting.entry(&event.user_id).or_default();
+            *count = count.saturating_add(1);
+        }
+        let most = waiting.values().max().copied();
+        let oldest = self
+            .backlog
+            .iter()
+            .position(|event| waiting.get(event.user_id.as_str()).copied() == most);
+        if let Some(oldest) = oldest {
+            self.backlog.remove(oldest);
+        }
     }
 
     /// A new feed for `room_id`, already holding what was kept for that room.
@@ -217,10 +241,10 @@ impl CallKeyInbox {
     }
 }
 
-/// A decrypted call key event, or `None` for any other event or one that cannot be trusted.
+/// A decrypted call key event or word of a watched share, or `None` for any other event or one that cannot be trusted.
 fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option<ReceivedToDevice> {
-    let event_type = raw.get_field::<String>("type").ok().flatten();
-    if event_type.as_deref() != Some(EVENT_TYPE) {
+    let event_type = raw.get_field::<String>("type").ok().flatten()?;
+    if event_type != EVENT_TYPE && event_type != share_watch::event_type() {
         return None;
     }
     let Some(info) = info else {
@@ -236,7 +260,7 @@ fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option
         return None;
     };
     Some(ReceivedToDevice {
-        event_type: EVENT_TYPE.to_owned(),
+        event_type,
         user_id: info.sender.to_string(),
         device_id: device_id.to_string(),
         content,
@@ -320,6 +344,41 @@ mod tests {
             kept += 1;
         }
         assert_eq!(kept, BACKLOG_LIMIT);
+    }
+
+    #[test]
+    fn one_senders_events_do_not_crowd_out_anothers() {
+        let mut shared = Shared::default();
+        shared.receive(key("!call:example.org", 0));
+        for index in 0..BACKLOG_LIMIT * 2 {
+            let mut many = key("!other:example.org", index);
+            many.user_id = "@bob:example.org".to_owned();
+            many.device_id = format!("BOB{index}");
+            shared.receive(many);
+        }
+
+        assert_eq!(shared.backlog.len(), BACKLOG_LIMIT);
+        let (_, mut events) = shared.subscribe("!call:example.org");
+        assert_eq!(
+            events.try_recv().expect("kept").user_id,
+            "@alice:example.org"
+        );
+    }
+
+    #[test]
+    fn word_of_a_watched_share_reaches_a_running_call_and_is_not_kept() {
+        let mut shared = Shared::default();
+        let watching = ReceivedToDevice {
+            event_type: share_watch::event_type(),
+            content: share_watch::content("!call:example.org", true),
+            ..key("!call:example.org", 0)
+        };
+        let (_, mut running) = shared.subscribe("!call:example.org");
+        shared.receive(watching.clone());
+        assert_eq!(running.try_recv().unwrap(), watching);
+
+        let (_, mut later) = shared.subscribe("!call:example.org");
+        assert!(later.try_recv().is_err(), "a later call was told");
     }
 
     #[test]

@@ -16,6 +16,8 @@ use photon_client::{
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionTarget;
+use crate::links::room_link;
+use crate::links::server_of;
 use photon_api::jump::Jump;
 use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
@@ -36,6 +38,8 @@ use crate::client_port::{
     TimelineUpdate, TypingPort, TypingUpdate,
 };
 use crate::present::HiddenNotices;
+use crate::photo_details::without_details;
+use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
 use crate::unread::{self, Anchor};
@@ -222,7 +226,7 @@ impl TimelineShared {
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
-        crate::call_story::tell(&mut rows, &state.items, state.direct);
+        crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new.
         let (new_messages_line, new_messages) = if state.around.is_some() {
             (None, 0)
@@ -700,6 +704,24 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
     }
 }
 
+impl<P> Core<P> {
+    /// Whether other people may see how far this account has read.
+    pub(crate) fn read_receipts_shown(&self) -> bool {
+        self.settings
+            .value::<PrivacyPrefs>()
+            .unwrap_or_default()
+            .read_receipts
+    }
+
+    /// Whether photos and videos go without the place they were made.
+    pub(crate) fn strips_photo_details(&self) -> bool {
+        self.settings
+            .value::<PrivacyPrefs>()
+            .unwrap_or_default()
+            .strip_photo_details
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
@@ -749,6 +771,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     target: match span.target {
                         MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
                         MentionTarget::Room => ClientMentionTarget::Room,
+                        // The client finds a better way in when it knows the room.
+                        MentionTarget::OtherRoom(room) => {
+                            let via = server_of(room.as_str()).map(ToOwned::to_owned);
+                            ClientMentionTarget::RoomLink(room_link(room.as_str(), via.as_slice()))
+                        }
                     },
                     start: span.start,
                     end: span.end,
@@ -787,17 +814,28 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             return Box::pin(std::future::ready(Err(SendFileFailed::NoRoomOpen)));
         };
         tracing::debug!(bytes = file.bytes.len(), "sending a file");
-        let sent = self.port.send_file(
-            showing.room.clone(),
-            file.thread_root.map(|id| id.to_string()),
-            OutgoingFile {
-                filename: file.filename,
-                bytes: file.bytes,
-                caption: file.caption.filter(|caption| !caption.trim().is_empty()),
-            },
-        );
+        let port = self.port.clone();
+        let strip = self.strips_photo_details();
         Box::pin(
             async move {
+                let bytes = if strip {
+                    without_details(file.bytes).map_err(|error| {
+                        tracing::warn!(room_id = %showing.room, %error, "file not sent");
+                        SendFileFailed::DetailsNotRemoved
+                    })?
+                } else {
+                    file.bytes
+                };
+                let sent = port.send_file(
+                    showing.room.clone(),
+                    file.thread_root.map(|id| id.to_string()),
+                    OutgoingFile {
+                        filename: file.filename,
+                        bytes,
+                        caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+                        in_reply_to: file.in_reply_to.map(|id| id.to_string()),
+                    },
+                );
                 sent.await.map_err(|error| {
                     tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "file not sent");
                     SendFileFailed::Failed
@@ -860,19 +898,27 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         _session: &Session<SignedIn>,
         event: &EventId,
         _cap: &CanRedact,
+        reason: &str,
     ) -> BoxFuture<Result<(), TimelineError>> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
-        let deleted = self
-            .port
-            .delete_message(showing.room.clone(), event.to_string());
+        let reason = reason.trim();
+        let deleted = self.port.delete_message(
+            showing.room.clone(),
+            event.to_string(),
+            (!reason.is_empty()).then(|| reason.to_owned()),
+        );
         Box::pin(
             async move {
                 deleted.await.map_err(|error| {
                     tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not deleted");
-                    TimelineError::Failed {
-                        operation: "Deleting the message",
+                    if matches!(error, ClientPortError::EditsLeft) {
+                        TimelineError::EditsLeft
+                    } else {
+                        TimelineError::Failed {
+                            operation: "Deleting the message",
+                        }
                     }
                 })
             }
@@ -921,9 +967,20 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             root: root.to_string(),
         });
         let shared = Arc::clone(&self.thread);
-        let opened = self.port.open_thread(showing.room, root.to_string());
+        let list = Arc::clone(&self.thread_list);
+        let port = self.port.clone();
+        let root = root.clone();
+        let opened = port.open_thread(showing.room.clone(), root.to_string());
         Box::pin(
-            async move { shared.opened(&opening, opened.await) }
+            async move {
+                shared.opened(&opening, opened.await)?;
+                list.opened(&root);
+                let marked = port.mark_thread_read(showing.room, root.to_string()).await;
+                if let Err(error) = marked {
+                    tracing::debug!(%error, "the thread was not marked read");
+                }
+                Ok(())
+            }
                 .instrument(tracing::info_span!("timeline.open_thread")),
         )
     }
@@ -966,7 +1023,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             Receipting::Wait(due) => MarkRead::Wait(due),
             Receipting::Send { showing, latest } => {
                 let shared = Arc::clone(&self.timeline);
-                let sending = self.port.mark_read(showing.room.clone());
+                let sending = self.port.mark_read(showing.room.clone(), !self.read_receipts_shown());
                 MarkRead::Send(Box::pin(
                     async move { shared.receipt_done(&showing, latest, sending.await) }
                         .instrument(tracing::info_span!("timeline.send_receipt")),

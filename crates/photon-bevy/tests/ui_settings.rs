@@ -168,6 +168,22 @@ fn page_index(app: &App, id: &str) -> usize {
         .expect("the page is listed")
 }
 
+/// How many buttons of the page `id` come before the row `row`.
+fn buttons_before(app: &App, id: &str, row: &str) -> usize {
+    app.world()
+        .resource::<BevyFrontend>()
+        .shown_settings()
+        .pages()
+        .iter()
+        .find(|page| page.info.id == id)
+        .expect("the page is listed")
+        .rows
+        .iter()
+        .take_while(|shown| shown.id != row)
+        .map(|shown| shown.actions.len())
+        .sum()
+}
+
 #[test]
 fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     let client = fake();
@@ -189,6 +205,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     let expected: &[&str] = if cfg!(target_os = "linux") {
         &[
             "account",
+            "privacy",
             "appearance",
             "calls",
             "voice",
@@ -204,6 +221,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     } else {
         &[
             "account",
+            "privacy",
             "appearance",
             "calls",
             "voice",
@@ -283,7 +301,10 @@ fn turning_notifications_off_from_the_screen_takes_effect_at_once() {
     for _ in 0..notifications {
         tap(&mut app, &[KeyCode::ArrowDown]);
     }
-    tap(&mut app, &[KeyCode::Tab]);
+    // Past the three buttons that snooze, to the switch below them.
+    for _ in 0..4 {
+        tap(&mut app, &[KeyCode::Tab]);
+    }
     tap(&mut app, &[KeyCode::Space]);
     app.update();
     let pages = app
@@ -307,10 +328,10 @@ fn signing_out_from_the_account_page_hands_over_to_the_sign_out_card() {
     let mut app = signed_in_app(&client, None);
     open_settings(&mut app);
 
-    // The account page is first: Tab to its buttons, the third being "Sign out…".
-    tap(&mut app, &[KeyCode::Tab]);
-    tap(&mut app, &[KeyCode::Tab]);
-    tap(&mut app, &[KeyCode::Tab]);
+    // The account page is first: Tab to its buttons, as far as "Sign out…".
+    for _ in 0..=buttons_before(&app, "account", "sign-out") {
+        tap(&mut app, &[KeyCode::Tab]);
+    }
     tap(&mut app, &[KeyCode::Enter]);
 
     assert!(run_until(&mut app, |w| {

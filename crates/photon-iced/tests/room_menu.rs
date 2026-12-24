@@ -8,10 +8,12 @@ use iced::Event;
 use iced::mouse;
 use iced_test::simulator;
 use photon_api::RoomId;
+use photon_api::navigation::RoomFilter;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
+use photon_iced::room_filter::FilterMsg;
 use photon_iced::room_menu;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::shell::Message;
@@ -118,6 +120,23 @@ fn a_muted_room_offers_to_be_unmuted() {
 }
 
 #[test]
+fn a_room_muted_for_a_while_offers_to_end_it_early() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::SNOOZE_EIGHT_HOURS));
+    click(&mut shell, room_menu::SNOOZE_HOUR);
+    assert!(!shows(&shell, room_menu::MUTE), "the menu stayed open");
+
+    right_click(&mut shell, "Games");
+    assert!(!shows(&shell, room_menu::SNOOZE_HOUR));
+    let menu = shell.gui().room_list_area().menu().cloned();
+    let until = menu.and_then(|menu| menu.snoozed).expect("it is snoozed");
+    click(&mut shell, &room_menu::unsnooze(&until));
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::SNOOZE_HOUR));
+}
+
+#[test]
 fn leave_opens_its_card_and_closes_the_menu() {
     let (mut shell, _) = listed();
     right_click(&mut shell, "Games");
@@ -176,4 +195,42 @@ fn the_menu_key_opens_the_menu_of_the_row_with_the_focus() {
         );
         send(&mut shell, Message::RoomMenu(RoomMenuMsg::Close));
     }
+}
+
+#[test]
+fn an_archived_room_leaves_the_list_and_comes_back_from_the_archived_one() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::ARCHIVE);
+    assert!(!shows(&shell, "Games"));
+
+    let pick = |filter| Message::RoomFilter(FilterMsg::Pick(filter));
+    send(&mut shell, pick(RoomFilter::Archived));
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::UNARCHIVE);
+    assert!(!shows(&shell, "Games"));
+    send(&mut shell, pick(RoomFilter::All));
+    assert!(shows(&shell, "Games"));
+}
+
+#[test]
+fn the_open_room_closes_from_its_menu_and_opens_again() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    assert!(
+        !shows(&shell, room_menu::CLOSE_ROOM),
+        "Games is not on screen"
+    );
+    send(&mut shell, Message::RoomMenu(RoomMenuMsg::Close));
+
+    click(&mut shell, "Games");
+    assert!(!shows(&shell, "Pick a room."));
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::CLOSE_ROOM);
+    assert!(shows(&shell, "Pick a room."), "the room is still on screen");
+    assert!(!shows(&shell, room_menu::CLOSE_ROOM), "the menu stayed open");
+    assert_eq!(order(&mut shell), ["General", "Games"], "it is still listed");
+
+    click(&mut shell, "Games");
+    assert!(!shows(&shell, "Pick a room."));
 }

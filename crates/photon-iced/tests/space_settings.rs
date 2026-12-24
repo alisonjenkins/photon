@@ -98,12 +98,26 @@ fn the_settings_open_with_no_room_open_and_say_nothing_of_messages() {
     let (mut shell, _) = in_work();
     press_settings(&mut shell);
     assert_eq!(panel(&shell), Some(RoomId::new(WORK)));
-    for words in ["Space settings", "Edit", "Leave space", "Invite"] {
+    for words in [
+        "Space settings",
+        "Edit",
+        "Leave space",
+        "Invite",
+        "Who can join: Only people who are invited",
+    ] {
         assert!(shows(&shell, words), "the card does not show {words:?}");
     }
-    for words in ["Room info", "Notifications", "Messages are not encrypted."] {
+    for words in [
+        "Room info",
+        "Notifications",
+        "Messages are not encrypted.",
+        "Who can read messages: Members, from the start",
+    ] {
         assert!(!shows(&shell, words), "the card shows {words:?}");
     }
+    click(&mut shell, "What each role may do");
+    assert!(shows(&shell, "Invite people: Everyone"));
+    assert!(!shows(&shell, "Send messages: Everyone"));
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert_eq!(panel(&shell), None);
 }

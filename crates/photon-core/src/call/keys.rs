@@ -10,6 +10,7 @@
 //! its own. A second task would need a second owner and a way to stop it with the call; the loop
 //! already wakes for every event the exchange cares about.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,8 +30,8 @@ pub use crate::runtime::KeyClock;
 
 /// Everything one call needs to exchange keys.
 pub struct KeyExchange<T> {
-    /// Sends one Olm-encrypted to-device message.
-    pub port: T,
+    /// Sends one Olm-encrypted to-device message. Shared with what tells sharers who watches.
+    pub port: Arc<T>,
     /// Decrypted `io.element.call.encryption_keys` events addressed to this device.
     pub incoming: UnboundedReceiver<ReceivedToDevice>,
     /// Holds our key, rotation state and what peers sent us.
@@ -44,6 +45,7 @@ pub struct KeyExchange<T> {
 
 impl<T> KeyExchange<T> {
     /// Splits off the feed, so the call loop can wait on it while the rest is in use.
+    #[must_use]
     pub fn split(self) -> (UnboundedReceiver<ReceivedToDevice>, KeyState<T>) {
         let Self {
             port,
@@ -60,6 +62,8 @@ impl<T> KeyExchange<T> {
                 ring,
                 own,
                 clock,
+                in_call: Vec::new(),
+                outside: VecDeque::new(),
                 _hold: hold,
             },
         )
@@ -68,12 +72,22 @@ impl<T> KeyExchange<T> {
 
 /// The exchange without its feed.
 pub struct KeyState<T> {
-    port: T,
+    port: Arc<T>,
     ring: CallKeyRing<Box<dyn KeySource>>,
     own: ParticipantId,
     clock: Arc<dyn KeyClock>,
+    /// Who is in the call. Only their keys reach the media session.
+    in_call: Vec<ParticipantId>,
+    /// Who sent us a key but is not in the call, oldest first: a key can outrun the membership
+    /// of the device that sent it, and a membership can lapse and come back without its keys
+    /// being sent again. At most [`MAX_OUTSIDE`].
+    outside: VecDeque<ParticipantId>,
     _hold: Option<photon_platform::BoxAny>,
 }
+
+/// Most devices outside the call whose keys are kept in case they join. Anybody who can send
+/// this device a message can send it a key, so there has to be a limit.
+const MAX_OUTSIDE: usize = 256;
 
 /// Longest one key send may take before it counts as failed. The sends run on the call's own
 /// loop, one after another, so a request the homeserver never answers would otherwise stop the
@@ -84,9 +98,15 @@ pub struct KeyState<T> {
 const SEND_TIMEOUT_MS: u64 = 10_000;
 
 /// A [`ToDevicePort`] that gives a send up after [`SEND_TIMEOUT_MS`] on the call's clock.
-struct Timed<'a, T> {
+pub(super) struct Timed<'a, T> {
     port: &'a T,
     clock: &'a dyn KeyClock,
+}
+
+impl<'a, T> Timed<'a, T> {
+    pub(super) const fn new(port: &'a T, clock: &'a dyn KeyClock) -> Self {
+        Self { port, clock }
+    }
 }
 
 impl<T: ToDevicePort> ToDevicePort for Timed<'_, T> {
@@ -150,6 +170,45 @@ impl<T: ToDevicePort> KeyState<T> {
         install(session, self.own.clone(), index, key);
     }
 
+    /// The call now has `now_in_call` in it, besides us. Newcomers' keys that arrived before they
+    /// did start working, and those of whoever left stop.
+    pub fn follow_participants<M, G, S>(
+        &mut self,
+        session: &CallSession<M, G, S>,
+        now_in_call: &[ParticipantId],
+    ) where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        let before = std::mem::replace(&mut self.in_call, now_in_call.to_vec());
+        for left in before.iter().filter(|who| !now_in_call.contains(who)) {
+            session.forget_frame_keys(left);
+            if self.ring.remote_keys_of(&recipient(left)).next().is_some() {
+                self.keep_outside(left.clone());
+            }
+        }
+        self.outside.retain(|who| !now_in_call.contains(who));
+        for joined in now_in_call.iter().filter(|who| !before.contains(who)) {
+            for (index, key) in self.ring.remote_keys_of(&recipient(joined)) {
+                install(session, joined.clone(), index, key);
+                tracing::info!(index, "installed the call key a peer sent before joining");
+            }
+        }
+    }
+
+    /// Remembers that `who`, not in the call, has keys in the ring; forgets the oldest such
+    /// device's keys when there are too many.
+    fn keep_outside(&mut self, who: ParticipantId) {
+        self.outside.retain(|kept| *kept != who);
+        self.outside.push_back(who);
+        while self.outside.len() > MAX_OUTSIDE {
+            if let Some(oldest) = self.outside.pop_front() {
+                self.ring.forget(&recipient(&oldest));
+            }
+        }
+    }
+
     /// The call's participants changed from `known` to `now_in_call`. Someone who left means a
     /// new key for everyone who remains; someone who joined gets the key we use now, and the
     /// rotated key too when a switch to it is still pending. A send that fails is kept and tried
@@ -169,12 +228,9 @@ impl<T: ToDevicePort> KeyState<T> {
             .map(recipient)
             .collect();
         for participant in &left {
-            self.ring.forget(&recipient(participant));
+            self.ring.stop_sending_to(&recipient(participant));
         }
-        let port = Timed {
-            port: &self.port,
-            clock: &*self.clock,
-        };
+        let port = Timed::new(&*self.port, &*self.clock);
         let rotated = !left.is_empty();
         if rotated {
             let remaining: Vec<Recipient> = now_in_call.iter().map(recipient).collect();
@@ -219,10 +275,7 @@ impl<T: ToDevicePort> KeyState<T> {
     pub async fn retry_unsent(&mut self) {
         let now_ms = self.clock.now_ms();
         if self.ring.retry_at_ms().is_some_and(|at_ms| at_ms <= now_ms) {
-            let port = Timed {
-                port: &self.port,
-                clock: &*self.clock,
-            };
+            let port = Timed::new(&*self.port, &*self.clock);
             self.ring.retry_unsent(&port, now_ms).await;
         }
     }
@@ -234,6 +287,7 @@ impl<T: ToDevicePort> KeyState<T> {
     }
 
     /// Waits out `wait`, as measured by the injected clock.
+    #[must_use]
     pub fn wait(&self, wait: Duration) -> BoxFuture<'static, ()> {
         self.clock
             .sleep(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX))
@@ -251,7 +305,8 @@ impl<T: ToDevicePort> KeyState<T> {
         }
     }
 
-    /// Takes in a key a peer sent and hands it to the media session.
+    /// Takes in a key a peer sent. It goes to the media session if they are in the call, and
+    /// otherwise waits until they are.
     pub fn received<M, G, S>(&mut self, session: &CallSession<M, G, S>, event: &ReceivedToDevice)
     where
         M: CallMediaBackend,
@@ -264,11 +319,19 @@ impl<T: ToDevicePort> KeyState<T> {
             .receive(&event.event_type, &sender, &event.content)
         {
             Ok(received) => {
+                let participant = ParticipantId {
+                    user_id: event.user_id.clone(),
+                    device_id: event.device_id.clone(),
+                };
+                if !self.in_call.contains(&participant) {
+                    tracing::debug!(
+                        index = received.index,
+                        "kept a call key from a device not in the call"
+                    );
+                    self.keep_outside(participant);
+                    return;
+                }
                 if let Some(key) = self.ring.remote_key(&sender, received.index) {
-                    let participant = ParticipantId {
-                        user_id: event.user_id.clone(),
-                        device_id: event.device_id.clone(),
-                    };
                     install(session, participant, received.index, key);
                     tracing::info!(index = received.index, "installed a peer call key");
                 }

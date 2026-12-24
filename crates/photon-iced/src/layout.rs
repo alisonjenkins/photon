@@ -8,11 +8,15 @@ use iced::Widget as _;
 use iced::widget::{Row, Space, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Element, Fill, FillPortion};
 
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
+
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::look::space;
 use crate::panels::{Divider, GAP, PanelMsg, Placed, Rooms, Stage, toggle_label};
 use crate::shell::Message;
+use crate::shortcuts::with_keys;
 use crate::side;
 use crate::side::Side;
 
@@ -28,7 +32,8 @@ pub struct Areas<'a> {
     pub banner: Element<'a, Message>,
     /// The sign-in form while signed out; nothing once signed in.
     pub sign_in: Option<Element<'a, Message>>,
-    pub rail: Element<'a, Message>,
+    /// The spaces rail, unless the user hid it.
+    pub rail: Option<Element<'a, Message>>,
     pub rooms: Element<'a, Message>,
     pub timeline: Element<'a, Message>,
     pub composer: Element<'a, Message>,
@@ -38,6 +43,8 @@ pub struct Areas<'a> {
     pub settings: Element<'a, Message>,
     /// The button that folds the chat of a call away, or shows it again.
     pub chat_button: Option<Element<'a, Message>>,
+    /// The shortcuts in force, for the tips of the buttons that have one.
+    pub keys: &'a KeymapVm,
     /// Where the panels go in this window.
     pub placed: Placed,
 }
@@ -53,6 +60,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     .padding([3, 8])
     .style(look::ghost)
     .boxed();
+    let toggle = with_keys(toggle, areas.keys, Action::ToggleRoomList);
     if matches!(placed.stage, Some(Stage::Alone)) {
         return watch_party(areas, toggle);
     }
@@ -66,7 +74,9 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
     // The rail floats on the sky; the room list sits on its own island.
-    let rooms: Element<'_, Message> = row![areas.rail, island(areas.rooms)]
+    let rooms: Element<'_, Message> = row![]
+        .extend(areas.rail)
+        .push(island(areas.rooms))
         .spacing(GAP)
         .width(Fill)
         .boxed();
@@ -164,7 +174,7 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
     let body: Element<'_, Message> = if matches!(placed.rooms, Rooms::Drawer) {
         let over = column![
             heading(toggle, settings),
-            row![rail, island(rooms)].spacing(GAP)
+            row![].extend(rail).push(island(rooms)).spacing(GAP)
         ]
         .spacing(8);
         let side = container(drawer(over.boxed())).width(WATCH_DRAWER);
@@ -174,7 +184,7 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
         row![
             column![toggle]
                 .extend(chat_button)
-                .push(rail)
+                .extend(rail)
                 .push(Space::new().height(Fill).boxed())
                 .push(settings)
                 .spacing(8)
