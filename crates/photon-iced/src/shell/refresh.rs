@@ -61,6 +61,7 @@ pub(super) struct Shown {
     my_presence: Seen,
     nav: Seen,
     people: Seen,
+    phone_sign_in: Seen,
     pins: Seen,
     profile: Seen,
     report: Seen,
@@ -142,6 +143,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_my_presence();
         self.show_nav();
         self.show_people();
+        self.show_phone_sign_in();
         self.show_pins();
         self.show_profile();
         self.show_call_reactions();
@@ -405,6 +407,16 @@ impl<C: PhotonCore> Shell<C> {
             let people = people.snapshot();
             self.gui.dialogs.show_people(&people);
             self.gui.room_info.show_people(&people);
+        }
+    }
+
+    fn show_phone_sign_in(&mut self) {
+        let step = self.core.phone_sign_in();
+        let version = step.version();
+        if self.shown.phone_sign_in.moved(version) {
+            let area = &mut self.gui.sign_in_area().phone;
+            area.show(step.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the sign-in with a phone");
         }
     }
 

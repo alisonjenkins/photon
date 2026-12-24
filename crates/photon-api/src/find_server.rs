@@ -21,6 +21,8 @@ pub struct FoundServer {
     pub sso: bool,
     /// That page can make a new account.
     pub sign_up: bool,
+    /// It signs this window in with a QR code that a phone scans.
+    pub phone: bool,
 }
 
 /// Why no homeserver was found. The `Display` text is what the user reads.

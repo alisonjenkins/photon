@@ -5,10 +5,14 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
 use photon_client::FoundServer;
+use photon_client::PhoneStep;
 
 use super::*;
 use crate::client_port::SessionPort;
+use crate::client_port::session::phone_failed;
 
 impl SessionPort for FakePort {
     fn find_server(
@@ -52,6 +56,24 @@ impl SessionPort for FakePort {
                 .await
                 .map(account)
                 .map_err(|error| map_error("Signing in with single sign-on", error))
+        })
+    }
+
+    fn sign_in_with_phone(
+        &self,
+        _homeserver: String,
+        steps: UnboundedSender<PhoneStep>,
+        digits: UnboundedReceiver<u8>,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        self.log_request("sign_in_with_phone");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .sign_in_with_phone(steps, digits)
+                .await
+                .map_err(|error| map_error("Signing in with a phone", error))?
+                .map(account)
+                .map_err(|error| phone_failed(&error))
         })
     }
 

@@ -13,6 +13,7 @@ use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, Sso
 use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
 use crate::look;
+use crate::phone_sign_in::{PhoneSignInArea, PhoneSignInMsg};
 use crate::shell::Message;
 
 /// The field for the user ID or server, which takes focus when another server is wanted.
@@ -54,6 +55,8 @@ pub struct SignInArea {
     password: Password,
     /// A single sign-on is waiting on the user's browser.
     sso_waiting: bool,
+    /// The sign-in with a phone, which stands in for the form while it runs.
+    pub(crate) phone: PhoneSignInArea,
 }
 
 impl Default for SignInArea {
@@ -65,6 +68,7 @@ impl Default for SignInArea {
             username: String::new(),
             password: Password::new(String::new()),
             sso_waiting: false,
+            phone: PhoneSignInArea::default(),
         }
     }
 }
@@ -104,7 +108,8 @@ impl SignInArea {
     }
 
     /// The address to sign in at: the found homeserver's, else as typed.
-    fn address(&self) -> String {
+    #[must_use]
+    pub fn address(&self) -> String {
         self.server.found().map_or_else(
             || self.homeserver.trim().to_owned(),
             |found| found.homeserver.to_string(),
@@ -150,6 +155,9 @@ impl SignInArea {
     /// gives no line to it then. Who is signed in shows on Settings › Account.
     #[must_use]
     pub fn view(&self) -> Option<Element<'_, Message>> {
+        if let Some(card) = self.phone.card() {
+            return Some(card);
+        }
         if self.sso_waiting {
             return Some(
                 column![
@@ -247,6 +255,16 @@ impl SignInArea {
             } else {
                 button.style(look::primary).boxed()
             });
+        }
+        if found.phone {
+            lines.push(
+                wide(
+                    "Sign in with a phone",
+                    Message::PhoneSignIn(PhoneSignInMsg::Start),
+                )
+                .style(look::secondary)
+                .boxed(),
+            );
         }
         if found.sign_up {
             lines.push(

@@ -81,8 +81,9 @@ pub use account_notify::{
 };
 pub use attachment::{content_type, is_image};
 pub use auth::{
-    CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
-    retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
+    CarriedOver, OAuthSignInRequest, PasswordCredentials, PhoneSignInError, PhoneSignInRequest,
+    PhoneStep, carry_over_room_keys,
+    retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_in_with_phone, sign_out,
 };
 pub use call_reactions::{
     CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,

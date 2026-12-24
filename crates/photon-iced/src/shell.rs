@@ -98,6 +98,7 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::own_picture::OwnPictureMsg;
+use crate::phone_sign_in::PhoneSignInMsg;
 use crate::pins::PinsMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
@@ -158,6 +159,7 @@ mod members;
 mod moderation;
 mod own_picture;
 mod people;
+mod phone_sign_in;
 mod pictures;
 mod pins;
 mod polls;
@@ -311,6 +313,8 @@ pub enum Message {
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
+    /// Something on the card that signs this window in with a phone.
+    PhoneSignIn(PhoneSignInMsg),
     /// Something about pinned messages.
     Pins(PinsMsg),
     /// Something about polls.
@@ -757,6 +761,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
+            Message::PhoneSignIn(message) => self.phone_sign_in(message),
             Message::Pins(message) => self.pins(message),
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
@@ -820,7 +825,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn cancel_sso(&self) -> Task<Message> {
-        tracing::info!("cancelling single sign-on");
+        tracing::info!("cancelling the sign-in");
         self.core.cancel_sign_in();
         Task::none()
     }
@@ -978,6 +983,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_link());
+        tasks.push(self.follow_phone_sign_in());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());

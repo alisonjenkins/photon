@@ -38,6 +38,7 @@ use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::polls::PollsApi;
+use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
@@ -98,6 +99,7 @@ pub trait PhotonCore:
     + EventsApi
     + PeopleApi
     + PollsApi
+    + PhoneSignInApi
     + PinsApi
     + ExploreApi
     + FindServerApi
@@ -156,6 +158,7 @@ impl<T> PhotonCore for T where
         + EventsApi
         + PeopleApi
         + PollsApi
+        + PhoneSignInApi
         + PinsApi
         + ExploreApi
         + FindServerApi

@@ -5,6 +5,10 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use photon_client::PhoneStep;
+
 use super::*;
 use photon_core::client_port::SessionPort;
 
@@ -29,6 +33,17 @@ impl SessionPort for WebClientPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         self.forward("Signing in with single sign-on", move |port| {
             port.sign_in_sso(request)
+        })
+    }
+
+    fn sign_in_with_phone(
+        &self,
+        homeserver: String,
+        steps: UnboundedSender<PhoneStep>,
+        digits: UnboundedReceiver<u8>,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        self.forward("Signing in with a phone", move |port| {
+            port.sign_in_with_phone(homeserver, steps, digits)
         })
     }
 

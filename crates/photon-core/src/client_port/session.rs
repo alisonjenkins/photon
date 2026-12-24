@@ -5,9 +5,35 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use photon_client::PhoneSignInError;
+use photon_client::PhoneStep;
 use photon_platform::BoxFuture;
 
 use super::*;
+
+/// What the port says of a sign-in with a phone that failed with `error`.
+pub(super) fn phone_failed(error: &PhoneSignInError) -> ClientPortError {
+    match error {
+        PhoneSignInError::NotOffered => ClientPortError::Phone(PhoneSignInFailure::NotOffered),
+        PhoneSignInError::WrongDigits => ClientPortError::Phone(PhoneSignInFailure::WrongDigits),
+        PhoneSignInError::Expired => ClientPortError::Phone(PhoneSignInFailure::Expired),
+        PhoneSignInError::Refused => ClientPortError::Phone(PhoneSignInFailure::Refused),
+        PhoneSignInError::Cancelled => ClientPortError::SsoCancelled,
+        PhoneSignInError::Client { homeserver, .. } => ClientPortError::Homeserver {
+            homeserver: homeserver.clone(),
+            source: cause(error),
+        },
+        PhoneSignInError::Save { .. } => ClientPortError::SecretStore {
+            source: cause(error),
+        },
+        _ => ClientPortError::Failed {
+            operation: "Signing in with a phone",
+            source: cause(error),
+        },
+    }
+}
 
 /// Signing in and out, and the session's life.
 /// Part of [`ClientPort`].
@@ -38,6 +64,23 @@ pub trait SessionPort {
         &self,
         request: SsoSignIn,
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>>;
+
+    /// Sign in with a QR code of `homeserver` that a phone scans: each step goes to `steps`, and
+    /// the digits the phone shows come from `digits`. It is given up when the sender of
+    /// `digits` is dropped.
+    fn sign_in_with_phone(
+        &self,
+        homeserver: String,
+        steps: UnboundedSender<PhoneStep>,
+        digits: UnboundedReceiver<u8>,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        drop((homeserver, steps, digits));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Signing in with a phone",
+            })
+        })
+    }
 
     /// Sign in again from the saved session, without a password.
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>>;
@@ -93,6 +136,15 @@ impl<T: SessionPort + ?Sized> SessionPort for std::sync::Arc<T> {
         request: SsoSignIn,
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         (**self).sign_in_sso(request)
+    }
+
+    fn sign_in_with_phone(
+        &self,
+        homeserver: String,
+        steps: UnboundedSender<PhoneStep>,
+        digits: UnboundedReceiver<u8>,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        (**self).sign_in_with_phone(homeserver, steps, digits)
     }
 
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {

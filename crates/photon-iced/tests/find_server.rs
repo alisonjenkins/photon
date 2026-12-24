@@ -17,6 +17,7 @@ fn only_password() -> FoundServer {
         password: true,
         sso: false,
         sign_up: false,
+        phone: false,
     }
 }
 

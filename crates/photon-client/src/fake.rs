@@ -22,6 +22,8 @@ mod link_device;
 pub use link_device::{LINK_DIGITS, LINK_PAGE};
 mod identity_reset;
 pub use identity_reset::ResetBy;
+mod phone;
+pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod search;
 mod find_server;
 
@@ -60,6 +62,7 @@ pub enum Operation {
     FindServer,
     SignInPassword,
     SignInOauth,
+    SignInPhone,
     Restore,
     SignOut,
     RoomList,
@@ -267,6 +270,8 @@ struct State {
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
     linking: link_device::Linking,
+    /// Fires when the phone does what a sign-in waits for.
+    phone: Option<futures_channel::oneshot::Sender<()>>,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -398,6 +403,7 @@ impl FakeClient {
                 devices: Vec::new(),
                 device_sign_out: devices::SignOutBy::default(),
                 linking: link_device::Linking::default(),
+                phone: None,
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),

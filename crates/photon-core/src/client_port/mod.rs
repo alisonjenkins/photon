@@ -58,6 +58,7 @@ pub use fake::{
 pub use real::{RealPort, RealPortConfig};
 
 pub use photon_api::encryption::VerificationCommand;
+use photon_api::phone_sign_in::PhoneSignInFailure;
 pub use photon_api::session::{Password, PasswordSignIn, SsoSignIn};
 
 /// The signed-in account, as the UI shows it.
@@ -155,9 +156,13 @@ pub enum ClientPortError {
     BrowserNotOpened,
     #[error("The sign-in in your browser did not finish in time. Try again.")]
     SsoTimedOut,
-    /// The user closed the sign-in window (the browser build's pop-up) before it finished.
+    /// The user closed the sign-in window (the browser build's pop-up) before it finished, or
+    /// gave up a sign-in with a phone.
     #[error("The sign-in was cancelled.")]
     SsoCancelled,
+    /// A phone did not sign this window in.
+    #[error("{0}")]
+    Phone(PhoneSignInFailure),
     #[error("There is no saved session. Sign in with your password.")]
     NoSavedSession,
     #[error(

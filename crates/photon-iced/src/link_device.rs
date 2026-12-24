@@ -161,20 +161,10 @@ impl LinkDeviceArea {
     }
 
     fn code<'a>(&'a self, card: Column<Element<'a, Message>>) -> Column<Element<'a, Message>> {
-        let picture = self.code.as_ref().map(|code| {
-            container(
-                image(code.clone())
-                    .width(CODE_SIZE)
-                    .height(CODE_SIZE)
-                    .filter_method(FilterMethod::Nearest),
-            )
-            .center_x(Fill)
-            .boxed()
-        });
         card.push(say(
             "On the new device, choose to sign in with a QR code, and scan this one.",
         ))
-        .extend(picture)
+        .extend(self.code.as_ref().map(code_picture))
         .push(quiet(
             "Scan it only with a device of your own: whoever finishes this can read your messages.",
         ))
@@ -185,20 +175,12 @@ impl LinkDeviceArea {
         card: Column<Element<'a, Message>>,
     ) -> Column<Element<'a, Message>> {
         card.push(say("Type the two digits the new device shows."))
-            .push(
-                row![
-                    text_input("00", &self.digits)
-                        .id(DIGITS_FIELD)
-                        .on_input(|typed| send(LinkMsg::Digits(typed)))
-                        .on_submit(send(LinkMsg::SendDigits))
-                        .width(DIGITS_WIDTH)
-                        .style(look::field),
-                    main_button("Go on", LinkMsg::SendDigits),
-                ]
-                .spacing(8)
-                .align_y(Center)
-                .boxed(),
-            )
+            .push(digits_line(
+                DIGITS_FIELD,
+                &self.digits,
+                |typed| send(LinkMsg::Digits(typed)),
+                &send(LinkMsg::SendDigits),
+            ))
             .push(quiet(
                 "No digits there? Cancel: something else scanned the code.",
             ))
@@ -216,6 +198,39 @@ impl LinkDeviceArea {
     }
 }
 
+/// The code to scan, drawn so that a phone can read it.
+pub(crate) fn code_picture(code: &Handle) -> Element<'static, Message> {
+    container(
+        image(code.clone())
+            .width(CODE_SIZE)
+            .height(CODE_SIZE)
+            .filter_method(FilterMethod::Nearest),
+    )
+    .center_x(Fill)
+    .boxed()
+}
+
+/// The field `id` for the two digits the other device shows, and the button that sends them.
+pub(crate) fn digits_line<'a>(
+    id: &'static str,
+    digits: &'a str,
+    typed: impl Fn(String) -> Message + 'a,
+    sent: &Message,
+) -> Element<'a, Message> {
+    row![
+        text_input("00", digits)
+            .id(id)
+            .on_input(typed)
+            .on_submit(sent.clone())
+            .width(DIGITS_WIDTH)
+            .style(look::field),
+        primary("Go on", sent.clone()),
+    ]
+    .spacing(8)
+    .align_y(Center)
+    .boxed()
+}
+
 fn button(label: &'static str, message: LinkMsg) -> Element<'static, Message> {
     focusable_button(text(label).size(look::size::SMALL), send(message))
         .padding([4, 10])
@@ -224,17 +239,21 @@ fn button(label: &'static str, message: LinkMsg) -> Element<'static, Message> {
 }
 
 fn main_button(label: &'static str, message: LinkMsg) -> Element<'static, Message> {
-    focusable_button(text(label).size(look::size::BODY), send(message))
+    primary(label, send(message))
+}
+
+fn primary(label: &'static str, message: Message) -> Element<'static, Message> {
+    focusable_button(text(label).size(look::size::BODY), message)
         .padding([6, 14])
         .style(look::primary)
         .boxed()
 }
 
-fn say(line: &'static str) -> Element<'static, Message> {
+pub(crate) fn say(line: &'static str) -> Element<'static, Message> {
     text(line).size(look::size::BODY).color(look::TEXT).boxed()
 }
 
-fn quiet(line: &'static str) -> Element<'static, Message> {
+pub(crate) fn quiet(line: &'static str) -> Element<'static, Message> {
     text(line)
         .size(look::size::SMALL)
         .color(look::TEXT_3)

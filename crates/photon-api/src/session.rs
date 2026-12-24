@@ -14,6 +14,7 @@ use std::time::Duration;
 use photon_types::observability::CorrelationId;
 use zeroize::Zeroizing;
 
+use crate::phone_sign_in::PhoneSignInFailure;
 use crate::{Observable, UserId};
 
 /// A boxed future the GUI runs on its own executor. `Send` except in the browser, where
@@ -87,6 +88,8 @@ pub enum SessionFailure {
     SsoUnavailable,
     BrowserNotOpened,
     SsoTimedOut,
+    /// A phone did not sign this window in.
+    Phone(PhoneSignInFailure),
     NoSavedSession,
     SecretStore,
     SessionEnded,
@@ -114,6 +117,7 @@ impl fmt::Display for SessionFailure {
             Self::SsoTimedOut => {
                 f.write_str("The sign-in in your browser did not finish in time. Try again.")
             }
+            Self::Phone(failure) => failure.fmt(f),
             Self::NoSavedSession => {
                 f.write_str("There is no saved session. Sign in with your password.")
             }
@@ -291,11 +295,11 @@ pub trait SessionApi: Sized {
         request: SsoSignIn,
     ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>>;
 
-    /// Stop a single sign-on that waits on the browser. Its future then resolves with
+    /// Stop a sign-in that waits on the browser or a phone. Its future then resolves with
     /// [`SessionFailure::Cancelled`]. Does nothing when none is waiting.
     fn cancel_sign_in(&self);
 
-    /// Stop a single sign-on that waits on the browser because another sign-in starts at
+    /// Stop a sign-in that waits on the browser or a phone because another sign-in starts at
     /// once. Its future resolves with [`SessionFailure::Cancelled`] and the view-model
     /// stays [`SessionState::SigningIn`], never showing signed out in between. The caller
     /// then starts the next sign-in with the session it gets back. Does nothing when none
