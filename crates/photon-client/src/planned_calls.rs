@@ -7,6 +7,7 @@ use matrix_sdk::Room;
 use matrix_sdk::ruma::events::AnyMessageLikeEventContent;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::send_queue::RoomSendQueueStorageError;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
@@ -63,19 +64,19 @@ pub fn planned_call_in(event: &Raw<AnySyncTimelineEvent>) -> Option<PlannedCall>
 }
 
 /// Send `plan` to `room`, as `words` for other clients. It shows at once as a local echo.
-pub(crate) async fn plan(room: &Room, plan: &PlannedCall, words: &str) -> Result<(), TimelineError> {
+pub async fn plan(room: &Room, plan: &PlannedCall, words: &str) -> Result<(), TimelineError> {
     let failed = |source| TimelineError::PlanCall {
         room_id: room.room_id().to_string(),
         source,
     };
     let content = Raw::new(&planned_call_content(plan, words))
-        .map_err(|error| failed(error.into()))?
+        .map_err(|error| failed(RoomSendQueueStorageError::JsonSerialization(error).into()))?
         .cast_unchecked::<AnyMessageLikeEventContent>();
     room.send_queue()
         .send_raw(content, "m.room.message".to_owned())
         .await
         .map(|_handle| ())
-        .map_err(|error| failed(error.into()))
+        .map_err(failed)
 }
 
 #[cfg(test)]
@@ -100,9 +101,9 @@ mod tests {
     #[test]
     fn a_plan_is_read_back_and_other_clients_get_words_that_mention_nobody() {
         let content = planned_call_content(&standup(), "Standup on Saturday");
-        assert_eq!(content["msgtype"], "m.text");
-        assert_eq!(content["body"], "Standup on Saturday");
-        assert_eq!(content["m.mentions"], json!({}));
+        assert_eq!(content.get("msgtype"), Some(&json!("m.text")));
+        assert_eq!(content.get("body"), Some(&json!("Standup on Saturday")));
+        assert_eq!(content.get("m.mentions"), Some(&json!({})));
         assert_eq!(planned_call_in(&message(&content)), Some(standup()));
     }
 

@@ -102,6 +102,7 @@ async fn a_plan_is_sent_with_its_field_beside_the_words() {
     let body = tokio::time::timeout(std::time::Duration::from_secs(10), sent)
         .await
         .expect("sent");
-    assert_eq!(body["body"], "Standup, soon");
-    assert_eq!(body[PLANNED_CALL_FIELD]["title"], "Standup");
+    assert_eq!(body.get("body"), Some(&json!("Standup, soon")));
+    let plan = body.get(PLANNED_CALL_FIELD).and_then(|plan| plan.get("title"));
+    assert_eq!(plan, Some(&json!("Standup")));
 }

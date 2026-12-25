@@ -409,7 +409,7 @@ pub enum TimelineError {
     PlanCall {
         room_id: String,
         #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
+        source: matrix_sdk::send_queue::RoomSendQueueError,
     },
     #[error("a poll with {answers} answers for {room_id}: it takes 1 to 20")]
     PollAnswers { room_id: String, answers: usize },
