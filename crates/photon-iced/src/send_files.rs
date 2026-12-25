@@ -274,7 +274,7 @@ impl SendFilesArea {
     fn file<'a>(&self, at: usize, file: &'a FoundFile) -> Element<'a, Message> {
         let size = text(format_size(file.bytes))
             .size(look::size::SMALL)
-            .color(look::TEXT_2);
+            .style(look::quiet_text);
         let name = text(file.filename.as_str()).width(Fill);
         let mut line = row![name, size].spacing(8).align_y(Alignment::Center);
         if !self.sending {

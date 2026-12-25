@@ -17,9 +17,16 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+photon-decoder = { workspace = true }
+photon-platform = { workspace = true }
 photon-types = { workspace = true }
 # Blocks on wgpu's async adapter and device requests in the real-GPU test.
 pollster = "1"
+
+# Its own program: it is its own decoder child.
+[[test]]
+name = "sandboxed"
+harness = false
 
 [lints]
 workspace = true

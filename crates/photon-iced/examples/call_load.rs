@@ -204,6 +204,7 @@ mod linux {
             powers: RoomPowers::default(),
             marks: photon_client::RoomMarks::default(),
             versions: photon_client::RoomVersions::default(),
+            public: false,
             call,
             avatar: Some(Media::plain(&avatar_uri(&format!("room{index}")))),
             room_id: format!("!room{index}:example.org"),

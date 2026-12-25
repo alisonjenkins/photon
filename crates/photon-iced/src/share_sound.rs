@@ -44,7 +44,7 @@ pub fn menu<'a>(call: &CallVm, pictures: Element<'a, Message>) -> Element<'a, Me
     };
     let title = text("Only the sound of")
         .size(look::size::CAPTION)
-        .color(look::TEXT_3);
+        .style(look::faint_text);
     let mut lines = column![title.boxed()].spacing(2);
     if sounds.is_empty() {
         lines = lines.push(text(NOTHING_PLAYS).size(look::size::BODY).boxed());

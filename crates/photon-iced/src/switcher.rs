@@ -304,17 +304,17 @@ impl SwitcherArea {
             rows = rows.push(
                 text(note)
                     .size(look::size::BODY)
-                    .color(look::TEXT_2)
+                    .style(look::quiet_text)
                     .boxed(),
             );
         }
         let foot = if starting.busy {
-            text(STARTING).color(look::TEXT_2)
+            text(STARTING).style(look::quiet_text)
         } else if let Some(failure) = &starting.failure {
-            text(failure.to_string()).color(look::DANGER)
+            text(failure.to_string()).style(look::alarm_text)
         } else {
             text("Up and Down move, Enter opens, Escape closes. A call stays where it is.")
-                .color(look::TEXT_3)
+                .style(look::faint_text)
         };
         Some(
             column![
@@ -339,7 +339,7 @@ fn picture_key(avatar: Option<&Arc<str>>) -> Option<MediaKey> {
 
 /// The heading over the people.
 fn heading<'a>() -> Element<'a, Message> {
-    container(text(PEOPLE).size(look::size::SMALL).color(look::TEXT_3))
+    container(text(PEOPLE).size(look::size::SMALL).style(look::faint_text))
         .height(f32::from(ROW_HEIGHT))
         .padding([0, 10])
         .align_y(Center)
@@ -395,7 +395,7 @@ fn address_row(address: &str, highlighted: bool) -> Element<'_, Message> {
         text(LOOK_UP).size(look::size::BODY),
         text(address.trim())
             .size(look::size::SMALL)
-            .color(look::TEXT_3)
+            .style(look::faint_text)
             .wrapping(text::Wrapping::None),
     ]
     .spacing(10)
@@ -423,7 +423,7 @@ fn list_row<'a>(
         line = line.push(
             text(beside)
                 .size(look::size::SMALL)
-                .color(look::TEXT_3)
+                .style(look::faint_text)
                 .boxed(),
         );
     }

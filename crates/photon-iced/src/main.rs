@@ -105,6 +105,7 @@ fn real(launch: &Launch) -> ExitCode {
             hear_other_starts(&asks);
             let last = Arc::clone(&core);
             let code = run(launch, core, signed_out, alerts, asks, Shell::restoring);
+            last.let_other_apps_be();
             if let Some(leaving) = last.stop_playing() {
                 executor.finish(leaving);
             }

@@ -25,7 +25,7 @@ use photon_api::voice_messages::clock;
 
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
-use crate::icons::icon;
+use crate::icons::tinted;
 use crate::look;
 use crate::shell::Message;
 
@@ -122,7 +122,7 @@ impl VoiceMessagesArea {
             };
             (Icon::Play, play)
         };
-        let button = focusable_button(icon(sign, 16.0, look::TEXT), send(press))
+        let button = focusable_button(tinted(sign, 16.0, look::main), send(press))
             .padding(8)
             .style(look::secondary);
         let time = match (state, length) {
@@ -134,12 +134,12 @@ impl VoiceMessagesArea {
         let line = row![
             button,
             shape(&media, at, length, loudness),
-            text(time).size(12).color(look::TEXT_2),
+            text(time).size(12).style(look::quiet_text),
         ]
         .spacing(10)
         .align_y(Center);
         if state == Some(VoiceState::Failed) {
-            let failed = text(FAILED).size(12).color(look::DANGER);
+            let failed = text(FAILED).size(12).style(look::alarm_text);
             return iced::widget::column![line, failed].spacing(4).boxed();
         }
         line.boxed()
@@ -181,12 +181,12 @@ fn shape<'a>(
     let bars = (0..BARS).map(|bar| {
         let start = length.map(|length| start_of(bar, length));
         let heard = at > Duration::ZERO && start.is_some_and(|start| start < at);
-        let colour = if heard { look::ACCENT } else { look::TEXT_3 };
+        let colour = if heard { look::accent } else { look::faint };
         let drawn = container(iced::widget::Space::new())
             .width(BAR_WIDTH)
             .height(height_of(bar, loudness))
-            .style(move |_: &Theme| container::Style {
-                background: Some(colour.into()),
+            .style(move |theme: &Theme| container::Style {
+                background: Some(colour(theme).into()),
                 border: border::rounded(BAR_WIDTH / 2.0),
                 ..container::Style::default()
             });

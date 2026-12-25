@@ -74,6 +74,10 @@ pub mod fake;
 /// overnight, review: 1 s; the transports expose no push signal, and a poll is one lock and a
 /// counter read.
 const TRANSPORT_POLL: Duration = Duration::from_secs(1);
+
+/// How often who speaks is looked at while something turns down for them: late, it would cover
+/// their first word. One lock and a short list.
+const LISTEN: Duration = Duration::from_millis(200);
 /// How long after connecting another device of the user's counts as in the call first. One seen
 /// later joined after this one, and goes silent itself.
 const LOOK_FOR_OWN_DEVICES: Duration = Duration::from_secs(3);
@@ -306,7 +310,21 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         } else if connected {
             let look_until = *look_for_own_until
                 .get_or_insert_with(|| keys.now().saturating_add(LOOK_FOR_OWN_DEVICES));
-            let heard = hear(&mut requests, &participants, &joined, &mut incoming, &keys).await;
+            let heard = {
+                let next = hear(&mut requests, &participants, &joined, &mut incoming, &keys);
+                let mut next = Box::pin(next);
+                loop {
+                    if !status.listens_closely() {
+                        break next.await;
+                    }
+                    match select(next, keys.wait(LISTEN)).await {
+                        Either::Left((heard, _)) => break heard,
+                        // The tick reads who speaks and tells it.
+                        Either::Right(_) if speech_moved(&session, &speaking) => break Heard::Tick,
+                        Either::Right(((), waiting)) => next = waiting,
+                    }
+                }
+            };
             match heard {
                 Heard::Request(request) => request,
                 Heard::Participants(now_joined) => {
@@ -679,6 +697,16 @@ where
     );
     *last = now;
     true
+}
+
+/// Whether others than in `last` speak now.
+fn speech_moved<M, G, S>(session: &CallSession<M, G, S>, last: &Speaking) -> bool
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    Speaking::new(session.active_speakers()) != *last
 }
 
 /// Refreshes `last` from the media and says whether it differs, logging each change once.

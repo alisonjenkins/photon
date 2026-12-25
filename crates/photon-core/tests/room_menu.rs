@@ -7,6 +7,7 @@ mod support;
 use photon_api::RoomId;
 use photon_api::navigation::NavigationApi;
 use photon_api::navigation::RoomFilter;
+use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
@@ -223,4 +224,59 @@ fn an_archived_room_is_only_in_the_archived_list_until_it_is_brought_back() {
     archive(false);
     assert_eq!(shown(RoomFilter::All), [INVITE, GAMES, PLANS, TEAM]);
     assert_eq!(shown(RoomFilter::Archived), <[&str; 0]>::default());
+}
+
+/// The headings of the list, each with its rooms.
+fn headings(core: &FakeCore) -> Vec<(String, Vec<String>)> {
+    let nav = core.navigation().snapshot();
+    nav.sections
+        .iter()
+        .map(|section| {
+            let rooms = section.rooms.iter().map(ToString::to_string).collect();
+            (section.title.to_string(), rooms)
+        })
+        .collect()
+}
+
+#[test]
+fn rooms_go_under_headings_of_the_users_own_by_name() {
+    let (core, session, _) = listed();
+    let put = |room: &str, section: Option<&str>| {
+        core.open_room_menu(&RoomId::new(room));
+        block_on(core.set_own_section(&session, section).expect("it asks"));
+    };
+    let named = |name: &str, room: &str| (name.to_owned(), vec![room.to_owned()]);
+    put(TEAM, Some(" Work "));
+    put(PLANS, Some("home"));
+    let expected = [
+        named("Invites", INVITE),
+        named("home", PLANS),
+        named("Work", TEAM),
+        named("Rooms", GAMES),
+    ];
+    assert_eq!(headings(&core), expected);
+    core.poll_room_list(&session);
+    assert_eq!(headings(&core), expected, "after the sync");
+
+    core.open_room_menu(&RoomId::new(TEAM));
+    let shown = menu(&core).expect("the menu is open");
+    assert_eq!(shown.own_section.as_deref(), Some("Work"));
+    let every: Vec<&str> = shown.own_sections.iter().map(|name| &**name).collect();
+    assert_eq!(every, ["home", "Work"]);
+
+    put(PLANS, None);
+    let rooms = vec![GAMES.to_owned(), PLANS.to_owned()];
+    assert_eq!(headings(&core).last(), Some(&("Rooms".to_owned(), rooms)));
+}
+
+#[test]
+fn a_blank_or_overlong_heading_is_not_asked_for() {
+    let (core, session, _) = listed();
+    core.open_room_menu(&RoomId::new(TEAM));
+    let longest = "é".repeat(OWN_SECTION_MAX_CHARS);
+    let long = format!("{longest}é");
+    for name in ["", "  ", &long] {
+        assert!(core.set_own_section(&session, Some(name)).is_none());
+    }
+    assert!(core.set_own_section(&session, Some(&longest)).is_some());
 }

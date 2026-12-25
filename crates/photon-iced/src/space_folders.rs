@@ -112,7 +112,7 @@ impl SpaceFoldersArea {
             column![text(TITLE).size(20), row![].extend(tabs).spacing(8).wrap(),].spacing(10);
         lines = match picked {
             Some(folder) => lines.extend(contents(folder, rail, folders)),
-            None => lines.push(text(NONE_YET).color(look::TEXT_2).boxed()),
+            None => lines.push(text(NONE_YET).style(look::quiet_text).boxed()),
         };
         lines = lines.push(
             focusable_button(text("Done"), send(SpaceFoldersMsg::Close))

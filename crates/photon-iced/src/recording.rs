@@ -73,7 +73,7 @@ fn card<'a>() -> Element<'a, Message> {
 pub fn outcome<'a>(recording: &RecordingVm) -> Option<Element<'a, Message>> {
     let words = text(recording.outcome()?).size(look::size::SMALL);
     let words = if matches!(recording.recording, Recording::Failed(_)) {
-        words.color(look::DANGER)
+        words.style(look::alarm_text)
     } else {
         words
     };

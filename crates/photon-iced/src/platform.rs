@@ -170,9 +170,13 @@ fn assemble(
     if let Some(watch) = photon_native::idle::os_idle_watch() {
         core.use_idle_watch(Arc::from(watch));
     }
+    core.offer_all_sound_echo();
     core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
         photon_native::files::downloads_dir(),
     )));
+    if let Some(apps) = photon_native::other_apps::os_other_apps() {
+        core.use_other_apps(apps);
+    }
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     // Mute and deafen from a key the desktop binds, while another window has the keyboard.
     let keyed_core = Arc::clone(&core);

@@ -25,7 +25,6 @@ const DELETED: &str = "deleted";
 const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
 const OWN_REACTIONS: &str = "own-reactions";
-const PICTURES: &str = "pictures";
 const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
 const SKIN_TONE: &str = "skin-tone";
@@ -75,8 +74,6 @@ pub struct AppearancePrefs {
     pub enter_sends: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
-    /// Show the pictures in messages.
-    pub show_pictures: bool,
     /// Show people changing their name or picture.
     pub show_profile_changes: bool,
     /// The place in [`TONES`] of the skin tone emoji start with.
@@ -97,7 +94,6 @@ impl Default for AppearancePrefs {
             own_reactions: OwnReactions::default(),
             enter_sends: Appearance::default().enter_sends,
             show_joins: true,
-            show_pictures: !Appearance::default().hide_pictures,
             show_profile_changes: true,
             skin_tone: 0,
             show_unknown: true,
@@ -135,7 +131,6 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
             accent: prefs.accent,
             text_size: *text_size,
             compact: prefs.compact,
-            hide_pictures: !prefs.show_pictures,
             name_colours: prefs.name_colours,
             enter_sends: prefs.enter_sends,
         })
@@ -194,9 +189,6 @@ impl SettingsPage for AppearancePrefs {
             .hint("The colour of buttons, selections and highlights."),
             Row::toggle(COMPACT, "Compact messages", self.compact)
                 .hint("Fits more on the screen: no profile pictures, and names beside the words."),
-            Row::toggle(PICTURES, "Show pictures in messages", self.show_pictures).hint(
-                "When off, a picture is only fetched once you press its name.",
-            ),
             Row::toggle(NAME_COLOURS, "Colour people's names", self.name_colours)
                 .hint("Off, every name is the colour of the words."),
             Row::toggle(ENTER_SENDS, "Enter sends the message", self.enter_sends)
@@ -245,7 +237,6 @@ impl SettingsPage for AppearancePrefs {
             (NAME_COLOURS, Edit::Toggle(on)) => Applied::of(&mut self.name_colours, *on),
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
-            (PICTURES, Edit::Toggle(show)) => Applied::of(&mut self.show_pictures, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             (SKIN_TONE, Edit::Choose(index)) if *index < TONES.len() => {
                 Applied::of(&mut self.skin_tone, *index)

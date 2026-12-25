@@ -25,17 +25,17 @@ pub fn words(issue: TrustIssue) -> String {
 
 /// The mark, which explains itself while the pointer rests on it.
 pub fn mark<'a>(issue: TrustIssue) -> Element<'a, Message> {
-    let colour = if issue.is_warning() {
-        look::DANGER
+    let style = if issue.is_warning() {
+        look::alarm_text
     } else {
-        look::TEXT_3
+        look::faint_text
     };
     let why = container(text(issue.why()).size(look::size::SMALL))
         .width(iced::Fit.max(WHY_WIDTH))
         .padding([4, 8])
         .style(look::raised);
     tooltip(
-        text(words(issue)).size(look::size::SMALL).color(colour),
+        text(words(issue)).size(look::size::SMALL).style(style),
         why,
     )
     .position(tooltip::Position::Bottom)

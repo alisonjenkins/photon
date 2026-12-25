@@ -44,7 +44,7 @@ pub fn line<'a>(sessions: &[NewSession]) -> Element<'a, Message> {
         row![
             text(words)
                 .size(look::size::SMALL)
-                .color(look::TEXT)
+                .style(look::main_text)
                 .width(Fill),
             button(CHECK, SessionsMsg::Open),
             button(MINE, SessionsMsg::Accept(shown)),
@@ -53,10 +53,10 @@ pub fn line<'a>(sessions: &[NewSession]) -> Element<'a, Message> {
         .align_y(Alignment::Center),
     )
     .padding([6, 12])
-    .style(|_| container::Style {
+    .style(|theme: &iced::Theme| container::Style {
         background: Some(iced::Background::Color(iced::Color {
             a: 0.22,
-            ..look::DANGER
+            ..look::alarm(theme)
         })),
         border: iced::Border::default().rounded(look::radius::CONTROL),
         ..container::Style::default()

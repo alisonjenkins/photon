@@ -4,6 +4,7 @@
 //! This page owns the voice choices: the settings screen and the call's microphone menu both
 //! edit them here, and both read the one [`VoiceVm`] it publishes.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::Observable;
@@ -16,11 +17,12 @@ use photon_api::voice::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::all_sound::{self, ALL_SOUND, KeptAllSound};
 use crate::request_ui_wake;
-use crate::voice::{MicVoice, UpstreamFinding, VoiceControl, in_effect, upstream_note};
 use crate::settings::parse;
 use crate::settings::transfer::Moved;
 use crate::settings::{Setting, SettingsError, SettingsService};
+use crate::voice::{MicVoice, UpstreamFinding, VoiceControl, in_effect, upstream_note};
 
 /// The page's place in the list: just after Calls.
 pub const PAGE: PageInfo = PageInfo {
@@ -32,7 +34,7 @@ pub const PAGE: PageInfo = PageInfo {
 const PROFILE: &str = "profile";
 const NOISE: &str = "noise";
 const BACKGROUND: &str = "background";
-const ECHO: &str = "echo";
+pub(super) const ECHO: &str = "echo";
 const GAIN: &str = "gain";
 const HIGH_PASS: &str = "high_pass";
 const SENSITIVITY: &str = "sensitivity";
@@ -558,6 +560,8 @@ pub struct VoicePage {
     control: Arc<VoiceControl>,
     /// Held across read, apply, save and publish, so two edits cannot interleave.
     edit_lock: Mutex<()>,
+    /// Whether the platform can hear what other apps play.
+    hears_all: AtomicBool,
 }
 
 impl VoicePage {
@@ -565,6 +569,7 @@ impl VoicePage {
     #[must_use]
     pub fn new(settings: Arc<SettingsService>) -> Self {
         settings.keep::<SavedVoice>();
+        settings.keep::<KeptAllSound>();
         let prefs = settings.value::<SavedVoice>().unwrap_or_default().prefs();
         let control = Arc::new(VoiceControl::default());
         control.set(MicVoice::from(&prefs));
@@ -573,6 +578,7 @@ impl VoicePage {
             control,
             settings: Mutex::new(settings),
             edit_lock: Mutex::new(()),
+            hears_all: AtomicBool::new(false),
         };
         page.show();
         page
@@ -585,6 +591,7 @@ impl VoicePage {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         settings.keep::<SavedVoice>();
+        settings.keep::<KeptAllSound>();
         let prefs = settings.value::<SavedVoice>().unwrap_or_default().prefs();
         *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
         let testing = self.vm.snapshot().testing;
@@ -707,6 +714,11 @@ impl VoicePage {
     /// [`SettingsEditError::Refused`] for a value out of range, and
     /// [`SettingsEditError::Save`] when the choice could not be kept.
     pub fn edit(&self, row: &str, edit: &Edit) -> Result<(), SettingsEditError> {
+        if let (ALL_SOUND, Edit::Toggle(cancel)) = (row, edit)
+            && self.hears_all.load(Ordering::Relaxed)
+        {
+            return self.cancel_all_sound(*cancel);
+        }
         let prefs = self.vm.snapshot().prefs.clone();
         let testing = self.vm.snapshot().testing;
         match voice_edit(&prefs, self.control.upstream().as_ref(), row, edit) {
@@ -734,12 +746,35 @@ impl VoicePage {
         }
     }
 
+    /// The platform can hear what other apps play: offer to cancel that too.
+    pub(crate) fn offer_all_sound(&self) {
+        self.hears_all.store(true, Ordering::Relaxed);
+        self.show();
+    }
+
+    fn cancel_all_sound(&self, cancel: bool) -> Result<(), SettingsEditError> {
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        let saved = settings.set(&KeptAllSound { cancel });
+        self.show();
+        saved.map(|_| ()).map_err(|error| SettingsEditError::Save {
+            page: PAGE.id.to_owned(),
+            reason: error.to_string(),
+        })
+    }
+
     fn show(&self) {
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
-        settings.show(Page {
-            info: PAGE,
-            rows: rows(&self.vm.snapshot()),
-        });
+        let vm = self.vm.snapshot();
+        let mut rows = rows(&vm);
+        if self.hears_all.load(Ordering::Relaxed) {
+            let cancel = all_sound::kept(&settings);
+            self.control.played().want_all(cancel);
+            if vm.prefs.stages.echo_cancel {
+                all_sound::add_row(&mut rows, cancel);
+            }
+        }
+        drop(vm);
+        settings.show(Page { info: PAGE, rows });
     }
 }
 
@@ -768,6 +803,37 @@ mod tests {
             .iter()
             .map(|row| row.id)
             .collect()
+    }
+
+    #[test]
+    fn games_and_music_are_cancelled_too_only_where_offered_and_with_echo_cancellation() {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        let page = VoicePage::new(Arc::clone(&settings));
+        let on = Edit::Toggle(true);
+        let shown = || {
+            let vm = settings.vm().snapshot();
+            let found = vm.pages.iter().find(|page| page.info.id == PAGE.id);
+            found.is_some_and(|page| page.rows.iter().any(|row| row.id == ALL_SOUND))
+        };
+        assert!(!shown() && page.edit(ALL_SOUND, &on).is_err());
+
+        page.offer_all_sound();
+        assert!(shown());
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let tell = Arc::clone(&told);
+        page.control()
+            .played()
+            .follow_all(Some(Box::new(move |all| {
+                tell.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(all);
+            })));
+        assert!(page.edit(ALL_SOUND, &on).is_ok());
+        assert!(page.edit(ECHO, &Edit::Toggle(false)).is_ok());
+        assert!(!shown(), "there is no echo cancellation to add to");
+        assert!(page.edit(ECHO, &on).is_ok());
+        let told = told.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(told, [true, false, true], "the choice is kept");
     }
 
     #[test]
@@ -909,9 +975,16 @@ mod tests {
             ),
         ];
         for (row, edit, expected) in cases {
-            assert_eq!(voice_edit(&prefs, None, row, &edit), Ok(Some(expected)), "{row}");
+            assert_eq!(
+                voice_edit(&prefs, None, row, &edit),
+                Ok(Some(expected)),
+                "{row}"
+            );
         }
-        assert_eq!(voice_edit(&prefs, None, TEST, &Edit::Action(TEST)), Ok(None));
+        assert_eq!(
+            voice_edit(&prefs, None, TEST, &Edit::Action(TEST)),
+            Ok(None)
+        );
         assert_eq!(voice_edit(&prefs, None, ECHO, &Edit::Choose(0)), Err(()));
     }
 
@@ -1115,9 +1188,17 @@ mod tests {
         assert_eq!(vm.in_effect.noise, NoiseSuppression::Off);
         assert!(!vm.in_effect.auto_gain && !vm.in_effect.high_pass);
         assert!(vm.in_effect.echo_cancel);
-        assert_eq!(vm.prefs, VoicePrefs::default(), "the choices themselves stay");
+        assert_eq!(
+            vm.prefs,
+            VoicePrefs::default(),
+            "the choices themselves stay"
+        );
         assert_eq!(vm.added_delay, Millis(0));
-        assert_eq!(page.control().voice().stages, vm.in_effect, "the microphone follows");
+        assert_eq!(
+            page.control().voice().stages,
+            vm.in_effect,
+            "the microphone follows"
+        );
         assert!(row_ids(&page).contains(&UPSTREAM));
 
         page.control().set_upstream(None);
@@ -1133,7 +1214,11 @@ mod tests {
         assert_eq!(page.edit(UPSTREAM, &Edit::Toggle(true)), Ok(()));
         let vm = page.vm().snapshot();
         assert_eq!(vm.prefs.ignore_upstream_on, [Arc::from("default")]);
-        assert!(vm.upstream.as_ref().is_some_and(|upstream| upstream.ignored));
+        assert!(
+            vm.upstream
+                .as_ref()
+                .is_some_and(|upstream| upstream.ignored)
+        );
         assert_eq!(vm.in_effect, vm.prefs.stages);
     }
 
