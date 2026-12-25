@@ -521,21 +521,16 @@ impl IcedFrontend {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
-        if let Some(viewer) = self.viewer.card(&self.pictures) {
-            return Some(viewer);
-        }
-        // Over the encryption panel, which opens it.
-        if let Some(card) = self.identity_reset.card() {
-            return Some(card);
-        }
-        if self.encryption.is_open() {
-            return Some(self.encryption.view(&self.keys, &self.key_check));
-        }
-        if let Some(card) = self.room_info.card(&self.pictures) {
-            return Some(card);
-        }
-        self.link_device
-            .card()
+        self.viewer
+            .card(&self.pictures)
+            // Over the encryption panel, which opens it.
+            .or_else(|| self.identity_reset.card())
+            .or_else(|| {
+                let open = self.encryption.is_open();
+                open.then(|| self.encryption.view(&self.keys, &self.key_check))
+            })
+            .or_else(|| self.room_info.card(&self.pictures))
+            .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
             .or_else(|| self.profile.ignore.card())
             .or_else(|| self.profile.view(&self.pictures))
