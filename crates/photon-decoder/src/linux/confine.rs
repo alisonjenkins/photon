@@ -179,7 +179,7 @@ fn limit_resources(kind: MediaKind, process: &ProcessFacts) -> Result<(), Confin
 /// allowance [`allowed_calls`] makes for it.
 ///
 /// A graphics driver also sets where and how eagerly its threads run, and carries on when it
-/// cannot. Both calls can name any process of this user, so they fail as well.
+/// cannot. A decoder needs neither, so both fail as well.
 fn refused_calls(kind: MediaKind) -> Result<BpfProgram, seccompiler::BackendError> {
     let refused = libc::EACCES.unsigned_abs();
     let calls: &[libc::c_long] = match kind {
