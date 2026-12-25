@@ -214,13 +214,8 @@ fn the_switcher_opens_another_room_and_the_call_stays() {
     assert_eq!(stop(&app), FocusStop::RoomSwitcher);
     assert_eq!(
         app.world().resource::<RoomSwitcher>().selected.as_deref(),
-        Some(CALL_ROOM)
-    );
-
-    tap(&mut app, &[KeyCode::ArrowDown]);
-    assert_eq!(
-        app.world().resource::<RoomSwitcher>().selected.as_deref(),
-        Some(OTHER)
+        Some(OTHER),
+        "it starts on another room than the open one"
     );
     tap(&mut app, &[KeyCode::Enter]);
 
@@ -253,7 +248,6 @@ fn the_switcher_works_out_of_a_call_too() {
     app.update();
 
     ctrl(&mut app, KeyCode::KeyK);
-    tap(&mut app, &[KeyCode::ArrowDown]);
     tap(&mut app, &[KeyCode::Enter]);
 
     assert!(run_until(&mut app, |w| open_room(w).as_deref() == Some(OTHER)));
