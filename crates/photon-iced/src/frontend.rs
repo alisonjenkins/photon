@@ -9,6 +9,7 @@ use std::sync::Arc;
 use iced::Element;
 use iced::Widget as _;
 use iced::widget::column;
+use photon_api::EventId;
 use photon_api::Frontend;
 use photon_api::RoomId;
 use photon_api::actions::ControlId;
@@ -395,6 +396,23 @@ impl IcedFrontend {
     #[must_use]
     pub const fn thread_window(&self) -> &ThreadWindowArea {
         &self.thread_window
+    }
+
+    /// The room of the message `event`: the thread's window may show one of another room than
+    /// the open one.
+    pub(crate) fn room_of(&self, event: &EventId) -> Option<&RoomId> {
+        let window = &self.thread_window.timeline;
+        if window.thread_has(event) {
+            window.room()
+        } else {
+            self.open_room_id()
+        }
+    }
+
+    /// Close the action bar and menu that a button opened, in either window.
+    pub(crate) fn close_actions(&mut self) {
+        self.timeline_area().close_actions();
+        self.thread_window.timeline.close_actions();
     }
 
     /// What the thread's own window shows.

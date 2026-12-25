@@ -961,16 +961,16 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         _session: &Session<SignedIn>,
         message: &UnsentId,
     ) -> BoxFuture<Result<(), TimelineError>> {
-        let Some(showing) = self.timeline.open() else {
+        let Some(room) = self.room_with(message.as_str()) else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
         let retried = self
             .port
-            .retry_send(showing.room.clone(), message.to_string());
+            .retry_send(room.clone(), message.to_string());
         Box::pin(
             async move {
                 retried.await.map_err(|error| {
-                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "unsent message not tried again");
+                    tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "unsent message not tried again");
                     TimelineError::Failed {
                         operation: "Sending the message again",
                     }
@@ -985,16 +985,16 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         _session: &Session<SignedIn>,
         message: &UnsentId,
     ) -> BoxFuture<Result<(), TimelineError>> {
-        let Some(showing) = self.timeline.open() else {
+        let Some(room) = self.room_with(message.as_str()) else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
         let deleted = self
             .port
-            .delete_unsent(showing.room.clone(), message.to_string());
+            .delete_unsent(room.clone(), message.to_string());
         Box::pin(
             async move {
                 deleted.await.map_err(|error| {
-                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "unsent message not deleted");
+                    tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "unsent message not deleted");
                     TimelineError::Failed {
                         operation: "Deleting the message",
                     }
@@ -1011,19 +1011,19 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         _cap: &CanRedact,
         reason: &str,
     ) -> BoxFuture<Result<(), TimelineError>> {
-        let Some(showing) = self.timeline.open() else {
+        let Some(room) = self.room_with(event.as_str()) else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
         let reason = reason.trim();
         let deleted = self.port.delete_message(
-            showing.room.clone(),
+            room.clone(),
             event.to_string(),
             (!reason.is_empty()).then(|| reason.to_owned()),
         );
         Box::pin(
             async move {
                 deleted.await.map_err(|error| {
-                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not deleted");
+                    tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "message not deleted");
                     if matches!(error, ClientPortError::EditsLeft) {
                         TimelineError::EditsLeft
                     } else {
@@ -1044,16 +1044,16 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         body: String,
         _cap: &CanEdit,
     ) -> BoxFuture<Result<(), EditFailed>> {
-        let Some(showing) = self.timeline.open() else {
+        let Some(room) = self.room_with(event.as_str()) else {
             return Box::pin(std::future::ready(Err(EditFailed::NoRoomOpen)));
         };
         let edited = self
             .port
-            .edit_message(showing.room.clone(), event.to_string(), body);
+            .edit_message(room.clone(), event.to_string(), body);
         Box::pin(
             async move {
                 edited.await.map_err(|error| {
-                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not edited");
+                    tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "message not edited");
                     EditFailed::Failed
                 })
             }
@@ -1110,16 +1110,16 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         event: &EventId,
         key: &str,
     ) -> BoxFuture<Result<(), TimelineError>> {
-        let Some(showing) = self.timeline.open() else {
+        let Some(room) = self.room_with(event.as_str()) else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
         let toggled =
             self.port
-                .toggle_reaction(showing.room.clone(), event.to_string(), key.to_owned());
+                .toggle_reaction(room.clone(), event.to_string(), key.to_owned());
         Box::pin(
             async move {
                 toggled.await.map_err(|error| {
-                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "reaction not changed");
+                    tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "reaction not changed");
                     TimelineError::Failed {
                         operation: "Reacting to the message",
                     }

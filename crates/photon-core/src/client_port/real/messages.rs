@@ -94,7 +94,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .edits(&event_id)
                 .await
@@ -109,7 +110,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .source(&event_id)
                 .await
@@ -139,17 +141,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone());
-            let sender = sender.ok_or_else(|| ClientPortError::UnknownRoom {
-                room_id: room_id.clone(),
-            })?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .toggle_reaction(&event_id, &key)
                 .await
@@ -165,17 +158,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone());
-            let sender = sender.ok_or_else(|| ClientPortError::UnknownRoom {
-                room_id: room_id.clone(),
-            })?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .edit(&event_id, &body)
                 .await
@@ -217,7 +201,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            // Any of them reaches the room's queue.
+            let sender = any_sender(inner.live().as_ref(), &room_id)?;
             sender
                 .retry_send(&transaction_id)
                 .await
@@ -232,7 +217,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            // Any of them reaches the room's queue.
+            let sender = any_sender(inner.live().as_ref(), &room_id)?;
             sender
                 .delete_unsent(&transaction_id)
                 .await
@@ -248,7 +234,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .vote(&event_id, answers)
                 .await
@@ -263,7 +250,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .end_poll(&event_id)
                 .await
@@ -310,7 +298,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .forward(&event_id, &to)
                 .await
@@ -326,7 +315,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .report(&event_id, reason)
                 .await
@@ -342,17 +332,8 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone());
-            let sender = sender.ok_or_else(|| ClientPortError::UnknownRoom {
-                room_id: room_id.clone(),
-            })?;
+            let senders = senders_in(inner.live().as_ref(), &room_id)?;
+            let sender = sender_with(senders, &event_id).await?;
             sender
                 .redact(&event_id, reason.as_deref())
                 .await

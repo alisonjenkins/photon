@@ -27,12 +27,8 @@ impl<P: MessagesPort> ForwardApi for Core<P> {
 
     #[tracing::instrument(name = "forward.open", skip_all, fields(%event))]
     fn open_forward(&self, event: &EventId) -> bool {
-        let timeline = self.timeline.vm().snapshot();
-        let row = timeline
-            .rows
-            .iter()
-            .find(|row| row.event_id.as_ref() == Some(event) && row.acts.forward);
-        let (Some(from), Some(row)) = (timeline.room.clone(), row) else {
+        let found = self.row_of(event).filter(|(_, row)| row.acts.forward);
+        let Some((from, row)) = found else {
             tracing::warn!("not a message that can be forwarded");
             return false;
         };

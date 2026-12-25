@@ -522,6 +522,23 @@ impl ComposerArea {
         .boxed()
     }
 
+    /// Which message is being edited, and the way out.
+    fn editing_line(&self) -> Option<Element<'_, Message>> {
+        let editing = self.editing()?;
+        let cancel = Message::Composer(ComposerMsg::CancelEdit);
+        Some(
+            row![
+                text(format!("Editing: {}", editing.preview))
+                    .size(look::size::SMALL)
+                    .style(look::quiet_text),
+                focusable_button(text("Cancel edit").size(look::size::SMALL), cancel)
+                    .style(look::ghost)
+            ]
+            .spacing(8)
+            .boxed(),
+        )
+    }
+
     /// That the last send is on its way, or why it failed.
     fn how_it_went(&self) -> Option<Element<'_, Message>> {
         if self.sending {
@@ -547,6 +564,7 @@ impl ComposerArea {
         let attach = tool(ATTACH, Message::Composer(ComposerMsg::Attach));
         let field = row![self.field(id, suggesting, hint), attach];
         Column::new()
+            .extend(self.editing_line())
             .extend(self.attachment().map(|file| attachment_line(file, false)))
             .push(field.spacing(8).align_y(iced::Center).boxed())
             .extend(self.how_it_went())
@@ -567,20 +585,7 @@ impl ComposerArea {
             return Column::<Element<'_, Message>>::new().boxed();
         }
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
-        if let Some(editing) = self.editing() {
-            let cancel = Message::Composer(ComposerMsg::CancelEdit);
-            lines = lines.push(
-                row![
-                    text(format!("Editing: {}", editing.preview))
-                        .size(look::size::SMALL)
-                        .style(look::quiet_text),
-                    focusable_button(text("Cancel edit").size(look::size::SMALL), cancel)
-                        .style(look::ghost)
-                ]
-                .spacing(8)
-                .boxed(),
-            );
-        }
+        lines = lines.extend(self.editing_line());
         if let Some(reply) = self.reply() {
             let cancel = Message::Composer(ComposerMsg::CancelReply);
             lines = lines.push(

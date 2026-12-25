@@ -189,24 +189,20 @@ fn push_own_echo(timeline: &Mutex<OpenTimeline>, room_id: &str, echo: Option<Tim
     }
 }
 
-/// Report the event `event_id` again, as the real timeline does when its reactions or text change.
-fn push_changed_event(
-    timeline: &Mutex<OpenTimeline>,
-    room_id: &str,
-    items: Vec<TimelineItem>,
-    event_id: &str,
-) {
-    let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
-    if open.room_id.as_deref() != Some(room_id) || open.around.is_some() {
-        return;
-    }
-    let changed = items.into_iter().enumerate().find(|(_, item)| {
+/// The root of `thread`, when it is open and in the room `room_id`.
+fn root_in(thread: &Mutex<OpenThread>, room_id: &str) -> Option<String> {
+    let open = thread.lock().unwrap_or_else(PoisonError::into_inner).open.clone();
+    open.filter(|(room, _)| room == room_id).map(|(_, root)| root)
+}
+
+/// The item of `items` that is the event `event_id`, as the change that puts it in its place.
+fn changed_event(items: Vec<TimelineItem>, event_id: &str) -> Option<ListDiff<TimelineItem>> {
+    let is_event = |item: &TimelineItem| {
         matches!(&item.body, ItemBody::Event(event)
             if matches!(&event.event_ref, EventRef::Remote { event_id: id } if id == event_id))
-    });
-    if let Some((index, value)) = changed {
-        open.diffs.push_back(vec![ListDiff::Set { index, value }]);
-    }
+    };
+    let (index, value) = items.into_iter().enumerate().find(|(_, item)| is_event(item))?;
+    Some(ListDiff::Set { index, value })
 }
 
 fn map_error(operation: &'static str, error: FakeError) -> ClientPortError {
@@ -254,7 +250,39 @@ async fn report_room_list(
 }
 
 impl FakePort {
-    /// Report every item of `room_id` again, and of its open thread, if they are open.
+    /// Report the event `event_id` again, as the real timelines that show it do when its
+    /// reactions or text change.
+    async fn report_event(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        operation: &'static str,
+    ) -> Result<(), ClientPortError> {
+        let failed = |error| map_error(operation, error);
+        let items = self.client.open_timeline(room_id).await.map_err(failed)?;
+        {
+            let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
+            if open.room_id.as_deref() == Some(room_id) && open.around.is_none() {
+                let changed = changed_event(items, event_id);
+                open.diffs.extend(changed.map(|changed| vec![changed]));
+            }
+        }
+        for thread in [&self.thread, &self.kept_thread] {
+            let Some(root) = root_in(thread, room_id) else {
+                continue;
+            };
+            let items = self.client.open_thread(room_id, &root).await.map_err(failed)?;
+            let changed = changed_event(items, event_id);
+            thread
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .diffs
+                .extend(changed.map(|changed| vec![changed]));
+        }
+        Ok(())
+    }
+
+    /// Report every item of `room_id` again, and of its open threads, if they are open.
     async fn report_again(
         &self,
         room_id: &str,
@@ -268,17 +296,12 @@ impl FakePort {
                 open.diffs.push_back(vec![ListDiff::Reset { values }]);
             }
         }
-        let thread = self
-            .thread
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .open
-            .clone();
-        if let Some((room, root)) = thread
-            && room == room_id
-        {
-            let values = self.client.open_thread(&room, &root).await.map_err(failed)?;
-            self.thread
+        for thread in [&self.thread, &self.kept_thread] {
+            let Some(root) = root_in(thread, room_id) else {
+                continue;
+            };
+            let values = self.client.open_thread(room_id, &root).await.map_err(failed)?;
+            thread
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .diffs

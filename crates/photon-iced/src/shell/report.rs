@@ -13,7 +13,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn report(&mut self, message: ReportMsg) -> Task<Message> {
         match message {
             ReportMsg::Open(event) => {
-                self.gui.timeline_area().close_actions();
+                self.gui.close_actions();
                 self.gui.report.set_reason(String::new());
                 let opened = self.core.open_report(&event);
                 self.refresh();
