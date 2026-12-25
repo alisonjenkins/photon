@@ -56,6 +56,9 @@ pub const fn text(id: MessageId) -> &'static str {
         MessageId::SetUpBackup => "Set up key backup",
         MessageId::RestoreFromKey => "Restore from recovery key",
         MessageId::CopyKey => "Copy key",
+        MessageId::VerifyBeforeSetUp => {
+            "Verify this session with another of yours first. Without that, a recovery key made here could not verify your later sessions."
+        }
         MessageId::KeyWrittenDown => "I have written the key down",
         MessageId::Close => "Close",
         MessageId::SaveNewKeyHeadline => "Save your new recovery key",
@@ -153,7 +156,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 109] = [
+    const PINNED: [(MessageId, &str); 110] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -210,6 +213,10 @@ mod tests {
         (MessageId::SetUpBackup, "Set up key backup"),
         (MessageId::RestoreFromKey, "Restore from recovery key"),
         (MessageId::CopyKey, "Copy key"),
+        (
+            MessageId::VerifyBeforeSetUp,
+            "Verify this session with another of yours first. Without that, a recovery key made here could not verify your later sessions.",
+        ),
         (MessageId::KeyWrittenDown, "I have written the key down"),
         (MessageId::Close, "Close"),
         (MessageId::SaveNewKeyHeadline, "Save your new recovery key"),

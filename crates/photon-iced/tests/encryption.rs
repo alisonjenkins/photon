@@ -12,9 +12,11 @@ use photon_api::encryption::{
 };
 use photon_api::frontend::EncryptionView;
 use photon_api::settings::Edit;
+use photon_api::strings::MessageId;
 use photon_api::strings::StringsApi;
 use photon_core::FakeCore;
 use photon_iced::encryption::{EncryptionArea, EncryptionMsg};
+use photon_iced::identity_reset::START_OVER;
 use photon_iced::key_check::KeyCheckArea;
 use photon_iced::keys::KeysArea;
 use photon_iced::settings::SettingsMsg;
@@ -155,6 +157,29 @@ fn copying_hands_over_the_new_key_and_only_that() {
     // Signed out: the key goes with the account.
     area.show_encryption(&EncryptionVm::default());
     assert!(area.update(EncryptionMsg::CopyKey).is_none());
+}
+
+#[test]
+fn a_session_that_nothing_vouches_for_is_not_given_a_useless_key() {
+    let client = client();
+    client.set_encryption_status(status(RecoveryStatus::Disabled));
+    client.set_session_verified(false);
+    let mut shell = shell(client.clone());
+    sign_in(&mut shell);
+
+    open_panel(&mut shell);
+
+    assert!(shows(&shell, FakeCore::text(MessageId::VerifyBeforeSetUp)));
+    assert!(!shows(&shell, "Set up key backup"));
+    click(&mut shell, START_OVER);
+    assert!(shows(&shell, "Reset your identity?"));
+
+    // Another session verified it: the key is offered as ever.
+    click(&mut shell, "Cancel");
+    client.set_session_verified(true);
+    open_panel(&mut shell);
+    assert!(shows(&shell, "Set up key backup"));
+    assert!(!shows(&shell, START_OVER));
 }
 
 #[test]
