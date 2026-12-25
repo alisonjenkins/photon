@@ -256,8 +256,9 @@ pub use saved::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::{
     ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
-    search_messages,
+    read_older, search_messages,
 };
+pub use search::KeepBack;
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
 pub use sign_in_refusal::SignInRefusal;

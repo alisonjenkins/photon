@@ -215,6 +215,7 @@ fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::streamer::StreamerPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
+    settings.keep::<settings::sections::search::KeepHistory>();
     settings.show(telemetry_page::page(None));
     settings.keep::<room_habits::RoomHabits>();
 }

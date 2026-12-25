@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::KeepBack;
 use photon_client::SearchPage;
 use photon_client::SearchQuery;
 
@@ -31,7 +32,12 @@ impl SearchPort for FakePort {
         })
     }
 
-    fn index_messages(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    fn index_messages(&self, keep: KeepBack) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request(match keep {
+            KeepBack::Quarter => "index_messages quarter",
+            KeepBack::Year => "index_messages year",
+            KeepBack::Everything => "index_messages everything",
+        });
         Box::pin(std::future::ready(Ok(())))
     }
 
