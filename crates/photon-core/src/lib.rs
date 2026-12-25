@@ -8,6 +8,7 @@
 mod account_notify;
 mod addresses;
 mod api;
+pub mod authorities;
 pub mod avatars;
 pub mod call;
 mod call_log;
@@ -86,6 +87,7 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod own_certificate;
 pub mod proxy;
 mod qr;
 pub mod quiet_hours;
