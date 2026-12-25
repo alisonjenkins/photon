@@ -6,6 +6,7 @@ members = [
     "crates/photon-codec",
     "crates/photon-media",
     "crates/photon-screen",
+    "crates/photon-speech",
     "crates/photon-webrtc",
     "crates/photon-keyring",
     "crates/photon-network",
@@ -77,6 +78,7 @@ photon-platform = { path = "crates/photon-platform" }
 photon-codec = { path = "crates/photon-codec" }
 photon-media = { path = "crates/photon-media" }
 photon-screen = { path = "crates/photon-screen" }
+photon-speech = { path = "crates/photon-speech" }
 photon-webrtc = { path = "crates/photon-webrtc" }
 photon-keyring = { path = "crates/photon-keyring" }
 photon-network = { path = "crates/photon-network" }

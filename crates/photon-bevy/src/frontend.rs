@@ -380,6 +380,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
+            | UserAction::ShowRoomCode
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
             | UserAction::SetOwnSection
@@ -410,6 +411,7 @@ impl Frontend for BevyFrontend {
             | UserAction::DeclineCall
             | UserAction::RingPerson
             | UserAction::RecordCall
+            | UserAction::ShowCaptions
             | UserAction::RaiseHand
             | UserAction::RetryPausedMedia
             | UserAction::ReactInCall
@@ -418,6 +420,8 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::AskToMute
+            | UserAction::LockCall
+            | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
             | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
@@ -438,6 +442,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
+            | UserAction::UncoverMessage
             | UserAction::EditRoom
             | UserAction::SharePart
             | UserAction::ToggleDeafen

@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use photon_api::formatted::{Block, TextRun};
 use photon_api::read_aloud::{ReadAloudFailure, ReadAloudVm};
 use photon_api::timeline::TimelineRow;
 use photon_api::{EventId, Observable};
@@ -113,9 +114,21 @@ impl ReadAloudShared {
     }
 }
 
-/// What is read of `row`: who wrote it, then what they wrote.
+/// What is read of `row`: who wrote it, then what they wrote, as it shows.
 fn words(row: &TimelineRow) -> String {
     let mut said = format!("{}: ", row.sender);
+    match &row.formatted {
+        // The sender can make the plain body say something else.
+        Some(formatted) => say_blocks(&formatted.blocks, &mut said),
+        None => say_body(row, &mut said),
+    }
+    if let Some((end, _)) = said.char_indices().nth(LONGEST) {
+        said.truncate(end);
+    }
+    said
+}
+
+fn say_body(row: &TimelineRow, said: &mut String) {
     let mut from = 0;
     for link in &*row.links {
         let (Some(before), Some(shown)) =
@@ -124,12 +137,42 @@ fn words(row: &TimelineRow) -> String {
             break;
         };
         said.push_str(before);
-        said.push_str(if shown.contains("://") { LINK } else { shown });
+        said.push_str(link_words(shown));
         from = link.end;
     }
     said.push_str(row.body.get(from..).unwrap_or_default());
-    if let Some((end, _)) = said.char_indices().nth(LONGEST) {
-        said.truncate(end);
+}
+
+/// What is said for a link that shows as `shown`.
+fn link_words(shown: &str) -> &str {
+    if shown.contains("://") { LINK } else { shown }
+}
+
+/// Each block on a line of its own, which the voice pauses at.
+fn say_blocks(blocks: &[Block], said: &mut String) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(text) | Block::Heading { text, .. } => say_runs(text, said),
+            Block::Code(code) => said.push_str(&code.code),
+            Block::Quote(quoted) => say_blocks(quoted, said),
+            Block::List { items, .. } => items.iter().for_each(|item| say_blocks(item, said)),
+            Block::Rule => {}
+            Block::Table(table) => {
+                for cell in table.rows.iter().flat_map(|row| row.iter()) {
+                    say_runs(cell, said);
+                    said.push('\n');
+                }
+            }
+        }
+        said.push('\n');
     }
-    said
+}
+
+fn say_runs(runs: &[TextRun], said: &mut String) {
+    for run in runs {
+        said.push_str(match run.link {
+            Some(_) => link_words(&run.text),
+            None => &run.text,
+        });
+    }
 }

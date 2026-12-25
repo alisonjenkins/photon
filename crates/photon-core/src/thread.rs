@@ -14,6 +14,8 @@ use photon_api::timeline::{ThreadFailed, ThreadVm};
 use photon_api::{EventId, Observable, RoomId};
 
 use crate::client_port::{ClientPortError, ThreadUpdate, ThreadsPort};
+use crate::hidden_words::Covers;
+use crate::hidden_words::HiddenWords;
 use crate::link_names::LinkNames;
 use crate::settings::sections::time::TimePrefs;
 use crate::{present, request_ui_wake};
@@ -36,6 +38,8 @@ struct State {
     failure: Option<ThreadFailed>,
     /// What links to rooms read as.
     names: LinkNames,
+    /// What is hidden for a word in it.
+    covers: Covers,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
     /// How the rows tell the time.
@@ -92,11 +96,28 @@ impl ThreadShared {
         }
     }
 
+    /// Hide messages with `words` from now on, among the rows shown already too.
+    pub fn hide_words(&self, words: &HiddenWords) {
+        let mut state = self.lock();
+        if state.covers.hide(words) {
+            self.publish(&mut state);
+        }
+    }
+
+    /// Show the message `event`.
+    pub fn uncover(&self, event: &EventId) {
+        let mut state = self.lock();
+        if state.covers.uncover(event) {
+            self.publish(&mut state);
+        }
+    }
+
     fn publish(&self, state: &mut State) {
         let clock = state.time.clock();
         state.rows.set_clock(clock);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         state.names.tell(&mut rows);
+        state.covers.cover(&mut rows);
         // Every row is in the thread already.
         for row in &mut rows {
             row.thread = None;
@@ -141,6 +162,7 @@ impl ThreadShared {
             loading: true,
             names: std::mem::take(&mut state.names),
             time: std::mem::take(&mut state.time),
+            covers: std::mem::take(&mut state.covers),
             ..State::default()
         };
         state.rows.set_redact_others(redact_others);
@@ -186,6 +208,7 @@ impl ThreadShared {
         *state = State {
             generation,
             time: std::mem::take(&mut state.time),
+            covers: std::mem::take(&mut state.covers),
             ..State::default()
         };
         state.rows.set_redact_others(redact_others);
@@ -203,6 +226,7 @@ impl ThreadShared {
         let left = State {
             generation,
             time: state.time.clone(),
+            covers: state.covers.clone(),
             ..State::default()
         };
         let mut moved = std::mem::replace(&mut *state, left);

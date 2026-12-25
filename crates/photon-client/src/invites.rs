@@ -92,6 +92,29 @@ pub async fn inviter(signed_in: &SignedIn, room_id: &str) -> Result<Option<Invit
     }))
 }
 
+/// The ids of the rooms `user_id` invited the account to and that wait for an answer, read from
+/// this device's store. An invite that does not say who sent it is left out.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.invites_from", skip_all, fields(session_id = %signed_in.session_id))]
+pub async fn invites_from(signed_in: &SignedIn, user_id: &str) -> Vec<String> {
+    let mut from = Vec::new();
+    for room in signed_in.client.invited_rooms() {
+        match room.invite_details().await {
+            Ok(invite) if invite.inviter_id == user_id => from.push(room.room_id().to_string()),
+            Ok(_) => {}
+            Err(error) => tracing::debug!(%error, "an invite does not say who sent it"),
+        }
+    }
+    tracing::debug!(count = from.len(), "invites from one person read");
+    from
+}
+
 /// Accept the invite to `room_id`: join it.
 ///
 /// # Errors

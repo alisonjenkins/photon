@@ -53,6 +53,7 @@ pub(super) struct Shown {
     call_reactions: Seen,
     call_trust: Seen,
     camera_effects: Seen,
+    captions: Seen,
     connection: Seen,
     /// The choice of pictures, the room list, the timeline and the files page.
     covers: Seen<(u64, u64, u64, u64, u64)>,
@@ -202,6 +203,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_reactions();
         self.show_call_trust();
         self.show_read_aloud();
+        self.show_captions();
         self.show_recording();
         self.show_ring_in();
         self.show_ringing();
@@ -717,6 +719,16 @@ impl<C: PhotonCore> Shell<C> {
         // After a new call cleared the stage, too.
         let may = self.core.may_take_out();
         self.gui.call_area().show_may_take_out(may);
+        let may_lock = self.core.may_lock_call();
+        self.gui.call_area().show_may_lock(may_lock);
+    }
+
+    fn show_captions(&mut self) {
+        let captions = self.core.captions();
+        let version = captions.version();
+        if self.shown.captions.moved(version) {
+            self.gui.call_area().show_captions(&captions.snapshot());
+        }
     }
 
     fn show_recording(&mut self) {

@@ -9,6 +9,7 @@ use photon_platform::share_audio::AudioScope;
 use photon_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_channel::oneshot;
+use photon_api::call_lock::CallLockVm;
 use photon_api::calls::{
     CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MicrophoneTrouble,
     MuteVm, ParticipantRow,
@@ -41,6 +42,7 @@ use crate::call::video_quality::VideoQualityControl;
 use crate::camera_effect::CameraEffectControl;
 use crate::device_check::CallStart;
 use crate::events::Events;
+use crate::captions::CaptionsShared;
 use crate::recording::RecordingShared;
 use crate::request_ui_wake;
 use crate::runtime::KeyClock;
@@ -102,6 +104,8 @@ pub struct CallShared {
     page: Option<Arc<CallsPage>>,
     /// The running call's recording, which ends with it.
     recording: Arc<RecordingShared>,
+    /// The captions of the running call.
+    captions: Arc<CaptionsShared>,
     /// Who is in the call of the open room.
     presence: Mutex<Presence>,
     /// Held from reading the state to publishing the view model, so publishes keep order.
@@ -185,6 +189,7 @@ impl CallShared {
             detail: Mutex::new(DetailSlot::default()),
             events,
             recording: Arc::new(RecordingShared::new(Arc::clone(&voice))),
+            captions: Arc::new(CaptionsShared::new()),
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
@@ -218,6 +223,11 @@ impl CallShared {
     #[must_use]
     pub const fn voice(&self) -> &Arc<VoiceControl> {
         &self.voice
+    }
+
+    /// The captions of the running call.
+    pub(crate) const fn captions(&self) -> &Arc<CaptionsShared> {
+        &self.captions
     }
 
     /// The running call's recording.
@@ -420,10 +430,12 @@ impl CallShared {
     /// Give the service what runs a call. The first wiring stays; a later one is ignored,
     /// so a frontend set up twice cannot strand a running task.
     pub fn wire(&self, builder: Arc<dyn CallBuilder>, spawn: CallSpawn) {
+        let captions = Arc::clone(&spawn);
         if self.wiring.set(Wiring { builder, spawn }).is_err() {
             tracing::warn!("the call service was wired twice; the first wiring stays");
             return;
         }
+        self.captions.use_spawn(captions);
         // A room opened before there was anything to run its call watch on is watched now.
         let room = lock(&self.presence).room.clone();
         if let Some(room) = room {
@@ -481,6 +493,7 @@ impl CallShared {
             // What is left of a sound would go out once the microphone is on again.
             self.voice.sounds().stop();
         }
+        self.captions.call(&vm);
         self.recording.call(&vm);
         self.events.set_call(own_call(&vm));
         let left_alone = self
@@ -830,6 +843,17 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         share_prompt: share_prompt_of(&detail.controls),
         // The open room's call is not the running call's; the service adds it.
         presence: None,
+        lock: CallLockVm {
+            locked: detail.door.locked,
+            held_out: detail.door.held_out,
+            waiting: detail
+                .door
+                .waiting
+                .iter()
+                .map(|user| UserId::new(user.as_str()))
+                .collect(),
+            refused: detail.door.refused,
+        },
         mute_asks: detail
             .mute_asks
             .iter()

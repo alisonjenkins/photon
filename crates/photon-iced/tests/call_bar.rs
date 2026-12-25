@@ -563,7 +563,10 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
                 None,
                 Some(&camera),
                 &CallReactionsVm::default(),
-                &photon_api::recording::RecordingVm::default(),
+                (
+                    &photon_api::recording::RecordingVm::default(),
+                    &photon_api::captions::CaptionsVm::default(),
+                ),
                 menu,
                 &KeymapVm::default(),
             ),

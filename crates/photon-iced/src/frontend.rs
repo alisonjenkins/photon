@@ -465,7 +465,7 @@ impl IcedFrontend {
                         self.voice.shown(),
                         self.camera_effects.shown(),
                         self.call.reactions(),
-                        self.call.recording(),
+                        (self.call.recording(), self.call.captions()),
                         self.call.bar_menu(),
                         keys,
                     ),
@@ -678,7 +678,8 @@ impl IcedFrontend {
     /// The call's tiles and its line.
     fn call_view(&self) -> Element<'_, Message> {
         let outgoing = self.ringing.outgoing();
-        self.call.view_waiting(&self.call_faces(), outgoing)
+        let call = self.call.view_waiting(&self.call_faces(), outgoing);
+        crate::captions::over(call, self.call.captions())
     }
 
     /// The loaded pictures of the people in the call, for their avatar cards.
@@ -1099,6 +1100,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
         UserAction::CopyRoomLink => control("room_menu.copy_link"),
+        UserAction::ShowRoomCode => control("room_menu.show_code"),
         // Save in the action bar of a message with a picture or file.
         UserAction::PlayVideo => control("timeline.play_video"),
         UserAction::PlayVoice => control("timeline.play_voice"),
@@ -1132,6 +1134,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.ask_to_mute"),
         ),
+        UserAction::LockCall => control("call.lock"),
+        UserAction::LetIntoCall => control("call.lock.let_in"),
         UserAction::TakeOutOfCall => WayIn::Menu(
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.take_out"),
@@ -1141,6 +1145,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyCallLink => control("call.copy_link"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
+        UserAction::ShowCaptions => control("call_bar.captions"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
@@ -1229,6 +1234,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ReadFile => control("timeline.read_file"),
         // Under a message that will not decrypt.
         UserAction::AskForKey => control("timeline.ask_for_key"),
+        // "Show", under the message.
+        UserAction::UncoverMessage => control("timeline.uncover"),
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),

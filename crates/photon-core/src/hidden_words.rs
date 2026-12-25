@@ -1,0 +1,197 @@
+//! Which messages are hidden for a word in them.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::sync::Arc;
+
+use photon_api::EventId;
+use photon_api::hidden_words::COVER;
+use photon_api::hidden_words::COVERED_QUOTE;
+use photon_api::timeline::Attachment;
+use photon_api::timeline::RowKind;
+use photon_api::timeline::TimelineRow;
+use serde::Deserialize;
+use serde::Serialize;
+
+use crate::settings::Setting;
+
+/// The words, as the settings keep them.
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HiddenWords {
+    pub words: Vec<String>,
+}
+
+// What someone does not want to read stays out of logs.
+impl fmt::Debug for HiddenWords {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HiddenWords")
+            .field("words", &self.words.len())
+            .finish()
+    }
+}
+
+impl Setting for HiddenWords {
+    const KEY: &'static str = "hidden_words";
+}
+
+impl HiddenWords {
+    /// The words in `text`, which has commas between them; each once.
+    pub fn read(text: &str) -> Self {
+        let mut words: Vec<String> = Vec::new();
+        for word in text.split(',').map(str::trim) {
+            let new = !words.iter().any(|kept| lower(kept) == lower(word));
+            if !word.is_empty() && new {
+                words.push(word.to_owned());
+            }
+        }
+        Self { words }
+    }
+}
+
+/// The covers over the rows of one list.
+#[derive(Debug, Default, Clone)]
+pub struct Covers {
+    words: HiddenWords,
+    /// The messages the user asked to see.
+    shown: HashSet<EventId>,
+}
+
+impl Covers {
+    /// Hide `words` from now on, and say whether that is a change.
+    pub fn hide(&mut self, words: &HiddenWords) -> bool {
+        let changed = self.words != *words;
+        if changed {
+            self.words = words.clone();
+        }
+        changed
+    }
+
+    /// Show the message `event`, and say whether that is a change.
+    pub fn uncover(&mut self, event: &EventId) -> bool {
+        self.shown.insert(event.clone())
+    }
+
+    /// Cover those of `rows` that someone else wrote with one of the words in it, and quotes of
+    /// such messages.
+    pub fn cover(&self, rows: &mut [TimelineRow]) {
+        let words: Vec<String> = self.words.words.iter().map(|word| lower(word)).collect();
+        if words.is_empty() {
+            return;
+        }
+        let hides = |text: &str| {
+            let text = lower(text);
+            words.iter().any(|word| has_word(&text, word))
+        };
+        // Only what others wrote can be reported, and only that is hidden.
+        let own: HashSet<EventId> = rows
+            .iter()
+            .filter(|row| !row.acts.report)
+            .filter_map(|row| row.event_id.clone())
+            .collect();
+        let shown = |row: &TimelineRow| {
+            row.event_id.as_ref().is_some_and(|event| self.shown.contains(event))
+        };
+        for row in rows.iter_mut().filter(|row| row.kind == RowKind::Message && !shown(row)) {
+            let seen = |event: &EventId| own.contains(event) || self.shown.contains(event);
+            // The name before it is not part of what they wrote.
+            let quote = row.quote.as_deref();
+            let quote = quote.map(|quote| quote.split_once(": ").map_or(quote, |(_, said)| said));
+            let quoted = quote.is_some_and(hides);
+            if quoted && !row.quoted.as_ref().is_some_and(seen) {
+                row.quote = Some(COVERED_QUOTE.into());
+                row.acts.uncover = true;
+            }
+            if row.acts.report && said(row).into_iter().any(hides) {
+                row.body = COVER.into();
+                row.mentions = Arc::default();
+                row.links = Arc::default();
+                row.formatted = None;
+                row.attachment = None;
+                row.poll = None;
+                row.planned_call = None;
+                row.acts.uncover = true;
+            }
+        }
+    }
+}
+
+/// What the sender wrote in `row`. The body of a file also says what it is, in Photon's words.
+fn said(row: &TimelineRow) -> Vec<&str> {
+    match &row.attachment {
+        None => vec![&row.body],
+        Some(Attachment::Voice { .. }) => Vec::new(),
+        Some(Attachment::Image { name, .. } | Attachment::Sticker { name, .. }) => vec![name],
+        Some(
+            Attachment::Video { name, caption, .. }
+            | Attachment::Audio { name, caption, .. }
+            | Attachment::File { name, caption, .. },
+        ) => std::iter::once(&**name).chain(caption.as_deref()).collect(),
+    }
+}
+
+fn lower(text: &str) -> String {
+    text.to_lowercase()
+}
+
+/// Whether `text` has `word` in it as a word of its own. Scripts written without spaces have no
+/// such words to tell apart, so there any place counts.
+fn has_word(text: &str, word: &str) -> bool {
+    let joined = |inside: Option<char>, outside: Option<char>| {
+        let part = |letter: Option<char>| letter.is_some_and(|it| it.is_alphanumeric() && !is_unspaced(it));
+        part(inside) && part(outside)
+    };
+    text.match_indices(word).any(|(at, found)| {
+        let before = text.get(..at).and_then(|text| text.chars().next_back());
+        let end = at.saturating_add(found.len());
+        let after = text.get(end..).and_then(|text| text.chars().next());
+        !joined(word.chars().next(), before) && !joined(word.chars().next_back(), after)
+    })
+}
+
+/// Whether `letter` is of a script written without spaces: Thai, Lao, Burmese, Khmer, Chinese and
+/// Japanese.
+const fn is_unspaced(letter: char) -> bool {
+    matches!(
+        letter,
+        '\u{e00}'..='\u{eff}'
+            | '\u{1000}'..='\u{109f}'
+            | '\u{1780}'..='\u{17ff}'
+            | '\u{3040}'..='\u{30ff}'
+            | '\u{3400}'..='\u{4dbf}'
+            | '\u{4e00}'..='\u{9fff}'
+            | '\u{20000}'..='\u{3ffff}'
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_is_found_whole_and_in_any_case() {
+        let cases = [
+            ("the FINALE was good", "finale", true),
+            ("finale!", "Finale", true),
+            ("the finales", "finale", false),
+            ("semifinale", "finale", false),
+            ("semifinale, then the finale", "finale", true),
+            ("who won the red wedding?", "red wedding", true),
+            ("#spoiler ahead", "#spoiler", true),
+            ("\u{c9}COLE", "\u{e9}cole", true),
+            ("今日は試合だ", "試合", true),
+            ("", "finale", false),
+        ];
+        for (text, word, expected) in cases {
+            assert_eq!(has_word(&lower(text), &lower(word)), expected, "{text} {word}");
+        }
+    }
+
+    #[test]
+    fn typed_words_are_told_apart_and_kept_once() {
+        let words = HiddenWords::read(" spider , ,Red wedding,SPIDER,");
+        assert_eq!(words.words, ["spider", "Red wedding"]);
+        assert!(!format!("{words:?}").contains("spider"));
+        assert_eq!(HiddenWords::read(" , "), HiddenWords::default());
+    }
+}

@@ -758,6 +758,14 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn invites_from(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let from = self.client.invites_from(&user_id);
+        Box::pin(async move { Ok(from) })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let client = self.client.clone();
         let diffs = Arc::clone(&self.diffs);

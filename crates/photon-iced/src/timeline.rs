@@ -67,6 +67,7 @@ use crate::source::SourceMsg;
 use crate::hidden_pictures::HIDE;
 use crate::hidden_pictures::HiddenPictures;
 use crate::hidden_pictures::show_label;
+use crate::hidden_words;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
 use crate::jump_date::JumpDateMsg;
@@ -2424,6 +2425,9 @@ impl RowParts for RowLines<'_> {
     fn actions(&mut self, actions: RowActions<'_>) {
         if let (Some(unlock), Some(event)) = (actions.acts.unlock, actions.event_id) {
             self.push(unreadable::button(unlock, event));
+        }
+        if let (true, Some(event)) = (actions.acts.uncover, actions.event_id) {
+            self.push(hidden_words::button(event));
         }
         // No bar on a notice or a local echo, nor in a thread, where `event` is left out.
         if self.kind != RowKind::Message {
