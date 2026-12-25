@@ -1542,7 +1542,7 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
 }
 
 /// `lines` with room at their right for the scroll bar, which is drawn over what it scrolls.
-fn beside_bar(lines: Column<'_, Message>) -> Column<'_, Message> {
+fn beside_bar(lines: Column<Element<'_, Message>>) -> Column<Element<'_, Message>> {
     lines.padding(iced::Padding::ZERO.right(SCROLL_BAR))
 }
 
