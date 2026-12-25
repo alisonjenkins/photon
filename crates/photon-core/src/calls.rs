@@ -314,6 +314,7 @@ impl CallShared {
         let next = Some(CallPresenceVm {
             room,
             people: reading.people,
+            topic: reading.topic.as_deref().map(Arc::from),
         });
         if presence.shown == next {
             return;
@@ -1406,18 +1407,21 @@ mod tests {
         shared.heard_presence(&PresenceReading {
             room_id: "!left:example.test".to_owned(),
             people: 3,
+            topic: None,
         });
         assert_eq!(shared.vm().snapshot().presence, None, "a late reading of the room before");
 
         shared.heard_presence(&PresenceReading {
             room_id: "!open:example.test".to_owned(),
             people: 2,
+            topic: Some("Raid night".to_owned()),
         });
         assert_eq!(
             shared.vm().snapshot().presence,
             Some(CallPresenceVm {
                 room: RoomId::new("!open:example.test"),
                 people: 2,
+                topic: Some("Raid night".into()),
             })
         );
     }
