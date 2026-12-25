@@ -79,7 +79,7 @@ fn person(rest: &str, at: usize, mentions: &[MentionSpan]) -> Option<UserId> {
         .find(|span| span.start == at && span.end == end)
         .and_then(|span| match &span.target {
             MentionTarget::User(user) => Some(user.clone()),
-            MentionTarget::Room | MentionTarget::OtherRoom(_) => None,
+            MentionTarget::Room | MentionTarget::Group(_) | MentionTarget::OtherRoom(_) => None,
         });
     mentioned.or_else(|| {
         (!rest.contains(char::is_whitespace))

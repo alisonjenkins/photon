@@ -781,6 +781,9 @@ fn outgoing_message(core: &AppCore, request: &SendMessageRequested) -> Option<Ou
         .map(|mention| {
             let target = match &mention.target {
                 ClientMentionTarget::Room => Some(MentionTarget::Room),
+                ClientMentionTarget::Group(members) => Some(MentionTarget::Group(
+                    members.iter().map(|id| UserId::new(id.as_str())).collect(),
+                )),
                 ClientMentionTarget::RoomLink(href) => match links::classify(href) {
                     Some(LinkTarget::Room {
                         room: RoomRef::Id(room),

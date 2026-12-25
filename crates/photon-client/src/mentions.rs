@@ -38,6 +38,8 @@ pub enum MentionTarget {
     User(String),
     /// Everyone in the room (`@room`).
     Room,
+    /// These people, by user id, under one name. Each is notified; the name links to nobody.
+    Group(Vec<String>),
     /// Another room, by its `matrix.to` address. It notifies nobody.
     RoomLink(String),
 }
@@ -149,12 +151,14 @@ pub fn styled_content(
     let valid = valid_mentions(body, mentions);
     let user_ids: Vec<OwnedUserId> = valid
         .iter()
-        .filter_map(|(_, target)| match target {
-            Valid::User(user_id) => Some(user_id.clone()),
-            Valid::Room | Valid::RoomLink(_) => None,
+        .flat_map(|(_, target)| match target {
+            Valid::User(user_id) => std::slice::from_ref(user_id),
+            Valid::Group(members) => members.as_slice(),
+            Valid::Room | Valid::RoomLink(_) => &[],
         })
+        .cloned()
         .collect();
-    let links = valid.iter().any(|(_, target)| *target != Valid::Room);
+    let links = valid.iter().any(|(_, target)| target.uri().is_some());
     let formatted = (style != MessageStyle::Plain)
         .then(|| markdown::html(body, verbatim(body, &valid)))
         .flatten()
@@ -175,11 +179,12 @@ pub fn styled_content(
     content.add_mentions(marked)
 }
 
-/// A mention that can go out: a parsed user id, the room, or the address of another.
+/// A mention that can go out: a parsed user id, the room, some of its people, or the address of another.
 #[derive(Debug, PartialEq, Eq)]
 enum Valid {
     User(OwnedUserId),
     Room,
+    Group(Vec<OwnedUserId>),
     RoomLink(MatrixToUri),
 }
 
@@ -199,6 +204,12 @@ fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, 
                 Err(_) => continue,
             },
             MentionTarget::Room => Valid::Room,
+            MentionTarget::Group(members) => Valid::Group(
+                members
+                    .iter()
+                    .filter_map(|member| UserId::parse(member.as_str()).ok())
+                    .collect(),
+            ),
             MentionTarget::RoomLink(href) => match room_of(href) {
                 Some(room) => Valid::RoomLink(room),
                 None => continue,
@@ -235,7 +246,7 @@ impl Valid {
     fn uri(&self) -> Option<MatrixToUri> {
         match self {
             Self::User(user_id) => Some(user_id.matrix_to_uri()),
-            Self::Room => None,
+            Self::Room | Self::Group(_) => None,
             Self::RoomLink(room) => Some(room.clone()),
         }
     }
@@ -610,6 +621,26 @@ mod tests {
         let html = sent["formatted_body"].as_str().unwrap();
         assert!(html.contains("<em>psst</em>"), "{html}");
         assert!(html.contains(BOB_LINK), "{html}");
+    }
+
+    #[test]
+    fn a_group_mentions_each_of_its_people_and_links_to_nobody() {
+        let body = "@Raiders, tonight?";
+        let raiders = Mention {
+            target: MentionTarget::Group(vec![
+                alice().to_string(),
+                "nobody".to_owned(),
+                bob().to_string(),
+            ]),
+            start: 0,
+            end: 8,
+        };
+        let content = super::mention_content(body, &[raiders, at(alice().as_str(), body, 10, "tonight")]);
+        let mentioned = content.mentions.expect("marked").user_ids;
+        assert_eq!(mentioned.into_iter().collect::<Vec<_>>(), [alice(), bob()]);
+        let sent = serde_json::to_value(content.msgtype).expect("serializes");
+        let html = sent.get("formatted_body").and_then(|html| html.as_str());
+        assert!(html.is_some_and(|html| html.starts_with("@Raiders, <a ")), "{sent}");
     }
 
     #[test]

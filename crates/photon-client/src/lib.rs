@@ -44,6 +44,7 @@ mod event_near;
 pub mod fake;
 mod forward;
 mod friends;
+mod groups;
 mod find_server;
 mod http;
 mod identity_changes;
@@ -161,6 +162,9 @@ pub use error::{
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
 pub use friends::{FriendsError, friends, set_friend};
+pub use groups::{
+    Group, GroupsError, MOST_IN_GROUP, RoomGroups, groups_event_type, room_groups, set_in_group,
+};
 pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,

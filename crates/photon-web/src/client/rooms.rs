@@ -17,6 +17,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::RoomGroups;
 use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::NewRoom;
@@ -119,6 +120,25 @@ impl RoomsPort for WebClientPort {
         now: u64,
     ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
         self.forward("Ending a timeout", move |port| port.end_due_timeouts(now))
+    }
+
+    fn room_groups(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        self.forward("Reading the room's groups", move |port| port.room_groups(room_id))
+    }
+
+    fn set_in_group(
+        &self,
+        room_id: String,
+        user_id: String,
+        name: String,
+        within: bool,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        self.forward("Changing the group", move |port| {
+            port.set_in_group(room_id, user_id, name, within)
+        })
     }
 
     fn moderate(

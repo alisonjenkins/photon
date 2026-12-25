@@ -767,6 +767,9 @@ pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
                 target: match span.target {
                     MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
                     MentionTarget::Room => ClientMentionTarget::Room,
+                    MentionTarget::Group(members) => ClientMentionTarget::Group(
+                        members.iter().map(ToString::to_string).collect(),
+                    ),
                     // The client finds a better way in when it knows the room.
                     MentionTarget::OtherRoom(room) => {
                         let via = server_of(room.as_str()).map(ToOwned::to_owned);

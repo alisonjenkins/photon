@@ -26,6 +26,7 @@ mod identity_reset;
 pub use identity_reset::ResetBy;
 mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
+mod groups;
 mod reminders;
 mod search;
 mod timeouts;
@@ -215,6 +216,7 @@ pub enum Operation {
     PaginateForward,
     SearchMessages,
     Timeouts,
+    Groups,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -377,6 +379,7 @@ struct State {
     /// The ids of each room's pinned messages, oldest pin first.
     reminders: Vec<crate::Reminder>,
     timeouts: Vec<crate::Timeout>,
+    groups: HashMap<String, Vec<crate::Group>>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -558,6 +561,7 @@ impl FakeClient {
                 threads_read: HashMap::new(),
                 reminders: Vec::new(),
                 timeouts: Vec::new(),
+                groups: HashMap::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),

@@ -127,6 +127,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CreateSpace => Ok("create_space"),
         UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
+        UserAction::ChangeGroup => Ok("set_in_group"),
         UserAction::IgnorePerson => Ok("set_ignored"),
         UserAction::SetFriend => Ok("set_friend"),
         UserAction::OpenFriends => Ok("friends"),
@@ -406,6 +407,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn every_action_is_reported_once_in_order() {
         let Ok(coverage) = run(Stub::new) else {
             panic!("a harness that logs each expected request passes");
@@ -483,6 +485,7 @@ mod tests {
                 UserAction::InvitePerson,
                 UserAction::AnswerJoinRequest,
                 UserAction::ModeratePerson,
+                UserAction::ChangeGroup,
                 UserAction::IgnorePerson,
                 UserAction::SetFriend,
                 UserAction::OpenFriends,

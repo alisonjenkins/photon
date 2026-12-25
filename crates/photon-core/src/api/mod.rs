@@ -28,6 +28,7 @@ mod explore;
 mod export;
 mod identity_reset;
 mod friends;
+mod groups;
 mod ignore;
 mod invite;
 mod invite_block;

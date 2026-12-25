@@ -1207,6 +1207,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerJoinRequest => control("room_info.answer"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
+        UserAction::ChangeGroup => control("groups.change"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
         UserAction::SetFriend => control("profile.friend"),

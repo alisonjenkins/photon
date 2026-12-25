@@ -38,6 +38,7 @@ impl<P> Core<P> {
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();
+        self.groups.close();
         self.ignore.clear();
         self.friends.clear();
         self.space_rooms.close();

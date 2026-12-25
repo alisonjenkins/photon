@@ -79,6 +79,7 @@ pub(super) struct Shown {
     members: Seen,
     mentions: Seen,
     moderation: Seen,
+    groups: Seen,
     muted: Seen,
     my_presence: Seen,
     nav: Seen,
@@ -189,6 +190,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_members();
         self.show_mentions();
         self.show_moderation();
+        self.show_groups();
         self.show_my_presence();
         self.show_nav();
         self.show_new_sessions();
@@ -647,6 +649,14 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.pins.moved(pinned.version()) {
             let pinned = pinned.snapshot();
             self.gui.timeline_area().pins.show(pinned.as_ref().as_ref());
+        }
+    }
+
+    fn show_groups(&mut self) {
+        let person = self.core.groups();
+        if self.shown.groups.moved(person.version()) {
+            let area = &mut self.gui.profile_area_mut().groups;
+            area.show(person.snapshot().as_ref().as_ref());
         }
     }
 
