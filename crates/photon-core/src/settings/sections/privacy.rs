@@ -12,6 +12,7 @@ use photon_api::settings::Edit;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_api::show_media::ShowMedia;
+use photon_text::tr;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -239,8 +240,8 @@ fn show_media(pictures: &Choice) -> Row {
 fn block_invites(invites: &InviteBlock) -> Row {
     let label = "Block invites";
     let row = match invites.offer {
-        Offer::Unknown => Row::value(BLOCK_INVITES, label, "Not known yet"),
-        Offer::Missing => Row::value(BLOCK_INVITES, label, "Not offered by your homeserver"),
+        Offer::Unknown => Row::value(BLOCK_INVITES, label, tr!("Not known yet")),
+        Offer::Missing => Row::value(BLOCK_INVITES, label, tr!("Not offered by your homeserver")),
         Offer::Now(on) => Row::toggle(BLOCK_INVITES, label, on),
     };
     match (&invites.failure, invites.busy) {

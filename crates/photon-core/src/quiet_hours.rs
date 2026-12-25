@@ -1,6 +1,7 @@
 //! Quiet hours: a time of day, such as from 22:00 to 07:00, when nothing pops up or rings.
 
 use photon_api::settings::{Edit, Row};
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::Applied;
@@ -94,8 +95,9 @@ impl QuietHours {
         let time = written(minute);
         let row = Row::text(id, label, time.as_str(), "22:00");
         if self.misread == Some(id) {
-            row.hint(format!(
-                "That is not a time, so it is still {time}. Type one such as 22:30 or 10:30 pm."
+            row.hint(tr!(
+                "That is not a time, so it is still {time}. Type one such as 22:30 or 10:30 pm.",
+                time = time
             ))
         } else {
             row.hint(hint)

@@ -6,6 +6,7 @@
 //! on.
 
 use photon_api::settings::{Page, PageInfo, Row};
+use photon_text::tr;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -36,9 +37,9 @@ pub fn page(endpoint: Option<&str>) -> Page {
 pub fn rows(endpoint: Option<&str>) -> Vec<Row> {
     let sending = endpoint.map_or_else(
         || {
-            Row::value("otlp", "Sending", "Off").hint(format!(
-                "Opt-in: set {ENDPOINT_VARIABLE} to your own collector before starting Photon. \
-                 Message content and keys are never sent."
+            Row::value("otlp", "Sending", tr!("Off")).hint(tr!(
+                "Opt-in: set {variable} to your own collector before starting Photon. Message content and keys are never sent.",
+                variable = ENDPOINT_VARIABLE
             ))
         },
         |endpoint| {

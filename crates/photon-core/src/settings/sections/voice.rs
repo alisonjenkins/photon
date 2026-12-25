@@ -12,6 +12,7 @@ use photon_api::ids::{Millis, Volume};
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_api::voice::{
     Decibels, Encoding, InputProfile, NoiseSuppression, PushToTalk, RELEASE_DELAY_MAX, Sensitivity,
+use photon_text::tr;
     THRESHOLD_MAX, THRESHOLD_MIN, TalkKey, VoiceEdit, VoiceEditError, VoicePrefs, VoiceStages,
     VoiceVm,
 };
@@ -344,9 +345,9 @@ pub fn rows(vm: &VoiceVm) -> Vec<Row> {
                 NoiseSuppression::Strong { .. } => 2,
             },
         )
-        .hint(format!(
-            "Standard is light on battery. Strong removes more and uses more. Adds up to {} ms.",
-            vm.added_delay.0
+        .hint(tr!(
+            "Standard is light on battery. Strong removes more and uses more. Adds up to {delay} ms.",
+            delay = vm.added_delay.0
         )),
     ];
     if let Some(upstream) = &vm.upstream {

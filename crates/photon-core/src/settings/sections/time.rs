@@ -2,6 +2,7 @@
 
 use jiff::tz::TimeZone;
 use photon_api::settings::{Edit, PageInfo, Row};
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::local_time::{Clock, system_zone};
@@ -115,7 +116,7 @@ pub fn rows(prefs: &TimePrefs) -> Vec<Row> {
         let hint = if name.is_empty() {
             "Type a zone and press Enter. Until then times are this computer's.".to_owned()
         } else if named(name).is_none() {
-            format!("There is no zone called “{name}”, so times are this computer's.")
+            tr!("There is no zone called “{name}”, so times are this computer's.", name = name)
         } else {
             "Type another zone and press Enter to change it.".to_owned()
         };

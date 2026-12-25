@@ -254,3 +254,1648 @@ msgstr "Photon kann Bilder als PNG, JPEG, WebP und GIF anzeigen. Der Hintergrund
 
 msgid "The file chooser did not open."
 msgstr "Die Dateiauswahl hat sich nicht geöffnet."
+
+# ---- Settings, Notifications: for each account ----
+
+msgid "Chats with one person"
+msgstr "Chats mit einer Person"
+
+msgid "Larger rooms"
+msgstr "Größere Räume"
+
+msgid "For rooms with no choice of their own, in every app of your account."
+msgstr "Für Räume ohne eigene Auswahl, in jeder App deines Kontos."
+
+msgid "Mentions of everyone"
+msgstr "Erwähnungen aller"
+
+msgid "A message to the whole room (@room) notifies like a mention of you. Off, it counts as any other message."
+msgstr "Eine Nachricht an den ganzen Raum (@room) meldet sich wie eine Erwähnung von dir. Wenn aus, zählt sie wie jede andere Nachricht."
+
+msgid "Keywords"
+msgstr "Schlüsselwörter"
+
+msgid "None"
+msgstr "Keine"
+
+msgid "Messages with one of these words notify like a mention. Put commas between them."
+msgstr "Nachrichten mit einem dieser Wörter melden sich wie eine Erwähnung. Trenne sie mit Kommas."
+
+msgid "Your homeserver did not save the last change. Try it again."
+msgstr "Dein Homeserver hat die letzte Änderung nicht gespeichert. Versuche es noch einmal."
+
+# ---- Settings, Privacy: the PIN lock ----
+
+msgid "1 minute"
+msgstr "1 Minute"
+
+msgid "5 minutes"
+msgstr "5 Minuten"
+
+msgid "15 minutes"
+msgstr "15 Minuten"
+
+msgid "1 hour"
+msgstr "1 Stunde"
+
+msgid "Never"
+msgstr "Nie"
+
+msgid "Keeps people at your computer out of your messages. Notifications say nothing of them while Photon is locked. It does not encrypt your files."
+msgstr "Hält andere an deinem Computer von deinen Nachrichten fern. Benachrichtigungen verraten nichts davon, solange Photon gesperrt ist. Deine Dateien werden dadurch nicht verschlüsselt."
+
+msgid "Lock Photon with a PIN"
+msgstr "Photon mit einer PIN sperren"
+
+msgid "Set a PIN…"
+msgstr "PIN festlegen…"
+
+msgid "Your desktop does not tell Photon when you are away, so lock it yourself."
+msgstr "Dein Desktop sagt Photon nicht, wann du weg bist. Sperre es also selbst."
+
+msgid "Not during a call. Photon also locks each time it starts."
+msgstr "Nicht während eines Anrufs. Photon sperrt sich auch bei jedem Start."
+
+msgid "Change…"
+msgstr "Ändern…"
+
+msgid "Turn off…"
+msgstr "Ausschalten…"
+
+msgid "Lock when you are away for"
+msgstr "Sperren, wenn du so lange weg bist"
+
+msgid "Lock now"
+msgstr "Jetzt sperren"
+
+msgid "Lock"
+msgstr "Sperren"
+
+# ---- Settings, Appearance: a background that is gone ----
+
+msgid "{name} could not be read, so the night sky shows."
+msgstr "{name} konnte nicht gelesen werden, deshalb erscheint der Nachthimmel."
+
+# ---- Settings, Downloaded models ----
+
+msgid "Speech to text"
+msgstr "Sprache zu Text"
+
+msgid "For captions in calls and for reading voice messages."
+msgstr "Für Untertitel in Anrufen und zum Mitlesen von Sprachnachrichten."
+
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "Translation"
+msgstr "Übersetzung"
+
+msgid "{languages}. For translating messages."
+msgstr "{languages}. Zum Übersetzen von Nachrichten."
+
+msgid "Delete all"
+msgstr "Alle löschen"
+
+msgid "Nothing is downloaded"
+msgstr "Nichts ist heruntergeladen"
+
+msgid "Captions, reading voice messages and translating need models. Photon asks before it downloads one, and lists it here."
+msgstr "Untertitel, das Mitlesen von Sprachnachrichten und das Übersetzen brauchen Modelle. Photon fragt, bevor es eines herunterlädt, und führt es dann hier auf."
+
+# ---- Settings, Activity ----
+
+msgid "Show the Steam game I am playing"
+msgstr "Das Steam-Spiel zeigen, das ich spiele"
+
+msgid "Your status says so while it runs, to everyone who can see your profile. A status you wrote yourself stays, and nothing shows while you are invisible."
+msgstr "Dein Status nennt es, solange es läuft, für alle, die dein Profil sehen können. Ein selbst geschriebener Status bleibt, und solange du unsichtbar bist, erscheint nichts."
+
+msgid "Show the music I am listening to"
+msgstr "Die Musik zeigen, die ich höre"
+
+msgid "The title and artist, from music players only, to everyone who can see your profile. What a browser or a video player plays is never shown."
+msgstr "Titel und Interpret, nur aus Musikprogrammen, für alle, die dein Profil sehen können. Was ein Browser oder Videoprogramm abspielt, erscheint nie."
+
+# ---- Settings, Notifications: quiet hours ----
+
+msgid "Quiet hours"
+msgstr "Ruhezeiten"
+
+msgid "Every day between two times, nothing pops up, and mentions and incoming calls make no sound. Messages still count as unread."
+msgstr "Jeden Tag zwischen zwei Uhrzeiten erscheint nichts, und Erwähnungen und eingehende Anrufe machen kein Geräusch. Nachrichten zählen weiterhin als ungelesen."
+
+msgid "Type a time and press Enter."
+msgstr "Gib eine Uhrzeit ein und drücke die Eingabetaste."
+
+msgid "From"
+msgstr "Von"
+
+msgid "Until"
+msgstr "Bis"
+
+msgid "That is not a time, so it is still {time}. Type one such as 22:30 or 10:30 pm."
+msgstr "Das ist keine Uhrzeit, deshalb bleibt es bei {time}. Gib eine wie 22:30 oder 10:30 pm ein."
+
+msgid "Both times are the same, so all day is quiet."
+msgstr "Beide Uhrzeiten sind gleich, deshalb ist den ganzen Tag Ruhe."
+
+msgid "In the time zone chosen under Date and time."
+msgstr "In der Zeitzone, die unter Datum und Uhrzeit gewählt ist."
+
+# ---- Settings, Account ----
+
+msgid "Set up"
+msgstr "Eingerichtet"
+
+msgid "Incomplete"
+msgstr "Unvollständig"
+
+msgid "Not set up"
+msgstr "Nicht eingerichtet"
+
+msgid "Checking…"
+msgstr "Wird geprüft…"
+
+msgid "Signed in as"
+msgstr "Angemeldet als"
+
+msgid "Recovery key"
+msgstr "Wiederherstellungsschlüssel"
+
+msgid "Keeps your encrypted history if this device is lost. Ctrl+Alt+Shift+R."
+msgstr "Bewahrt deinen verschlüsselten Verlauf, falls dieses Gerät verloren geht. Strg+Alt+Umschalt+R."
+
+msgid "Manage…"
+msgstr "Verwalten…"
+
+msgid "Your sessions"
+msgstr "Deine Sitzungen"
+
+msgid "Everywhere you are signed in: rename, verify or sign them out."
+msgstr "Überall, wo du angemeldet bist: umbenennen, bestätigen oder abmelden."
+
+msgid "Password and email"
+msgstr "Passwort und E-Mail"
+
+msgid "Changed on your server's own page, in your browser."
+msgstr "Wird auf der Seite deines Servers geändert, in deinem Browser."
+
+msgid "Open page"
+msgstr "Seite öffnen"
+
+msgid "Link another device"
+msgstr "Weiteres Gerät verbinden"
+
+msgid "Sign in on a phone or computer by scanning a QR code with it."
+msgstr "Melde dich auf einem Telefon oder Computer an, indem du damit einen QR-Code scannst."
+
+msgid "Show code…"
+msgstr "Code zeigen…"
+
+msgid "Sign out of this device"
+msgstr "Dieses Gerät abmelden"
+
+msgid "Leaves any call first. Ctrl+Alt+Shift+O."
+msgstr "Verlässt vorher einen laufenden Anruf. Strg+Alt+Umschalt+O."
+
+msgid "Sign out…"
+msgstr "Abmelden…"
+
+msgid "Close your account"
+msgstr "Dein Konto schließen"
+
+msgid "For good, on your server's own page, which asks before it does."
+msgstr "Endgültig, auf der Seite deines Servers, die vorher nachfragt."
+
+msgid "Other accounts"
+msgstr "Andere Konten"
+
+msgid "Stay signed in to more than one, and switch between them."
+msgstr "Bleib bei mehreren angemeldet und wechsle zwischen ihnen."
+
+msgid "Switch or add…"
+msgstr "Wechseln oder hinzufügen…"
+
+# ---- Settings, Voice: cancelling every sound ----
+
+msgid "Cancel games and music too"
+msgstr "Auch Spiele und Musik herausfiltern"
+
+msgid "For speakers: what other apps play is kept out of your microphone as well. Photon hears the computer's whole sound for it during a call, and sends none of it."
+msgstr "Für Lautsprecher: Auch was andere Apps abspielen, bleibt aus deinem Mikrofon heraus. Photon hört dafür während eines Anrufs den ganzen Ton des Computers mit und sendet nichts davon."
+
+# ---- Settings, Network: certificate authorities ----
+
+msgid "Trust a certificate authority"
+msgstr "Einer Zertifizierungsstelle vertrauen"
+
+msgid "For a homeserver whose certificate comes from an authority of your own. Type the path of the authority's certificate file and press Enter. Whoever runs that authority could pose as any server to Photon, so add only one you trust. Photon already trusts what this computer does."
+msgstr "Für einen Homeserver, dessen Zertifikat von einer eigenen Stelle kommt. Gib den Pfad der Zertifikatsdatei dieser Stelle ein und drücke die Eingabetaste. Wer die Stelle betreibt, könnte sich gegenüber Photon als jeder Server ausgeben. Füge also nur eine hinzu, der du vertraust. Photon vertraut bereits allem, dem dieser Computer vertraut."
+
+msgid "Also trusted"
+msgstr "Zusätzlich vertraut"
+
+msgid "Stop trusting"
+msgstr "Nicht mehr vertrauen"
+
+msgid "Photon cannot connect"
+msgstr "Photon kann sich nicht verbinden"
+
+msgid "Forget it"
+msgstr "Vergessen"
+
+msgid "No readable end date"
+msgstr "Kein lesbares Ablaufdatum"
+
+msgid "Expired on {day}"
+msgstr "Abgelaufen am {day}"
+
+msgid "Valid until {day}"
+msgstr "Gültig bis {day}"
+
+msgid "{validity}. SHA-256 fingerprint:"
+msgstr "{validity}. SHA-256-Fingerabdruck:"
+
+# ---- Settings, Settings file ----
+
+msgid "The file could not be read. Nothing was changed."
+msgstr "Die Datei konnte nicht gelesen werden. Nichts wurde geändert."
+
+msgid "The file could not be saved to Downloads."
+msgstr "Die Datei konnte nicht unter Downloads gespeichert werden."
+
+msgid "Saved {name} to Downloads."
+msgstr "{name} ist unter Downloads gespeichert."
+
+msgid "Quit Photon and start it again to use these settings."
+msgstr "Beende Photon und starte es neu, um diese Einstellungen zu verwenden."
+
+msgid "Save your settings to a file"
+msgstr "Deine Einstellungen in einer Datei speichern"
+
+msgid "To use them on another computer. Your account, keys, devices, camera effects and own sounds are not in it."
+msgstr "Um sie auf einem anderen Computer zu verwenden. Dein Konto, Schlüssel, Geräte, Kameraeffekte und eigene Töne sind nicht enthalten."
+
+msgid "Save"
+msgstr "Speichern"
+
+msgid "Use settings from a file"
+msgstr "Einstellungen aus einer Datei verwenden"
+
+msgid "They take the place of the ones here the next time Photon starts."
+msgstr "Sie ersetzen beim nächsten Start von Photon die Einstellungen hier."
+
+msgid "Choose a file"
+msgstr "Datei auswählen"
+
+# ---- Settings, Calls: the list over other windows ----
+
+msgid "Show who is in the call over other windows"
+msgstr "Über anderen Fenstern zeigen, wer im Anruf ist"
+
+msgid "Off"
+msgstr "Aus"
+
+msgid "People who are talking"
+msgstr "Wer gerade spricht"
+
+msgid "Everyone"
+msgstr "Alle"
+
+msgid "A small list over games and other windows while you use them. Clicks go through it. Others see it if you share your whole screen."
+msgstr "Eine kleine Liste über Spielen und anderen Fenstern, während du sie benutzt. Klicks gehen hindurch. Andere sehen sie, wenn du deinen ganzen Bildschirm teilst."
+
+msgid "Corner for the list"
+msgstr "Ecke für die Liste"
+
+msgid "Top left"
+msgstr "Oben links"
+
+msgid "Top right"
+msgstr "Oben rechts"
+
+msgid "Bottom left"
+msgstr "Unten links"
+
+msgid "Bottom right"
+msgstr "Unten rechts"
+
+# ---- Settings, Calls ----
+
+msgid "End a direct call when the other person leaves"
+msgstr "Einen direkten Anruf beenden, wenn die andere Person geht"
+
+msgid "Waits 15 seconds, in case they come back. Calls in rooms go on."
+msgstr "Wartet 15 Sekunden, falls sie zurückkommt. Anrufe in Räumen gehen weiter."
+
+msgid "Hear people from where they are on screen"
+msgstr "Leute von dort hören, wo sie auf dem Bildschirm sind"
+
+msgid "Voices on the left of the call come more from the left, and those on the right from the right. Best with headphones or two speakers."
+msgstr "Stimmen links im Anruf kommen eher von links, die rechts eher von rechts. Am besten mit Kopfhörern oder zwei Lautsprechern."
+
+msgid "Warn me when I talk while muted"
+msgstr "Warnen, wenn ich stummgeschaltet spreche"
+
+msgid "Photon then listens to your microphone while you are muted in a call, so your desktop shows it in use. Nothing is sent or kept."
+msgstr "Photon hört dann dein Mikrofon ab, während du in einem Anruf stummgeschaltet bist, und dein Desktop zeigt es als benutzt an. Nichts davon wird gesendet oder behalten."
+
+msgid "Even out how loud people are"
+msgstr "Lautstärke der Leute angleichen"
+
+msgid "Turns quiet voices up and loud ones down, bit by bit. The volume you set for someone counts on top of it, and shared screens are left alone."
+msgstr "Macht leise Stimmen nach und nach lauter und laute leiser. Die Lautstärke, die du für jemanden einstellst, kommt hinzu, und geteilte Bildschirme bleiben, wie sie sind."
+
+msgid "Keep the screen on in a call"
+msgstr "Bildschirm im Anruf anlassen"
+
+msgid "The screen does not dim, turn off or lock by itself until you leave."
+msgstr "Der Bildschirm wird nicht von selbst dunkler, geht nicht aus und sperrt sich nicht, bis du den Anruf verlässt."
+
+msgid "Join with the microphone on"
+msgstr "Mit eingeschaltetem Mikrofon beitreten"
+
+msgid "Follows what you last chose in the check before a call."
+msgstr "Folgt dem, was du zuletzt in der Prüfung vor einem Anruf gewählt hast."
+
+msgid "Join video calls with the camera on"
+msgstr "Videoanrufen mit eingeschalteter Kamera beitreten"
+
+msgid "Voice calls always start with the camera off."
+msgstr "Sprachanrufe beginnen immer mit ausgeschalteter Kamera."
+
+msgid "Check devices before joining"
+msgstr "Geräte vor dem Beitreten prüfen"
+
+msgid "Shows your camera and microphone before you join a call."
+msgstr "Zeigt deine Kamera und dein Mikrofon, bevor du einem Anruf beitrittst."
+
+msgid "Low bandwidth"
+msgstr "Geringe Bandbreite"
+
+msgid "For a slow or metered connection. Other people's cameras stop, yours is sent very small and your screen share at 720p. Sound and the shares you watch go on."
+msgstr "Für eine langsame oder begrenzte Verbindung. Die Kameras der anderen halten an, deine wird sehr klein gesendet und dein Bildschirm mit 720p. Ton und die Bildschirme, die du ansiehst, laufen weiter."
+
+msgid "Your camera's quality"
+msgstr "Qualität deiner Kamera"
+
+msgid "Save data (360p)"
+msgstr "Daten sparen (360p)"
+
+msgid "Standard (720p)"
+msgstr "Standard (720p)"
+
+msgid "Sharper (720p, twice the data)"
+msgstr "Schärfer (720p, doppelte Datenmenge)"
+
+msgid "Sharper needs a good upload. A call you are in follows at once."
+msgstr "Schärfer braucht einen guten Upload. Ein laufender Anruf übernimmt es sofort."
+
+msgid "Your screen share's quality"
+msgstr "Qualität deines geteilten Bildschirms"
+
+msgid "Save data (720p)"
+msgstr "Daten sparen (720p)"
+
+msgid "Standard (1080p)"
+msgstr "Standard (1080p)"
+
+msgid "Sharper (1080p, twice the data)"
+msgstr "Schärfer (1080p, doppelte Datenmenge)"
+
+msgid "Text (up to 1440p, 10 pictures a second)"
+msgstr "Text (bis 1440p, 10 Bilder pro Sekunde)"
+
+msgid "Smooth (720p, 60 pictures a second)"
+msgstr "Flüssig (720p, 60 Bilder pro Sekunde)"
+
+msgid "Sharper helps with games and video. Text keeps small letters readable, as in code, and Smooth is for fast games; both work fully from the next share on. A stream from OBS is sent as OBS made it."
+msgstr "Schärfer hilft bei Spielen und Videos. Text hält kleine Buchstaben lesbar, etwa in Programmcode, und Flüssig ist für schnelle Spiele; beide wirken ganz ab dem nächsten Teilen. Ein Stream aus OBS wird so gesendet, wie OBS ihn macht."
+
+msgid "System default"
+msgstr "Standard des Systems"
+
+msgid "Speaker"
+msgstr "Lautsprecher"
+
+msgid "Calls and sounds play through it."
+msgstr "Darüber kommen Anrufe und Töne."
+
+msgid "Decode camera video on the GPU"
+msgstr "Kameravideo auf der Grafikkarte dekodieren"
+
+msgid "Most webcams send JPEG. The GPU can decode, scale and encode it with almost no CPU. Turn this off if your graphics driver misbehaves with the camera on; the CPU does the work instead. The PHOTON_GPU_JPEG=0 environment variable also turns it off."
+msgstr "Die meisten Webcams senden JPEG. Die Grafikkarte kann es fast ohne den Prozessor dekodieren, skalieren und kodieren. Schalte das aus, wenn dein Grafiktreiber bei eingeschalteter Kamera Probleme macht; dann übernimmt der Prozessor. Die Umgebungsvariable PHOTON_GPU_JPEG=0 schaltet es ebenfalls aus."
+
+msgid "Microphone and camera"
+msgstr "Mikrofon und Kamera"
+
+msgid "Switch what this call uses. Ctrl+Shift+G."
+msgstr "Wechseln, was dieser Anruf benutzt. Strg+Umschalt+G."
+
+msgid "Choose…"
+msgstr "Auswählen…"
+
+msgid "Join a call to switch devices. Ctrl+Shift+G in a call."
+msgstr "Tritt einem Anruf bei, um Geräte zu wechseln. Strg+Umschalt+G im Anruf."
+
+msgid "Speaking indicator"
+msgstr "Sprechanzeige"
+
+msgid "How a call tile shows that its person is talking."
+msgstr "Wie eine Kachel im Anruf zeigt, dass die Person spricht."
+
+msgid "Show my own camera"
+msgstr "Meine eigene Kamera zeigen"
+
+msgid "Others see you either way."
+msgstr "Andere sehen dich so oder so."
+
+msgid "Show people without video"
+msgstr "Leute ohne Video zeigen"
+
+msgid "When off, they are hidden while someone else has a camera or a screen on. You still hear them."
+msgstr "Wenn aus, sind sie verborgen, solange jemand anderes eine Kamera oder einen Bildschirm zeigt. Du hörst sie weiterhin."
+
+msgid "Glow"
+msgstr "Leuchten"
+
+msgid "Edge"
+msgstr "Rand"
+
+msgid "Dot only"
+msgstr "Nur ein Punkt"
+
+# ---- Settings, Camera ----
+
+msgid "Blur"
+msgstr "Unscharf"
+
+msgid "Strong blur"
+msgstr "Sehr unscharf"
+
+msgid "Remove"
+msgstr "Entfernen"
+
+msgid "Replace"
+msgstr "Ersetzen"
+
+msgid "Blur, remove or replace what is behind you. Your self-view shows what others see."
+msgstr "Mach unscharf, entferne oder ersetze, was hinter dir ist. Dein eigenes Bild zeigt, was andere sehen."
+
+msgid "Picture"
+msgstr "Bild"
+
+msgid "Colours"
+msgstr "Farben"
+
+msgid "Changes the whole picture, the background with it."
+msgstr "Ändert das ganze Bild, auch den Hintergrund."
+
+msgid "Keep other people in the picture"
+msgstr "Andere Leute im Bild behalten"
+
+msgid "Off, someone passing behind you is covered along with the room."
+msgstr "Wenn aus, wird jemand, der hinter dir vorbeigeht, mit dem Raum verdeckt."
+
+msgid "Brighten the picture when it is dark"
+msgstr "Bild aufhellen, wenn es dunkel ist"
+
+msgid "Lifts the shadows as far as the room needs. Uses a little more battery."
+msgstr "Hellt die Schatten so weit auf, wie der Raum es braucht. Verbraucht etwas mehr Akku."
+
+msgid "Soft focus"
+msgstr "Weichzeichner"
+
+msgid "Smooths skin a little and keeps eyes, hair and edges sharp. Uses a little more battery."
+msgstr "Glättet die Haut ein wenig und lässt Augen, Haare und Kanten scharf. Verbraucht etwas mehr Akku."
+
+msgid "Run effects on"
+msgstr "Effekte berechnen auf"
+
+msgid "Graphics card when it can"
+msgstr "Grafikkarte, wenn möglich"
+
+msgid "Processor only"
+msgstr "Nur Prozessor"
+
+msgid "The graphics card uses less battery. Pick the processor if your driver misbehaves."
+msgstr "Die Grafikkarte verbraucht weniger Akku. Wähle den Prozessor, wenn dein Treiber Probleme macht."
+
+msgid "Leave virtual cameras alone"
+msgstr "Virtuelle Kameras unverändert lassen"
+
+msgid "Cameras from OBS and similar apps usually have their own effects."
+msgstr "Kameras aus OBS und ähnlichen Apps haben meist eigene Effekte."
+
+msgid "Warm"
+msgstr "Warm"
+
+msgid "Cool"
+msgstr "Kühl"
+
+msgid "Vivid"
+msgstr "Kräftig"
+
+msgid "Black and white"
+msgstr "Schwarz-Weiß"
+
+msgid "Sepia"
+msgstr "Sepia"
+
+# ---- Settings, Calls: turning other apps down ----
+
+msgid "A little (to half)"
+msgstr "Etwas (auf die Hälfte)"
+
+msgid "A lot (to a fifth)"
+msgstr "Stark (auf ein Fünftel)"
+
+msgid "Turn other apps down while people speak"
+msgstr "Andere Apps leiser machen, während jemand spricht"
+
+msgid "Games and music go quiet when someone in the call talks, and come back a moment after. Not while you share your screen with sound, as those who watch would hear it too."
+msgstr "Spiele und Musik werden leise, wenn jemand im Anruf spricht, und kommen kurz danach zurück. Nicht, während du deinen Bildschirm mit Ton teilst, denn die Zuschauer würden es auch hören."
+
+# ---- Settings, Network ----
+
+msgid "System settings"
+msgstr "Systemeinstellungen"
+
+msgid "No proxy"
+msgstr "Kein Proxy"
+
+msgid "Proxy address"
+msgstr "Proxy-Adresse"
+
+msgid "Connect to your homeserver with"
+msgstr "Mit deinem Homeserver verbinden über"
+
+msgid "System settings are the ALL_PROXY, HTTPS_PROXY, HTTP_PROXY and NO_PROXY variables Photon was started with."
+msgstr "Systemeinstellungen sind die Variablen ALL_PROXY, HTTPS_PROXY, HTTP_PROXY und NO_PROXY, mit denen Photon gestartet wurde."
+
+msgid "Starts with http://, https://, socks5:// or socks5h://. For Tor, use socks5h://127.0.0.1:9050. With socks5h the proxy looks up server names; with socks5 this computer does, and your network can see the lookups. A login goes in front of the host: http://name:password@host:port."
+msgstr "Beginnt mit http://, https://, socks5:// oder socks5h://. Für Tor nimm socks5h://127.0.0.1:9050. Bei socks5h schlägt der Proxy die Servernamen nach, bei socks5 dieser Computer, und dein Netzwerk kann das sehen. Eine Anmeldung kommt vor den Host: http://name:password@host:port."
+
+msgid "Proxy password"
+msgstr "Passwort des Proxys"
+
+msgid "saved in your keyring"
+msgstr "in deinem Schlüsselbund gespeichert"
+
+msgid "Entering another address forgets it."
+msgstr "Eine andere Adresse einzugeben vergisst es."
+
+msgid "Forget"
+msgstr "Vergessen"
+
+msgid "Saving…"
+msgstr "Wird gespeichert…"
+
+msgid "Asking your keyring."
+msgstr "Dein Schlüsselbund wird gefragt."
+
+msgid "An old secret is still saved"
+msgstr "Ein altes Geheimnis ist noch gespeichert"
+
+msgid "When it applies"
+msgstr "Ab wann es gilt"
+
+msgid "To your next sign-in. If you are signed in already, restart Photon to use a change."
+msgstr "Ab deiner nächsten Anmeldung. Wenn du schon angemeldet bist, starte Photon neu, damit eine Änderung gilt."
+
+msgid "Calls do not use the proxy"
+msgstr "Anrufe benutzen den Proxy nicht"
+
+msgid "Sound, video and call set-up go straight to the call's media server, which sees your IP address."
+msgstr "Ton, Video und der Aufbau eines Anrufs gehen direkt an den Medienserver des Anrufs, der deine IP-Adresse sieht."
+
+msgid "Single sign-on"
+msgstr "Einmalanmeldung (SSO)"
+
+msgid "The sign-in page opens in your web browser, which uses its own proxy settings and trusts its own certificate authorities."
+msgstr "Die Anmeldeseite öffnet sich in deinem Browser, der seine eigenen Proxy-Einstellungen hat und seinen eigenen Zertifizierungsstellen vertraut."
+
+# ---- Settings, Notifications ----
+
+msgid "While sharing my screen"
+msgstr "Während ich meinen Bildschirm teile"
+
+msgid "In any call"
+msgstr "In jedem Anruf"
+
+msgid "Desktop notifications"
+msgstr "Benachrichtigungen auf dem Desktop"
+
+msgid "New messages, mentions and invites in rooms you are not reading. Your homeserver's push rules decide which messages count."
+msgstr "Neue Nachrichten, Erwähnungen und Einladungen in Räumen, die du gerade nicht liest. Die Push-Regeln deines Homeservers entscheiden, welche Nachrichten zählen."
+
+msgid "Messages and calls to my other accounts"
+msgstr "Nachrichten und Anrufe an meine anderen Konten"
+
+msgid "For accounts signed in on this computer that you are not using now. Off, they do not connect until you switch to them."
+msgstr "Für Konten, die auf diesem Computer angemeldet sind und die du gerade nicht benutzt. Wenn aus, verbinden sie sich erst, wenn du zu ihnen wechselst."
+
+msgid "Reactions to my messages"
+msgstr "Reaktionen auf meine Nachrichten"
+
+msgid "Not in rooms you have muted. Your other devices do not follow this."
+msgstr "Nicht in Räumen, die du stummgeschaltet hast. Deine anderen Geräte richten sich nicht danach."
+
+msgid "Hold notifications back"
+msgstr "Benachrichtigungen zurückhalten"
+
+msgid "They still count as unread in the room list. Sounds follow their own settings."
+msgstr "Sie zählen in der Raumliste weiterhin als ungelesen. Töne haben ihre eigenen Einstellungen."
+
+# ---- Settings, OBS ----
+
+msgid "Stream key"
+msgstr "Stream-Schlüssel"
+
+msgid "OBS's \"Bearer Token\". Anyone with it can share into your calls from this computer."
+msgstr "Das „Bearer Token“ von OBS. Wer es hat, kann von diesem Computer aus in deinen Anrufen etwas teilen."
+
+msgid "Copy"
+msgstr "Kopieren"
+
+msgid "Make a new key"
+msgstr "Neuen Schlüssel erstellen"
+
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+msgid "making one…"
+msgstr "wird erstellt…"
+
+msgid "Share from OBS"
+msgstr "Aus OBS teilen"
+
+msgid "Lets a call share what OBS streams, unchanged. Photon listens only while you are in a call."
+msgstr "Damit kann ein Anruf unverändert zeigen, was OBS streamt. Photon horcht nur, solange du in einem Anruf bist."
+
+msgid "Port"
+msgstr "Port"
+
+msgid "Change it if another app uses this one."
+msgstr "Ändere ihn, wenn eine andere App diesen benutzt."
+
+msgid "Server"
+msgstr "Server"
+
+msgid "In OBS"
+msgstr "In OBS"
+
+msgid "Settings › Stream: Service \"WHIP\", Server and Bearer Token from above. Then, in a call, press Start Streaming in OBS and Share OBS in Photon, in either order."
+msgstr "Einstellungen › Stream: Dienst „WHIP“, Server und Bearer Token von oben. Drücke dann in einem Anruf in OBS auf „Stream starten“ und in Photon auf „OBS teilen“, in beliebiger Reihenfolge."
+
+msgid "Audio"
+msgstr "Ton"
+
+msgid "The call hears OBS's own mix. Leave Photon out of OBS's audio sources, or people hear themselves."
+msgstr "Der Anruf hört die eigene Mischung von OBS. Lass Photon aus den Tonquellen von OBS heraus, sonst hören die Leute sich selbst."
+
+msgid "Keyframes"
+msgstr "Keyframes"
+
+msgid "In OBS's Output settings, a Keyframe Interval of 1 or 2 s starts the share quickly; on auto, the first picture can take 8 s."
+msgstr "Mit einem Keyframe-Intervall von 1 oder 2 s in den Ausgabe-Einstellungen von OBS beginnt das Teilen schnell; bei automatisch kann das erste Bild 8 s dauern."
+
+msgid "Bitrate"
+msgstr "Bitrate"
+
+msgid "Everyone receives what OBS sends. Around 6 Mbps or less suits most calls."
+msgstr "Alle empfangen, was OBS sendet. Etwa 6 Mbit/s oder weniger passt für die meisten Anrufe."
+
+msgid "none"
+msgstr "keiner"
+
+# ---- Settings, Network: your own certificate ----
+
+msgid "Show your own certificate"
+msgstr "Dein eigenes Zertifikat vorzeigen"
+
+msgid "For a homeserver that lets in only those who have a certificate. Type the path of a PEM file with your certificate and its private key and press Enter. The key goes to your keyring. Any server Photon connects to can ask to see the certificate. Calls do not show it."
+msgstr "Für einen Homeserver, der nur einlässt, wer ein Zertifikat hat. Gib den Pfad einer PEM-Datei mit deinem Zertifikat und seinem privaten Schlüssel ein und drücke die Eingabetaste. Der Schlüssel kommt in deinen Schlüsselbund. Jeder Server, mit dem sich Photon verbindet, kann das Zertifikat verlangen. Anrufe zeigen es nicht vor."
+
+msgid "Your certificate"
+msgstr "Dein Zertifikat"
+
+# ---- Settings, Privacy ----
+
+msgid "Other pictures stay covered, and are not downloaded, until you press them. Element uses the same choice."
+msgstr "Andere Bilder bleiben verdeckt und werden nicht heruntergeladen, bis du sie anklickst. Element richtet sich nach derselben Auswahl."
+
+msgid "Your homeserver refuses every new invite, on all your devices. The person who invites you is told."
+msgstr "Dein Homeserver lehnt jede neue Einladung ab, auf allen deinen Geräten. Wer dich einlädt, erfährt das."
+
+msgid "Hide messages with these words"
+msgstr "Nachrichten mit diesen Wörtern verbergen"
+
+msgid "Put commas between them. What others write with one of them is covered until you press Show. Search and lists such as pinned messages still show it. The words stay on this computer."
+msgstr "Trenne sie mit Kommas. Was andere mit einem dieser Wörter schreiben, ist verdeckt, bis du auf „Anzeigen“ drückst. Die Suche und Listen wie die angehefteten Nachrichten zeigen es trotzdem. Die Wörter bleiben auf diesem Computer."
+
+msgid "Ignored people"
+msgstr "Ignorierte Personen"
+
+msgid "You see none of their messages or invites. Ignore someone from their profile."
+msgstr "Du siehst keine ihrer Nachrichten oder Einladungen. Ignorieren kannst du jemanden in dessen Profil."
+
+msgid "Show others what you have read"
+msgstr "Anderen zeigen, was du gelesen hast"
+
+msgid "When off, only your homeserver knows, so your own devices still agree on what is unread. You still see what others have read."
+msgstr "Wenn aus, weiß es nur dein Homeserver, damit deine eigenen Geräte sich einig bleiben, was ungelesen ist. Was andere gelesen haben, siehst du weiterhin."
+
+msgid "Show previews of links"
+msgstr "Vorschau von Links zeigen"
+
+msgid "Your homeserver reads the page and sends its title and picture, so the site does not learn about you."
+msgstr "Dein Homeserver liest die Seite und schickt ihren Titel und ihr Bild, damit die Website nichts über dich erfährt."
+
+msgid "Show them in encrypted rooms too"
+msgstr "Auch in verschlüsselten Räumen zeigen"
+
+msgid "Your homeserver cannot read encrypted messages. With this on, it learns which links are in them."
+msgstr "Dein Homeserver kann verschlüsselte Nachrichten nicht lesen. Ist das an, erfährt er, welche Links darin sind."
+
+msgid "Remove location from photos and videos"
+msgstr "Ortsangaben aus Fotos und Videos entfernen"
+
+msgid "Phones save where and when a photo was taken, and with what. Photon takes that out before sending, and the picture looks the same. A video also loses its subtitles, as some cameras write the place there. Works on JPEG, PNG, WebP, HEIC, AVIF, MP4 and MOV files. Any other kind goes as it is, such as TIFF, camera RAW, GIF, WebM and MKV."
+msgstr "Telefone speichern, wo, wann und womit ein Foto aufgenommen wurde. Photon nimmt das vor dem Senden heraus, und das Bild sieht gleich aus. Ein Video verliert dabei auch seine Untertitel, denn manche Kameras schreiben den Ort dort hinein. Geht bei JPEG-, PNG-, WebP-, HEIC-, AVIF-, MP4- und MOV-Dateien. Alles andere geht so hinaus, wie es ist, etwa TIFF, Kamera-RAW, GIF, WebM und MKV."
+
+msgid "Show pictures"
+msgstr "Bilder zeigen"
+
+msgid "Asking the server…"
+msgstr "Der Server wird gefragt…"
+
+msgid "Block invites"
+msgstr "Einladungen blockieren"
+
+msgid "Not known yet"
+msgstr "Noch nicht bekannt"
+
+msgid "Not offered by your homeserver"
+msgstr "Dein Homeserver bietet das nicht an"
+
+msgid "Always"
+msgstr "Immer"
+
+msgid "In private rooms"
+msgstr "In privaten Räumen"
+
+# ---- Settings, Calls: asking before it rings ----
+
+msgid "Ask before a call rings someone"
+msgstr "Fragen, bevor ein Anruf bei jemandem klingelt"
+
+msgid "For calls that start without the device check, which says who rings."
+msgstr "Für Anrufe, die ohne die Geräteprüfung beginnen, in der steht, bei wem es klingelt."
+
+# ---- Settings, Calls: the speaker for ringing ----
+
+msgid "Same as above"
+msgstr "Wie oben"
+
+msgid "Speaker for ringing"
+msgstr "Lautsprecher fürs Klingeln"
+
+msgid "Incoming calls ring here, so you hear them with your headset off."
+msgstr "Eingehende Anrufe klingeln hier, damit du sie auch ohne Headset hörst."
+
+msgid "Play"
+msgstr "Abspielen"
+
+# ---- Settings, Message search ----
+
+msgid "Three months"
+msgstr "Drei Monate"
+
+msgid "A year"
+msgstr "Ein Jahr"
+
+msgid "Everything"
+msgstr "Alles"
+
+msgid "Keep messages on this device"
+msgstr "Nachrichten auf diesem Gerät behalten"
+
+msgid "About the last three months can be read and searched without a connection. Messages that are already here stay when you choose less."
+msgstr "Etwa die letzten drei Monate kannst du ohne Verbindung lesen und durchsuchen. Nachrichten, die schon hier sind, bleiben, auch wenn du weniger wählst."
+
+msgid "Older messages are added slowly while Photon runs, which can take hours and use more disk. A very busy room stops at about its last 20,000 messages. Pictures and files are not included."
+msgstr "Ältere Nachrichten kommen langsam hinzu, während Photon läuft. Das kann Stunden dauern und braucht mehr Speicherplatz. Bei einem sehr belebten Raum ist bei etwa den letzten 20.000 Nachrichten Schluss. Bilder und Dateien sind nicht dabei."
+
+msgid "Finds what was said in about the last three months, and anything older that is on this device."
+msgstr "Findet, was in etwa den letzten drei Monaten gesagt wurde, und alles Ältere, das auf diesem Gerät ist."
+
+msgid "Finds what you have read on this device. Older messages, back to about three months, are added while Photon runs."
+msgstr "Findet, was du auf diesem Gerät gelesen hast. Ältere Nachrichten, bis etwa drei Monate zurück, kommen hinzu, während Photon läuft."
+
+msgid "Search index"
+msgstr "Suchindex"
+
+msgid "{reach} It is encrypted, never leaves this device, and goes when you sign out."
+msgstr "{reach} Er ist verschlüsselt, verlässt dieses Gerät nie und verschwindet, wenn du dich abmeldest."
+
+msgid "Clear"
+msgstr "Leeren"
+
+msgid "Nothing yet"
+msgstr "Noch nichts"
+
+# ---- Settings, Calls: clips of your screen share ----
+
+msgid "Clips of your screen share"
+msgstr "Clips deines geteilten Bildschirms"
+
+msgid "The last 15 seconds"
+msgstr "Die letzten 15 Sekunden"
+
+msgid "The last 30 seconds"
+msgstr "Die letzten 30 Sekunden"
+
+msgid "The last minute"
+msgstr "Die letzte Minute"
+
+msgid "The last 2 minutes"
+msgstr "Die letzten 2 Minuten"
+
+msgid "While you share, this much stays in memory so that Save clip can write it to Downloads. It holds your picture and its sound, and nobody's voice."
+msgstr "Während du teilst, bleibt so viel im Speicher, damit „Clip speichern“ es unter Downloads ablegen kann. Darin sind dein Bild und sein Ton, aber keine Stimmen."
+
+# ---- Settings, Sounds ----
+
+msgid "Sound effects"
+msgstr "Soundeffekte"
+
+msgid "Turns every sound below on or off."
+msgstr "Schaltet alle Töne darunter an oder aus."
+
+msgid "Incoming calls"
+msgstr "Eingehende Anrufe"
+
+msgid "Rings when someone calls you in a direct chat."
+msgstr "Klingelt, wenn dich jemand in einem direkten Chat anruft."
+
+msgid "People joining and leaving calls"
+msgstr "Leute, die Anrufen beitreten oder sie verlassen"
+
+msgid "Also when you join or leave a call yourself."
+msgstr "Auch wenn du selbst einem Anruf beitrittst oder ihn verlässt."
+
+msgid "Dropped calls and ended shares"
+msgstr "Abgebrochene Anrufe und beendetes Teilen"
+
+msgid "When a call loses its connection, or a screen share in it ends."
+msgstr "Wenn ein Anruf seine Verbindung verliert oder darin das Teilen eines Bildschirms endet."
+
+msgid "Muting and unmuting"
+msgstr "Stummschalten und Stummschaltung aufheben"
+
+msgid "Tells you which it was when you press the key without looking."
+msgstr "Sagt dir, was von beidem es war, wenn du die Taste drückst, ohne hinzusehen."
+
+msgid "Mentions"
+msgstr "Erwähnungen"
+
+msgid "When someone mentions you in a room you are not reading."
+msgstr "Wenn dich jemand in einem Raum erwähnt, den du gerade nicht liest."
+
+msgid "Quiet in Do Not Disturb"
+msgstr "Still bei „Nicht stören“"
+
+msgid "Mentions and incoming calls make no sound while your desktop's Do Not Disturb is on."
+msgstr "Erwähnungen und eingehende Anrufe machen kein Geräusch, solange „Nicht stören“ auf deinem Desktop an ist."
+
+msgid "Volume (%)"
+msgstr "Lautstärke (%)"
+
+msgid "Soundboard volume (%)"
+msgstr "Lautstärke des Soundboards (%)"
+
+msgid "How loud the sounds you play into a call are for the others in it."
+msgstr "Wie laut die Töne, die du in einen Anruf einspielst, für die anderen darin sind."
+
+# ---- Settings, Desktop ----
+
+msgid "Start Photon when you log in"
+msgstr "Photon beim Anmelden starten"
+
+msgid "Opens its window each time you log in to this computer."
+msgstr "Öffnet sein Fenster jedes Mal, wenn du dich an diesem Computer anmeldest."
+
+msgid "Open Matrix links in Photon"
+msgstr "Matrix-Links in Photon öffnen"
+
+msgid "For links that start with matrix: in other apps, such as a browser."
+msgstr "Für Links in anderen Apps, die mit matrix: beginnen, zum Beispiel im Browser."
+
+msgid "Tray icon"
+msgstr "Symbol im Infobereich"
+
+msgid "Shows when something is unread. Closing the window then leaves Photon running, so messages and calls still reach you."
+msgstr "Zeigt, wenn etwas ungelesen ist. Photon läuft dann weiter, wenn du das Fenster schließt, damit Nachrichten und Anrufe dich noch erreichen."
+
+# ---- Settings, Streamer mode ----
+
+msgid "On"
+msgstr "An"
+
+msgid "For when others see your screen. If you stream with another program, such as OBS, pick On."
+msgstr "Für Zeiten, in denen andere deinen Bildschirm sehen. Wenn du mit einem anderen Programm wie OBS streamst, wähle „An“."
+
+msgid "Hide my personal details"
+msgstr "Meine persönlichen Angaben verbergen"
+
+msgid "Your Matrix address, the IP addresses in your list of sessions, and a new recovery key. Your rooms and messages still show."
+msgstr "Deine Matrix-Adresse, die IP-Adressen in der Liste deiner Sitzungen und einen neuen Wiederherstellungsschlüssel. Deine Räume und Nachrichten sind weiterhin zu sehen."
+
+msgid "Hold back pop-ups and sounds"
+msgstr "Einblendungen und Töne zurückhalten"
+
+msgid "No notifications, mention sounds or ringing. What you missed still counts as unread."
+msgstr "Keine Benachrichtigungen, kein Ton bei Erwähnungen und kein Klingeln. Was du verpasst hast, zählt weiterhin als ungelesen."
+
+# ---- Settings, Telemetry ----
+
+msgid "Sending"
+msgstr "Senden"
+
+msgid "Opt-in: set {variable} to your own collector before starting Photon. Message content and keys are never sent."
+msgstr "Nur auf Wunsch: Setze {variable} auf deinen eigenen Collector, bevor du Photon startest. Inhalte von Nachrichten und Schlüssel werden nie gesendet."
+
+msgid "Sending to"
+msgstr "Gesendet wird an"
+
+msgid "Logs, traces and call metrics go to your own OpenTelemetry collector. Message content and keys are never sent."
+msgstr "Protokolle, Traces und Messwerte von Anrufen gehen an deinen eigenen OpenTelemetry-Collector. Inhalte von Nachrichten und Schlüssel werden nie gesendet."
+
+msgid "Diagnostics file"
+msgstr "Diagnosedatei"
+
+msgid "Recent logs and call details, with secrets removed. Ctrl+Shift+D."
+msgstr "Neueste Protokolle und Einzelheiten zu Anrufen, ohne Geheimnisse. Strg+Umschalt+D."
+
+msgid "Save diagnostics"
+msgstr "Diagnose speichern"
+
+# ---- Settings, Date and time ----
+
+msgid "This computer's"
+msgstr "Die dieses Computers"
+
+msgid "UTC"
+msgstr "UTC"
+
+msgid "Another"
+msgstr "Eine andere"
+
+msgid "Time zone"
+msgstr "Zeitzone"
+
+msgid "The zone message times and days are shown in."
+msgstr "Die Zone, in der Uhrzeiten und Tage von Nachrichten angezeigt werden."
+
+msgid "Type a zone and press Enter. Until then times are this computer's."
+msgstr "Gib eine Zone ein und drücke die Eingabetaste. Bis dahin gilt die Zeit dieses Computers."
+
+msgid "There is no zone called “{name}”, so times are this computer's."
+msgstr "Es gibt keine Zone namens „{name}“, deshalb gilt die Zeit dieses Computers."
+
+msgid "Type another zone and press Enter to change it."
+msgstr "Gib eine andere Zone ein und drücke die Eingabetaste, um sie zu ändern."
+
+msgid "Zone"
+msgstr "Zone"
+
+msgid "Clock"
+msgstr "Uhr"
+
+msgid "24-hour (14:32)"
+msgstr "24 Stunden (14:32)"
+
+msgid "12-hour (2:32 pm)"
+msgstr "12 Stunden (2:32 pm)"
+
+# ---- Settings, Calls: the video format ----
+
+msgid "Video format"
+msgstr "Videoformat"
+
+msgid "Automatic"
+msgstr "Automatisch"
+
+msgid "VP8"
+msgstr "VP8"
+
+msgid "H.264"
+msgstr "H.264"
+
+msgid "Automatic uses H.264 when your graphics card can make it, and VP8 otherwise. Pick VP8 if others see a broken picture from you. It counts from the next time you turn your camera on or share."
+msgstr "Automatisch nimmt H.264, wenn deine Grafikkarte es erzeugen kann, und sonst VP8. Wähle VP8, wenn andere ein kaputtes Bild von dir sehen. Es gilt ab dem nächsten Mal, wenn du deine Kamera einschaltest oder etwas teilst."
+
+# ---- Settings, Voice ----
+
+msgid "Input profile"
+msgstr "Eingabeprofil"
+
+msgid "Voice cleans up speech. Music and teaching keeps everything a voice call would remove: held notes, breath, the room and an instrument's low end."
+msgstr "Stimme bereinigt Sprache. Musik und Unterricht behält alles, was ein Sprachanruf entfernen würde: gehaltene Töne, Atem, den Raum und die Tiefen eines Instruments."
+
+msgid "Noise suppression"
+msgstr "Rauschunterdrückung"
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Strong"
+msgstr "Stark"
+
+msgid "Standard is light on battery. Strong removes more and uses more. Adds up to {delay} ms."
+msgstr "Standard braucht wenig Akku. Stark entfernt mehr und braucht mehr. Verzögert um bis zu {delay} ms."
+
+msgid "Use Photon's processing anyway"
+msgstr "Trotzdem die Verarbeitung von Photon benutzen"
+
+msgid "Push to talk"
+msgstr "Zum Sprechen drücken"
+
+msgid "In a call you are heard only while you hold a key, with Photon's window in front."
+msgstr "In einem Anruf hört man dich nur, solange du eine Taste hältst und Photons Fenster vorn ist."
+
+msgid "Key to hold"
+msgstr "Taste zum Halten"
+
+msgid "Release delay (ms)"
+msgstr "Verzögerung beim Loslassen (ms)"
+
+msgid "How long you are still heard after letting go, so the last word is whole."
+msgstr "Wie lange man dich nach dem Loslassen noch hört, damit das letzte Wort ganz ankommt."
+
+msgid "Keep some background (most dB removed)"
+msgstr "Etwas Hintergrund behalten (höchstens so viele dB entfernen)"
+
+msgid "0 removes all it can. A lower number keeps more of the room."
+msgstr "0 entfernt so viel wie möglich. Eine kleinere Zahl behält mehr vom Raum."
+
+msgid "Echo cancellation"
+msgstr "Echounterdrückung"
+
+msgid "Stops others hearing themselves when you use speakers."
+msgstr "Verhindert, dass andere sich selbst hören, wenn du Lautsprecher benutzt."
+
+msgid "Automatic gain"
+msgstr "Automatische Verstärkung"
+
+msgid "Lifts a quiet microphone. Off for music, where it would flatten loud and soft."
+msgstr "Hebt ein leises Mikrofon an. Aus bei Musik, wo es Leise und Laut angleichen würde."
+
+msgid "Low cut"
+msgstr "Tiefen abschneiden"
+
+msgid "Cuts rumble below the voice. Off for music, where it would cut the low end."
+msgstr "Entfernt Rumpeln unterhalb der Stimme. Aus bei Musik, wo die Tiefen fehlen würden."
+
+msgid "Input sensitivity"
+msgstr "Empfindlichkeit"
+
+msgid "Always on"
+msgstr "Immer an"
+
+msgid "Manual"
+msgstr "Von Hand"
+
+msgid "Open above (dBFS)"
+msgstr "Öffnen ab (dBFS)"
+
+msgid "Tuned for"
+msgstr "Abgestimmt auf"
+
+msgid "Speech"
+msgstr "Sprache"
+
+msgid "Music"
+msgstr "Musik"
+
+msgid "Music sends more detail and never drops quiet passages."
+msgstr "Musik sendet mehr Einzelheiten und lässt leise Stellen nie weg."
+
+msgid "Send stereo"
+msgstr "Stereo senden"
+
+msgid "When the microphone or interface is stereo."
+msgstr "Wenn das Mikrofon oder das Audiogerät stereo ist."
+
+msgid "Input volume (%)"
+msgstr "Eingangslautstärke (%)"
+
+msgid "Leave echo cancellation to other apps"
+msgstr "Echounterdrückung anderen Apps überlassen"
+
+msgid "When another app such as Easy Effects already processes the microphone, Photon turns its own processing off. Echo cancellation stays on unless this is on, because the other app cannot hear what Photon plays."
+msgstr "Wenn schon eine andere App wie Easy Effects das Mikrofon verarbeitet, schaltet Photon seine eigene Verarbeitung aus. Die Echounterdrückung bleibt an, solange das hier aus ist, denn die andere App kann nicht hören, was Photon abspielt."
+
+msgid "Use Photon's processing instead of the phone's"
+msgstr "Die Verarbeitung von Photon statt der des Telefons benutzen"
+
+msgid "Mic test"
+msgstr "Mikrofontest"
+
+msgid "Hear yourself as others will."
+msgstr "Höre dich so, wie andere dich hören werden."
+
+msgid "Stop"
+msgstr "Anhalten"
+
+msgid "Test"
+msgstr "Testen"
+
+msgid "Voice isolation"
+msgstr "Stimmisolierung"
+
+msgid "Music and teaching"
+msgstr "Musik und Unterricht"
+
+msgid "Custom"
+msgstr "Eigene"
+
+msgid "Right Ctrl"
+msgstr "Strg rechts"
+
+msgid "Right Alt"
+msgstr "Alt rechts"
+
+msgid "Right Shift"
+msgstr "Umschalt rechts"
+
+msgid "Pause"
+msgstr "Pause"
+
+msgid "{processor} also processes this microphone. Photon's own processing runs too, as you chose."
+msgstr "Auch {processor} verarbeitet dieses Mikrofon. Die eigene Verarbeitung von Photon läuft zusätzlich, wie du es gewählt hast."
+
+msgid "{processor} already processes this microphone, so Photon's noise suppression, automatic gain, low cut and echo cancellation are off."
+msgstr "{processor} verarbeitet dieses Mikrofon schon, deshalb sind Rauschunterdrückung, automatische Verstärkung, Tiefenfilter und Echounterdrückung von Photon aus."
+
+msgid "{processor} already processes this microphone, so Photon's noise suppression, automatic gain and low cut are off."
+msgstr "{processor} verarbeitet dieses Mikrofon schon, deshalb sind Rauschunterdrückung, automatische Verstärkung und Tiefenfilter von Photon aus."
+
+msgid "It adds {delay} ms."
+msgstr "Das verzögert um {delay} ms."
+
+# ---- Settings, Notifications: snoozing ----
+
+msgid "Snooze notifications"
+msgstr "Benachrichtigungen pausieren"
+
+msgid "On this computer nothing pops up, and mentions and incoming calls make no sound. Messages still count as unread."
+msgstr "Auf diesem Computer erscheint nichts, und Erwähnungen und eingehende Anrufe machen kein Geräusch. Nachrichten zählen weiterhin als ungelesen."
+
+msgid "8 hours"
+msgstr "8 Stunden"
+
+msgid "Until tomorrow"
+msgstr "Bis morgen"
+
+msgid "Snoozed until {until}"
+msgstr "Pausiert bis {until}"
+
+msgid "Nothing pops up, and mentions and incoming calls make no sound."
+msgstr "Nichts erscheint, und Erwähnungen und eingehende Anrufe machen kein Geräusch."
+
+msgid "End now"
+msgstr "Jetzt beenden"
+
+# ---- Settings, Sounds: your own sounds ----
+
+msgid "The file could not be read. The sound was not changed."
+msgstr "Die Datei konnte nicht gelesen werden. Der Ton bleibt, wie er war."
+
+msgid "Photon can play WAV, OGG Vorbis, MP3 and FLAC files. The sound was not changed."
+msgstr "Photon kann WAV-, OGG-Vorbis-, MP3- und FLAC-Dateien abspielen. Der Ton bleibt, wie er war."
+
+msgid "Mention sound"
+msgstr "Ton bei Erwähnungen"
+
+msgid "Ringtone"
+msgstr "Klingelton"
+
+msgid "Soundboard: your sound 1"
+msgstr "Soundboard: dein Ton 1"
+
+msgid "Soundboard: your sound 2"
+msgstr "Soundboard: dein Ton 2"
+
+msgid "Soundboard: your sound 3"
+msgstr "Soundboard: dein Ton 3"
+
+msgid "Soundboard: your sound 4"
+msgstr "Soundboard: dein Ton 4"
+
+msgid "Plays the first {seconds} seconds of {name}."
+msgstr "Spielt die ersten {seconds} Sekunden von {name}."
+
+msgid "Choose a file to play into calls. It joins the others on the soundboard."
+msgstr "Wähle eine Datei, die du in Anrufe einspielen willst. Sie kommt zu den anderen auf dem Soundboard."
+
+msgid "The built-in sound. A file of yours can play instead."
+msgstr "Der eingebaute Ton. Stattdessen kann eine Datei von dir abgespielt werden."
+
+msgid "Choose file"
+msgstr "Datei auswählen"
+
+msgid "Use built in"
+msgstr "Eingebauten verwenden"
+
+msgid "{name} could not be read, so it is not on the soundboard."
+msgstr "{name} konnte nicht gelesen werden und ist deshalb nicht auf dem Soundboard."
+
+msgid "{name} could not be read, so the built-in sound plays."
+msgstr "{name} konnte nicht gelesen werden, deshalb wird der eingebaute Ton abgespielt."
+
+# ---- Settings, Spelling ----
+
+msgid "No spelling dictionaries found"
+msgstr "Keine Wörterbücher gefunden"
+
+msgid "Photon uses the Hunspell dictionaries of your system. Install one for your language, then open these settings again."
+msgstr "Photon benutzt die Hunspell-Wörterbücher deines Systems. Installiere eines für deine Sprache und öffne dann diese Einstellungen erneut."
+
+msgid "Check spelling as I write"
+msgstr "Rechtschreibung beim Schreiben prüfen"
+
+msgid "Misspelled words turn red. Right-click one, or press the Menu key in it, for corrections. Your messages are checked on this computer only."
+msgstr "Falsch geschriebene Wörter werden rot. Klicke mit der rechten Maustaste auf eines oder drücke darin die Menütaste, um Vorschläge zu sehen. Deine Nachrichten werden nur auf diesem Computer geprüft."
+
+msgid "Words you added"
+msgstr "Von dir hinzugefügte Wörter"
+
+msgid "None yet"
+msgstr "Noch keine"
+
+msgid "Never marked as misspelled. Put a comma between them."
+msgstr "Gelten nie als falsch geschrieben. Trenne sie mit Kommas."
+
+msgid "Czech"
+msgstr "Tschechisch"
+
+msgid "Danish"
+msgstr "Dänisch"
+
+msgid "German"
+msgstr "Deutsch"
+
+msgid "Greek"
+msgstr "Griechisch"
+
+msgid "English"
+msgstr "Englisch"
+
+msgid "Spanish"
+msgstr "Spanisch"
+
+msgid "Finnish"
+msgstr "Finnisch"
+
+msgid "French"
+msgstr "Französisch"
+
+msgid "Irish"
+msgstr "Irisch"
+
+msgid "Italian"
+msgstr "Italienisch"
+
+msgid "Norwegian"
+msgstr "Norwegisch"
+
+msgid "Dutch"
+msgstr "Niederländisch"
+
+msgid "Polish"
+msgstr "Polnisch"
+
+msgid "Portuguese"
+msgstr "Portugiesisch"
+
+msgid "Russian"
+msgstr "Russisch"
+
+msgid "Swedish"
+msgstr "Schwedisch"
+
+msgid "Ukrainian"
+msgstr "Ukrainisch"
+
+msgid "Welsh"
+msgstr "Walisisch"
+
+# ---- Keyboard shortcuts (photon-core/src/keymap.rs) ----
+
+msgid "Ctrl"
+msgstr "Strg"
+
+msgid "Alt"
+msgstr "Alt"
+
+msgid "Shift"
+msgstr "Umschalt"
+
+msgid "Enter"
+msgstr "Eingabe"
+
+msgid "Space"
+msgstr "Leertaste"
+
+msgid "Navigation"
+msgstr "Navigation"
+
+msgid "Messages"
+msgstr "Nachrichten"
+
+msgid "Window"
+msgstr "Fenster"
+
+msgid "Find a room"
+msgstr "Raum finden"
+
+msgid "Previous room"
+msgstr "Voriger Raum"
+
+msgid "Next room"
+msgstr "Nächster Raum"
+
+msgid "Previous unread room"
+msgstr "Voriger ungelesener Raum"
+
+msgid "Next unread room"
+msgstr "Nächster ungelesener Raum"
+
+msgid "Next mention or direct message"
+msgstr "Nächste Erwähnung oder Direktnachricht"
+
+msgid "Mark this room read"
+msgstr "Diesen Raum als gelesen markieren"
+
+msgid "Go back to the last room"
+msgstr "Zurück zum letzten Raum"
+
+msgid "Go forward again"
+msgstr "Wieder vorwärts"
+
+msgid "Previous space"
+msgstr "Voriger Space"
+
+msgid "Next space"
+msgstr "Nächster Space"
+
+msgid "Start a chat"
+msgstr "Chat beginnen"
+
+msgid "Create a room"
+msgstr "Raum erstellen"
+
+msgid "Upload a file"
+msgstr "Datei hochladen"
+
+msgid "Mute or unmute"
+msgstr "Stummschalten oder Stummschaltung aufheben"
+
+msgid "Deafen or undeafen"
+msgstr "Ton des Anrufs aus oder an"
+
+msgid "Camera on or off"
+msgstr "Kamera an oder aus"
+
+msgid "Share your screen, or stop"
+msgstr "Bildschirm teilen oder aufhören"
+
+msgid "Share from OBS, or stop"
+msgstr "Aus OBS teilen oder aufhören"
+
+msgid "Share audio on or off"
+msgstr "Geteilten Ton an oder aus"
+
+msgid "Follow the active tab"
+msgstr "Dem aktiven Tab folgen"
+
+msgid "Join, return to, or leave the call"
+msgstr "Anruf beitreten, zu ihm zurückkehren oder ihn verlassen"
+
+msgid "Choose microphone and camera"
+msgstr "Mikrofon und Kamera auswählen"
+
+msgid "Show or hide the room list"
+msgstr "Raumliste zeigen oder verbergen"
+
+msgid "Show or fold the chat in a call"
+msgstr "Chat im Anruf zeigen oder einklappen"
+
+msgid "Verify this device"
+msgstr "Dieses Gerät bestätigen"
+
+msgid "Lock Photon"
+msgstr "Photon sperren"
+
+msgid "Sign out"
+msgstr "Abmelden"
+
+msgid "Search messages"
+msgstr "Nachrichten durchsuchen"
+
+msgid "Pick a message to act on"
+msgstr "Eine Nachricht zum Bearbeiten auswählen"
+
+msgid "Send, or a new line if you chose that in Settings"
+msgstr "Senden, oder eine neue Zeile, wenn du das in den Einstellungen gewählt hast"
+
+msgid "Ctrl+Enter"
+msgstr "Strg+Eingabe"
+
+msgid "Send"
+msgstr "Senden"
+
+msgid "Shift+Enter"
+msgstr "Umschalt+Eingabe"
+
+msgid "New line"
+msgstr "Neue Zeile"
+
+msgid "Edit your last message (empty composer)"
+msgstr "Deine letzte Nachricht bearbeiten (Eingabefeld leer)"
+
+msgid "Cancel a reply or edit"
+msgstr "Antwort oder Bearbeitung abbrechen"
+
+msgid "Ctrl+V"
+msgstr "Strg+V"
+
+msgid "Paste a picture (Esc removes it)"
+msgstr "Bild einfügen (Esc entfernt es)"
+
+msgid "Mention someone"
+msgstr "Jemanden erwähnen"
+
+msgid "Go to another message (one picked)"
+msgstr "Zu einer anderen Nachricht gehen (wenn eine ausgewählt ist)"
+
+msgid "Reply, edit, thread, react, select, delete (one picked)"
+msgstr "Antworten, bearbeiten, Thread, reagieren, markieren, löschen (wenn eine ausgewählt ist)"
+
+msgid "Tab / Shift+Tab"
+msgstr "Tab / Umschalt+Tab"
+
+msgid "Move between panels"
+msgstr "Zwischen Bereichen wechseln"
+
+msgid "Close a card"
+msgstr "Eine Karte schließen"
+
+msgid "Full screen while watching"
+msgstr "Vollbild beim Zuschauen"
+
+msgid "Ctrl+= / Ctrl+- / Ctrl+0"
+msgstr "Strg+= / Strg+- / Strg+0"
+
+msgid "Zoom a share or picture"
+msgstr "Geteilten Bildschirm oder Bild vergrößern"
+
+msgid "Ctrl+C"
+msgstr "Strg+C"
+
+msgid "Copy the selected text"
+msgstr "Markierten Text kopieren"
+
+# ---- The names of languages ----
+
+msgid "Afrikaans"
+msgstr "Afrikaans"
+
+msgid "Albanian"
+msgstr "Albanisch"
+
+msgid "Arabic"
+msgstr "Arabisch"
+
+msgid "Azerbaijani"
+msgstr "Aserbaidschanisch"
+
+msgid "Basque"
+msgstr "Baskisch"
+
+msgid "Belarusian"
+msgstr "Belarussisch"
+
+msgid "Bengali"
+msgstr "Bengalisch"
+
+msgid "Bosnian"
+msgstr "Bosnisch"
+
+msgid "Bosnian, Croatian or Serbian"
+msgstr "Bosnisch, Kroatisch oder Serbisch"
+
+msgid "Bulgarian"
+msgstr "Bulgarisch"
+
+msgid "Catalan"
+msgstr "Katalanisch"
+
+msgid "Chinese (simplified)"
+msgstr "Chinesisch (vereinfacht)"
+
+msgid "Chinese (traditional)"
+msgstr "Chinesisch (traditionell)"
+
+msgid "Croatian"
+msgstr "Kroatisch"
+
+msgid "Estonian"
+msgstr "Estnisch"
+
+msgid "Galician"
+msgstr "Galicisch"
+
+msgid "Gujarati"
+msgstr "Gujarati"
+
+msgid "Hebrew"
+msgstr "Hebräisch"
+
+msgid "Hindi"
+msgstr "Hindi"
+
+msgid "Hungarian"
+msgstr "Ungarisch"
+
+msgid "Icelandic"
+msgstr "Isländisch"
+
+msgid "Indonesian"
+msgstr "Indonesisch"
+
+msgid "Japanese"
+msgstr "Japanisch"
+
+msgid "Kannada"
+msgstr "Kannada"
+
+msgid "Korean"
+msgstr "Koreanisch"
+
+msgid "Latvian"
+msgstr "Lettisch"
+
+msgid "Lithuanian"
+msgstr "Litauisch"
+
+msgid "Malay"
+msgstr "Malaiisch"
+
+msgid "Malayalam"
+msgstr "Malayalam"
+
+msgid "Marathi"
+msgstr "Marathi"
+
+msgid "Persian"
+msgstr "Persisch"
+
+msgid "Romanian"
+msgstr "Rumänisch"
+
+msgid "Serbian"
+msgstr "Serbisch"
+
+msgid "Slovak"
+msgstr "Slowakisch"
+
+msgid "Slovenian"
+msgstr "Slowenisch"
+
+msgid "Tagalog"
+msgstr "Tagalog"
+
+msgid "Tamil"
+msgstr "Tamil"
+
+msgid "Telugu"
+msgstr "Telugu"
+
+msgid "Thai"
+msgstr "Thailändisch"
+
+msgid "Turkish"
+msgstr "Türkisch"
+
+msgid "Urdu"
+msgstr "Urdu"
+
+msgid "Uyghur"
+msgstr "Uigurisch"
+
+msgid "Vietnamese"
+msgstr "Vietnamesisch"

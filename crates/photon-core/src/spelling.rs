@@ -12,6 +12,7 @@ use photon_api::session::BoxFuture;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_api::spelling::SpellingFixes;
 use photon_platform::dictionaries::Dictionaries;
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 use spellbook::Dictionary;
 use tracing::Instrument as _;
@@ -344,5 +345,6 @@ fn name_of(language: &str) -> String {
         "cy" => "Welsh",
         _ => return language.to_owned(),
     };
+    let name = tr(name);
     region.map_or_else(|| name.to_owned(), |region| format!("{name} ({region})"))
 }

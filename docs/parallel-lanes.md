@@ -55,8 +55,8 @@ and falls back to it, so a missing translation never breaks anything.
   page is published. A hint with a value in it is made with `tr!`.
 - Write whole sentences. One glued together from parts cannot be translated.
 - Add the German to `crates/photon-text/po/de.po` if you can, in the group of the same screen.
-  Changing an English text means changing its `msgid` there too. New rows on the appearance page
-  need their German, which `photon-core/tests/pages_in_german.rs` checks.
+  Changing an English text means changing its `msgid` there too. New settings rows need
+  their German, which `photon-core/tests/pages_in_german.rs` checks.
 
 ## photon-iced: adding a feature
 

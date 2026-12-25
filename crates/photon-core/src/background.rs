@@ -128,7 +128,7 @@ impl BackgroundShared {
             Ok(picture) => shared.show(asked, &picture),
             Err(error) => {
                 tracing::warn!(%error, "background picture not loaded");
-                shared.fail(format!("{name} could not be read, so the night sky shows."));
+                shared.fail(tr!("{name} could not be read, so the night sky shows.", name = name));
             }
         };
         files.load(file, Box::new(loaded));

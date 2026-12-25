@@ -14,6 +14,7 @@ use photon_api::settings::Row;
 use photon_api::settings::SettingsEditError;
 use photon_platform::captions::Captioner;
 use photon_platform::translator::Translator;
+use photon_text::tr;
 
 use crate::settings::SettingsService;
 
@@ -112,8 +113,13 @@ fn show(state: &State) {
     });
     let languages = state.translator.as_ref().map(|translator| translator.kept());
     let languages = languages.filter(|kept| kept.bytes > 0).map(|kept| {
+        let own = |name| photon_text::find(name).unwrap_or(name);
+        let names: Vec<&str> = kept.names.iter().map(|name| own(&**name)).collect();
         Row::value(LANGUAGES, "Translation", format_size(kept.bytes))
-            .hint(format!("{}. For translating messages.", kept.names.join(", ")))
+            .hint(tr!(
+                "{languages}. For translating messages.",
+                languages = names.join(", ")
+            ))
             .action(DELETE, "Delete all")
     });
     let mut rows: Vec<_> = speech.into_iter().chain(languages).collect();
