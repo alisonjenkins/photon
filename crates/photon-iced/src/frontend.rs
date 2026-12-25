@@ -81,6 +81,7 @@ use crate::ring_ask::RingAskArea;
 use crate::ringing::RingingArea;
 use crate::room_files::RoomFilesArea;
 use crate::room_info::RoomInfoArea;
+use crate::space_rooms::SpaceRoomsArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
@@ -181,6 +182,7 @@ pub struct IcedFrontend {
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
     pub(crate) space_folders: SpaceFoldersArea,
+    pub(crate) space_rooms: SpaceRoomsArea,
     /// What can be done about a misspelled word; part of the composer, as `mentions` is.
     pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
@@ -239,6 +241,7 @@ impl IcedFrontend {
             ringing: RingingArea::default(),
             room_files: RoomFilesArea::default(),
             room_info: RoomInfoArea::default(),
+            space_rooms: SpaceRoomsArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
             screen_share: ShareArea::default(),
@@ -559,7 +562,7 @@ impl IcedFrontend {
             return Some(self.encryption.view(&self.keys, &self.key_check));
         }
         self.room_info
-            .card(&self.pictures)
+            .card(&self.pictures, &self.space_rooms)
             .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
             .or_else(|| self.profile.ignore.card())
@@ -603,6 +606,7 @@ impl IcedFrontend {
         wanted.extend(self.room_files.wanted_pictures());
         wanted.extend(self.profile.wanted_picture());
         wanted.extend(self.room_info.wanted_pictures());
+        wanted.extend(self.space_rooms.wanted_pictures());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -1131,6 +1135,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Addresses on the room panel, then the change.
         UserAction::ChangeAddresses => control("room_info.addresses"),
         UserAction::SetRoomNotify => control("room_info.notify"),
+        UserAction::ArrangeSpace => control("space_settings.rooms"),
         UserAction::InvitePerson => control("room_info.invite"),
         // Let in or Refuse under the person, on the room panel.
         UserAction::AnswerJoinRequest => control("room_info.answer"),

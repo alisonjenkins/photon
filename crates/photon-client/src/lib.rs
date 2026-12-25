@@ -96,6 +96,7 @@ mod session_watch;
 mod sign_in_refusal;
 mod slow_join;
 mod source;
+mod space_children;
 mod space_rooms;
 mod threads;
 mod timeline;
@@ -239,6 +240,10 @@ pub use server_page::ServerPageFor;
 pub use server_page::server_page;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
+pub use space_children::{
+    SpaceChild, SpaceChildEdit, SpaceChildren, SpaceChildrenError, edit_space_child,
+    space_children,
+};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::Reactor;
 pub use timeline::Reader;

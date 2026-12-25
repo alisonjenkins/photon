@@ -99,6 +99,7 @@ pub mod sounds;
 pub mod edits;
 pub mod source;
 pub mod space_folders;
+pub mod space_rooms;
 pub mod spaces;
 pub mod spelling;
 pub mod status_end;

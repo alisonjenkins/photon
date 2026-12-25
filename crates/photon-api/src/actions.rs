@@ -298,6 +298,8 @@ user_actions! {
     ChangeAddresses,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
+    /// Add, remove or move a room of a space.
+    ArrangeSpace,
     /// Make a space, which groups rooms.
     CreateSpace,
     /// Invite someone to the open room.

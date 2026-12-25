@@ -489,6 +489,25 @@ impl GuiHarness for Iced {
                 let name = RoomInfoMsg::Name("Games".to_owned());
                 support::send(shell, Message::RoomInfo(name));
             }
+            UserAction::ArrangeSpace => {
+                let child = photon_client::SpaceChild {
+                    room_id: ROOM.to_owned(),
+                    name: None,
+                    avatar: None,
+                    order: None,
+                    joined: true,
+                };
+                self.port.client().set_space_children(
+                    SPACE,
+                    photon_client::SpaceChildren {
+                        children: vec![child],
+                        may_change: true,
+                    },
+                );
+                self.signed_in_shell()?;
+                let space = RoomInfoMsg::Space(RoomId::new(SPACE));
+                support::send(self.shell()?, Message::RoomInfo(space));
+            }
             UserAction::CreateSpace => {
                 self.signed_in_shell()?;
                 self.send(Message::Dialog(DialogMsg::OpenCreateSpace))?;
@@ -767,6 +786,7 @@ impl GuiHarness for Iced {
             }
             UserAction::ReadFile => support::click(self.shell()?, photon_iced::text_file::READ),
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
+            UserAction::ArrangeSpace => support::click(self.shell()?, "Remove"),
             UserAction::CreateSpace => self.click("Create space")?,
             UserAction::AnswerJoinRequest => support::click(self.shell()?, "Let in"),
             UserAction::InvitePerson => {
@@ -1002,6 +1022,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "EditRoom",
         "ChangeAddresses",
         "SetRoomNotify",
+        "ArrangeSpace",
         "CreateSpace",
         "InvitePerson",
         "AnswerJoinRequest",

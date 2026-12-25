@@ -36,6 +36,7 @@ mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
+mod space_rooms;
 mod invite_block;
 mod join;
 mod keep_awake;
@@ -264,6 +265,7 @@ pub struct Core<P> {
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
@@ -430,6 +432,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),

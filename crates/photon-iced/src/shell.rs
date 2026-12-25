@@ -142,6 +142,7 @@ use crate::sign_out::SignOutMsg;
 use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
 use crate::space_folders::SpaceFoldersMsg;
+use crate::space_rooms::SpaceRoomsMsg;
 use crate::spelling::SpellingMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
@@ -232,6 +233,7 @@ mod side;
 mod sign_out;
 mod source;
 mod space_folders;
+mod space_rooms;
 mod spelling;
 mod status_end;
 mod suggestions;
@@ -481,6 +483,8 @@ pub enum Message {
     Source(SourceMsg),
     /// Something about the folders of spaces.
     SpaceFolders(SpaceFoldersMsg),
+    /// The rooms of the space whose settings are open.
+    SpaceRooms(SpaceRoomsMsg),
     /// Something about a misspelled word.
     Spelling(SpellingMsg),
     /// Something on the call stage: a tile or a person's volume menu.
@@ -957,6 +961,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Source(message) => self.source(message),
             Message::SpaceFolders(message) => self.space_folders(message),
+            Message::SpaceRooms(message) => self.space_rooms(message),
             Message::Spelling(message) => self.spelling(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),

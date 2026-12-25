@@ -78,6 +78,7 @@ use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
 use crate::space_folders::SpaceFoldersApi;
+use crate::space_rooms::SpaceRoomsApi;
 use crate::spaces::SpacesApi;
 use crate::spelling::SpellingApi;
 use crate::status_end::StatusEndApi;
@@ -128,6 +129,7 @@ pub trait PhotonCore:
     + EditsApi
     + SourceApi
     + SpaceFoldersApi
+    + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
     + StatusEndApi
@@ -220,6 +222,7 @@ impl<T> PhotonCore for T where
         + EditsApi
         + SourceApi
         + SpaceFoldersApi
+        + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
         + StatusEndApi
