@@ -39,6 +39,7 @@ impl<P: RoomsPort + Clone + Send + 'static> AddressesApi for Core<P> {
                 let failure = match port.change_addresses(room.to_string(), edit).await {
                     Ok(AddressChange::Made) => None,
                     Ok(AddressChange::Taken) => Some(AddressFailure::Taken),
+                    Ok(AddressChange::Refused) => Some(AddressFailure::Refused),
                     Err(error) => {
                         tracing::warn!(%error, "room addresses not changed");
                         Some(AddressFailure::Failed)

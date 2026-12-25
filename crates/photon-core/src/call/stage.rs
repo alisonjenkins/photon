@@ -9,23 +9,62 @@ use std::collections::BTreeSet;
 use super::controls::CallControlRequest;
 use super::controls::ControlsStatus;
 
-/// Who is heard: everybody, or on a stage these people.
+/// Who is heard: everybody, or on a stage these people; and of them, those of the own group.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Speakers(Option<BTreeSet<String>>);
+pub struct Speakers {
+    stage: Option<BTreeSet<String>>,
+    within: Within,
+}
+
+/// The people of the own breakout room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Within {
+    These(BTreeSet<String>),
+    /// The main room, which has everybody whom no group has.
+    AllBut(BTreeSet<String>),
+}
+
+impl Default for Within {
+    fn default() -> Self {
+        Self::AllBut(BTreeSet::new())
+    }
+}
+
+impl Within {
+    /// Whether `user_id` is there.
+    #[must_use]
+    pub fn holds(&self, user_id: &str) -> bool {
+        match self {
+            Self::These(people) => people.contains(user_id),
+            Self::AllBut(people) => !people.contains(user_id),
+        }
+    }
+}
 
 impl Speakers {
     /// Nobody but `people` is heard.
     #[must_use]
     pub const fn only(people: BTreeSet<String>) -> Self {
-        Self(Some(people))
+        Self {
+            stage: Some(people),
+            within: Within::AllBut(BTreeSet::new()),
+        }
+    }
+
+    /// These, and of them only those `within` a group.
+    #[must_use]
+    pub fn of(self, within: Within) -> Self {
+        Self { within, ..self }
     }
 
     /// Whether `user_id` is heard.
     #[must_use]
     pub fn hears(&self, user_id: &str) -> bool {
-        self.0
+        let speaks = self
+            .stage
             .as_ref()
-            .is_none_or(|people| people.contains(user_id))
+            .is_none_or(|people| people.contains(user_id));
+        speaks && self.within.holds(user_id)
     }
 }
 
@@ -66,6 +105,15 @@ mod tests {
         let stage = Speakers::only(BTreeSet::from(["@amy:x".to_owned()]));
         assert!(stage.hears("@amy:x"));
         assert!(!stage.hears("@bob:x"));
+    }
+
+    #[test]
+    fn a_group_hears_only_the_speakers_among_its_own() {
+        let people = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        let group = Within::These(people(&["@amy:x", "@bob:x"]));
+        let heard = Speakers::only(people(&["@amy:x", "@cat:x"])).of(group);
+        assert!(heard.hears("@amy:x"));
+        assert!(!heard.hears("@bob:x") && !heard.hears("@cat:x"));
     }
 
     #[test]

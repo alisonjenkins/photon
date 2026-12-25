@@ -42,6 +42,8 @@ pub enum AddressChange {
     Made,
     /// A room already has the address to add.
     Taken,
+    /// The homeserver does not let the account do that, such as one that lists no rooms.
+    Refused,
 }
 
 /// Why a room's addresses were not read or changed.
@@ -53,6 +55,15 @@ pub enum AddressError {
     BadAddress,
     #[error("the homeserver did not answer or refused")]
     Request(#[source] matrix_sdk::Error),
+}
+
+impl AddressError {
+    /// The homeserver answered that the account may not do that.
+    fn is_refusal(&self) -> bool {
+        matches!(self, Self::Request(error) if error
+            .as_client_api_error()
+            .is_some_and(|error| error.status_code.as_u16() == 403))
+    }
 }
 
 impl From<HttpError> for AddressError {
@@ -149,6 +160,27 @@ pub async fn room_addresses(
 )]
 #[tracing::instrument(name = "room.change_addresses", skip_all, fields(session_id = %signed_in.session_id, room_id))]
 pub async fn change_addresses(
+    signed_in: &SignedIn,
+    room_id: &str,
+    edit: AddressEdit,
+) -> Result<AddressChange, AddressError> {
+    match make(signed_in, room_id, edit).await {
+        Err(error) if error.is_refusal() => {
+            tracing::warn!(%error, "the homeserver does not allow the change");
+            Ok(AddressChange::Refused)
+        }
+        made => made,
+    }
+}
+
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn make(
     signed_in: &SignedIn,
     room_id: &str,
     edit: AddressEdit,

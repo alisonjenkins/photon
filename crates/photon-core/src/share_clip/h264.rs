@@ -43,6 +43,7 @@ fn after_code(data: &[u8]) -> Option<&[u8]> {
 
 impl Parameters {
     /// The parameters in `data`, when it is a picture that a decoder can start at.
+    #[must_use]
     pub fn of(data: &[u8]) -> Option<Self> {
         let find = |wanted: u8| units(data).find(|unit| kind(unit) == wanted);
         find(PICTURE_START)?;
@@ -55,6 +56,7 @@ impl Parameters {
 
 /// `data` as a file holds it: each unit after its length in four bytes, without the parameters,
 /// which stand at the front of the file.
+#[must_use]
 pub fn with_lengths(data: &[u8]) -> Vec<u8> {
     let mut packed = Vec::with_capacity(data.len().saturating_add(16));
     for unit in units(data).filter(|unit| !matches!(kind(unit), SEQUENCE | PICTURE | DELIMITER)) {

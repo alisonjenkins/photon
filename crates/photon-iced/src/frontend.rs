@@ -1265,6 +1265,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShowVideoToCall => control("timeline.video_to_call"),
         UserAction::WatchTogether => control("call.watch_together"),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
+        UserAction::SplitCall => control("call.breakout"),
+        UserAction::EndGroups => control("call.breakout.end"),
+        UserAction::MoveToGroup => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.group"),
+        ),
         UserAction::SetStage => control("call.stage"),
         UserAction::LetSpeak => WayIn::Menu(
             ControlId::new("call.tile_volume"),

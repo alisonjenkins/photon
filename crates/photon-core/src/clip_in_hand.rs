@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::OnceLock;
 use std::sync::PoisonError;
 use std::time::Duration;
 
@@ -11,8 +12,6 @@ use photon_api::media::MediaKey;
 use photon_api::voice_messages::VoicePlaying;
 use photon_api::voice_messages::VoiceState;
 use photon_platform::voice_player::TellVoice;
-use photon_platform::voice_player::VoiceClip;
-use photon_platform::voice_player::VoicePlayer;
 use photon_platform::voice_player::VoiceProgress;
 use photon_platform::voice_player::VoiceRun;
 
@@ -28,20 +27,6 @@ pub trait Clip: Clone + Send + 'static {
     fn lasts(&self) -> Duration;
 
     fn play(self, player: &Self::Player, from: Duration, tell: TellVoice) -> VoiceRun;
-}
-
-impl Clip for VoiceClip {
-    type Player = dyn VoicePlayer;
-
-    const NAME: &'static str = "voice message";
-
-    fn lasts(&self) -> Duration {
-        Self::lasts(self)
-    }
-
-    fn play(self, player: &Self::Player, from: Duration, tell: TellVoice) -> VoiceRun {
-        player.play(self, from, tell)
-    }
 }
 
 struct InHand<C> {
@@ -120,13 +105,18 @@ pub enum Standing {
 pub struct ClipInHand<C: Clip> {
     held: Mutex<Held<C>>,
     seen: Arc<Observable<Option<VoicePlaying>>>,
+    after: OnceLock<After>,
 }
+
+/// Told of each one that was played to its end.
+pub type After = Box<dyn Fn(&MediaKey) + Send + Sync>;
 
 impl<C: Clip> Default for ClipInHand<C> {
     fn default() -> Self {
         Self {
             held: Mutex::default(),
             seen: Arc::new(Observable::new(None, request_ui_wake)),
+            after: OnceLock::new(),
         }
     }
 }
@@ -151,6 +141,11 @@ impl<C: Clip> ClipInHand<C> {
 
     pub fn use_player(&self, player: Arc<C::Player>) {
         self.held().player = Some(player);
+    }
+
+    /// Tell `after` of each one that was played to its end. The first one stays.
+    pub fn tell_after(&self, after: impl FnOnce() -> After) {
+        self.after.get_or_init(after);
     }
 
     pub fn player(&self) -> Option<Arc<C::Player>> {
@@ -277,9 +272,10 @@ impl<C: Clip> ClipInHand<C> {
 
     fn told(&self, turn: u64, progress: VoiceProgress) {
         if progress == VoiceProgress::Ended {
-            self.change(|held| {
-                held.in_hand.take_if(|now| now.turn == turn);
-            });
+            let ended = self.change(|held| held.in_hand.take_if(|now| now.turn == turn));
+            if let (Some(ended), Some(after)) = (ended, self.after.get()) {
+                after(&ended.shown.key);
+            }
             return;
         }
         self.for_turn(turn, |in_hand| match progress {
@@ -319,6 +315,24 @@ impl<C: Clip> ClipInHand<C> {
                 in_hand.shown.at = at;
             }
         });
+    }
+
+    /// Begin the one that plays anew from where it is, as how it is played has changed.
+    pub fn go_on(this: &Arc<Self>) {
+        let plays = |held: &mut Held<C>| {
+            let next = held.turns.saturating_add(1);
+            let now = held.in_hand.as_mut()?;
+            if now.shown.state != VoiceState::Playing {
+                return None;
+            }
+            now.turn = next;
+            now.run = None;
+            held.turns = next;
+            Some(next)
+        };
+        if let Some(turn) = this.change(plays) {
+            Self::start(this, turn);
+        }
     }
 
     /// What is in hand, with its clip once that is here.

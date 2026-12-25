@@ -3,7 +3,8 @@
 //!
 //! It lists each file with its size and a way to leave it out, and takes a caption, which goes
 //! with the first. Send reads and sends them one after another, in the order shown, so only one
-//! is in memory at a time. Large pictures can be made smaller on the way. When one cannot be sent, it and the ones after it stay on the card.
+//! is in memory at a time. Large pictures and videos can be made smaller on the way. When one
+//! cannot be sent, it and the ones after it stay on the card.
 
 use std::path::PathBuf;
 
@@ -24,6 +25,7 @@ use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::media::format_size;
 use photon_api::smaller::may_shrink;
+use photon_api::smaller::may_shrink_video;
 use photon_native::files::ChosenFile;
 use photon_native::files::FoundFile;
 
@@ -44,8 +46,8 @@ pub const SEND_FILES: &str = "Send";
 pub const CANCEL_FILES: &str = "Cancel";
 /// The button that leaves one file out.
 pub const LEAVE_OUT: &str = "Remove";
-/// The choice to send large pictures with fewer pixels.
-pub const MAKE_SMALLER: &str = "Make large pictures smaller";
+/// The choice to send large pictures and videos with fewer pixels.
+pub const MAKE_SMALLER: &str = "Make large pictures and videos smaller";
 /// What the card says when another room was opened under it.
 pub const ROOM_CHANGED: &str = "Another room is open now, so the files were not sent.";
 
@@ -73,9 +75,9 @@ pub enum SendFilesMsg {
     Remove(usize),
     /// Send them.
     Send,
-    /// The file read is a picture, now as small as it gets.
+    /// The file read is a picture or a video, now as small as it gets.
     Shrunk(ChosenFile),
-    /// Make large pictures smaller, or send them as they are.
+    /// Make large pictures and videos smaller, or send them as they are.
     Smaller(bool),
     /// The next file was sent, or not.
     Sent {
@@ -121,6 +123,13 @@ pub struct Place {
     pub thread: Option<EventId>,
 }
 
+/// What a file is that can be made smaller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shrinks {
+    Picture,
+    Video,
+}
+
 /// The files waiting to be sent.
 #[derive(Debug, Default)]
 pub struct SendFilesArea {
@@ -130,8 +139,12 @@ pub struct SendFilesArea {
     /// Why some files are not here, or were not sent.
     problems: Vec<String>,
     sending: bool,
-    /// Large pictures are made smaller. Kept for the next files.
+    /// Large pictures and videos are made smaller. Kept for the next files.
     smaller: bool,
+    /// Videos can be made smaller here.
+    pub shrinks_videos: bool,
+    /// How much is done, in percent, of the video that is made smaller for this card.
+    pub shrinking: Option<u8>,
 }
 
 /// The file dropped on a window, and which window that is.
@@ -176,6 +189,7 @@ impl SendFilesArea {
     pub fn close(&mut self) {
         *self = Self {
             smaller: self.smaller,
+            shrinks_videos: self.shrinks_videos,
             ..Self::default()
         };
     }
@@ -184,11 +198,18 @@ impl SendFilesArea {
         self.smaller = smaller;
     }
 
-    /// Whether `file` is to be made smaller before it goes.
+    /// How `file` is to be made smaller before it goes; `None` to send it as it is.
     #[must_use]
-    pub fn shrinks(&self, file: &ChosenFile) -> bool {
+    pub fn shrinks(&self, file: &ChosenFile) -> Option<Shrinks> {
         let bytes = u64::try_from(file.bytes.len()).unwrap_or(u64::MAX);
-        self.smaller && may_shrink(&file.filename, bytes)
+        self.may_shrink(&file.filename, bytes).filter(|_| self.smaller)
+    }
+
+    fn may_shrink(&self, filename: &str, bytes: u64) -> Option<Shrinks> {
+        if may_shrink(filename, bytes) {
+            return Some(Shrinks::Picture);
+        }
+        (self.shrinks_videos && may_shrink_video(filename, bytes)).then_some(Shrinks::Video)
     }
 
     pub fn write_caption(&mut self, caption: String) {
@@ -276,11 +297,15 @@ impl SendFilesArea {
         )
         .style(look::secondary);
         if self.sending {
-            lines = lines.push(text("Sending…").boxed()).push(cancel.boxed());
+            let doing = self.shrinking.map_or_else(
+                || "Sending…".to_owned(),
+                |done| format!("Making the video smaller: {done} %"),
+            );
+            lines = lines.push(text(doing).boxed()).push(cancel.boxed());
         } else if self.files.is_empty() {
             lines = lines.push(cancel.boxed());
         } else {
-            let shrinks = |file: &FoundFile| may_shrink(&file.filename, file.bytes);
+            let shrinks = |file: &FoundFile| self.may_shrink(&file.filename, file.bytes).is_some();
             if self.files.iter().any(shrinks) {
                 lines = lines.push(focusable_checkbox(MAKE_SMALLER, self.smaller, |on| {
                     Message::SendFiles(SendFilesMsg::Smaller(on))

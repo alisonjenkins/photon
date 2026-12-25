@@ -117,6 +117,13 @@ cfg["rc_login"] = {
     "failed_attempts": {"per_second": 1000, "burst_count": 1000},
 }
 
+# Synapse lists no room in its directory unless told to. These may be, so that both a room that
+# is found there and a refusal can be tried.
+cfg["room_list_publication_rules"] = [
+    {"alias": "#listed-*", "action": "allow"},
+    {"action": "deny"},
+]
+
 # Required for synapse to serve `/.well-known/matrix/client` at all, which is how clients
 # discover both the homeserver and the RTC focus.
 cfg["public_baseurl"] = f"http://localhost:{os.environ['CLIENT_PORT']}/"

@@ -1427,6 +1427,10 @@ where
                 .await
             {
                 Ok(()) => CallEvent::StepDone(JoinStep::Membership),
+                Err(SendError::Status { status: 403, .. }) => {
+                    tracing::warn!(call_id = %self.call_id, "the room does not let this account join calls");
+                    CallEvent::JoinRefused
+                }
                 Err(error) => step_failed(JoinStep::Membership, &error),
             },
             CallAction::FetchJwt => match self

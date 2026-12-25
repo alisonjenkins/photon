@@ -231,11 +231,17 @@ pub enum MessageId {
     OnlySpeakersOnStage,
     /// The room did not take a change of the stage.
     StageNotChanged,
+    /// A host put this user in a breakout room.
+    InAGroupNow,
+    /// This user is no longer in the breakout room they were in.
+    GroupChanged,
+    /// The room did not take a change of the breakout rooms.
+    GroupsNotChanged,
 }
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 105] = [
+    pub const ALL: [Self; 108] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -341,6 +347,9 @@ impl MessageId {
         Self::MaySpeakNow,
         Self::OnlySpeakersOnStage,
         Self::StageNotChanged,
+        Self::InAGroupNow,
+        Self::GroupChanged,
+        Self::GroupsNotChanged,
     ];
 }
 

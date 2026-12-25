@@ -64,6 +64,7 @@ use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
+use crate::breakout::BreakoutMsg;
 use crate::call_lock::CallLockMsg;
 use crate::call_topic::CallTopicMsg;
 use crate::cards::CardsMsg;
@@ -237,6 +238,7 @@ mod report;
 mod call_link;
 mod call_lock;
 mod call_reactions;
+mod breakout;
 mod call_stage;
 mod call_trust;
 mod recording;
@@ -322,6 +324,8 @@ pub enum Message {
     AnswerInvite(RoomId, bool),
     /// Something on the lock, or on the card that changes its PIN.
     AppLock(AppLockMsg),
+    /// Something about the breakout rooms of the call.
+    Breakout(BreakoutMsg),
     /// The chat's last call did not take place; call the other person now, for the same.
     CallBack(CallKind),
     /// Something in the call bar.
@@ -964,6 +968,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::AppLock(message) => self.app_lock(message),
+            Message::Breakout(message) => self.breakout(message),
             Message::CallBack(kind) => self.call_back(kind),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -2176,6 +2181,7 @@ impl<C: PhotonCore> Shell<C> {
                 return Task::none();
             }
             StageMsg::LetSpeak(user, on) => return self.let_speak(&user, on),
+            StageMsg::MoveTo(user, group) => return self.move_to_group(&user, group),
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
