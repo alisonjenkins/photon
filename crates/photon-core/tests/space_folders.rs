@@ -161,7 +161,7 @@ fn on_rail(core: &FakeCore) -> String {
 
 /// Each space's order, from A to C.
 fn orders(client: &FakeClient) -> Vec<Option<String>> {
-    let mut rooms = client.rooms();
+    let mut rooms = block_on(client.room_list()).expect("signed in");
     rooms.sort_by(|a, b| a.room_id.cmp(&b.room_id));
     rooms.into_iter().map(|room| room.marks.space_order).collect()
 }
