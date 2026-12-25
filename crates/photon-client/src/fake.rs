@@ -332,6 +332,7 @@ struct State {
     next_unsent: Option<SendFailure>,
     /// The direct message room with each user, by user id.
     dms: HashMap<String, String>,
+    chat_partners: Vec<crate::FoundUser>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
     pages: HashMap<String, LinkedPage>,
@@ -506,6 +507,7 @@ impl FakeClient {
                 next_local: 0,
                 next_unsent: None,
                 dms: HashMap::new(),
+                chat_partners: Vec::new(),
                 media: HashMap::new(),
                 pages: HashMap::new(),
                 downloads_stop: false,
@@ -597,6 +599,19 @@ impl FakeClient {
     pub fn with_directory(self, people: Vec<crate::FoundUser>) -> Self {
         self.state().directory = people;
         self
+    }
+
+    /// The account has direct chats with `people`, the newest first.
+    #[must_use]
+    pub fn with_chat_partners(self, people: Vec<crate::FoundUser>) -> Self {
+        self.state().chat_partners = people;
+        self
+    }
+
+    /// Those given with [`Self::with_chat_partners`].
+    #[must_use]
+    pub fn chat_partners(&self) -> Vec<crate::FoundUser> {
+        self.state().chat_partners.clone()
     }
 
     /// The first `limit` people of the directory whose name or id contains `term`, any case.

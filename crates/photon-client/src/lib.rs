@@ -188,7 +188,7 @@ pub use moderation::{
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
-pub use people::{FindPeopleError, FoundUser, find_people};
+pub use people::{FindPeopleError, FoundUser, chat_partners, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use reacted::{Reacted, ReactedWatch};
 pub use removed::Removed;

@@ -505,6 +505,12 @@ impl ProfilesPort for WebClientPort {
         self.forward("Finding people", move |port| port.find_people(term, limit))
     }
 
+    fn chat_partners(
+        &self,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        self.forward("Reading who you chat with", |port| port.chat_partners())
+    }
+
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         self.forward("Reading who you ignore", move |port| port.ignored_people())
     }

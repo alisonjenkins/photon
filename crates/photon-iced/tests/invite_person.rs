@@ -98,3 +98,17 @@ fn the_search_says_what_someone_invited_gets_to_read() {
     click(&mut shell, "Invite");
     assert!(shows(&shell, NOTE));
 }
+
+#[test]
+fn people_one_chats_with_come_first_even_if_the_server_does_not_know_them() {
+    let person = |user_id: &str, name: &str| FoundUser {
+        user_id: user_id.to_owned(),
+        display_name: Some(name.to_owned()),
+        avatar: None,
+    };
+    let boris = person("@boris:other.org", "Boris");
+    let (mut shell, _) = in_general(client().with_chat_partners(vec![boris]));
+    click(&mut shell, "Invite");
+    type_person(&mut shell, "bo");
+    assert!(shows(&shell, "Boris") && shows(&shell, "Bob"));
+}
