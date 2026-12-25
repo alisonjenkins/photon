@@ -91,10 +91,7 @@ impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi 
         let members = Arc::clone(&self.members);
         Some(Box::pin(
             async move {
-                let failure = answer
-                    .await
-                    .err()
-                    .map(|error| failure_of(&error, HERE));
+                let failure = answer.await.err().map(|error| failure_of(&error, HERE));
                 if failure.is_none() {
                     members.moderated(&confirmed.room, &confirmed.user, &moderation);
                 }
