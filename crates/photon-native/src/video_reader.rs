@@ -4,6 +4,7 @@ use std::ops::ControlFlow;
 use std::time::Duration;
 
 use photon_decoder::SandboxedDecoders;
+use photon_media::upright::turned;
 use photon_platform::video_player::PictureCodec;
 use photon_platform::video_player::VideoClip;
 use photon_platform::video_reader::VideoReader;
@@ -11,7 +12,6 @@ use photon_types::I420Frame;
 
 use crate::video_player::Pictures;
 use crate::video_player::pictures_codec;
-use crate::video_player::turned;
 
 /// Reads each video in a child of its own.
 #[derive(Clone, Copy, Debug, Default)]
