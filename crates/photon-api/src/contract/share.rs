@@ -6,6 +6,7 @@ use super::{Contract, Failures, expect_eq};
 use crate::calls::{Call, Joined};
 use crate::ringing::CallKind;
 use crate::share::{ShareApi, ShareFlow, SharePromptVm, ShareVm};
+use crate::share_cut::{ShareCut, SharePart, ShareSends};
 
 /// A call core that can share, plus what a suite needs that the contract cannot say.
 ///
@@ -26,6 +27,7 @@ fn suite<S: ShareSubject>() -> Contract<S> {
     Contract::new("share")
         .check("a_new_call_shares_nothing", shares_nothing)
         .check("a_screen_share_shows_until_stopped", screen_share_shows)
+        .check("a_part_share_sends_nothing_until_it_is_marked", part_waits)
         .check("the_next_audio_changes_what_the_share_carries", next_audio)
         .check("follow_active_tab_shows_on_the_share", follow_tab_shows)
         .check("a_paused_share_says_so_and_the_next_one_runs", pause_shows)
@@ -70,6 +72,34 @@ fn screen_share_shows<S: ShareSubject>(subject: &S) -> Result<(), String> {
         &subject.call().snapshot().local_share,
         &None,
     )
+}
+
+fn part_waits<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    let shows = |sends, choosing| {
+        subject.settle();
+        expect_eq(
+            "what goes out",
+            &live_share(subject)?.cut,
+            &ShareCut { sends, choosing },
+        )
+    };
+    let half = ShareSends::Part(SharePart::LEFT_HALF);
+    subject.start_part_share(&call);
+    shows(ShareSends::Nothing, true)?;
+    subject.send_share_part(&call, Some(SharePart::LEFT_HALF));
+    shows(half, false)?;
+    subject.choose_share_part(&call, true);
+    shows(half, true)?;
+    subject.choose_share_part(&call, false);
+    shows(half, false)?;
+    subject.send_share_part(&call, None);
+    shows(ShareSends::Whole, false)?;
+
+    subject.send_share_part(&call, Some(SharePart::LEFT_HALF));
+    subject.stop_share(&call);
+    subject.start_screen_share(&call);
+    shows(ShareSends::Whole, false)
 }
 
 fn next_audio<S: ShareSubject>(subject: &S) -> Result<(), String> {
