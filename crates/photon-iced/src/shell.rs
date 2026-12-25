@@ -1968,6 +1968,12 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::Mark(target, line) => {
+                if let Some(call) = &self.joined {
+                    self.core.mark_share(call, &target, &line);
+                }
+                return Task::none();
+            }
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();

@@ -22,6 +22,8 @@ use photon_api::connection::picture_line;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
+use photon_api::share::ShareMarkVm;
+use photon_api::share_zoom::Point as At;
 use photon_api::share_zoom::ShareZoom;
 use photon_api::{UserId, Volume};
 
@@ -29,6 +31,7 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
@@ -92,6 +95,10 @@ pub enum StageMsg {
     /// Take this screen's window full screen, or out of it: the main window's, when the
     /// screen has none of its own.
     Fullscreen(FrameTarget),
+    /// Draw on this shared screen, or stop.
+    Draw(FrameTarget),
+    /// The user drew this line on this shared screen, or pointed at one place.
+    Mark(FrameTarget, Vec<At>),
     /// Open the small window with the whole call in it, or close it.
     CallWindow,
     /// This window has the focus: if it is the small call window, let it be resized.
@@ -138,6 +145,10 @@ pub struct Stage {
     also_large: Vec<Slot>,
     order: TileOrder,
     menu: Option<UserId>,
+    /// The shared screen the pointer draws on.
+    drawing: Option<FrameTarget>,
+    /// What people drew on the shared screens, for the tiles.
+    marks: Arc<[ShareMarkVm]>,
     /// How the person whose card is open reaches this device.
     connection: Option<ConnectionVm>,
     hidden: Hidden,
@@ -216,9 +227,14 @@ impl Stage {
                 }
                 None
             }
+            StageMsg::Draw(target) => {
+                self.drawing = (self.drawing.as_ref() != Some(&target)).then_some(target);
+                None
+            }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            // Whose emoji are hidden is the core's.
+            // Whose emoji are hidden is the core's, and so is what is drawn on a share.
             StageMsg::HideReactions(..)
+            | StageMsg::Mark(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
             | StageMsg::Fullscreen(_)
@@ -355,6 +371,31 @@ impl Stage {
     /// What is known about each other person in the call.
     pub fn show_trust(&mut self, trust: &CallTrustVm) {
         self.trust.clone_from(trust);
+    }
+
+    /// What people drew on the shared screens now.
+    pub fn show_marks(&mut self, marks: &Arc<[ShareMarkVm]>) {
+        self.marks.clone_from(marks);
+    }
+
+    /// `picture`, the share at `target` with its picture's `size`, under what people draw on it.
+    #[must_use]
+    pub fn with_marks<'a>(
+        &self,
+        picture: Element<'a, StageMsg>,
+        target: &FrameTarget,
+        size: (u32, u32),
+    ) -> Element<'a, StageMsg> {
+        let zoom = self.zoom_of(target);
+        let layer = MarkLayer::new(target, size, zoom, &self.marks, self.draws_on(target));
+        let layer = layer.map(iced::Widget::boxed);
+        stack(std::iter::once(picture).chain(layer)).boxed()
+    }
+
+    /// Whether the pointer draws on the share at `target`.
+    #[must_use]
+    pub fn draws_on(&self, target: &FrameTarget) -> bool {
+        self.drawing.as_ref() == Some(target)
     }
 
     /// Whose picture or sound cannot play now, and why.
@@ -767,10 +808,8 @@ impl Stage {
                         self.zoom_of(target),
                         (picture.width, picture.height),
                     );
-                    shader(zoomed)
-                        .width(Length::Fill)
-                        .height(height)
-                        .boxed()
+                    let share = shader(zoomed).width(Length::Fill).height(height).boxed();
+                    self.with_marks(share, target, (picture.width, picture.height))
                 } else {
                     shader(video)
                         .width(Length::Fill)
@@ -801,6 +840,7 @@ impl Stage {
                     )
                     .boxed(),
                 );
+                buttons = buttons.push(share_marks::button(target, self.draws_on(target)));
             }
             cell = cell.push(buttons.boxed());
         }
