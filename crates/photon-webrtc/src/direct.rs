@@ -96,6 +96,7 @@ impl DirectConnections {
         let mut rtc = RtcConfig::new()
             .clear_codecs()
             .set_sctp_max_buffered_amount(ON_THE_WAY)
+            .set_sctp_max_message_size(u32::try_from(LARGEST_PIECE).unwrap_or(u32::MAX))
             .build(Instant::now());
         rtc.handle_input(Input::Timeout(Instant::now()))
             .map_err(failed)?;
@@ -499,6 +500,10 @@ impl Running {
                 tracing::info!("the computers are connected");
                 Ok(())
             }
+            // With many of these waiting, the other side would decide how much memory they take.
+            Event::ChannelData(data) if data.data.len() > LARGEST_PIECE => {
+                Err("the other side sent too large a piece")
+            }
             Event::ChannelData(data) => {
                 let piece = if data.binary {
                     Piece::Bytes(data.data)
@@ -547,6 +552,8 @@ mod tests {
 
     use std::net::Ipv4Addr;
 
+    use str0m::channel::ChannelData;
+
     use super::*;
 
     fn here() -> DirectConnections {
@@ -593,6 +600,35 @@ mod tests {
         assert!(bob.next().await.is_some());
         drop(amy);
         assert_eq!(bob.next().await, None);
+    }
+
+    #[tokio::test]
+    async fn a_piece_larger_than_agreed_ends_it() {
+        let Gathered { mut rtc, sockets } = here().gather(&[]).await.unwrap();
+        let id = rtc.sdp_api().add_channel("file".to_owned());
+        let (_out, to_send) = mpsc::channel(1);
+        let (arrived, mut incoming) = mpsc::channel(MOST_WAITING);
+        let mut running = Running {
+            rtc,
+            sockets,
+            channel: None,
+            waiting: None,
+            to_send,
+            arrived,
+            since: Instant::now(),
+            ending: false,
+        };
+        let mut hear = |len: usize| {
+            running.hear(Event::ChannelData(ChannelData {
+                id,
+                binary: true,
+                data: vec![0; len],
+            }))
+        };
+        assert!(hear(LARGEST_PIECE).is_ok());
+        assert!(hear(LARGEST_PIECE + 1).is_err());
+        assert!(incoming.recv().await.is_some());
+        assert!(incoming.try_recv().is_err(), "it is not kept");
     }
 
     #[test]
