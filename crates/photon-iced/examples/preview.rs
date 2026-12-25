@@ -80,6 +80,7 @@ use photon_iced::link_device::LinkMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::moderation::ModerationMsg;
+use photon_iced::send_files::SendFilesMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 use photon_iced::room_access::AccessList;
@@ -1071,6 +1072,14 @@ fn run() -> iced::Result {
                     later(3, Message::RoomInfo(RoomInfoMsg::Toggle))
                         .chain(later(6, access(AccessMsg::Toggle(AccessList::Keeps))))
                         .chain(Task::done(access(AccessMsg::Pick(ask))))
+                }),
+            )
+            .chain(
+                // A file as if it was dropped on the window.
+                std::env::var_os("PREVIEW_DROP").map_or_else(Task::none, |path| {
+                    let dropped = SendFilesMsg::Dropped(path.into());
+                    let wait = tokio::time::sleep(Duration::from_secs(3));
+                    Task::perform(wait, move |()| Message::SendFiles(dropped.clone()))
                 }),
             )
             .chain(
