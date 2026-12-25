@@ -746,8 +746,13 @@ impl IcedFrontend {
             return None;
         }
         let messages = timeline.messages();
+        // The pinned posts come first; the banner has what is pinned besides them, such as an
+        // answer or a post from long ago.
+        let more_pins = timeline.pins.any_but(|event| self.forum.lists(event));
+        let banner = more_pins.then(|| timeline.pins.banner()).flatten();
+        let head = column![timeline.openers()].extend(banner).spacing(4).boxed();
         Some(self.forum.view(
-            timeline.openers(),
+            head,
             !messages.at_start,
             messages.loading_older,
         ))
