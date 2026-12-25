@@ -18,6 +18,7 @@ use bevy::text::FontWeight;
 use bevy::ui::UiTargetCamera;
 use photon_platform::call_media::{TrackId, TrackKind};
 use photon_api::calls::LinkQuality;
+use photon_api::calls::PausedVm;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
 use photon_api::rooms::RoomRow;
@@ -125,10 +126,12 @@ fn tile_vm<S: BuildHasher>(
         kind,
         speaking: false,
         microphone_muted: false,
+        deafened: false,
         music: false,
         trust: None,
         connection: LinkQuality::Fine,
         unsupported: None,
+        paused: Arc::default(),
         hand: None,
         reaction: None,
     }
@@ -159,6 +162,8 @@ impl TileParts for TilePieces {
 
     // The pill's muted badge, the speaking edge and glow follow their own resources.
     fn mute_badge(&mut self) {}
+    // Not shown here: the VR client says who is muted.
+    fn deafened_badge(&mut self) {}
 
     // Bevy's pill has no badges yet (no mute badge either); iced draws it.
     fn music_badge(&mut self) {}
@@ -175,6 +180,9 @@ impl TileParts for TilePieces {
 
     // Nothing hands Bevy an unsupported-media notice yet; it still draws the picture or card.
     fn unsupported(&mut self, _notice: &str) {}
+
+    // The desktop client says it and offers the retry; Bevy declines it with `VrOnly`.
+    fn paused(&mut self, _paused: &PausedVm) {}
 
     // Hands and emoji are iced's: Bevy declines them with `VrOnly`.
     fn raised_hand(&mut self, _place: usize) {}

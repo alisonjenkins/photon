@@ -66,6 +66,7 @@ use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
+use crate::scheduled::ScheduledApi;
 use crate::saved::SavedApi;
 use crate::search::SearchApi;
 use crate::server_page::ServerPageApi;
@@ -91,6 +92,7 @@ use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::voice_messages::VoiceMessagesApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -150,6 +152,7 @@ pub trait PhotonCore:
     + SavedApi
     + ExportApi
     + FindServerApi
+    + ScheduledApi
     + SearchApi
     + ServerPageApi
     + SessionsApi
@@ -166,6 +169,7 @@ pub trait PhotonCore:
     + UnreadableApi
     + VaultApi
     + VoiceApi
+    + VoiceMessagesApi
     + JumpApi
     + KeptDraftsApi
     + JumpDateApi
@@ -241,6 +245,7 @@ impl<T> PhotonCore for T where
         + SavedApi
         + ExportApi
         + FindServerApi
+        + ScheduledApi
         + SearchApi
         + ServerPageApi
         + SessionsApi
@@ -257,6 +262,7 @@ impl<T> PhotonCore for T where
         + UnreadableApi
         + VaultApi
     + VoiceApi
+    + VoiceMessagesApi
         + JumpApi
         + KeptDraftsApi
         + JumpDateApi

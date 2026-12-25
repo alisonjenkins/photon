@@ -25,6 +25,7 @@ use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::left_alone::{LeftAlone, Round};
 use crate::call::missing_servers;
 use crate::call::connection::ConnectionWatch;
+use crate::call::paused;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
@@ -46,6 +47,7 @@ use crate::speakers::SpeakerChoice;
 use crate::sounds::call::sound_of;
 use crate::sounds::synth;
 use crate::voice::VoiceControl;
+use crate::call::topic::TopicControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
 #[derive(Debug, Default)]
@@ -115,6 +117,8 @@ pub struct CallShared {
     video_quality: Arc<VideoQualityControl>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
+    /// What the running call is about.
+    topic: Arc<TopicControl>,
     /// The backdrop every call's camera follows.
     camera_effects: Arc<CameraEffectControl>,
 }
@@ -186,6 +190,7 @@ impl CallShared {
                 .map(|page| Arc::clone(page.quality()))
                 .unwrap_or_default(),
             voice,
+            topic: Arc::default(),
             camera_effects,
             page,
         }
@@ -212,6 +217,12 @@ impl CallShared {
     /// Whether the user asked to be told when they talk while muted.
     pub(crate) fn overhears_muted(&self) -> bool {
         self.page.as_ref().is_some_and(|page| page.overhears_muted())
+    }
+
+    /// What the running call is about: this device's membership is sent with it.
+    #[must_use]
+    pub const fn topic(&self) -> &Arc<TopicControl> {
+        &self.topic
     }
 
     /// The backdrop each call's camera follows: the media pipeline is started with it, and
@@ -716,6 +727,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         presence: None,
         missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
+        paused: paused::vms(&detail.paused).into(),
         second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
@@ -725,17 +737,19 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             .map(|user| UserId::new(user.as_str()))
             .collect(),
         cameras_held: detail.cameras_held,
-        own_camera: own_camera_of(&detail.tiles),
+        own_camera: own_tile_of(&detail.tiles, TrackKind::Camera),
+        own_screen: own_tile_of(&detail.tiles, TrackKind::Screen),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,
+        topic: detail.topic.as_deref().map(Arc::from),
     }
 }
 
-/// The tile of this device's own camera preview, if it sends one.
-fn own_camera_of(tiles: &[TileTrack]) -> Option<FrameTarget> {
+/// The tile of this device's own camera preview or shared screen, if it sends one.
+fn own_tile_of(tiles: &[TileTrack], kind: TrackKind) -> Option<FrameTarget> {
     tiles
         .iter()
-        .find(|tile| tile.participant.is_none() && tile.kind == TrackKind::Camera)
+        .find(|tile| tile.participant.is_none() && tile.kind == kind)
         .map(|tile| tile.target.clone())
 }
 
@@ -831,6 +845,7 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
         audio_can_change: controls.screen_audio_choices.len() > 1,
+        cut: controls.screen_cut,
         flow: if controls.screen_paused {
             ShareFlow::Paused
         } else {
@@ -906,6 +921,11 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
             user: UserId::new(device.user_id.as_str()),
             speaking: detail.speaking.user_is_speaking(&device.user_id),
             microphone_muted: detail.mic_muted.user_is_muted(&device.user_id),
+            deafened: if detail.members.own.as_ref() == Some(device) {
+                detail.controls.deafened
+            } else {
+                detail.deafened.contains(&device.user_id)
+            },
             music: detail.music.contains(&device.user_id),
             connection: detail.weak_links.of_user(&device.user_id),
         });
@@ -916,6 +936,7 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use photon_api::share_cut::ShareCut;
     use crate::call::indicator::ShareIndicator;
     use crate::call::members::{CallMembers, Speaking};
     use crate::call::mic_muted::MicMuted;
@@ -948,7 +969,7 @@ mod tests {
     }
 
     #[test]
-    fn the_own_camera_is_the_local_camera_tile_only() {
+    fn the_own_camera_and_screen_are_the_local_tiles_only() {
         use photon_api::frames::VideoTrack;
         let own = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Camera);
         let own_screen = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Screen);
@@ -956,10 +977,11 @@ mod tests {
         let mut detail = detail_in("!r:x");
         detail.tiles = vec![
             tile(Some(device("@you:x", "PHONE")), TrackKind::Camera, theirs),
-            tile(None, TrackKind::Screen, own_screen),
+            tile(None, TrackKind::Screen, own_screen.clone()),
             tile(None, TrackKind::Camera, own.clone()),
         ];
         assert_eq!(vm_of(&detail).own_camera, Some(own));
+        assert_eq!(vm_of(&detail).own_screen, Some(own_screen));
         detail
             .tiles
             .retain(|tile| tile.kind == TrackKind::Screen || tile.participant.is_some());
@@ -1091,6 +1113,7 @@ mod tests {
             user: UserId::new(user),
             speaking,
             microphone_muted,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         };
@@ -1203,6 +1226,7 @@ mod tests {
                 follow_active_tab: true,
                 transcoded: false,
                 audio_can_change: false,
+                cut: ShareCut::default(),
                 flow: ShareFlow::Running,
             })
         );
@@ -1223,6 +1247,7 @@ mod tests {
                 follow_active_tab: false,
                 transcoded: true,
                 audio_can_change: false,
+                cut: ShareCut::default(),
                 flow: ShareFlow::Running,
             })
         );

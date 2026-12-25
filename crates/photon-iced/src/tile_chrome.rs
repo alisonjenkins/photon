@@ -14,6 +14,7 @@ use iced::Widget as _;
 use iced::widget::{Space, column, container, row, stack, text};
 use iced::{Background, Border, Color, Element, Fit, Length, Shadow, Vector};
 use photon_api::calls::LinkQuality;
+use photon_api::calls::PausedVm;
 use photon_api::calls::SpeakingLook;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
@@ -40,6 +41,8 @@ const OFF: Color = Color::from_rgb(0.95, 0.5, 0.5);
 
 /// The words on a mute badge.
 pub const MUTED_LABEL: &str = "Muted";
+/// The words on the badge of a person who hears nobody.
+pub const DEAFENED_LABEL: &str = "Deafened";
 /// The words on the badge of a person who sends music (spec 020 D6).
 pub const MUSIC_LABEL: &str = "Music";
 /// The badge of a person whose connection is poor.
@@ -60,6 +63,7 @@ pub struct TileChrome {
     pub screen: bool,
     pub name: String,
     pub muted: bool,
+    pub deafened: bool,
     pub music: bool,
     /// Why the person or their device needs a look.
     pub trust: Option<String>,
@@ -67,6 +71,8 @@ pub struct TileChrome {
     pub speaking: bool,
     pub avatar: bool,
     pub notice: Option<String>,
+    /// The person's paused tracks. The stage draws them, as only it can offer a retry.
+    pub paused: Vec<PausedVm>,
     /// The person's place in the line of raised hands, while theirs is up.
     pub hand: Option<usize>,
     pub reaction: Option<String>,
@@ -132,13 +138,9 @@ impl TileChrome {
         let mut pill = row![dot(self.speaking), text(self.label()).size(crate::look::size::SMALL)]
             .spacing(6)
             .align_y(iced::Alignment::Center);
-        if self.muted {
-            pill = pill.push(
-                text(MUTED_LABEL)
-                    .size(crate::look::size::CAPTION)
-                    .color(OFF)
-                    .boxed(),
-            );
+        let off = [(self.muted, MUTED_LABEL), (self.deafened, DEAFENED_LABEL)];
+        for (_, label) in off.into_iter().filter(|(shown, _)| *shown) {
+            pill = pill.push(text(label).size(crate::look::size::CAPTION).color(OFF).boxed());
         }
         if self.music {
             pill = pill.push(text(MUSIC_LABEL).size(crate::look::size::CAPTION).color(MUSIC).boxed());
@@ -201,6 +203,10 @@ impl TileParts for TileChrome {
         self.muted = true;
     }
 
+    fn deafened_badge(&mut self) {
+        self.deafened = true;
+    }
+
     fn music_badge(&mut self) {
         self.music = true;
     }
@@ -223,6 +229,10 @@ impl TileParts for TileChrome {
 
     fn unsupported(&mut self, notice: &str) {
         self.notice = Some(notice.to_owned());
+    }
+
+    fn paused(&mut self, paused: &PausedVm) {
+        self.paused.push(paused.clone());
     }
 
     fn raised_hand(&mut self, place: usize) {
@@ -329,10 +339,12 @@ mod tests {
             kind,
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             trust: None,
             connection: LinkQuality::Fine,
             unsupported: None,
+            paused: Arc::default(),
             hand: None,
             reaction: None,
         }

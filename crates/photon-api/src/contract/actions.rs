@@ -91,7 +91,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RingPerson => Ok("ring_person"),
         UserAction::RecordCall => Ok("tell_call"),
         UserAction::ReactInCall => Ok("send_call_reaction"),
+        UserAction::RetryPausedMedia => Ok("retry_paused"),
         UserAction::RetrySend => Ok("retry_send"),
+        UserAction::SendLater => Ok("send_to_room"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
         UserAction::VotePoll => Ok("vote_poll"),
@@ -111,7 +113,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
-        UserAction::ReadFile => Ok("fetch_media"),
+        UserAction::PlayVoice | UserAction::ReadFile => Ok("fetch_media"),
         UserAction::AskForKey => Ok("ask_for_key"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::ChangeAddresses => Ok("change_addresses"),
@@ -139,7 +141,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CancelSignIn
         | UserAction::CloseRoom
         | UserAction::CheckDevices
+        | UserAction::SharePart
         | UserAction::ToggleDeafen
+        | UserAction::SetCallTopic
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -148,6 +152,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickCommand
         | UserAction::PauseShare
         | UserAction::PickEmoji
+        | UserAction::PickMessage
         | UserAction::FixSpelling
         | UserAction::LearnWord
         | UserAction::PickSpace
@@ -155,6 +160,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ArrangeSpaces
         | UserAction::FilterRooms
         | UserAction::SortRooms
+        | UserAction::FoldSection
         | UserAction::HideSpaces
         | UserAction::PushToTalk
         | UserAction::CopyCode
@@ -408,11 +414,13 @@ mod tests {
                 UserAction::Forward,
                 UserAction::JoinRoom,
                 UserAction::AskToJoin,
+                UserAction::SendLater,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
                 UserAction::VotePoll,
                 UserAction::EndPoll,
                 UserAction::CreatePoll,
+                UserAction::PlayVoice,
                 UserAction::ReadFile,
                 UserAction::ShowMessage,
                 UserAction::LoadNewer,
@@ -422,6 +430,7 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::RetryPausedMedia,
                 UserAction::RingPerson,
                 UserAction::RaiseHand,
                 UserAction::ReactInCall,

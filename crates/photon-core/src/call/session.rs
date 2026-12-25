@@ -12,6 +12,7 @@ use std::time::Duration;
 use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
+use photon_matrixrtc::topic::CallTopic;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CallMediaBackend, CallState as MediaCallState, CameraView, FrameKey, FrameSlot, MediaSession,
@@ -31,6 +32,7 @@ use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
     LeaveStep, ReconnectPolicy,
 };
+use super::topic::TopicControl;
 
 /// Sends and removes our call membership event.
 pub trait MembershipPort: MaybeSync {
@@ -86,6 +88,8 @@ struct SentRecord {
     expires_ms: u64,
     /// Whether it said this device sends music.
     music: bool,
+    /// What it said the call is about.
+    topic: Option<CallTopic>,
 }
 
 impl SentJoin {
@@ -119,10 +123,17 @@ pub struct HttpMembership<P> {
     pub held: HeldLeave,
     /// The voice choices, whose music setting the join carries (spec 020).
     pub voice: Arc<VoiceControl>,
+    /// The call's topic, which the join carries when this device says it.
+    pub topic: Arc<TopicControl>,
 }
 
 impl<P> HttpMembership<P> {
-    fn params(&self, expires_ms: u64, music: bool) -> JoinParams<'_> {
+    fn params<'a>(
+        &'a self,
+        expires_ms: u64,
+        music: bool,
+        topic: Option<&'a CallTopic>,
+    ) -> JoinParams<'a> {
         JoinParams {
             user_id: &self.user_id,
             device_id: &self.device_id,
@@ -130,6 +141,7 @@ impl<P> HttpMembership<P> {
             livekit_alias: &self.livekit_alias,
             intent: &self.intent,
             expires_ms,
+            topic,
             music,
         }
     }
@@ -150,7 +162,8 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             tracing::warn!(%error, "could not clear a membership an earlier run left live");
         }
         let music = self.voice.voice().music();
-        let params = self.params(self.expires_ms, music);
+        let topic = self.topic.own();
+        let params = self.params(self.expires_ms, music, topic.as_ref());
         let event_id =
             membership_send::send_join(&self.port, &self.homeserver, &self.room_id, &params)
                 .await?;
@@ -159,6 +172,7 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             created_ts_ms: None,
             expires_ms: self.expires_ms,
             music,
+            topic,
         });
         self.held.join_sent();
         Ok(())
@@ -192,11 +206,12 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
         };
         let expires_ms = sent.expires_ms.saturating_add(self.expires_ms);
         let music = self.voice.voice().music();
+        let topic = self.topic.own();
         let event_id = membership_send::send_renewal(
             &self.port,
             &self.homeserver,
             &self.room_id,
-            &self.params(expires_ms, music),
+            &self.params(expires_ms, music, topic.as_ref()),
             created_ts_ms,
         )
         .await?;
@@ -205,6 +220,7 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             created_ts_ms: Some(created_ts_ms),
             expires_ms,
             music,
+            topic,
         });
         Ok(())
     }
@@ -212,7 +228,9 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
     fn content_changed(&self) -> bool {
         self.sent
             .get()
-            .is_some_and(|sent| sent.music != self.voice.voice().music())
+            .is_some_and(|sent| {
+                sent.music != self.voice.voice().music() || sent.topic != self.topic.own()
+            })
     }
 
     async fn send_leave(&self) -> Result<(), SendError> {
@@ -513,6 +531,28 @@ where
             .as_ref()
             .map(photon_platform::call_media::MediaSession::take_unsupported_media)
             .unwrap_or_default()
+    }
+
+    /// The tracks not received for now because they kept crashing the decoder; empty without a
+    /// media session.
+    #[must_use]
+    pub fn paused_media(&self) -> Vec<photon_platform::call_media::PausedMedia> {
+        self.media
+            .as_ref()
+            .map(photon_platform::call_media::MediaSession::paused_media)
+            .unwrap_or_default()
+    }
+
+    /// Receives `track` of `user_id` again, on each device it is paused for.
+    pub fn retry_paused(&self, user_id: &str, track: TrackKind) {
+        let Some(media) = self.media.as_ref() else {
+            return;
+        };
+        for paused in media.paused_media() {
+            if paused.participant.user_id == user_id && paused.track == track {
+                media.retry_paused(&paused.participant, track);
+            }
+        }
     }
 
     /// The media transport's counters; empty without a media session.

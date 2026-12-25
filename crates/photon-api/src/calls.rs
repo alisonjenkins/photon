@@ -137,10 +137,16 @@ pub enum CallStatus {
 
 /// One other person's device in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent fact about one person"
+)]
 pub struct ParticipantRow {
     pub user: UserId,
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// They hear nobody, by their client's own word; only Photon says so.
+    pub deafened: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
     /// How their connection to the call holds up; this user's own on their row.
@@ -186,6 +192,17 @@ pub struct UnsupportedVm {
     pub track: UnsupportedTrack,
     /// What the GUI shows, such as "Cannot show @bob:example.org's video: …".
     pub notice: Arc<str>,
+}
+
+/// One person's track that is not received for now, because it kept crashing the decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PausedVm {
+    pub user: UserId,
+    pub track: UnsupportedTrack,
+    /// What the GUI shows, such as "Paused: this camera kept crashing the decoder".
+    pub notice: Arc<str>,
+    /// Whether to offer a retry, by [`CallApi::retry_paused`].
+    pub can_retry: bool,
 }
 
 /// Another homeserver's media server the call cannot join, and the sentence that says so.
@@ -261,6 +278,8 @@ pub struct CallVm {
     pub missing_servers: Arc<[MissingServerVm]>,
     /// The tracks of the running call that cannot be shown, oldest first, each once.
     pub unsupported: Arc<[UnsupportedVm]>,
+    /// The others' tracks that are paused, each once.
+    pub paused: Arc<[PausedVm]>,
     /// The user is in this call on another device as well, so this one joined deafened: two in
     /// one room would echo. `false` once this one is heard again or the other left.
     pub second_device: bool,
@@ -277,11 +296,15 @@ pub struct CallVm {
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,
+    /// The tile this user's own shared screen is shown on, while there is one.
+    pub own_screen: Option<FrameTarget>,
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
+    /// What the call is about, as someone in it wrote.
+    pub topic: Option<Arc<str>>,
 }
 
 impl CallVm {
@@ -420,11 +443,17 @@ pub trait CallApi: Sized {
     /// resolves.
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
 
+    /// Receive `user`'s paused `track` again now, on every device it is paused for.
+    fn retry_paused(&self, call: &Call<Joined>, user: &UserId, track: UnsupportedTrack);
+
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
 
     /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
     /// back as it was. Unmuting the microphone while deafened ends that as well.
     fn set_deafened(&self, call: &Call<Joined>, deafened: bool);
+
+    /// Say what the call is about, for everyone in it; empty takes it away.
+    fn set_call_topic(&self, call: &Call<Joined>, topic: &str);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
 

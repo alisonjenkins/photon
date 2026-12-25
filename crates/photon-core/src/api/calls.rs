@@ -18,6 +18,7 @@ use photon_api::calls::DeviceKind;
 use photon_api::calls::Idle;
 use photon_api::calls::JoinFailed;
 use photon_api::calls::Joined;
+use photon_api::calls::UnsupportedTrack;
 use photon_api::frames::FrameSink;
 use photon_api::frames::FrameTarget;
 use photon_api::frames::TileSight;
@@ -48,6 +49,14 @@ fn announce(
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()
+    }
+
+    #[tracing::instrument(name = "call.retry_paused", skip_all, fields(%user, ?track))]
+    fn retry_paused(&self, _call: &Call<Joined>, user: &UserId, track: UnsupportedTrack) {
+        self.calls.send(CallControlRequest::RetryPaused {
+            user_id: user.as_str().to_owned(),
+            track: crate::call::paused::kind_of(track),
+        });
     }
 
     fn watch(&self) -> &Observable<photon_api::calls::WatchVm> {
@@ -178,6 +187,12 @@ impl<P: CallsPort> CallApi for Core<P> {
     #[tracing::instrument(name = "call.set_deafened", skip_all, fields(deafened = deafened))]
     fn set_deafened(&self, _call: &Call<Joined>, deafened: bool) {
         self.calls.send(CallControlRequest::SetDeafened(deafened));
+    }
+
+    #[tracing::instrument(name = "call.set_topic", skip_all, fields(length = topic.len()))]
+    fn set_call_topic(&self, _call: &Call<Joined>, topic: &str) {
+        self.calls
+            .send(CallControlRequest::SetTopic(topic.to_owned()));
     }
 
     #[tracing::instrument(name = "call.set_camera_on", skip_all, fields(on = on))]

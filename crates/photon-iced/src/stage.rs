@@ -15,6 +15,8 @@ use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
+use photon_api::calls::PausedVm;
+use photon_api::calls::UnsupportedTrack;
 use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
 use photon_api::connection::ConnectionVm;
 use photon_api::connection::MEASURING;
@@ -34,6 +36,7 @@ use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
+use crate::tile_order::{Step, TileOrder};
 use crate::video::VideoFrames;
 use crate::windows::Windows;
 
@@ -53,7 +56,8 @@ pub enum Slot {
 }
 
 impl Slot {
-    pub(crate) const fn user(&self) -> &UserId {
+    #[must_use]
+    pub const fn user(&self) -> &UserId {
         match self {
             Self::Video(target) => &target.user,
             Self::Person(user) => user,
@@ -71,12 +75,16 @@ pub enum StageMsg {
     AlsoLarge(Slot),
     /// Verify this person: their menu closes, and the encryption area does the rest.
     Verify(UserId),
+    /// Swap this tile with the one before or after it.
+    Move(Slot, Step),
     /// Open this person's menu, or close it when it is open.
     ToggleMenu(UserId),
     /// The volume slider moved to this percent.
     SetVolume(UserId, u8),
     /// Silence this person for the user alone, or play them again.
     ToggleMute(UserId),
+    /// Receive this person's paused track again.
+    RetryPaused(UserId, UnsupportedTrack),
     /// Hide this person's emoji for the user alone, or show them again.
     HideReactions(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
@@ -132,6 +140,7 @@ pub struct Stage {
     pinned: Option<Slot>,
     /// Shown large beside `pinned`, in the order they were picked.
     also_large: Vec<Slot>,
+    order: TileOrder,
     menu: Option<UserId>,
     /// How the person whose card is open reaches this device.
     connection: Option<ConnectionVm>,
@@ -146,6 +155,8 @@ pub struct Stage {
     own_camera: Option<FrameTarget>,
     /// The hands that are up and the emoji that show, for the tiles.
     reactions: CallReactionsVm,
+    /// The tracks that are paused, for the tiles to say so.
+    paused: Arc<[PausedVm]>,
     /// What is known about each other person, for the tiles and cards.
     trust: CallTrustVm,
     /// Whose picture or sound cannot play, and why, for the tiles.
@@ -175,6 +186,10 @@ impl Stage {
             }
             StageMsg::Verify(_) => {
                 self.menu = None;
+                None
+            }
+            StageMsg::Move(slot, step) => {
+                self.order.step(&slot, step);
                 None
             }
             StageMsg::ToggleMenu(user) => {
@@ -208,8 +223,9 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            // Whose emoji are hidden is the core's.
+            // Whose emoji are hidden, and a retry, are the core's.
             StageMsg::HideReactions(..)
+            | StageMsg::RetryPaused(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
             | StageMsg::Fullscreen(_)
@@ -343,6 +359,11 @@ impl Stage {
         self.reactions.clone_from(reactions);
     }
 
+    /// The tracks that are paused now.
+    pub fn show_paused(&mut self, paused: &Arc<[PausedVm]>) {
+        self.paused.clone_from(paused);
+    }
+
     /// What is known about each other person in the call.
     pub fn show_trust(&mut self, trust: &CallTrustVm) {
         self.trust.clone_from(trust);
@@ -408,7 +429,7 @@ impl Stage {
         self.hidden = hidden;
     }
 
-    /// The cells to draw: those of [`slots`] without the ones the user hid.
+    /// The cells to draw, in the user's order: those of [`slots`] without the ones they hid.
     ///
     /// People without video stay until another person sends some, so the user's own camera or
     /// screen never hides the person they talk to. Their own camera stays while it is all there
@@ -429,6 +450,7 @@ impl Stage {
         if self.hidden.without_video && slots.iter().any(|slot| video(slot) && theirs(slot)) {
             slots.retain(video);
         }
+        self.order.arrange(&mut slots);
         slots
     }
 
@@ -498,6 +520,8 @@ pub const HIDE_REACTIONS: &str = "Hide their reactions";
 pub const SHOW_REACTIONS: &str = "Show their reactions";
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
+/// The button that receives a paused track again.
+pub const RETRY_PAUSED: &str = "Retry";
 /// Moves a screen or camera into a window of its own.
 const POP_OUT: &str = "Pop out";
 /// The speaker's gap from the tile's corner, and its height: its icon and padding.
@@ -570,13 +594,54 @@ pub(crate) fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallRe
         },
         speaking: person.is_some_and(|person| person.speaking),
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
+        deafened: person.is_some_and(|person| person.deafened),
         music: person.is_some_and(|person| person.music),
         trust: None,
         connection: person.map_or_else(LinkQuality::default, |person| person.connection),
         unsupported: None,
+        paused: Arc::default(),
         hand: reactions.and_then(|now| now.place(user)),
         reaction: reactions.and_then(|now| now.reaction(user)).cloned(),
     }
+}
+
+/// Whether `slot` is the first of its person's cells.
+fn is_first(slot: &Slot, slots: &[Slot]) -> bool {
+    slots.iter().find(|other| other.user() == slot.user()) == Some(slot)
+}
+
+/// The words over a person's tile for each of their paused tracks, with a retry where one can
+/// help; `None` when nothing is paused.
+fn paused_card<'a>(paused: Vec<PausedVm>) -> Option<Element<'a, StageMsg>> {
+    if paused.is_empty() {
+        return None;
+    }
+    let lines = paused.into_iter().map(|paused| {
+        let words = text(String::from(&*paused.notice)).size(look::size::SMALL);
+        let mut line = column![words].spacing(6).align_x(iced::Center);
+        if paused.can_retry {
+            line = line.push(
+                focusable_button(
+                    text(RETRY_PAUSED).size(look::size::SMALL),
+                    StageMsg::RetryPaused(paused.user, paused.track),
+                )
+                .padding([4, 10])
+                .style(look::secondary)
+                .boxed(),
+            );
+        }
+        line.boxed()
+    });
+    let card = container(column(lines).spacing(10).align_x(iced::Center))
+        .padding(10)
+        .style(look::raised);
+    // Along the top, clear of the person's picture and of the speaker in the corner.
+    Some(
+        container(opaque(card))
+            .center_x(Length::Fill)
+            .padding([CORNER, CORNER + SPEAKER + 8.0])
+            .boxed(),
+    )
 }
 
 const fn change(user: UserId, level: Level) -> VolumeChange {
@@ -696,7 +761,7 @@ impl Stage {
         responsive(move |size| {
             let sizes = TileSizes::fit(size, slots.len(), large.len());
             let tile = |slot: &Slot, height: f32| {
-                self.tile(slot, people, frames, (windows, &faces), zoomable.as_ref(), height)
+                self.tile((slot, is_first(slot, &slots)), people, frames, (windows, &faces), zoomable.as_ref(), height)
             };
             let grid = |cells: &[Slot], per_row: usize| {
                 column(cells.chunks(per_row).map(|cells| {
@@ -731,16 +796,24 @@ impl Stage {
 
     fn tile<'a>(
         &self,
-        slot: &Slot,
+        (slot, first): (&Slot, bool),
         people: &[ParticipantRow],
         frames: &'a VideoFrames,
         (windows, faces): (&Windows, &Faces),
         zoomable: Option<&FrameTarget>,
         height: f32,
     ) -> Element<'a, StageMsg> {
+        // One tile of a person says what of theirs is paused: the paused track itself has no
+        // picture, so it may have no tile of its own.
+        let paused = if first {
+            self.paused.iter().filter(|paused| &paused.user == slot.user()).cloned().collect()
+        } else {
+            Arc::default()
+        };
         let tile = TileVm {
             trust: self.trust.of(slot.user()),
             unsupported: self.notice(slot, frames),
+            paused,
             ..tile_vm(slot, people, &self.reactions)
         };
         let picture: Option<Element<'a, StageMsg>> = match slot {
@@ -769,7 +842,9 @@ impl Stage {
             }),
             Slot::Person(_) => None,
         };
-        let face = TileChrome::of(&tile).into_view(self.look, picture, faces.get(slot.user()), height);
+        let mut chrome = TileChrome::of(&tile);
+        let paused = paused_card(std::mem::take(&mut chrome.paused));
+        let face = chrome.into_view(self.look, picture, faces.get(slot.user()), height);
         let mut cell = column![].spacing(4).width(Length::Fill);
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Screen
@@ -808,7 +883,12 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(slot, frames, windows))).boxed(),
+                stack(
+                    std::iter::once(face)
+                        .chain(paused)
+                        .chain(self.volume_layers(slot, frames, windows)),
+                )
+                .boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -911,6 +991,7 @@ impl Stage {
         });
         let card = card.extend(lines);
         let card = card.extend(self.beside_button(slot));
+        let card = card.extend(self.order.buttons(slot));
         let card = opaque(
             container(card.push(self.reactions_button(user)))
                 .padding([6, 10])
@@ -999,6 +1080,7 @@ mod tests {
             user: user(name),
             speaking,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         }
