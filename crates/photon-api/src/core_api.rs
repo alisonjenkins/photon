@@ -6,6 +6,8 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::accounts::AccountsApi;
+use crate::app_lock::AppLockApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::call_trust::CallTrustApi;
@@ -49,6 +51,7 @@ use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
+use crate::mute_ask::MuteAskApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
@@ -161,6 +164,7 @@ pub trait PhotonCore:
     + SessionsApi
     + ProfilesApi
     + MembersApi
+    + MuteAskApi
     + IgnoreApi
     + InviteBlockApi
     + ModerationApi
@@ -197,6 +201,8 @@ pub trait PhotonCore:
     + RecordingApi
     + RingingApi
     + AccountNotifyApi
+    + AccountsApi
+    + AppLockApi
     + CallLogApi
     + CallReactionsApi
     + CallTrustApi
@@ -256,6 +262,7 @@ impl<T> PhotonCore for T where
         + SessionsApi
         + ProfilesApi
         + MembersApi
+        + MuteAskApi
         + IgnoreApi
         + InviteBlockApi
         + ModerationApi
@@ -292,6 +299,8 @@ impl<T> PhotonCore for T where
         + RecordingApi
         + RingingApi
         + AccountNotifyApi
+        + AccountsApi
+        + AppLockApi
         + CallLogApi
         + CallReactionsApi
         + CallTrustApi

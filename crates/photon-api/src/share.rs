@@ -24,6 +24,13 @@ pub trait ShareApi: Sized {
     /// Ask the platform for a monitor or window and share it, with its audio when it has any.
     fn start_screen_share(&self, call: &Call<Joined>);
 
+    /// Look up the sounds that can be shared with no picture; they show in
+    /// [`crate::calls::CallVm::share_sounds`].
+    fn list_share_sounds(&self, call: &Call<Joined>);
+
+    /// Share `sound`, one of [`crate::calls::CallVm::share_sounds`], with no picture beside it.
+    fn share_sound(&self, call: &Call<Joined>, sound: &ShareSoundVm);
+
     /// As [`Self::start_screen_share`], for a part of what is picked: neither picture nor sound
     /// goes out until [`Self::send_share_part`] says which part.
     fn start_part_share(&self, call: &Call<Joined>);
@@ -65,6 +72,19 @@ pub struct RemoteShareVm {
     pub user: UserId,
     /// This user chose to watch it; until then nothing of it is shown or played.
     pub watching: bool,
+    /// There is no picture to watch, only sound to listen to.
+    pub sound_only: bool,
+}
+
+/// A sound that can be shared with no picture: what one application plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareSoundVm {
+    /// Tells it from the others of the same list.
+    pub id: Arc<str>,
+    /// The application, and what it plays when it says so.
+    pub name: Arc<str>,
+    /// It plays now, rather than being paused.
+    pub playing: bool,
 }
 
 /// Which picture the local share sends.
@@ -80,6 +100,8 @@ pub enum SharedVideo {
     Stream {
         name: Arc<str>,
     },
+    /// No picture: only the audio goes out.
+    SoundOnly,
 }
 
 /// What audio goes with the local share.

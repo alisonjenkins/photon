@@ -17,6 +17,7 @@ use crate::{CorrelationId, SessionRestoreError, SessionSaveError, SessionSignOut
 /// Which flow created the session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AuthKind {
+    /// A password, or the login token of the older browser sign-in: Matrix's own login.
     Password,
     Oidc,
 }

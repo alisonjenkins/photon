@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::Core;
+use crate::bot_commands;
 use crate::client_port::RoomsPort;
 use crate::links;
 use photon_api::EventId;
@@ -16,6 +17,9 @@ use tracing::Instrument;
 impl<P: RoomsPort> LinksApi for Core<P> {
     #[tracing::instrument(name = "links.classify", skip_all)]
     fn classify_link(&self, href: &str) -> Option<LinkGo> {
+        if let Some(command) = bot_commands::written_by(href) {
+            return Some(LinkGo::Write(command.into()));
+        }
         let Some(target) = links::classify(href) else {
             tracing::warn!("unsafe link not opened");
             return None;

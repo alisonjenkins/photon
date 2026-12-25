@@ -6,8 +6,10 @@
 //! `PhotonCore`, which each migration step fills in.
 
 mod account_notify;
+mod accounts;
 mod addresses;
 mod api;
+pub mod app_lock;
 pub mod authorities;
 pub mod avatars;
 pub mod call;
@@ -79,6 +81,7 @@ pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
+pub mod places;
 mod picture_edit;
 pub mod polls;
 mod presence;
@@ -110,6 +113,7 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 pub mod background;
+mod bot_commands;
 mod call_reactions;
 mod call_trust;
 mod recording;
@@ -256,6 +260,7 @@ pub struct Core<P> {
     events: Arc<Events>,
     account: Arc<AccountPage>,
     account_notify: Arc<account_notify::AccountNotifyShared>,
+    accounts: Arc<accounts::AccountsShared>,
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
@@ -429,6 +434,7 @@ impl<P> Core<P> {
             events,
             account,
             account_notify,
+            accounts: Arc::new(accounts::AccountsShared::new()),
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
@@ -464,8 +470,10 @@ impl<P> Core<P> {
     /// Streamer mode hides the user's own details on the pages that show them.
     fn hide_details_while_streaming(&self) {
         let (account, sessions) = (Arc::clone(&self.account), Arc::clone(&self.sessions));
+        let accounts = Arc::clone(&self.accounts);
         self.events.streamer().tell(Box::new(move |hidden| {
             account.hide(hidden);
+            accounts.hide(hidden);
             sessions.hide(hidden);
         }));
     }
@@ -619,6 +627,17 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a
+    /// frontend that covers every window while [`photon_api::app_lock::AppLockVm::locked`].
+    pub fn use_lock_store(&self, secrets: app_lock::LockStore) {
+        self.events.lock().use_store(secrets);
+    }
+
+    /// Lock Photon when `desktop` says that nobody is at the computer.
+    pub fn use_idle_watch(&self, desktop: Arc<dyn photon_platform::IdleWatch>) {
+        self.events.lock().use_idle_watch(desktop);
     }
 
     /// Offer the switch that opens `matrix:` links in Photon, which `desktop` keeps.

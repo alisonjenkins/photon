@@ -22,6 +22,7 @@ pub mod host;
 pub mod link;
 #[cfg(target_os = "linux")]
 pub mod linux;
+mod tally;
 pub mod wire;
 
 pub use decoders::SandboxedDecoders;

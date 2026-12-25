@@ -19,6 +19,7 @@ use matrix_sdk::ruma::events::room::MediaSource;
 mod server_page;
 mod devices;
 pub use devices::SignOutBy;
+mod accounts;
 mod link_device;
 pub use link_device::{LINK_DIGITS, LINK_PAGE};
 mod identity_reset;
@@ -289,6 +290,7 @@ struct State {
     server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
+    accounts: accounts::Accounts,
     /// What was last kept of the drafts; it goes with the session.
     kept_drafts: Option<String>,
     /// What was last kept of the messages to send later; it goes with the session.
@@ -470,6 +472,7 @@ impl FakeClient {
                 server: find_server::everything(),
                 session: None,
                 saved: None,
+                accounts: accounts::Accounts::default(),
                 kept_drafts: None,
                 kept_scheduled: None,
                 rooms: Vec::new(),

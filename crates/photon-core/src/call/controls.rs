@@ -18,7 +18,7 @@ use photon_platform::call_media::{
 };
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend, CameraError};
-use photon_platform::{AudioScope, MaybeSend};
+use photon_platform::{AudioScope, MaybeSend, StreamActivity};
 use photon_types::MediaDevice;
 use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
 use photon_api::strings::MessageId;
@@ -58,6 +58,12 @@ pub enum CallControlRequest {
     /// sends a picture. [`CallControlRequest::StopScreenShare`] stops the wait or the share.
     StartStreamShare,
     StopScreenShare,
+    /// Look up the sounds that can be shared with no picture, into
+    /// [`ControlsStatus::share_sounds`].
+    ListShareSounds,
+    /// Share this sound by itself, with no picture. [`CallControlRequest::StopScreenShare`]
+    /// ends it.
+    StartSoundShare(AudioScope),
     /// Say how much of the share goes out.
     CutShare(CutShare),
     /// Switch what the live share's audio carries to one of
@@ -91,6 +97,12 @@ pub enum CallControlRequest {
     /// How much of each remote camera is needed, from how the GUI's tiles stand on screen. A
     /// camera not named is needed in full.
     SetCameraViews(Vec<(ParticipantId, CameraView)>),
+    /// Ask `user_id` to mute their microphone. The call owner sends it.
+    AskToMute {
+        user_id: String,
+    },
+    /// Let go of the asks to mute without muting. The call owner keeps them.
+    DismissMuteAsks,
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
     /// that lost the SFU tries again on the new network at once. The call owner handles it.
     NetworkChanged,
@@ -162,6 +174,9 @@ pub struct ControlsStatus {
     /// What the live share's audio may be switched to, [`AudioScope::NoAudio`] first; empty
     /// while nothing is shared.
     pub screen_audio_choices: Vec<AudioScope>,
+    /// The sounds found by the last [`CallControlRequest::ListShareSounds`] that can be shared
+    /// with no picture; `None` where sound cannot be shared by itself.
+    pub share_sounds: Option<Vec<StreamActivity>>,
     /// "Follow active tab" is on. Kept across shares.
     pub follow_active_tab: bool,
     /// A stream share was asked for and the stream has not sent a picture yet.
@@ -245,6 +260,9 @@ pub trait ShareState: MaybeSend {
     /// Turns "Follow active tab" on or off.
     fn set_follow_active_tab(&mut self, on: bool);
 
+    /// Looks up the sounds that can be shared by themselves, for [`Self::fill_status`].
+    fn list_sounds(&mut self) -> impl Future<Output = ()> + MaybeSend;
+
     /// One poll of "Follow active tab", run on the call's 1 s tick. Whether the share moved.
     fn follow_audio(&mut self, now: Duration) -> impl Future<Output = bool> + MaybeSend;
 }
@@ -279,6 +297,13 @@ where
     fn start_screen(
         &mut self,
         session: &mut CallSession<M, G, S>,
+    ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
+
+    /// Shares the sound `scope` names, with no picture. Nothing happens while a share is live.
+    fn start_sound(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        scope: AudioScope,
     ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
 
     /// Opens the stream provider and shows what will go out; the share goes live on a later
@@ -1011,6 +1036,16 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 }
                 started.map_err(ControlsError::Share)
             }
+            CallControlRequest::ListShareSounds => {
+                self.share.list_sounds().await;
+                Ok(())
+            }
+            CallControlRequest::StartSoundShare(scope) => {
+                let started = self.share.start_sound(session, scope).await;
+                self.share
+                    .set_error(started.as_ref().err().map(|error| error_chain(error)));
+                started.map_err(ControlsError::Share)
+            }
             CallControlRequest::CutShare(change) => {
                 self.cut_share(change);
                 Ok(())
@@ -1070,7 +1105,11 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             // The call owner runs these (`CallSession::network_changed`, `TopicControl::set`);
             // there is nothing for the controls themselves to do.
-            CallControlRequest::NetworkChanged | CallControlRequest::SetTopic(_) => Ok(()),
+            CallControlRequest::NetworkChanged
+            | CallControlRequest::SetTopic(_)
+            // The owner's as well: they are between people, not about this device's media.
+            | CallControlRequest::AskToMute { .. }
+            | CallControlRequest::DismissMuteAsks => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
         .map(|()| None)

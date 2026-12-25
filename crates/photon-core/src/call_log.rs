@@ -67,6 +67,9 @@ pub struct KeptPastCalls {
     /// When the list was begun or last cleared; what rang before is not listed.
     since_ms: u64,
     calls: Vec<KeptPastCall>,
+    /// The lists of the other accounts that are signed in on this device.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    others: Vec<Self>,
 }
 
 impl Setting for KeptPastCalls {
@@ -117,15 +120,23 @@ impl CallLog {
 
     /// The list of the account that `state` is for.
     fn kept(&self, state: &State) -> KeptPastCalls {
-        let kept = self.page.kept_in().value::<KeptPastCalls>().unwrap_or_default();
+        let mut kept = self.page.kept_in().value::<KeptPastCalls>().unwrap_or_default();
         if kept.user == state.user {
-            kept
-        } else {
-            KeptPastCalls {
+            return kept;
+        }
+        let mut others = std::mem::take(&mut kept.others);
+        if !kept.user.is_empty() {
+            others.push(kept);
+        }
+        let own = others.iter().position(|kept| kept.user == state.user);
+        let own = own.map(|at| others.swap_remove(at));
+        KeptPastCalls {
+            others,
+            ..own.unwrap_or_else(|| KeptPastCalls {
                 user: state.user.clone(),
                 since_ms: (state.now_ms)(),
-                calls: Vec::new(),
-            }
+                ..KeptPastCalls::default()
+            })
         }
     }
 
@@ -292,12 +303,29 @@ impl CallLog {
         drop(state);
     }
 
-    /// Forget every call and whose they were: the account signed out.
+    /// Forget the account's calls and whose they were: it signed out.
     pub fn forget(&self) {
+        let mut state = self.state();
+        let kept = if state.user.is_empty() {
+            // It signed out before its calls were asked for.
+            self.page.kept_in().value::<KeptPastCalls>().unwrap_or_default()
+        } else {
+            self.kept(&state)
+        };
+        state.in_call = false;
+        state.user.clear();
+        self.save(&KeptPastCalls {
+            others: kept.others,
+            ..KeptPastCalls::default()
+        });
+        drop(state);
+    }
+
+    /// Another account is used now; this one's calls are kept for when it is used again.
+    pub fn set_aside(&self) {
         let mut state = self.state();
         state.in_call = false;
         state.user.clear();
-        self.save(&KeptPastCalls::default());
         drop(state);
     }
 
