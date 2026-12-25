@@ -85,6 +85,11 @@ impl Default for Voices {
 }
 
 impl Voices {
+    /// Stop the one in hand.
+    pub fn stop(&self) {
+        self.hand.stop();
+    }
+
     /// `clip`, to be taken in hand.
     pub fn spoken(&self, clip: VoiceClip) -> Spoken {
         Spoken {

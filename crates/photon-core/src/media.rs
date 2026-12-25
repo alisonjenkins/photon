@@ -79,7 +79,7 @@ impl MediaShared {
     /// Stop the video or voice message in hand, and hold none.
     pub(crate) fn stop_playing(&self) {
         self.videos.hand.stop();
-        self.voice.hand.stop();
+        self.voice.stop();
     }
 }
 
