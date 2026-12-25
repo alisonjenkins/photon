@@ -98,4 +98,5 @@ mod voice;
 mod videos;
 mod voice_messages;
 mod voice_recording;
+mod watch_together;
 

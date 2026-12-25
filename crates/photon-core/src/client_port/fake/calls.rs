@@ -30,6 +30,7 @@ use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::share_marks::ShownMark;
+use crate::call::watch_together::WatchRequest;
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
 use crate::client_port::{CallsPort, ClientPortError};
@@ -57,6 +58,7 @@ pub enum FakeCallCommand {
     TakeOut {
         user_id: String,
     },
+    WatchTogether(WatchRequest),
     /// Say what the call is about.
     Topic(String),
     Camera {
@@ -381,6 +383,13 @@ impl CallsPort for FakePort {
             }
             false
         })
+    }
+
+    fn call_files(&self, room_id: String) -> Option<Arc<dyn crate::client_port::CallFiles>> {
+        Some(Arc::new(FilesOfRoom {
+            port: self.clone(),
+            room_id,
+        }))
     }
 
     fn decline_call(
@@ -720,6 +729,9 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::TakeOut { user_id }) => {
                 record(FakeCallCommand::TakeOut { user_id });
             }
+            Input::Request(CallControlRequest::WatchTogether(wants)) => {
+                record(FakeCallCommand::WatchTogether(wants));
+            }
             Input::Request(CallControlRequest::DismissMuteAsks) => {
                 detail.mute_asks.clear();
                 status.publish_detail(detail.clone());
@@ -853,4 +865,28 @@ async fn run_fake_call(
     }
     lock(&calls).connection = None;
     status.publish_detail(CallDetail::default());
+}
+
+struct FilesOfRoom {
+    port: FakePort,
+    room_id: String,
+}
+
+impl crate::client_port::CallFiles for FilesOfRoom {
+    fn file_of(
+        &self,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Option<photon_client::SentFile>, ClientPortError>> {
+        let file = self.port.client.file_of(&self.room_id, &event_id);
+        Box::pin(std::future::ready(Ok(file)))
+    }
+
+    fn fetch(
+        &self,
+        media: photon_client::Media,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        use crate::client_port::MessagesPort as _;
+
+        self.port.fetch_media(media, photon_client::MediaSize::Full)
+    }
 }

@@ -35,6 +35,7 @@ use super::indicator::ShareIndicator;
 use crate::voice::SilentMic;
 use crate::voice::VoiceControl;
 use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
+use super::watch_together::WatchRequest;
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
 /// [`CallControls`] applies them with [`CallControls::apply`].
@@ -118,6 +119,8 @@ pub enum CallControlRequest {
     TakeOut {
         user_id: String,
     },
+    /// Show a video to everybody in the call, or watch the one shown. The call owner sends it.
+    WatchTogether(WatchRequest),
     /// Let go of the asks to mute without muting. The call owner keeps them.
     DismissMuteAsks,
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
@@ -1146,6 +1149,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             // The owner's as well: they are between people, not about this device's media.
             | CallControlRequest::AskToMute { .. }
             | CallControlRequest::TakeOut { .. }
+            | CallControlRequest::WatchTogether(_)
             | CallControlRequest::DismissMuteAsks => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }

@@ -16,11 +16,13 @@ use iced::Widget as _;
 use iced::widget::column;
 use iced::widget::container;
 use iced::widget::image;
+use iced::widget::responsive;
 use iced::widget::row;
 use iced::widget::shader;
 use iced::widget::slider;
 use iced::widget::stack;
 use iced::widget::text;
+use photon_api::EventId;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::timeline::Attachment;
@@ -40,6 +42,8 @@ use crate::shell::Message;
 use crate::tile::VideoTile;
 use crate::timeline::THUMBNAIL_BOX;
 use crate::video::VideoFrames;
+use crate::watch_together::SHOW;
+use crate::watch_together::TogetherMsg;
 
 /// Said of one that would not play.
 pub const FAILED: &str =
@@ -88,6 +92,8 @@ const fn send(message: VideoMsg) -> Message {
 pub struct VideosArea {
     /// They can play here. Otherwise each is drawn as a file.
     pub can_play: bool,
+    /// This user is in the call of the open room, and can show it a video.
+    pub to_call: bool,
     playing: Option<VideoPlaying>,
     /// Where the bar is held, and of which video.
     moving: Option<(MediaKey, Duration)>,
@@ -127,26 +133,69 @@ impl VideosArea {
 
     /// What the height of the row of `key` hangs on besides its message.
     #[must_use]
-    pub fn sight(&self, key: &str) -> (bool, bool) {
+    pub fn sight(&self, key: &str) -> (bool, bool, bool) {
         let failed = self
             .of(key)
             .is_some_and(|playing| playing.state == VoiceState::Failed);
-        (self.can_play, failed)
+        (self.can_play, failed, self.to_call)
     }
 
     /// `video`, or a song, without its name and caption, which the row's text says; `None` for another kind of attachment.
     #[must_use]
-    pub fn view<'a>(&self, video: &Attachment, pictures: &Pictures) -> Option<Element<'a, Message>> {
+    pub fn view<'a>(
+        &self,
+        video: &Attachment,
+        event: Option<&EventId>,
+        pictures: &Pictures,
+    ) -> Option<Element<'a, Message>> {
         if let Attachment::Audio { key, length, .. } = video {
             let state = self.of(key).map(|playing| playing.state);
             let key = MediaKey::new(Arc::clone(key));
             let line = self.controls(&key, state, *length, SONG_WIDTH, true);
             return Some(with_failure(line, state, SONG_WIDTH));
         }
+        let Attachment::Video { width, height, .. } = video else {
+            return None;
+        };
+        let room = area(width.zip(*height));
+        let mut row = self.sized(video, room, pictures)?;
+        if let Some(event) = event.filter(|_| self.to_call) {
+            let show = Message::Together(TogetherMsg::Show(event.clone()));
+            let button = focusable_button(text(SHOW).size(look::size::SMALL), show)
+                .padding([4, 10])
+                .style(look::secondary);
+            row = column![row, button.boxed()].spacing(4).boxed();
+        }
+        Some(row)
+    }
+
+    /// The video as large as its place lets it, for the people of a call who watch it together.
+    #[must_use]
+    pub fn large<'a>(&'a self, video: &'a Attachment, pictures: &'a Pictures) -> Element<'a, Message> {
+        responsive(move |room| {
+            let said = match video {
+                Attachment::Video { width, height, .. } => width.zip(*height),
+                _ => None,
+            };
+            // Below the video are its bar and a gap.
+            let room = Size::new(room.width, room.height - BAR_HEIGHT - 4.0);
+            let shown = self.sized(video, filling(said, room), pictures);
+            container(shown.unwrap_or_else(|| iced::widget::Space::new().boxed()))
+                .center_x(Fill)
+                .boxed()
+        })
+        .boxed()
+    }
+
+    /// A video on `area`, over the controls that go with it.
+    fn sized<'a>(
+        &self,
+        video: &Attachment,
+        area: Size,
+        pictures: &Pictures,
+    ) -> Option<Element<'a, Message>> {
         let Attachment::Video {
             key,
-            width,
-            height,
             length,
             pictured,
             ..
@@ -156,7 +205,6 @@ impl VideosArea {
         };
         let playing = self.of(key);
         let state = playing.map(|playing| playing.state);
-        let area = area(width.zip(*height));
         let key = MediaKey::new(Arc::clone(key));
         let poster = pictured.then(|| pictures.get(&key, PictureSize::Thumbnail));
         let under = self.picture(playing.is_some(), poster.flatten(), area);
@@ -279,6 +327,20 @@ fn area(said: Option<(u32, u32)>) -> Size {
     Size::new(fitted.width.max(LEAST.width), fitted.height.max(LEAST.height))
 }
 
+/// As large as `room` lets a video be whose pictures its sender says are `said` large.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "the shape of a picture fits f32"
+)]
+fn filling(said: Option<(u32, u32)>, room: Size) -> Size {
+    let said = said.filter(|(width, height)| *width > 0 && *height > 0);
+    let (width, height) = said.unwrap_or(USUAL);
+    let shape = (f64::from(width) / f64::from(height)) as f32;
+    let width = room.width.min(room.height * shape);
+    Size::new(width.max(0.0), (width / shape).max(0.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +351,15 @@ mod tests {
         assert_eq!(area(Some((1080, 1920))), Size::new(240.0, 360.0));
         assert_eq!(area(Some((u32::MAX, 1))), Size::new(480.0, 120.0));
         assert_eq!(area(Some((0, 0))), LEAST);
+    }
+
+    #[test]
+    fn a_large_video_fills_its_room_and_keeps_its_shape() {
+        let room = Size::new(1000.0, 500.0);
+        assert_eq!(filling(Some((400, 100)), room), Size::new(1000.0, 250.0));
+        assert_eq!(filling(Some((100, 100)), room), Size::new(500.0, 500.0));
+        assert_eq!(filling(Some((0, 5)), room), filling(None, room));
+        assert_eq!(filling(None, Size::ZERO), Size::ZERO);
     }
 
     #[test]

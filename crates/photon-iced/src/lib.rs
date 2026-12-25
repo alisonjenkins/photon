@@ -158,6 +158,7 @@ pub mod voice;
 pub mod voice_messages;
 pub mod voice_recording;
 pub mod watch;
+pub mod watch_together;
 pub mod windows;
 
 pub use frontend::IcedFrontend;

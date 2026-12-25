@@ -126,6 +126,11 @@ impl<P: CallsPort> CallApi for Core<P> {
                 calls.taken_out();
             }
         }));
+        if let Some(files) = self.port.call_files(room.as_str().to_owned()) {
+            let hand = Arc::clone(&self.media.videos.hand);
+            let following = self.calls.together().follow(files, hand);
+            self.calls.spawn(Box::pin(following.run()));
+        }
         self.outgoing.over();
         // An answered call, or one with someone else in it, is theirs: the others were told.
         let me = &session.user().user_id;

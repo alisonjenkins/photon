@@ -21,3 +21,4 @@ pub mod share_mark;
 pub mod to_device;
 pub mod topic;
 pub mod transports;
+pub mod watch_word;

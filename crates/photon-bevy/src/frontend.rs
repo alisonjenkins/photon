@@ -418,6 +418,8 @@ impl Frontend for BevyFrontend {
             | UserAction::ListThreads
             | UserAction::AskToMute
             | UserAction::TakeOutOfCall
+            | UserAction::ShowVideoToCall
+            | UserAction::WatchTogether
             | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage

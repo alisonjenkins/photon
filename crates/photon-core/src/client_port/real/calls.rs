@@ -63,6 +63,14 @@ impl CallsPort for RealPort {
         })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn call_files(&self, room_id: String) -> Option<Arc<dyn crate::client_port::CallFiles>> {
+        Some(Arc::new(FilesOfRoom {
+            port: self.clone(),
+            room_id,
+        }))
+    }
+
     fn decline_call(
         &self,
         room_id: String,
@@ -205,5 +213,39 @@ impl CallsPort for RealPort {
                     source: cause(&error),
                 })
         })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct FilesOfRoom {
+    port: RealPort,
+    room_id: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl crate::client_port::CallFiles for FilesOfRoom {
+    fn file_of(
+        &self,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Option<photon_client::SentFile>, ClientPortError>> {
+        let (inner, room_id) = (Arc::clone(&self.port.inner), self.room_id.clone());
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::file_of(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Reading a file's message",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn fetch(
+        &self,
+        media: photon_client::Media,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        use crate::client_port::MessagesPort as _;
+
+        self.port.fetch_media(media, photon_client::MediaSize::Full)
     }
 }

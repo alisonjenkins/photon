@@ -170,6 +170,7 @@ mod visits;
 pub mod voice;
 mod voice_recording;
 pub mod watch_calm;
+mod watch_together;
 
 use std::sync::Arc;
 
