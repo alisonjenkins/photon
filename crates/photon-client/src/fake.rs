@@ -26,6 +26,7 @@ mod identity_reset;
 pub use identity_reset::ResetBy;
 mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
+mod reminders;
 mod search;
 mod find_server;
 
@@ -360,6 +361,7 @@ struct State {
     /// How the homeserver has an identity reset proven.
     identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
+    reminders: Vec<crate::Reminder>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -523,6 +525,7 @@ impl FakeClient {
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 threads_read: HashMap::new(),
+                reminders: Vec::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -1388,6 +1391,8 @@ impl FakeClient {
         state.saved_later.retain(|kept| kept != id);
         if saved {
             state.saved_later.push(id.clone());
+        } else {
+            state.reminders.retain(|reminder| reminder.id != *id);
         }
         Ok(state.saved_later.iter().rev().cloned().collect())
     }
@@ -2373,6 +2378,19 @@ impl FakeClient {
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn set_room_archived(&self, room_id: &str, archived: bool) -> Result<(), FakeError> {
         self.mark(Operation::TagRoom, room_id, |marks| marks.archived = archived)
+    }
+
+    /// Put `room_id` under the heading `section`, or under none.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_own_section(
+        &self,
+        room_id: &str,
+        section: Option<String>,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
     }
 
     fn mark(

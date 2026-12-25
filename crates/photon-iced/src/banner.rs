@@ -1,8 +1,7 @@
 //! The sync-lost banner: one line above the chat while sync is lost (parity row 6, T036).
 //!
-//! The area holds the line to show. Nothing feeds it yet: the core's sync status view-model
-//! is T012, which this crate may not add, so the shell calls [`BannerArea::show`] once that
-//! lands.
+//! The core decides what it says ([`photon_api::sync::SyncVm::banner`]); the area holds that
+//! line.
 
 use iced::Element;
 use iced::Widget as _;

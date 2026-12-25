@@ -255,6 +255,26 @@ pub fn island(theme: &Theme) -> container::Style {
     }
 }
 
+/// What stands behind a button on a video's picture.
+#[must_use]
+pub fn over_video(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.65).into()),
+        border: iced::border::rounded(8),
+        ..container::Style::default()
+    }
+}
+
+/// What a video in the chat is drawn on.
+#[must_use]
+pub fn video(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::BLACK.into()),
+        border: iced::border::rounded(8),
+        ..container::Style::default()
+    }
+}
+
 /// A card over the others, such as a dialog: an island that stands out a little more.
 #[must_use]
 pub fn raised(theme: &Theme) -> container::Style {
@@ -348,7 +368,7 @@ pub fn secondary(theme: &Theme, status: button::Status) -> button::Style {
 
 /// A control over a video or a picture: the same in every look, as what is behind it is.
 #[must_use]
-pub fn over_video(_theme: &Theme, status: button::Status) -> button::Style {
+pub fn over_video_button(_theme: &Theme, status: button::Status) -> button::Style {
     let strength = match status {
         button::Status::Hovered | button::Status::Pressed => 0.75,
         button::Status::Active | button::Status::Disabled => 0.55,
@@ -504,7 +524,7 @@ mod tests {
     #[test]
     fn a_control_over_a_video_is_the_same_in_every_look() {
         let [dark, light] = [Look::Dark, Look::Light].map(|look| {
-            over_video(&theme_with(look, Accent::Blue), button::Status::Active).background
+            over_video_button(&theme_with(look, Accent::Blue), button::Status::Active).background
         });
         assert_eq!(dark, light);
     }

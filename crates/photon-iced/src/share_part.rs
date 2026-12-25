@@ -83,7 +83,7 @@ fn cut_of(call: &CallVm) -> Option<ShareCut> {
     let share = call.local_share.as_ref()?;
     match share.video {
         SharedVideo::Monitor { .. } | SharedVideo::Window { .. } => Some(share.cut),
-        SharedVideo::SoundOnly | SharedVideo::Stream { .. } => None,
+        SharedVideo::Camera { .. } | SharedVideo::SoundOnly | SharedVideo::Stream { .. } => None,
     }
 }
 

@@ -81,6 +81,7 @@ pub(super) struct Shown {
     pins: Seen,
     profile: Seen,
     recording: Seen,
+    reminders: Seen,
     removed: Seen,
     report: Seen,
     ringing: Seen,
@@ -102,11 +103,13 @@ pub(super) struct Shown {
     space_folders: Seen,
     space_rooms: Seen,
     status_end: Seen,
+    sync: Seen,
     text_file: Seen,
     thread_list: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
+    videos: Seen,
     voice: Seen,
     voice_messages: Seen,
     voice_recording: Seen,
@@ -183,6 +186,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_phone_sign_in();
         self.show_pins();
         self.show_profile();
+        self.show_reminders();
         self.show_removed();
         self.show_call_reactions();
         self.show_call_trust();
@@ -208,10 +212,12 @@ impl<C: PhotonCore> Shell<C> {
         self.show_space_folders();
         self.show_streamer();
         self.show_switcher();
+        self.show_sync();
         self.show_tile_sights();
         self.show_thread_list();
         self.show_timeline();
         self.show_vault();
+        self.show_videos();
         self.show_voice();
         self.show_voice_messages();
         self.show_voice_recording();
@@ -584,6 +590,14 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_reminders(&mut self) {
+        let reminders = self.core.reminders();
+        if self.shown.reminders.moved(reminders.version()) {
+            self.gui.timeline_area().saved.show_reminders(reminders.snapshot());
+            self.look_for_reminders();
+        }
+    }
+
     fn show_saved(&mut self) {
         let saved = self.core.saved();
         if self.shown.saved.moved(saved.version()) {
@@ -804,6 +818,16 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Whether the homeserver is reached.
+    fn show_sync(&mut self) {
+        let sync = self.core.sync();
+        let version = sync.version();
+        if self.shown.sync.moved(version) {
+            self.gui.banner_area().show(sync.snapshot().banner());
+            tracing::debug!(version, "showed the state of sync");
+        }
+    }
+
     fn show_accounts(&mut self) {
         let accounts = self.core.accounts();
         if self.shown.accounts.moved(accounts.version()) {
@@ -897,6 +921,16 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.voice.moved(voice.version()) {
             self.gui.voice().show_voice(&voice.snapshot());
         }
+    }
+
+    fn show_videos(&mut self) {
+        let playing = self.core.video_playing();
+        let area = &mut self.gui.timeline_area().videos;
+        area.can_play = self.core.plays_videos();
+        if self.shown.videos.moved(playing.version()) {
+            area.show(playing.snapshot().as_ref().as_ref());
+        }
+        self.show_video_picture();
     }
 
     fn show_voice_messages(&mut self) {

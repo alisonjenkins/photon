@@ -10,6 +10,14 @@
 #[path = "support/call_harness.rs"]
 mod call_harness;
 use call_harness::Call;
+mod support;
+use support::{fake_client, fake_core};
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use photon_api::settings::{Edit, SettingsApi as _};
+use photon_platform::other_apps::{OtherApps, OthersLevel};
 
 use photon_platform::call_media::ParticipantId;
 use photon_core::call::controls::CallControlRequest;
@@ -51,4 +59,32 @@ fn speakers_reach_the_app_follow_changes_and_clear_on_leave() {
         "speakers stayed after leaving: {:?}",
         call.detail().speaking
     );
+}
+
+struct Silent;
+
+impl OtherApps for Silent {
+    fn set(&self, _: OthersLevel) {}
+}
+
+#[test]
+fn the_first_word_is_told_at_once_while_other_apps_turn_down_for_it() {
+    let core = fake_core(&fake_client());
+    core.use_other_apps(Arc::new(Silent));
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = Call::of(Arc::clone(core.calls()), Arc::new(harness.clone()));
+    let told = |speaks: bool| {
+        harness.set_speakers(if speaks { vec![peer()] } else { Vec::new() });
+        call.run_until_elapsed(|d| d.speaking.user_is_speaking("@peer:example.test") == speaks)
+            .expect("who speaks is told")
+    };
+    assert!(told(true) > Duration::from_millis(400), "nothing hurries by itself");
+    told(false);
+
+    core.edit_setting("calls", "lower-others", Edit::Choose(1))
+        .expect("the calls page takes the edit");
+    // The look that runs was set off before the choice.
+    told(true);
+    assert!(told(false) <= Duration::from_millis(210));
+    assert!(told(true) <= Duration::from_millis(210));
 }

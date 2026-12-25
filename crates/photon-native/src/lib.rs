@@ -13,6 +13,8 @@ pub mod awake;
 pub mod camera_effects;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
+mod computer_sound;
+#[cfg(target_os = "linux")]
 mod desktop_entry;
 #[cfg(target_os = "linux")]
 pub mod device_check;
@@ -47,6 +49,8 @@ pub mod otlp;
 #[cfg(target_os = "linux")]
 pub mod obs;
 #[cfg(target_os = "linux")]
+pub mod other_apps;
+#[cfg(target_os = "linux")]
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod real;
@@ -75,6 +79,8 @@ pub mod stream_share;
 pub mod tray;
 #[cfg(target_os = "linux")]
 pub mod upstream;
+#[cfg(target_os = "linux")]
+pub mod video_player;
 #[cfg(target_os = "linux")]
 pub mod voice;
 #[cfg(target_os = "linux")]

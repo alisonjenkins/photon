@@ -15,6 +15,10 @@ pub enum VideoIndicator {
     Window {
         title: String,
     },
+    /// A second camera of the user's.
+    Camera {
+        name: String,
+    },
     /// A stream another app sends already encoded, such as OBS over WHIP.
     Stream {
         name: String,
@@ -97,6 +101,17 @@ impl ShareIndicator {
         }
     }
 
+    /// The camera called `name`, which brings no audio: the microphone carries the voice.
+    #[must_use]
+    pub fn for_camera(name: &str) -> Self {
+        Self {
+            video: VideoIndicator::Camera {
+                name: name.to_owned(),
+            },
+            audio: AudioIndicator::None,
+        }
+    }
+
     /// Sound with no picture, carrying `scope`.
     #[must_use]
     pub fn for_sound(scope: AudioScope) -> Self {
@@ -130,6 +145,7 @@ impl ShareIndicator {
         let video = match &self.video {
             VideoIndicator::Monitor { name } => format!("Sharing monitor \"{name}\""),
             VideoIndicator::Window { title } => format!("Sharing window \"{title}\""),
+            VideoIndicator::Camera { name } => format!("Sharing camera \"{name}\""),
             VideoIndicator::Stream { name } => format!("Sharing the stream from {name}"),
             VideoIndicator::SoundOnly => "Sharing sound only".to_owned(),
         };

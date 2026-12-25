@@ -8,15 +8,17 @@ mod support;
 use std::sync::Arc;
 
 use photon_api::calls::{
-    Call, CallApi, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
+    Call, CallApi, CallDevice, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
 };
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
+use photon_api::frames::FrameTarget;
 use photon_api::ringing::CallKind;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::share::{RemoteShareVm, ShareApi};
 use photon_api::share::ShareSoundVm;
 use photon_api::share_cut::SharePart;
+use photon_api::share_zoom::Point;
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
 use photon_core::{
@@ -133,6 +135,10 @@ impl ShareApi for Fake {
         self.core.start_screen_share(call);
     }
 
+    fn share_camera(&self, call: &Call<Joined>, camera: &CallDevice) {
+        self.core.share_camera(call, camera);
+    }
+
     fn start_part_share(&self, call: &Call<Joined>) {
         self.core.start_part_share(call);
     }
@@ -157,6 +163,10 @@ impl ShareApi for Fake {
         self.core.share_sound(call, sound);
     }
 
+    fn mark_share(&self, call: &Call<Joined>, on: &FrameTarget, line: &[Point]) {
+        self.core.mark_share(call, on, line);
+    }
+
     fn stop_share(&self, call: &Call<Joined>) {
         self.core.stop_share(call);
     }
@@ -167,6 +177,10 @@ impl ShareApi for Fake {
 
     fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool) {
         self.core.watch_share(call, user, watched);
+    }
+
+    fn preview_share(&self, call: &Call<Joined>, user: &UserId, on: bool) {
+        self.core.preview_share(call, user, on);
     }
 
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {

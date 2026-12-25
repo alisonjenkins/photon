@@ -213,6 +213,39 @@ mod tests {
         assert!(erle >= 25.0, "echo cut by only {erle:.1} dB");
     }
 
+    /// How far the echo is cut when what was played is told `step` samples at a time, the
+    /// newest as late as that makes it, as a whole speaker's mix comes.
+    fn cut_when_told_in_steps_of(step: usize) -> f32 {
+        let len = 6 * STAGE_RATE as usize;
+        let far = noise(len, 0x9e37_79b9, 0.3);
+        let delay = 50 * STAGE_RATE as usize / 1000;
+        let mic: Vec<f32> = (0..len)
+            .map(|n| n.checked_sub(delay).map_or(0.0, |m| 0.5 * far[m]))
+            .collect();
+        let mut aec = WebrtcEchoCanceller::default();
+        let mut out = Vec::with_capacity(len);
+        let mut told = 0;
+        for heard in mic.chunks_exact(STAGE_FRAME) {
+            let now = out.len() + STAGE_FRAME;
+            let whole = (now / step * step) / STAGE_FRAME * STAGE_FRAME;
+            for played in far[told..whole].chunks_exact(STAGE_FRAME) {
+                aec.played(played).unwrap();
+            }
+            told = whole;
+            let mut frame = heard.to_vec();
+            aec.cancel(&mut frame).unwrap();
+            out.extend_from_slice(&frame);
+        }
+        let after = 3 * STAGE_RATE as usize;
+        decibels(energy(&mic[after..]) / energy(&out[after..]))
+    }
+
+    #[test]
+    fn the_echo_is_cancelled_when_what_was_played_comes_in_steps() {
+        let cut = cut_when_told_in_steps_of(1024);
+        assert!(cut >= 25.0, "echo cut by only {cut:.1} dB");
+    }
+
     #[test]
     fn the_low_cut_takes_out_rumble_and_keeps_the_voice_band() {
         let len = STAGE_RATE as usize;
