@@ -204,7 +204,7 @@ user_actions! {
     SaveFile,
     /// Play a video or a song, pause it, or move to another place in it.
     PlayVideo,
-    /// Play a voice message, pause it, or move to another place in it.
+    /// Play a voice message, pause it, move to another place in it, or change its speed.
     PlayVoice,
     /// Write out a voice message as text, or hide that text.
     WriteOutVoice,

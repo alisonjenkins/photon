@@ -23,6 +23,7 @@ use iced::widget::text;
 use photon_api::media::MediaKey;
 use photon_api::voice_messages::Loudness;
 use photon_api::voice_messages::VoicePlaying;
+use photon_api::voice_messages::VoiceSpeed;
 use photon_api::voice_messages::VoiceState;
 use photon_api::voice_messages::clock;
 use photon_api::voice_texts::VoiceText;
@@ -81,6 +82,8 @@ pub enum VoiceMessageMsg {
     },
     /// Hide its text again.
     HideText(MediaKey),
+    /// Play them all at this speed.
+    Speed(VoiceSpeed),
 }
 
 const fn send(message: VoiceMessageMsg) -> Message {
@@ -93,6 +96,8 @@ pub struct VoiceMessagesArea {
     /// They can play here. Otherwise each is drawn as a file.
     pub can_play: bool,
     playing: Option<VoicePlaying>,
+    /// How fast they play.
+    pub speed: VoiceSpeed,
     /// They can be written out here.
     writes: bool,
     texts: HashMap<MediaKey, VoiceText>,
@@ -101,6 +106,7 @@ pub struct VoiceMessagesArea {
 /// What the row of a voice message looks like, by which it is drawn anew.
 pub type Sight = (
     [bool; 2],
+    VoiceSpeed,
     Option<(u8, Duration, Option<Duration>)>,
     Option<VoiceText>,
 );
@@ -135,7 +141,7 @@ impl VoiceMessagesArea {
             (state, playing.at, playing.length)
         });
         let text = self.texts.get(&MediaKey::new(key)).cloned();
-        ([self.can_play, self.writes], playing, text)
+        ([self.can_play, self.writes], self.speed, playing, text)
     }
 
     /// The message `key`, which the sender says is `length` long and `loudness` loud.
@@ -175,6 +181,7 @@ impl VoiceMessagesArea {
             button,
             shape(&media, at, length, loudness),
             text(time).size(12).style(look::quiet_text),
+            speed_button(self.speed),
         ]
         .extend(self.writes.then(|| write_button(&media, written)))
         .spacing(10)
@@ -204,6 +211,16 @@ fn write_button<'a>(key: &MediaKey, written: Option<&VoiceText>) -> Element<'a, 
     };
     focusable_button(text(label).size(12), send(press))
         .padding([4, 8])
+        .style(look::ghost)
+        .boxed()
+}
+
+/// Says how fast voice messages play, and goes to the next speed on a press.
+fn speed_button<'a>(speed: VoiceSpeed) -> Element<'a, Message> {
+    let label = text(format!("{}×", speed.times())).size(12).center();
+    // As wide with every speed, so that nothing beside it moves.
+    focusable_button(label.width(24), send(VoiceMessageMsg::Speed(speed.next())))
+        .padding([4, 6])
         .style(look::ghost)
         .boxed()
 }

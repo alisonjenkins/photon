@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use photon_client::{Media, MediaSize};
-use photon_platform::voice_player::VoiceClip;
 use photon_api::Observable;
 use photon_api::media::Download;
 use photon_api::media::{
@@ -25,7 +24,7 @@ use crate::moving::MovingLimits;
 use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
 use crate::saved_file::{OpenFile, saving_line, write_new};
-use crate::clip_in_hand::ClipInHand;
+use crate::spoken::Voices;
 use crate::videos::Videos;
 use crate::video_recording::VideoRecorder;
 use crate::voice_recording::VoiceRecorder;
@@ -67,7 +66,7 @@ pub struct MediaShared {
     downloads: Arc<Downloads>,
     pub(crate) films: Arc<VideoRecorder>,
     pub(crate) videos: Videos,
-    pub(crate) voice: Arc<ClipInHand<VoiceClip>>,
+    pub(crate) voice: Arc<Voices>,
     pub(crate) recorder: Arc<VoiceRecorder>,
     pub(crate) texts: Arc<VoiceTexts>,
     held: Mutex<Held>,

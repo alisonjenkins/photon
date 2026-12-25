@@ -12,6 +12,7 @@ use photon_api::media::MediaKey;
 use photon_api::timeline::Attachment;
 use photon_api::timeline::TimelineApi;
 use photon_api::voice_messages::VoiceMessagesApi;
+use photon_api::voice_messages::VoiceSpeed;
 use photon_api::voice_messages::VoiceState;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
@@ -19,6 +20,7 @@ use photon_client::Media;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_core::client_port::RoomsPort;
+use photon_platform::voice_player::HowToPlay;
 use photon_platform::voice_player::TellVoice;
 use photon_platform::voice_player::VoiceClip;
 use photon_platform::voice_player::VoicePlayer;
@@ -37,7 +39,7 @@ const OTHER: &str = "mxc://example.org/other";
 
 struct Played {
     lasts: Duration,
-    from: Duration,
+    how: HowToPlay,
     tell: TellVoice,
     stopped: Box<dyn Fn() -> bool + Send>,
 }
@@ -47,11 +49,11 @@ struct Played {
 struct Recorder(Mutex<Vec<Played>>);
 
 impl VoicePlayer for Recorder {
-    fn play(&self, clip: VoiceClip, from: Duration, tell: TellVoice) -> VoiceRun {
+    fn play(&self, clip: VoiceClip, how: HowToPlay, tell: TellVoice) -> VoiceRun {
         let run = VoiceRun::default();
         self.0.lock().expect("not poisoned").push(Played {
             lasts: clip.lasts(),
-            from,
+            how,
             tell,
             stopped: Box::new(run.stopped()),
         });
@@ -194,10 +196,10 @@ fn it_goes_on_from_where_it_was_paused_or_from_where_it_is_asked() {
     player.tell(0, VoiceProgress::Ended);
     assert_eq!(now(&core), Some((VoiceState::Paused, ms(1_200))));
     play(&core, HELLO, None);
-    assert_eq!(player.with(1, |played| played.from), ms(1_200));
+    assert_eq!(player.with(1, |played| played.how.from), ms(1_200));
     play(&core, HELLO, Some(ms(300)));
     assert!(player.stopped(1));
-    assert_eq!(player.with(2, |played| played.from), ms(300));
+    assert_eq!(player.with(2, |played| played.how.from), ms(300));
     assert_eq!(now(&core), Some((VoiceState::Playing, ms(300))));
 }
 
@@ -241,4 +243,49 @@ fn one_that_cannot_be_fetched_read_or_played_says_so() {
     assert!(player.stopped(0));
     play(&core, HELLO, None);
     assert_eq!(now(&core), Some((VoiceState::Playing, ms(0))));
+}
+
+#[test]
+fn another_speed_goes_on_from_where_it_is_and_is_kept() {
+    let (core, _client, player) = opened();
+    play(&core, HELLO, None);
+    let how = |at| player.with(at, |played| (played.how.from, played.how.speed));
+    assert_eq!(how(0), (ms(0), 1.0));
+    player.tell(0, VoiceProgress::At(ms(600)));
+    core.set_voice_speed(VoiceSpeed::Double);
+    assert!(player.stopped(0));
+    assert_eq!(how(1), (ms(600), 2.0));
+    assert_eq!(now(&core), Some((VoiceState::Playing, ms(600))));
+    // What the stopped one still says is not heard.
+    player.tell(0, VoiceProgress::Ended);
+    assert_eq!(now(&core), Some((VoiceState::Playing, ms(600))));
+
+    core.pause_voice();
+    core.set_voice_speed(VoiceSpeed::Faster);
+    assert_eq!(player.count(), 2, "a paused one stays paused");
+    assert_eq!(*core.voice_speed().snapshot(), VoiceSpeed::Faster);
+    play(&core, HELLO, None);
+    assert_eq!(how(2), (ms(600), 1.5));
+    // Read anew from the settings, as the next start does.
+    core.use_voice_player(Arc::<Recorder>::clone(&player));
+    assert_eq!(*core.voice_speed().snapshot(), VoiceSpeed::Faster);
+}
+
+#[test]
+fn the_next_voice_message_plays_once_one_was_heard() {
+    let (core, client, player) = opened();
+    let port = photon_core::FakePort::new(client);
+    core.calls()
+        .wire(Arc::new(port.call_builder()), support::spawn_here());
+    play(&core, HELLO, Some(ms(500)));
+    player.tell(0, VoiceProgress::Ended);
+    support::settle();
+    let playing = core.voice_playing().snapshot();
+    let key = playing.as_ref().as_ref().map(|now| now.key.as_str().to_owned());
+    assert_eq!(key.as_deref(), Some(OTHER));
+    player.with(1, |played| assert_eq!(played.how.from, ms(0)));
+    // Nothing comes after the last one.
+    player.tell(1, VoiceProgress::Ended);
+    support::settle();
+    assert_eq!((player.count(), now(&core)), (2, None));
 }

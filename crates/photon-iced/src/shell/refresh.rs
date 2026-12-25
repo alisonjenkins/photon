@@ -1139,6 +1139,7 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.voice_texts.moved(texts.version()) {
             area.show_texts(&texts.snapshot());
         }
+        area.speed = *self.core.voice_speed().snapshot();
         if self.shown.voice_messages.moved(playing.version()) {
             area.show(playing.snapshot().as_ref().as_ref());
         }

@@ -165,6 +165,7 @@ mod space_folders;
 pub mod speakers;
 mod speech_model;
 mod spelling;
+mod spoken;
 pub mod store_lock;
 mod status_end;
 mod streamer;

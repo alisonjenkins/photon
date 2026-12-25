@@ -21,6 +21,7 @@ pub mod playback_tap;
 pub mod sound_effects;
 pub mod speakers;
 pub mod stream_config;
+pub mod stretch;
 pub mod upstream;
 pub mod video_source;
 pub mod voice_tap;
