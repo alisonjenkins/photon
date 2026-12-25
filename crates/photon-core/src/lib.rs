@@ -44,6 +44,7 @@ pub mod formatted;
 mod forum;
 mod forward;
 mod friends;
+mod groups;
 mod hidden_words;
 mod ignore;
 mod space_rooms;
@@ -302,6 +303,7 @@ pub struct Core<P> {
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     friends: Arc<friends::FriendsShared>,
+    groups: Arc<groups::GroupsShared>,
     ignore: Arc<ignore::IgnoreShared>,
     space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
@@ -477,6 +479,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             friends: Arc::new(friends::FriendsShared::new()),
+            groups: Arc::new(groups::GroupsShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),

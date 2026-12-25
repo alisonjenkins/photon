@@ -16,7 +16,7 @@ use photon_client::{MentionTarget as ClientMentionTarget, TimelineItem};
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
 use crate::runtime::{AsyncBridge, Reply};
 use photon_api::drafts::{MentionSpan, MentionTarget};
-use photon_api::ids::RoomId;
+use photon_api::ids::{RoomId, UserId};
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
@@ -781,6 +781,9 @@ fn outgoing_message(core: &AppCore, request: &SendMessageRequested) -> Option<Ou
         .map(|mention| {
             let target = match &mention.target {
                 ClientMentionTarget::Room => Some(MentionTarget::Room),
+                ClientMentionTarget::Group(members) => Some(MentionTarget::Group(
+                    members.iter().map(|id| UserId::new(id.as_str())).collect(),
+                )),
                 ClientMentionTarget::RoomLink(href) => match links::classify(href) {
                     Some(LinkTarget::Room {
                         room: RoomRef::Id(room),

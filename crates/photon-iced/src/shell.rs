@@ -106,6 +106,7 @@ use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
 use crate::friends::FriendsMsg;
+use crate::groups::GroupsMsg;
 use crate::ring_ask::RingAskMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
@@ -197,6 +198,7 @@ mod identity_reset;
 mod idle;
 use idle::IdleNews;
 mod friends;
+mod groups;
 mod ignore;
 mod join;
 mod jump;
@@ -396,6 +398,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Someone's groups in a room.
+    Groups(GroupsMsg),
     /// Resetting the account's identity.
     IdentityReset(IdentityResetMsg),
     /// Something about who is ignored.
@@ -978,6 +982,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Friends(message) => self.friends(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Groups(message) => self.groups(message),
             Message::IdentityReset(message) => self.identity_reset(message),
             Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
@@ -2387,6 +2392,7 @@ impl<C: PhotonCore> Shell<C> {
         if close {
             self.core.close_profile();
             self.core.close_moderation();
+            self.core.close_groups();
         }
         self.refresh();
         Task::none()
@@ -2402,6 +2408,12 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%user, "opening profile card");
         let fetch = self.core.open_profile(session, user.clone(), room.clone());
         self.core.close_moderation();
+        self.core.close_groups();
+        let groups = room.clone().map_or_else(Task::none, |room| {
+            Task::perform(self.core.open_groups(session, room, user.clone()), |()| {
+                Message::Groups(GroupsMsg::Done)
+            })
+        });
         let place = room.map_or_else(Task::none, |room| self.open_moderation(room, user));
         self.refresh();
         let fetch = fetch.map_or_else(Task::none, |fetch| {
@@ -2410,6 +2422,7 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([
             fetch,
             place,
+            groups,
             self.read_ignored(),
             self.read_friends(),
             self.presence_refresh(),

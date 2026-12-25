@@ -67,6 +67,7 @@ pub(super) struct Shown {
     forum: Seen,
     forward: Seen,
     friends: Seen,
+    groups: Seen,
     identity_reset: Seen,
     ignored: Seen,
     join: Seen,
@@ -180,6 +181,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_forward();
         self.show_identity_reset();
         self.show_friends();
+        self.show_groups();
         self.show_ignored();
         self.show_muted();
         self.show_join();
@@ -681,6 +683,14 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.pins.moved(pinned.version()) {
             let pinned = pinned.snapshot();
             self.gui.timeline_area().pins.show(pinned.as_ref().as_ref());
+        }
+    }
+
+    fn show_groups(&mut self) {
+        let person = self.core.groups();
+        if self.shown.groups.moved(person.version()) {
+            let area = &mut self.gui.profile_area_mut().groups;
+            area.show(person.snapshot().as_ref().as_ref());
         }
     }
 

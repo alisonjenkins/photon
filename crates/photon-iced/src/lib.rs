@@ -41,6 +41,7 @@ pub mod formatted;
 pub mod forum;
 pub mod forward;
 pub mod friends;
+pub mod groups;
 pub mod frontend;
 pub mod gpu;
 pub mod hidden_pictures;

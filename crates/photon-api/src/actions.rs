@@ -369,6 +369,8 @@ user_actions! {
     AnswerJoinRequest,
     /// Remove, ban or unban someone, or change their role in the open room.
     ModeratePerson,
+    /// Put someone in a group of a room's people, or take them out.
+    ChangeGroup,
     /// Ignore someone, or hear them again.
     IgnorePerson,
     /// Make someone a friend, or no longer one, from their card.

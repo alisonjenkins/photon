@@ -15,6 +15,8 @@ use photon_client::AddressError;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
 use photon_client::MemberPowers;
+use photon_client::GroupsError;
+use photon_client::RoomGroups;
 use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::ModerationError;
@@ -51,6 +53,8 @@ use photon_client::pins;
 use photon_client::end_due_timeouts;
 use photon_client::member_powers;
 use photon_client::moderate;
+use photon_client::room_groups;
+use photon_client::set_in_group;
 use photon_client::timeouts;
 use photon_client::room_addresses;
 use photon_client::room_bots;
@@ -398,6 +402,35 @@ impl RoomsPort for RealPort {
             invited_members(&signed_in, &room_id)
                 .await
                 .map_err(|error| moderation_error(&error, "Reading who is invited", room_id))
+        })
+    }
+
+    fn room_groups(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            room_groups(&signed_in, &room_id)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading the room's groups", room_id))
+        })
+    }
+
+    fn set_in_group(
+        &self,
+        room_id: String,
+        user_id: String,
+        name: String,
+        within: bool,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_in_group(&signed_in, &room_id, &user_id, &name, within)
+                .await
+                .map_err(|error| groups_error(error, room_id))
         })
     }
 
@@ -1008,6 +1041,17 @@ fn address_error(error: &AddressError, operation: &'static str, room_id: String)
         AddressError::BadAddress | AddressError::Request(_) => ClientPortError::Failed {
             operation,
             source: cause(error),
+        },
+    }
+}
+
+fn groups_error(error: GroupsError, room_id: String) -> ClientPortError {
+    let operation = "Changing the group";
+    match error {
+        GroupsError::Room(error) => moderation_error(&error, operation, room_id),
+        GroupsError::Full => ClientPortError::Failed {
+            operation: "Adding to a group that is full",
+            source: cause(&error),
         },
     }
 }

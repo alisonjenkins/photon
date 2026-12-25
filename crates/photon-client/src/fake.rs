@@ -27,6 +27,7 @@ pub use identity_reset::ResetBy;
 mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod forum;
+mod groups;
 mod reminders;
 mod search;
 mod timeouts;
@@ -223,6 +224,7 @@ pub enum Operation {
     Timeouts,
     Forum,
     SetForum,
+    Groups,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -388,6 +390,7 @@ struct State {
     timeouts: Vec<crate::Timeout>,
     /// The rooms that are forums.
     forums: HashSet<String>,
+    groups: HashMap<String, Vec<crate::Group>>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -571,6 +574,7 @@ impl FakeClient {
                 reminders: Vec::new(),
                 timeouts: Vec::new(),
                 forums: HashSet::new(),
+                groups: HashMap::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
