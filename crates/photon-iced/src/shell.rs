@@ -87,6 +87,7 @@ use crate::events::Inbox;
 use crate::explore::ExploreMsg;
 use crate::export::ExportMsg;
 use crate::image_viewer::ViewerMsg;
+use crate::video_messages::VideoMsg;
 use crate::voice_messages::VoiceMessageMsg;
 use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
@@ -131,6 +132,7 @@ use crate::saved_line;
 use crate::search::SearchMsg;
 use crate::selection::SelectionMsg;
 use crate::send_files::SendFilesMsg;
+use crate::remind::RemindMsg;
 use crate::send_later::SendLaterMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
@@ -231,6 +233,7 @@ mod saved;
 mod search;
 mod selection;
 mod send_files;
+mod remind;
 mod send_later;
 mod server_page;
 mod sessions;
@@ -253,6 +256,7 @@ mod unread_from;
 mod unreadable;
 mod unsent;
 mod visibility;
+mod video_messages;
 mod visits;
 mod voice;
 mod voice_messages;
@@ -437,6 +441,8 @@ pub enum Message {
     ReadAloud(ReadAloudMsg),
     /// A failed read receipt may be due to go again.
     ReceiptDue,
+    /// Something about reminders of messages.
+    Remind(RemindMsg),
     /// Something about reporting a message.
     Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
@@ -540,6 +546,7 @@ pub enum Message {
     /// Something about a message that will not decrypt.
     Unreadable(UnreadableMsg),
     /// Something on the picture viewer.
+    Video(VideoMsg),
     Viewer(ViewerMsg),
     /// The mouse's back or forward button, and the window it was pressed in.
     VisitButton(Visit, window::Id),
@@ -659,6 +666,8 @@ pub struct Shell<C> {
     drafts_changed: bool,
     /// How long until a message to send later may be due; `None` while none waits.
     send_check: Option<std::time::Duration>,
+    /// How long until a reminder may be due; `None` while none waits.
+    remind_check: Option<std::time::Duration>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// The message of a clicked notice, to go to once its room is open.
@@ -799,6 +808,7 @@ impl<C: PhotonCore> Shell<C> {
             receipt_due: None,
             drafts_changed: false,
             send_check: None,
+            remind_check: None,
             alerts: Alerts::default(),
             going_to: None,
             desktop_idle: None,
@@ -950,6 +960,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Quit => self.quit(),
             Message::ReadAloud(message) => self.read_aloud(&message),
             Message::ReceiptDue => self.mark_read(),
+            Message::Remind(message) => self.remind(message),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
             Message::RingAsk(message) => self.ring_ask(message),
@@ -999,6 +1010,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Typed(message) => self.typed(message),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
+            Message::Video(message) => self.video_message(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),
@@ -1381,11 +1393,13 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Watch or stop watching a person's share, if this shell is in a call.
     fn share(&self, message: ShareMsg) -> Task<Message> {
-        let ShareMsg::Watch(user, watched) = message;
-        if let Some(call) = &self.joined {
-            self.core.watch_share(call, &user, watched);
-        } else {
-            tracing::debug!(%user, "watch ignored: not in a call");
+        let Some(call) = &self.joined else {
+            tracing::debug!(?message, "share press ignored: not in a call");
+            return Task::none();
+        };
+        match message {
+            ShareMsg::Preview(user, on) => self.core.preview_share(call, &user, on),
+            ShareMsg::Watch(user, watched) => self.core.watch_share(call, &user, watched),
         }
         Task::none()
     }
@@ -1582,6 +1596,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
+        } else if self.gui.remind.opened().is_some() {
+            self.gui.remind.close();
         } else if self.gui.send_later.is_open() {
             self.gui.send_later.close();
         } else if self.gui.forward.is_open() {
@@ -1614,12 +1630,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.app_lock(AppLockMsg::Close);
         } else if self.gui.identity_reset.is_open() {
             return self.identity_reset(IdentityResetMsg::Cancel);
-        } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
-            return self.keys(KeysMsg::Cancel);
-        } else if self.gui.encryption_area().is_open() && self.gui.key_check.asks() {
-            return self.key_check(KeyCheckMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
-            return self.encryption(EncryptionMsg::Toggle);
+            return self.dismiss_encryption();
         } else if self.gui.room_info.is_space() {
             return self.room_info(RoomInfoMsg::Close);
         } else if self.gui.link_device.is_open() {
@@ -1652,6 +1664,17 @@ impl<C: PhotonCore> Shell<C> {
             return self.close_side();
         }
         Task::none()
+    }
+
+    /// Close what the encryption panel asks, or the panel.
+    fn dismiss_encryption(&mut self) -> Task<Message> {
+        if self.gui.keys.asks() {
+            self.keys(KeysMsg::Cancel)
+        } else if self.gui.key_check.asks() {
+            self.key_check(KeyCheckMsg::Cancel)
+        } else {
+            self.encryption(EncryptionMsg::Toggle)
+        }
     }
 
     /// Hand a composer message to the composer, and what it changes to the core.
@@ -2025,6 +2048,12 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::Mark(target, line) => {
+                if let Some(call) = &self.joined {
+                    self.core.mark_share(call, &target, &line);
+                }
+                return Task::none();
+            }
             StageMsg::RetryPaused(user, track) => {
                 if let Some(call) = &self.joined {
                     self.core.retry_paused(call, &user, track);
@@ -2129,6 +2158,7 @@ impl<C: PhotonCore> Shell<C> {
             self.read_kept_drafts(),
             self.read_scheduled(),
             self.read_ignored(),
+            self.read_reminders(),
             self.read_saved(),
             self.read_invite_block(),
             self.wait_status_end(),
@@ -2483,6 +2513,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             crate::sign_out::deadline(self.sign_out.wait),
+            self.gui.timeline.videos.subscription(),
             if self.gui.switcher.is_open() {
                 iced::event::listen_with(crate::switcher::key)
             } else {
@@ -2503,6 +2534,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.drafts_due(),
+            self.reminders_due(),
             self.scheduled_due(),
             self.talk_subscription(),
         ])

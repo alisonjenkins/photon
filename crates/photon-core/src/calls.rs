@@ -762,12 +762,14 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
+        share_preview: detail.remote.previewing.as_deref().map(UserId::new),
         share_watchers: detail
             .share_watchers
             .iter()
             .map(|user| UserId::new(user.as_str()))
             .collect(),
         cameras_held: detail.cameras_held,
+        share_marks: crate::call::share_marks::vms(detail),
         own_camera: own_tile_of(&detail.tiles, TrackKind::Camera),
         own_screen: own_tile_of(&detail.tiles, TrackKind::Screen),
         volumes: volumes_of(&detail.remote),

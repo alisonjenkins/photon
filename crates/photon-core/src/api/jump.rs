@@ -145,6 +145,9 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
             NotificationKind::Reaction => {
                 return self.reacted.message(room.as_str()).map(EventId::new);
             }
+            NotificationKind::Reminder => {
+                return self.reminders.message(room.as_str()).map(EventId::new);
+            }
             NotificationKind::Messages(_) => false,
             NotificationKind::Call
             | NotificationKind::Invite
