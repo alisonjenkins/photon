@@ -10,6 +10,7 @@ use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, C
 use photon_api::ids::UserId;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
+use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::ShareFlow;
@@ -60,6 +61,10 @@ pub enum CallBarMsg {
     React(CallEmoji),
     /// Play this sound into the call.
     PlaySound(BoardSound),
+    /// Start recording the call, or stop.
+    Record(bool),
+    /// Put away what the last recording came to.
+    ForgetRecording,
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -81,6 +86,8 @@ pub enum BarMenu {
     SecondDevice,
     /// The sounds to play into the call.
     Soundboard,
+    /// What recording the call does, and the button that starts it.
+    Recording,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -338,12 +345,17 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
 /// comes once the core has shown `voice`, the background menu once it has shown `camera`;
 /// `menu` is the one open above the bar, if any.
 #[must_use]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one thing the bar shows"
+)]
 pub fn view<'a>(
     call: &CallVm,
     open: Option<&RoomRow>,
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
+    recording: &RecordingVm,
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
@@ -352,6 +364,7 @@ pub fn view<'a>(
     if !up && let Some(line) = open.and_then(presence_line) {
         bar = bar.push(quiet(line));
     }
+    bar = bar.extend(crate::recording::outcome(recording));
     if let Some(room) = open
         && can_join(&call.status)
     {
@@ -403,6 +416,7 @@ pub fn view<'a>(
             menu == Some(BarMenu::Soundboard),
             call.mute.microphone_muted,
         ))
+        .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(key_tip(
             icon_button(
                 Icon::Sliders,
@@ -552,7 +566,7 @@ fn open_card<'a>(
         (true, BarMenu::Background) => camera.map(backgrounds),
         // Each opens from its own control; see `call_reactions::react`, `second_device::over`,
         // `share_sound::card` and `soundboard::board`.
-        (_, BarMenu::Reactions | BarMenu::SecondDevice | BarMenu::ShareSound | BarMenu::Soundboard) | (false, _) => None,
+        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::ShareSound | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 

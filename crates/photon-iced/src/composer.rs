@@ -40,7 +40,9 @@ use crate::focusable_button::opens_menu;
 use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
+use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
+use crate::picture_edit;
 use crate::right_click::right_click;
 use crate::shell::Message;
 use crate::spelling::Marks;
@@ -86,6 +88,8 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// Something about editing the attached picture.
+    EditPicture(PictureEditMsg),
     /// The Screenshot button: ask the desktop for a picture of the screen.
     Screenshot,
     /// The desktop answered: the picture goes to `draft`, which was shown when it was asked.
@@ -581,6 +585,9 @@ fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
         );
     }
     pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.preview.is_some() {
+        pill = pill.push(picture_edit::edit_button());
+    }
     if attachment.pasted_text().is_some() {
         let as_text = Message::Composer(ComposerMsg::PasteAsText);
         pill = pill.push(
@@ -687,7 +694,8 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
         }
         // Alt with an arrow moves between rooms, except on a Mac, where Option moves by words.
         Key::Named(Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight)
-            if press.modifiers.alt() && !press.modifiers.jump() =>
+            if press.modifiers.alt()
+                && (!cfg!(target_os = "macos") || press.modifiers.command()) =>
         {
             None
         }
@@ -1298,6 +1306,7 @@ mod tests {
                 cfg!(not(target_os = "macos")),
                 "{arrow:?}"
             );
+            assert!(pressed(Modifiers::ALT | Modifiers::COMMAND).is_none(), "{arrow:?}");
             assert!(pressed(Modifiers::empty()).is_some(), "{arrow:?}");
         }
     }
