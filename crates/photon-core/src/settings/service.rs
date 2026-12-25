@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use photon_api::Observable;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError, SettingsVm};
 
+use super::in_language::in_language;
 use super::store::{MemoryStorage, Setting, SettingsError, SettingsStorage, read, write};
 use super::transfer::{self, TransferError};
 
@@ -403,7 +404,7 @@ impl SettingsService {
                 let mut rows = beside(&above);
                 rows.extend(entry.rows());
                 rows.extend(beside(&more));
-                Page { info, rows }
+                in_language(Page { info, rows })
             })
             .collect();
         drop(more);

@@ -27,6 +27,7 @@ use photon_core::runtime::Executor;
 use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
 use photon_core::settings::SettingsService;
+use photon_core::settings::sections::language::speak_as_chosen;
 use photon_native::obs::Obs;
 use photon_core::background::BackgroundFiles;
 use photon_native::background::NativeBackgroundFiles;
@@ -170,11 +171,10 @@ fn assemble(
     let recent_emoji = kept.as_ref().map(|dir| dir.join("recent_emoji.json"));
     // The page writes the choice where the port reads it.
     let proxy = ProxySettings::kept_in(Arc::new(FsStorage), kept.clone());
-    let core = core.with_settings(SettingsService::new(
-        Arc::new(FsStorage),
-        kept,
-        photon_core::request_ui_wake,
-    ));
+    let settings = SettingsService::new(Arc::new(FsStorage), kept, photon_core::request_ui_wake);
+    let locale = photon_native::dictionaries::desktop_language();
+    speak_as_chosen(&settings, locale.as_deref());
+    let core = core.with_settings(settings);
     let core = match recent_emoji {
         Some(file) => core.with_recent_emoji_file(file),
         None => core,

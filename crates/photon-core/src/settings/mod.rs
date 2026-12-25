@@ -1,5 +1,6 @@
 //! Settings: what the user chose, kept between launches (spec 016, step 4).
 
+mod in_language;
 pub mod sections;
 mod service;
 mod store;

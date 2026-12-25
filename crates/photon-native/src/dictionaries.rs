@@ -85,7 +85,8 @@ impl Dictionaries for Hunspell {
 }
 
 /// The language the desktop is set to, such as `en_GB`.
-pub(crate) fn desktop_language() -> Option<String> {
+#[must_use]
+pub fn desktop_language() -> Option<String> {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .filter_map(|name| env::var(name).ok())

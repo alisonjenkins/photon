@@ -32,6 +32,7 @@
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_LOOK=1` draws in the second look on the appearance page, and so on.
+//! `PREVIEW_LANGUAGE=de` is on a computer set to German.
 //! `PREVIEW_MESSAGE_SIZE=5` draws messages at the sixth size on the appearance page.
 //! `PREVIEW_OWN_MESSAGES=1` makes this account's own messages stand out, and has one of them.
 //! `PREVIEW_CALL_LOCK=1` joins a locked call where people wait to be let in, and `=out` waits.
@@ -70,6 +71,8 @@ use photon_client::{
 };
 use photon_core::call::door::DoorState;
 use photon_core::call::owner::fake::FakeCallHarness;
+use photon_core::settings::SettingsService;
+use photon_core::settings::sections::language::speak_as_chosen;
 use photon_core::{CallShared, Core, FakeCore, FakePort};
 use photon_iced::planned_calls::PlannedCallMsg;
 use photon_iced::translations::TranslationMsg;
@@ -950,6 +953,14 @@ fn run() -> iced::Result {
         port.deliver_direct_word(offered_file());
     }
     let (core, signed_out) = Core::new(port);
+    let core = match std::env::var("PREVIEW_LANGUAGE") {
+        Ok(locale) => {
+            let settings = SettingsService::in_memory(photon_core::request_ui_wake);
+            speak_as_chosen(&settings, Some(&locale));
+            core.with_settings(settings)
+        }
+        Err(_) => core,
+    };
     // Languages fetched by the app are found; nothing is fetched here.
     if let Some(translator) = photon_native::translator::ModelTranslator::for_user() {
         core.use_translator(Arc::new(translator));

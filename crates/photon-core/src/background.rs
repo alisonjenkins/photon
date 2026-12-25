@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_api::Observable;
 use photon_api::settings::{Background, Edit, Row, SettingsEditError};
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::picture::DynamicImage;
@@ -253,7 +254,8 @@ impl BackgroundShared {
         let hint = match (&state.problem, &file) {
             (Some(why), _) => why.clone(),
             (None, Some(file)) => {
-                format!("Shows {}, darkened so text stays readable.", name_of(file))
+                let name = name_of(file);
+                tr!("Shows {name}, darkened so text stays readable.", name = name)
             }
             (None, None) => "The night sky. A picture of yours can show instead.".to_owned(),
         };
