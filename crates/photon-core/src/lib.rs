@@ -22,6 +22,7 @@ pub mod camera_upstream;
 pub mod chat_log;
 pub mod client_port;
 mod clip_in_hand;
+mod colour_filter;
 mod commands;
 pub mod device_check;
 pub mod download_name;
