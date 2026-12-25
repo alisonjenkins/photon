@@ -10,6 +10,7 @@ use photon_api::EventId;
 use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::jump::JumpFailed;
+use photon_api::session::BoxFuture;
 use photon_api::timeline::NotificationKind;
 
 use super::Held;
@@ -33,12 +34,14 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
+            JumpMsg::BackToReply => self.back_to_reply(),
             JumpMsg::Landed => {
                 self.gui.timeline_area().landed();
                 self.place_line()
             }
             JumpMsg::LoadNewer => self.load_newer(),
             JumpMsg::ShowLatest => self.show_latest(),
+            JumpMsg::ShowAnswered { reply, answered } => self.show_answered(&reply, &answered),
             JumpMsg::ShowMessage(event) => {
                 let Some(room) = self.gui.open_room_id().cloned() else {
                     return Task::none();
@@ -55,12 +58,48 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(%room, "message ignored: nobody is signed in");
             return Task::none();
         };
-        self.notice = None;
         tracing::info!(%room, %event, "going to a message");
+        let shown = self.core.show_message(session, room.clone(), event);
+        self.going(room, shown)
+    }
+
+    /// Show what `reply` of the open room answers.
+    fn show_answered(&mut self, reply: &EventId, answered: &EventId) -> Task<Message> {
+        let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.open_room_id())
+        else {
+            return Task::none();
+        };
+        let room = room.clone();
+        tracing::info!(%room, %reply, %answered, "going to what a reply answers");
+        let shown = self
+            .core
+            .show_answered(session, room.clone(), reply, answered);
+        self.going(room, shown)
+    }
+
+    fn back_to_reply(&mut self) -> Task<Message> {
+        let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.open_room_id())
+        else {
+            return Task::none();
+        };
+        let room = room.clone();
+        let Some(shown) = self.core.back_to_reply(session) else {
+            return Task::none();
+        };
+        tracing::info!(%room, "going back to a reply");
+        self.going(room, shown)
+    }
+
+    /// Follow the core to a message of `room`, which `shown` brings on screen.
+    fn going(
+        &mut self,
+        room: RoomId,
+        shown: BoxFuture<Result<(), JumpFailed>>,
+    ) -> Task<Message> {
+        self.notice = None;
         // A forum shows its posts, not its messages.
         self.gui.forum.show_as_chat(Some(room.clone()));
         let other_room = self.gui.open_room_id() != Some(&room);
-        let shown = self.core.show_message(session, room.clone(), event);
         let shown = Task::perform(shown, |result| Message::Jump(JumpMsg::Shown(result)));
         let follow = if other_room {
             self.core.forget_invite_failure();

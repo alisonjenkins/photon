@@ -75,6 +75,25 @@ pub trait JumpApi: Sized {
         event: &EventId,
     ) -> BoxFuture<Result<(), JumpFailed>>;
 
+    /// As [`Self::show_message`] with the message `answered` of the open room, which the message
+    /// `reply` answers and the user went to from there. [`Self::back_to_reply`] goes back.
+    fn show_answered(
+        &self,
+        session: &Session<SignedIn>,
+        room: RoomId,
+        reply: &EventId,
+        answered: &EventId,
+    ) -> BoxFuture<Result<(), JumpFailed>>;
+
+    /// Go back to the reply the user came from last. After several replies, one step at a time.
+    /// `None` when there is none: [`TimelineVm::back`] says so. Going anywhere else forgets them.
+    ///
+    /// [`TimelineVm::back`]: crate::timeline::TimelineVm::back
+    fn back_to_reply(
+        &self,
+        session: &Session<SignedIn>,
+    ) -> Option<BoxFuture<Result<(), JumpFailed>>>;
+
     /// The message that a notification of `kind` in `room` was about: the newest mention, or the
     /// newest message that notified. `None` when it was not about a message, or is not known.
     fn notified_message(&self, room: &RoomId, kind: NotificationKind) -> Option<EventId>;
