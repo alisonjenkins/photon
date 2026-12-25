@@ -1235,6 +1235,9 @@ let look = Look {
             Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
             _ => None,
         };
+        // A planned call says when it reminds.
+        let planned = row.event_id.as_ref().filter(|_| row.planned_call.is_some());
+        let reminds = planned.is_some_and(|event| look.saved.reminder(event).is_some());
         let video = match &row.attachment {
             Some(Attachment::Audio { key, .. } | Attachment::Video { key, .. }) => {
                 Some(look.videos.sight(key))
@@ -1246,12 +1249,12 @@ let look = Look {
         // A plain row in the room is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).map(|page| page.covered);
         let picking = acts && self.selection.is_on();
-        let more = voice.is_some() || video.is_some() || previewed.is_some();
+        let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
         let plain = picture.is_none() && !more && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        let shown = (picture, voice, video, previewed);
+        let shown = (picture, voice, video, previewed, reminds);
         placed.with((acts, bar, shown, long, look.compact, picking))
     }
 
@@ -2287,7 +2290,8 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
-        self.push(planned_calls::planned_call(call, self.event));
+        let reminder = self.event.and_then(|event| self.look.saved.reminder(event));
+        self.push(planned_calls::planned_call(call, self.event, reminder));
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {

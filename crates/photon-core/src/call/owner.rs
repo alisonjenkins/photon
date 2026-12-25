@@ -51,6 +51,7 @@ use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::locked_media::LockedMedia;
 use super::mute_asks::{self, MuteAsks};
+use super::taken_out;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
@@ -196,6 +197,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let second_device = AtomicBool::new(false);
     let mut look_for_own_until = None;
     let mute_asks = Mutex::new(MuteAsks::default());
+    let told_to_leave = Mutex::new(None);
     let length = Mutex::new(CallLength::default());
     let marks = Mutex::new(ShareMarks::default());
     let control = Mutex::new(control);
@@ -259,6 +261,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             paused: session.paused_media(),
             deafened,
             mute_asks,
+            told_to_leave: told_to_leave
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             missing_sfus: session.missing_sfus(),
             minutes: length
                 .lock()
@@ -442,6 +448,14 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                             }
                             continue;
                         }
+                        Some(PeerWord::TakesOut) => {
+                            if taken_out::is_said(&event, &room_id, &known) {
+                                *told_to_leave.lock().unwrap_or_else(PoisonError::into_inner) =
+                                    Some(event.user_id);
+                                report(&session, &controls);
+                            }
+                            continue;
+                        }
                         None => {
                             keys.received(&session, &event);
                             continue;
@@ -560,6 +574,12 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         }
         if let CallControlRequest::AskToMute { user_id } = &request {
             for message in mute_asks::ask(&room_id, user_id, &known) {
+                let _ = tell.unbounded_send(message);
+            }
+            continue;
+        }
+        if let CallControlRequest::TakeOut { user_id } = &request {
+            for message in taken_out::words(&room_id, user_id, &known) {
                 let _ = tell.unbounded_send(message);
             }
             continue;
@@ -976,6 +996,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1289,6 +1310,7 @@ pub async fn fail_until_left(
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1320,6 +1342,7 @@ pub async fn fail_until_left(
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),

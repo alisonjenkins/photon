@@ -221,6 +221,7 @@ mod ring_ask;
 mod receipts;
 mod refresh;
 mod report;
+mod call_link;
 mod call_reactions;
 mod call_trust;
 mod recording;
@@ -324,6 +325,8 @@ pub enum Message {
     Command(CommandMsg),
     /// Something in the composer.
     Composer(ComposerMsg),
+    /// Copy a link to the call this device is in.
+    CopyCallLink,
     /// The core published something new.
     CoreChanged,
     /// Make a new account on the homeserver's own page.
@@ -910,6 +913,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::CloseRequested(id) => self.close_requested(id),
             Message::Command(message) => self.command(message),
             Message::Composer(message) => self.compose(message),
+            Message::CopyCallLink => self.copy_call_link(),
             Message::CoreChanged => self.core_changed(),
             Message::CreateAccount => self.submit_sso(true),
             Message::DeclineCall(room) => self.decline_call(&room),
@@ -1588,7 +1592,8 @@ impl<C: PhotonCore> Shell<C> {
                     self.alerts.notify_other(account, notice);
                 }
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
-                Event::SignInFailed(_) | Event::Toast(_) => {
+                Event::Toast(words) => self.notice = Some(C::text(words)),
+                Event::SignInFailed(_) => {
                     tracing::trace!("core event iced does not act on yet");
                 }
             }
@@ -2134,6 +2139,13 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::AskToMute(ref user) => {
                 if let Some(call) = &self.joined {
                     self.core.ask_to_mute(call, user);
+                }
+            }
+            StageMsg::TakeOut(ref user) => {
+                if self.gui.call_area().press_take_out()
+                    && let Some(call) = &self.joined
+                {
+                    self.core.take_out(call, user);
                 }
             }
             _ => {}

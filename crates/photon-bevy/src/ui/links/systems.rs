@@ -58,6 +58,7 @@ pub(super) fn open_links(
                 continue;
             }
             Some(LinkGo::Room { room, event }) => (room, event),
+            Some(LinkGo::Call(room)) => (room, None),
         };
         if open_room_id(&open) != Some(room.as_str()) {
             open_rooms.write(OpenRoomRequested {
