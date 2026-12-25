@@ -50,7 +50,7 @@ pub struct SentFile {
 
 /// Whether the list of files has a message that says `content`. A sticker is no file.
 #[must_use]
-pub(crate) const fn is_file(content: &ItemContent) -> bool {
+pub const fn is_file(content: &ItemContent) -> bool {
     matches!(
         content,
         ItemContent::Image { .. }
