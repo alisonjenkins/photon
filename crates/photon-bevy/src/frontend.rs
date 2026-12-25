@@ -427,6 +427,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ExportChat
             | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
+            | UserAction::ReadAloud
             | UserAction::SaveMessage
             | UserAction::RemindMe
             | UserAction::ListSaved

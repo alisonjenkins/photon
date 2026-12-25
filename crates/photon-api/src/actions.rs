@@ -316,6 +316,8 @@ user_actions! {
     MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Hear a message read aloud, or stop it.
+    ReadAloud,
     /// Save a message for later, or take it off the list.
     SaveMessage,
     /// Be reminded of a message later, or not any more.

@@ -1,5 +1,6 @@
 //! Inviting someone to a room, from its open panel (spec 021 T043).
 
+use std::collections::HashMap;
 use std::fmt;
 
 use crate::UserId;
@@ -57,6 +58,27 @@ impl fmt::Display for InviteFailure {
 
 impl std::error::Error for InviteFailure {}
 
+/// How somebody already stands with a room, so that an invite would do nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlreadyThere {
+    Joined,
+    Invited,
+}
+
+impl AlreadyThere {
+    /// What the search says beside them.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Joined => "In the room",
+            Self::Invited => "Invited",
+        }
+    }
+}
+
+/// Everyone who has joined a room or is invited to it.
+pub type WhoIsThere = HashMap<UserId, AlreadyThere>;
+
 /// Inviting people to the room whose panel is open ([`crate::room_info::RoomInfoApi`]).
 pub trait InviteApi: Sized {
     /// Invite `user` to the panel's room. Resolves whether the invite was sent; the panel says
@@ -65,6 +87,12 @@ pub trait InviteApi: Sized {
     /// `None` when no panel is open, its room has not been read, an invite is still being sent,
     /// or this account may not invite, which the panel says.
     fn invite(&self, session: &Session<SignedIn>, user: UserId) -> Option<BoxFuture<bool>>;
+
+    /// Read who has joined the panel's room or is invited to it, for the search for people to
+    /// invite. The panel's [`there`](crate::room_info::RoomInfoVm::there) has them after.
+    ///
+    /// `None` when no panel is open or its room has not been read.
+    fn read_who_is_there(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
 }
 
 #[cfg(test)]

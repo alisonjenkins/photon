@@ -58,6 +58,7 @@ mod planned_calls;
 mod playing;
 mod polls;
 mod profiles;
+mod read_aloud;
 mod recording;
 mod removed;
 mod report;
