@@ -17,13 +17,20 @@ use std::sync::PoisonError;
 use photon_api::accounts::AccountChoice;
 use photon_api::accounts::AccountId;
 use photon_client::StoreLocation;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_platform::BoxFuture;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_platform::SecretDeleteError;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_platform::SecretGetError;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_platform::SecretSetError;
 use photon_platform::SecretStore;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_platform::SecretStoreCaps;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_platform::SecretStoreKind;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_platform::SecretValue;
 
 use crate::session_meta::SessionMetaFile;
@@ -257,17 +264,20 @@ fn user_of(place: &Place) -> Option<String> {
 
 /// The secret store as an account other than the first sees it: every name has the account's
 /// number in it.
+#[cfg(not(target_arch = "wasm32"))]
 struct OwnSecrets {
     secrets: Arc<dyn SecretStore>,
     id: AccountId,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl OwnSecrets {
     fn own(&self, key: &str) -> String {
         format!("{key}#account-{}", self.id.get())
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl SecretStore for OwnSecrets {
     fn capabilities(&self) -> SecretStoreCaps {
         self.secrets.capabilities()
