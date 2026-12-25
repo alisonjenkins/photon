@@ -68,6 +68,7 @@ impl RemindersShared {
         if *self.vm.snapshot() != vm {
             self.vm.publish(vm);
         }
+        drop(state);
     }
 
     /// The session work belongs to.
@@ -102,14 +103,18 @@ impl RemindersShared {
     pub fn next(&self) -> Option<u64> {
         let state = self.state();
         let waiting = state.reminders.iter().filter(|one| !one.given);
-        waiting.map(|one| one.at).min()
+        let next = waiting.map(|one| one.at).min();
+        drop(state);
+        next
     }
 
     /// The reminders due at `now`.
     pub fn due(&self, now: u64) -> Vec<SavedRef> {
         let state = self.state();
         let due = state.reminders.iter().filter(|one| !one.given && one.at <= now);
-        due.map(|one| one.id.clone()).collect()
+        let due = due.map(|one| one.id.clone()).collect();
+        drop(state);
+        due
     }
 
     /// Those due at `now` are given, whether or not the homeserver knows it yet.

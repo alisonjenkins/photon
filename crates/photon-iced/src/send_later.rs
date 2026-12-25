@@ -188,6 +188,7 @@ impl SendLaterArea {
 }
 
 /// The times to pick from, and what picking one does.
+#[derive(Clone, Copy)]
 pub(crate) struct TimePicker<'a> {
     pub choices: &'a [SendChoice],
     /// What is typed in the field for another time.

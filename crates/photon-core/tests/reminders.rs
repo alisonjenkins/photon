@@ -105,7 +105,7 @@ impl World {
 
 fn client() -> FakeClient {
     let mut room = room_summary(GAMES);
-    room.display_name = "Games".to_owned();
+    "Games".clone_into(&mut room.display_name);
     fake_client().with_room(room, Vec::new())
 }
 

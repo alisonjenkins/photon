@@ -161,6 +161,7 @@ pub struct IcedFrontend {
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
+    pub(crate) remind: RemindArea,
     pub(crate) report: ReportArea,
     pub(crate) ring_ask: RingAskArea,
     pub(crate) ringing: RingingArea,
@@ -173,7 +174,6 @@ pub struct IcedFrontend {
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
     pub(crate) send_files: SendFilesArea,
-    pub(crate) remind: RemindArea,
     pub(crate) send_later: SendLaterArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
@@ -508,10 +508,7 @@ impl IcedFrontend {
         if let Some(card) = self.report.card() {
             return Some(card);
         }
-        if let Some(card) = self.polls.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.remind.card() {
+        if let Some(card) = self.polls.card().or_else(|| self.remind.card()) {
             return Some(card);
         }
         if let Some(card) = self.send_later.card(&self.room_list) {
