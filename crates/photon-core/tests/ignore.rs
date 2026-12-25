@@ -20,7 +20,7 @@ use photon_client::RoomSummary;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
-use support::{block_on, fake_client, room_summary, signed_in_core};
+use support::{block_on, fake_client, fresh_signed_in, room_summary, signed_in_core};
 
 const EVE: &str = "@eve:example.org";
 
@@ -174,4 +174,16 @@ fn a_change_of_who_is_ignored_keeps_invites_from_being_refused() {
     assert!(!core.rooms().snapshot().invite.busy);
     assert_eq!(client.invites_from(EVE).len(), 2);
     drop(change);
+}
+
+#[test]
+fn the_invites_of_the_next_account_stay() {
+    let (client, core, session) = invited();
+    let refusing = core.refuse_invites_from(&session, UserId::new(EVE));
+    drop(block_on(core.sign_out(session)));
+    let next = fresh_signed_in(&core);
+    let change = core.set_ignored(&next, UserId::new(EVE), true);
+    block_on(change.expect("nothing else is changed"));
+    let _ = block_on(refusing);
+    assert_eq!(client.invites_from(EVE).len(), 2);
 }

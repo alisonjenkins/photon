@@ -171,7 +171,7 @@ impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi 
 impl<P> Core<P> {
     /// Tells whether the account now in use still is. What goes on for a while asks before each
     /// request, which would otherwise go out as the next account.
-    fn session_lasts(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+    pub(crate) fn session_lasts(&self) -> impl Fn() -> bool + Send + Sync + 'static {
         let timeouts = Arc::clone(&self.timeouts);
         let session = timeouts.session();
         move || timeouts.session() == session
