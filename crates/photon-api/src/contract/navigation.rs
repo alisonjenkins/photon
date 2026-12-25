@@ -57,7 +57,7 @@ fn suite<C: NavigationSubject>() -> Contract<C> {
         .check("the_room_steps_walk_the_shown_rooms", steps)
         .check("the_unread_steps_skip_read_rooms", unread_steps)
         .check(
-            "the_switcher_lists_rooms_and_starts_on_the_open_one",
+            "the_switcher_lists_rooms_and_starts_on_another_than_the_open_one",
             switcher,
         )
         .check("the_switcher_finds_rooms_by_what_is_typed", switcher_search)
@@ -272,22 +272,23 @@ fn switcher<C: NavigationSubject>(subject: &C) -> Result<(), String> {
     let seed = subject.seed();
     let core = subject.core();
     let listed = core.switcher("");
-    let rows: Vec<RoomId> = listed.rows.iter().map(|row| row.room.clone()).collect();
-    expect_eq(
-        "rows, spaces left out",
-        &rows,
-        &ids(subject, &[seed.lone, seed.team, seed.design, seed.direct])?,
-    )?;
-    expect_eq(
-        "first, none open",
-        &listed.first,
-        &Some(id(subject, seed.lone)?),
-    )?;
+    let mut rows: Vec<RoomId> = listed.rows.iter().map(|row| row.room.clone()).collect();
+    expect_eq("first, none open", &listed.first, &rows.first().cloned())?;
+    rows.sort_unstable();
+    let mut rooms = ids(subject, &[seed.lone, seed.team, seed.design, seed.direct])?;
+    rooms.sort_unstable();
+    expect_eq("rows, spaces left out", &rows, &rooms)?;
     open(subject, &session, seed.design)?;
+    let listed = core.switcher("");
+    expect_eq(
+        "last, a room open",
+        &listed.rows.last().map(|row| row.room.clone()),
+        &Some(id(subject, seed.design)?),
+    )?;
     expect_eq(
         "first, a room open",
-        &core.switcher("").first,
-        &Some(id(subject, seed.design)?),
+        &listed.first,
+        &listed.rows.first().map(|row| row.room.clone()),
     )
 }
 

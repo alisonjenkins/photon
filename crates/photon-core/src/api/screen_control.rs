@@ -53,6 +53,6 @@ impl<P> ScreenControlApi for Core<P> {
 
     #[tracing::instrument(name = "share.take_back_control", skip_all)]
     fn take_back_control(&self, _call: &Call<Joined>) {
-        self.control(ControlRequest::TakeBack);
+        self.calls.take_back_control();
     }
 }

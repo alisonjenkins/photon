@@ -4,11 +4,14 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::forum::ForumApi;
 use photon_api::forum::ForumPost;
 use photon_api::forum::ForumVm;
+use photon_api::pins::PinsApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SessionApi;
@@ -196,6 +199,46 @@ fn a_change_the_homeserver_refuses_is_said() {
     let forum = forum(&core);
     assert!(!forum.on && !forum.changing);
     assert!(forum.failure.is_some());
+}
+
+#[test]
+fn pinned_posts_come_first_whichever_was_read_first() {
+    let client = client().with_forum(GAMES).with_pinned(GAMES, &["$maps"]);
+    let (core, session) = signed_in_core(&client);
+    let room = RoomId::new(GAMES);
+    block_on(core.follow_pins(&session, &room).expect("a room"));
+    open(&core, &session, GAMES);
+    assert_eq!(titles(&core).first().map(String::as_str), Some("Maps"));
+    assert!(first(&core, "Maps").pinned);
+    assert!(!first(&core, "Mods").pinned);
+
+    let raid = EventId::new("$raid");
+    let pin = core.set_pinned(&session, &raid, true);
+    assert!(block_on(pin.expect("it may be pinned")));
+    block_on(core.follow_pins(&session, &room).expect("news"));
+    // The newest pin is the first.
+    assert_eq!(titles(&core).get(..2).map(<[_]>::to_vec), Some(vec!["Raid on Friday".to_owned(), "Maps".to_owned()]));
+}
+
+#[test]
+fn tags_are_taken_off_the_titles_and_told_apart_by_name_only() {
+    let items = vec![
+        said("a", "[Raid] Friday", 1, None),
+        said("b", "[raid] [Help] Which boss?", 2, None),
+        said("c", "Hello", 3, None),
+    ];
+    let client = fake_client()
+        .with_room(room_summary(GAMES), items)
+        .with_forum(GAMES);
+    let (core, session) = signed_in_core(&client);
+    open(&core, &session, GAMES);
+
+    assert_eq!(titles(&core), ["Hello", "Which boss?", "Friday"]);
+    let forum = forum(&core);
+    let names = |tags: &[Arc<str>]| tags.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(names(&forum.tags), ["Help", "raid"]);
+    assert_eq!(names(&first(&core, "Which boss?").tags), ["raid", "Help"]);
+    assert_eq!(names(&first(&core, "Friday").tags), ["raid"]);
 }
 
 #[test]

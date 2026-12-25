@@ -73,6 +73,7 @@ use crate::device_check::DeviceCheckMsg;
 use crate::device_picker::DevicePickerMsg;
 use crate::diagnostics::Diagnostics;
 use crate::dialogs::DialogMsg;
+use crate::drag::DragMsg;
 use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
 use crate::dialogs::USER_FIELD;
@@ -102,6 +103,7 @@ use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
 use crate::friends::FriendsMsg;
+use crate::groups::GroupsMsg;
 use crate::ring_ask::RingAskMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
@@ -180,6 +182,7 @@ mod close_room;
 mod commands;
 mod device_check;
 mod diagnostics;
+mod drag;
 mod edits;
 mod edit_message;
 mod emoji_picker;
@@ -194,6 +197,7 @@ mod identity_reset;
 mod idle;
 use idle::IdleNews;
 mod friends;
+mod groups;
 mod ignore;
 mod join;
 mod jump;
@@ -359,6 +363,8 @@ pub enum Message {
     DismissRemoved(RoomId),
     /// A task ended with nothing to report.
     Done,
+    /// A room or a space dragged into place.
+    Drag(DragMsg),
     /// Something about how a message was edited.
     Edits(EditsMsg),
     /// Something on the emoji picker card.
@@ -391,6 +397,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Someone's groups in a room.
+    Groups(GroupsMsg),
     /// Resetting the account's identity.
     IdentityReset(IdentityResetMsg),
     /// Something about who is ignored.
@@ -455,6 +463,9 @@ pub enum Message {
     Pins(PinsMsg),
     /// Something about a planned call.
     PlannedCall(PlannedCallMsg),
+    /// An invitation to the game that runs, for the draft it was asked from; `None` when no
+    /// game does.
+    PlayInvite(DraftId, Option<String>),
     /// Something about polls.
     Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
@@ -956,6 +967,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::DismissCutOffCall => self.dismiss_cut_off_call(),
             Message::DismissRemoved(room) => self.dismiss_removed(&room),
             Message::Done => Task::none(),
+            Message::Drag(message) => self.drag(message),
             Message::Edits(message) => self.edits(message),
             Message::EmojiPicker(message) => self.pick_emoji(At::Main, message),
             Message::EmojiSuggestion(message) => self.emoji_suggestion(message),
@@ -972,6 +984,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Friends(message) => self.friends(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Groups(message) => self.groups(message),
             Message::IdentityReset(message) => self.identity_reset(message),
             Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
@@ -1003,6 +1016,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::PlannedCall(message) => self.planned_call(message),
+            Message::PlayInvite(draft, invitation) => {
+                self.write_play_invite(draft, invitation.as_deref())
+            }
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
@@ -1628,6 +1644,7 @@ impl<C: PhotonCore> Shell<C> {
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
+                Event::ReadOlderMessages => tasks.push(self.index_messages()),
                 Event::ShowWindow => tasks.push(self.bring_back()),
                 Event::Quit => tasks.push(self.quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
@@ -1932,6 +1949,8 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.composer_area().sending();
         // What was sent shows among the newest messages, unless it is in the open thread.
         let latest = if self.gui.timeline_area().thread_root().is_none() {
+            // A post just written shows, whatever its tag.
+            self.gui.forum.show_tag(None);
             self.show_latest()
         } else {
             Task::none()
@@ -2312,6 +2331,7 @@ impl<C: PhotonCore> Shell<C> {
         if close {
             self.core.close_profile();
             self.core.close_moderation();
+            self.core.close_groups();
         }
         self.refresh();
         Task::none()
@@ -2327,6 +2347,12 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%user, "opening profile card");
         let fetch = self.core.open_profile(session, user.clone(), room.clone());
         self.core.close_moderation();
+        self.core.close_groups();
+        let groups = room.clone().map_or_else(Task::none, |room| {
+            Task::perform(self.core.open_groups(session, room, user.clone()), |()| {
+                Message::Groups(GroupsMsg::Done)
+            })
+        });
         let place = room.map_or_else(Task::none, |room| self.open_moderation(room, user));
         self.refresh();
         let fetch = fetch.map_or_else(Task::none, |fetch| {
@@ -2335,6 +2361,7 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([
             fetch,
             place,
+            groups,
             self.read_ignored(),
             self.read_friends(),
             self.presence_refresh(),
@@ -2609,6 +2636,11 @@ impl<C: PhotonCore> Shell<C> {
                 .with(self.gui.call.windows().main())
                 .filter_map(panels::resized),
             drag,
+            if self.gui.is_dragging() {
+                iced::event::listen_with(crate::drag::ended)
+            } else {
+                Subscription::none()
+            },
             zoom,
             watch,
             window::close_requests().map(Message::CloseRequested),

@@ -49,6 +49,7 @@ use crate::composer_hint;
 use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
+use crate::drag::Dragged;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::commands::CommandArea;
 use crate::emoji_suggestions::EmojiSuggester;
@@ -214,6 +215,16 @@ pub struct IcedFrontend {
 }
 
 impl IcedFrontend {
+    /// Drag this over the room list and the rail, or nothing any more.
+    pub(crate) fn set_dragged(&mut self, dragged: Option<Dragged>) {
+        self.room_list.set_dragged(dragged.clone());
+        self.rail.set_dragged(dragged);
+    }
+
+    pub(crate) const fn is_dragging(&self) -> bool {
+        self.rail.is_dragging()
+    }
+
     /// A GUI that shows the on-screen text of the core `S`.
     #[must_use]
     pub fn new<S: StringsApi>() -> Self {
@@ -771,8 +782,13 @@ impl IcedFrontend {
             return None;
         }
         let messages = timeline.messages();
+        // The pinned posts come first; the banner has what is pinned besides them, such as an
+        // answer or a post from long ago.
+        let more_pins = timeline.pins.any_but(|event| self.forum.lists(event));
+        let banner = more_pins.then(|| timeline.pins.banner()).flatten();
+        let head = column![timeline.openers()].extend(banner).spacing(4).boxed();
         Some(self.forum.view(
-            timeline.openers(),
+            head,
             !messages.at_start,
             messages.loading_older,
         ))
@@ -1298,6 +1314,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerJoinRequest => control("room_info.answer"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
+        UserAction::ChangeGroup => control("groups.change"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
         UserAction::SetFriend => control("profile.friend"),

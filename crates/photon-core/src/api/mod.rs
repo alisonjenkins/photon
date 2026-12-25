@@ -31,6 +31,7 @@ mod export;
 mod hidden_words;
 mod identity_reset;
 mod friends;
+mod groups;
 mod ignore;
 mod invite;
 mod invite_block;

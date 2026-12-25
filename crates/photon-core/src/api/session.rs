@@ -38,6 +38,7 @@ impl<P> Core<P> {
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();
+        self.groups.close();
         self.ignore.clear();
         self.friends.clear();
         self.space_rooms.close();
@@ -96,6 +97,7 @@ impl<P: SessionPort> Core<P> {
         // Kept by room, of whichever account: with another one signed in, it may be that one's.
         if self.is_last_account() {
             crate::room_alerts::forget(&self.settings);
+            crate::room_habits::forget(&self.settings);
             self.events.snoozer().forget_rooms();
         }
         self.call_log.forget();
