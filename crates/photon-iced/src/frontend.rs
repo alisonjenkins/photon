@@ -473,11 +473,9 @@ impl IcedFrontend {
         ) {
             return Some(card);
         }
-        if let Some(card) = self.share_part.card(self.call.vm(), self.call.video()) {
+        let part = self.share_part.card(self.call.vm(), self.call.video());
+        if let Some(card) = part.or_else(|| self.devices.view(self.call.vm())) {
             return Some(card);
-        }
-        if let Some(picker) = self.devices.view(self.call.vm()) {
-            return Some(picker);
         }
         if let Some(card) = self.send_files.card() {
             return Some(card);
