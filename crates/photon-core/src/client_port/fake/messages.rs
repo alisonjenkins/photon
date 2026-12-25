@@ -6,6 +6,7 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::LinkedPage;
 use photon_client::KeyAsked;
 use photon_client::MessageVersion;
 use photon_client::MessageSource;
@@ -20,10 +21,12 @@ impl MessagesPort for FakePort {
         let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
         let diffs = open.diffs.pop_front()?;
         let (room_id, around) = (open.room_id.clone()?, open.around.clone());
+        let unread_from = open.unread_from.take();
         drop(open);
         Some(TimelineUpdate {
             room_id,
             around,
+            unread_from,
             diffs,
         })
     }
@@ -379,11 +382,28 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        self.log_request("link_preview");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .link_preview(&room_id, &url, even_encrypted)
+                .await
+                .map_err(|error| map_error("Looking up a link", error))
+        })
+    }
+
     fn fetch_media(
         &self,
         media: Media,
         size: MediaSize,
     ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        self.log_request("fetch_media");
         let client = self.client.clone();
         Box::pin(async move {
             client

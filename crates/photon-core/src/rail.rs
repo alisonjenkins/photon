@@ -29,7 +29,8 @@ fn children(room: &RoomRow) -> &[RoomId] {
     }
 }
 
-const fn is_space(room: &RoomRow) -> bool {
+#[must_use]
+pub const fn is_space(room: &RoomRow) -> bool {
     matches!(room.kind, RoomKind::Space { .. })
 }
 
