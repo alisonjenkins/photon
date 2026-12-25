@@ -82,7 +82,11 @@ impl CallMemberSource for RaidNight {
                 "device_id": "AMYS",
                 "expires": 14_400_000,
                 "focus_active": { "type": "livekit", "focus_selection": "oldest_membership" },
-                "foci_preferred": [],
+                "foci_preferred": [{
+                    "type": "livekit",
+                    "livekit_service_url": "https://sfu.example.org",
+                    "livekit_alias": "!general:example.org",
+                }],
                 "com.alisonjenkins.photon.call_topic": { "text": "Raid night", "at": 1 },
             },
         });
