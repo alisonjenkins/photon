@@ -64,6 +64,7 @@ pub(super) struct Shown {
     export: Seen,
     find_server: Seen,
     forward: Seen,
+    friends: Seen,
     identity_reset: Seen,
     ignored: Seen,
     join: Seen,
@@ -173,6 +174,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_find_server();
         self.show_forward();
         self.show_identity_reset();
+        self.show_friends();
         self.show_ignored();
         self.show_muted();
         self.show_join();
@@ -464,6 +466,16 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.report.moved(version) {
             self.gui.report.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the report card");
+        }
+    }
+
+    fn show_friends(&mut self) {
+        let friends = self.core.friends();
+        let version = friends.version();
+        if self.shown.friends.moved(version) {
+            let area = &mut self.gui.profile_area_mut().friends;
+            area.show(&friends.snapshot());
+            tracing::debug!(version, "showed the friends");
         }
     }
 

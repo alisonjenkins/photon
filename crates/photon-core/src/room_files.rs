@@ -174,7 +174,8 @@ impl RoomFilesShared {
 
 const fn media(content: &ItemContent) -> Option<&Media> {
     match content {
-        ItemContent::Image { media, .. }
+        ItemContent::Audio { media, .. }
+        | ItemContent::Image { media, .. }
         | ItemContent::Video { media, .. }
         | ItemContent::Voice { media, .. }
         | ItemContent::File { media, .. } => Some(media),

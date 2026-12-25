@@ -7,6 +7,7 @@ pub mod h264_slice_header;
 pub mod hardware;
 #[cfg(feature = "in-process-decode")]
 pub mod in_process;
+pub mod mp3_codec;
 pub mod opus_codec;
 pub mod pixel_convert;
 pub mod remote;
@@ -28,6 +29,7 @@ pub use hardware::{
 };
 #[cfg(feature = "in-process-decode")]
 pub use in_process::{InProcessDecoders, NegotiatedDecoder};
+pub use mp3_codec::Mp3Decoder;
 pub use opus_codec::{OpusDecoder, OpusEncoder, OpusEncoderConfig, OpusSignal};
 pub use pixel_convert::{
     MAX_PACKED_REDUCTION, PackedLayout, PackedReducer, bgra_to_i420, halve_i420, halve_rgba,

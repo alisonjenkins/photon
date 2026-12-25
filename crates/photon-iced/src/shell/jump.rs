@@ -26,6 +26,13 @@ pub const MESSAGE_NOT_FOUND: &str = "That message could not be loaded.";
 impl<C: PhotonCore> Shell<C> {
     pub(super) fn jump(&mut self, message: JumpMsg) -> Task<Message> {
         match message {
+            JumpMsg::Answered { room, sent } => {
+                if !sent {
+                    self.alerts.notify_not_sent(&room);
+                }
+                self.refresh();
+                Task::none()
+            }
             JumpMsg::Landed => {
                 self.gui.timeline_area().landed();
                 self.place_line()
@@ -67,11 +74,26 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Do what the user pressed on a notice.
     pub(super) fn notice_pressed(&mut self, clicked: &Clicked) -> Task<Message> {
-        match clicked.pressed {
+        match &clicked.pressed {
             Pressed::Open => self.open_notified(clicked),
             Pressed::MarkRead => self
                 .ask_room_menu(|core, session| core.mark_notified_read(session, &clicked.room)),
+            Pressed::Reply(text) => self.reply_to_notice(clicked, text),
         }
+    }
+
+    fn reply_to_notice(&self, clicked: &Clicked, text: &str) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("an answer to a notice ignored: nobody is signed in");
+            return Task::none();
+        };
+        let room = clicked.room.clone();
+        let sending = self
+            .core
+            .reply_to_notice(session, &room, clicked.kind, text.to_owned());
+        Task::perform(sending, move |sent| {
+            Message::Jump(JumpMsg::Answered { room, sent })
+        })
     }
 
     /// Open the room of a clicked notice, then go to the message it was about. The room opens

@@ -32,6 +32,7 @@ use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::invite_block::InviteBlockApi;
 use crate::forward::ForwardApi;
+use crate::friends::FriendsApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::join_requests::JoinRequestsApi;
@@ -53,6 +54,7 @@ use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::mute_ask::MuteAskApi;
 use crate::navigation::NavigationApi;
+use crate::notice_reply::NoticeReplyApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
@@ -120,6 +122,7 @@ pub trait PhotonCore:
     + SessionApi
     + RoomsApi
     + NavigationApi
+    + NoticeReplyApi
     + TimelineApi
     + UnreadFromApi
     + DraftsApi
@@ -145,6 +148,7 @@ pub trait PhotonCore:
     + StreamerApi
     + StringsApi
     + ForwardApi
+    + FriendsApi
     + JoinApi
     + JoinRequestsApi
     + KeyCheckApi
@@ -222,6 +226,7 @@ impl<T> PhotonCore for T where
         + SessionApi
         + RoomsApi
         + NavigationApi
+        + NoticeReplyApi
         + TimelineApi
         + UnreadFromApi
         + DraftsApi
@@ -247,6 +252,7 @@ impl<T> PhotonCore for T where
         + StreamerApi
         + StringsApi
         + ForwardApi
+        + FriendsApi
         + JoinApi
         + JoinRequestsApi
         + KeyCheckApi

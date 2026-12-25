@@ -111,6 +111,8 @@ impl<C: PhotonCore> Shell<C> {
             Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
             Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
             Action::NextMention => Message::StepRoom(RoomStep::NextMention),
+            Action::PreviousSpace => Message::MoveRail { down: false },
+            Action::NextSpace => Message::MoveRail { down: true },
             Action::MarkRoomRead => Message::RoomMenu(RoomMenuMsg::MarkOpenRead),
             Action::RoomBack => Message::VisitRoom(Visit::Back),
             Action::RoomForward => Message::VisitRoom(Visit::Forward),
