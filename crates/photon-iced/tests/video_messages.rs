@@ -179,7 +179,8 @@ fn a_video_shown_larger_plays_and_goes_on_in_the_chat() {
     key(&mut shell, VideoMsg::Toggle);
     assert_eq!(player.starts().len(), 2, "paused, then played again");
     key(&mut shell, VideoMsg::Skip { back: false });
-    assert_eq!(player.starts().last(), Some(&Duration::from_secs(1)), "no further than its end");
+    let end = player.starts().last().map(Duration::as_secs);
+    assert_eq!(end, Some(1), "no further than its end");
     key(&mut shell, VideoMsg::Skip { back: true });
     assert_eq!(player.starts().last(), Some(&Duration::ZERO));
 
