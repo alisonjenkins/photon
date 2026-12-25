@@ -104,7 +104,9 @@ fn real(launch: &Launch) -> ExitCode {
             let asks = Asks::default();
             hear_other_starts(&asks);
             let last = Arc::clone(&core);
+            let quitting = Arc::clone(&core);
             let code = run(launch, core, signed_out, alerts, asks, Shell::restoring);
+            quitting.let_other_apps_be();
             if let Some(leaving) = last.stop_playing() {
                 executor.finish(leaving);
             }
@@ -263,7 +265,6 @@ where
     if let Some(link) = &launch.link {
         asks.ask(Ask::Open(link.clone()));
     }
-    let quitting = Arc::clone(&core);
     let result = iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(
@@ -301,7 +302,6 @@ where
         }
     })
     .run();
-    quitting.let_other_apps_be();
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
