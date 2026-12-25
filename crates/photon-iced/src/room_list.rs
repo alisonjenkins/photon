@@ -15,7 +15,7 @@ use photon_api::kept_drafts::DraftedRooms;
 use photon_api::keymap::KeymapVm;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
-use photon_api::navigation::{NavVm, RailEntry, RailUnread, SectionVm};
+use photon_api::navigation::{NavVm, RailEntry, RailUnread, RoomSection, SectionVm};
 use photon_api::parts::RoomRowParts;
 use photon_api::mark_all_read::MarkAllReadVm;
 use photon_api::removed::RemovedVm;
@@ -28,6 +28,8 @@ use photon_api::strings::MessageId;
 
 use crate::dialogs;
 use crate::dialogs::DialogsArea;
+use crate::drag::Dragged;
+use crate::drag::draggable;
 use crate::focusable_button::focusable_button;
 use crate::friends;
 use crate::friends::FriendsMsg;
@@ -83,6 +85,8 @@ pub struct RoomListArea {
     counter: Versions,
     /// The menu open on one of the rows.
     menu: Option<OpenMenu>,
+    /// What is dragged now, also when the list takes none of it.
+    dragged: Option<Dragged>,
     /// The rooms the user was removed from.
     removed: Vec<RemovedVm>,
     /// The menu of the filter is open.
@@ -130,6 +134,7 @@ impl RoomListArea {
             versions: Vec::new(),
             counter: Versions::default(),
             menu: None,
+            dragged: None,
             removed: Vec::new(),
             picking_filter: false,
             drafted: Arc::default(),
@@ -185,6 +190,27 @@ impl RoomListArea {
                 .and_then(|before| before.section),
             vm,
         });
+    }
+
+    /// Drag this over the list, or nothing any more.
+    pub fn set_dragged(&mut self, dragged: Option<Dragged>) {
+        self.dragged = dragged;
+    }
+
+    /// What `room` is dragged as, when its heading is one that is put in order by hand, and
+    /// what is dragged now that may be dropped on it.
+    fn drag(&self, room: &RoomId) -> (Option<Dragged>, Option<Dragged>) {
+        let by_hand = |section: &&SectionVm| {
+            matches!(section.section, RoomSection::Favourites | RoomSection::Own(_))
+                && section.rooms.contains(room)
+        };
+        let Some(section) = self.nav.sections.iter().find(by_hand) else {
+            return (None, None);
+        };
+        let held = self.dragged.as_ref().filter(|held| {
+            matches!(held, Dragged::Room(held) if held != room && section.rooms.contains(held))
+        });
+        (Some(Dragged::Room(room.clone())), held.cloned())
     }
 
     /// The room on screen.
@@ -373,7 +399,8 @@ impl RoomListArea {
                     }
                     None => {}
                 }
-                pieces.view(pictures, self.menu.as_ref(), self.open_room())
+                let drag = pieces.id.as_ref().map(|id| self.drag(id)).unwrap_or_default();
+                pieces.view(pictures, self.menu.as_ref(), self.open_room(), drag)
             };
             list = list.push(NearRows::new(rows, build).boxed());
         }
@@ -477,6 +504,7 @@ impl RowPieces {
         pictures: &Pictures,
         menu: Option<&'a OpenMenu>,
         open: Option<&RoomId>,
+        (what, held): (Option<Dragged>, Option<Dragged>),
     ) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
             return Space::new().boxed();
@@ -537,8 +565,8 @@ impl RowPieces {
             .padding([0, 6])
             .style(look::row(false));
         let button = mouse_area(button)
-            .on_right_press(Message::RoomMenu(RoomMenuMsg::Open(id.clone())))
-            .boxed();
+            .on_right_press(Message::RoomMenu(RoomMenuMsg::Open(id.clone())));
+        let button = draggable(button, what, held, false);
         let button = room_menu::under(button, &id, menu, open == Some(&id));
         if self.call.is_empty() {
             return button;

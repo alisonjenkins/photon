@@ -316,6 +316,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RoomMenuApi", "mark_notified_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_unread", User(&[MarkRoomUnread])),
+    ("RoomMenuApi", "drop_room", User(&[OrderRoom])),
     ("RoomMenuApi", "move_room", User(&[OrderRoom])),
     ("RoomMenuApi", "mute_room", User(&[SetRoomNotify])),
     (
@@ -432,6 +433,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SourceApi", "open_source", User(&[ViewSource])),
     ("SourceApi", "source", Gui(SHOWN)),
     ("SpaceFoldersApi", "change_space_folders", User(&[ArrangeSpaces])),
+    ("SpaceFoldersApi", "drop_on_rail", User(&[ArrangeSpaces])),
     ("SpaceFoldersApi", "move_on_rail", User(&[ArrangeSpaces])),
     ("SpaceFoldersApi", "space_folders", Gui(SHOWN)),
     ("SpaceRoomsApi", "change_space", User(&[ArrangeSpace])),
