@@ -111,6 +111,7 @@ pub fn toggles(reactions: &[Reaction], answer: Attendance) -> Vec<&'static str> 
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use jiff::tz::TimeZone;
     use photon_client::Reactor;
@@ -166,7 +167,7 @@ mod tests {
         assert_eq!(length(90), ", for 90 minutes");
         assert_eq!(length(60), ", for 1 hour");
         assert_eq!(length(120), ", for 2 hours");
-        assert_eq!(length(0) + &length(u32::MAX), "");
+        assert_eq!((length(0), length(u32::MAX)), (String::new(), String::new()));
         // What a stranger claims does not overflow.
         let far = PlannedCall {
             starts_ms: u64::MAX,
