@@ -6,12 +6,14 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
+use photon_api::app_lock::{AppLockApi, PinChange, PinEntry};
 use photon_api::{EventId, RoomId};
 use photon_api::read_aloud::{ReadAloudApi, ReadAloudFailure};
 use photon_api::rooms::RoomsApi;
-use photon_api::session::{Session, SignedIn};
+use photon_api::session::{Password, Session, SignedIn};
 use photon_api::timeline::TimelineApi;
 use photon_core::FakeCore;
+use photon_platform::fake::FakeSecretStore;
 use photon_platform::speech::{Speech, SpeechEnded, SpeechError};
 use support::{block_on, fake_client, fake_core, message_from_other, room_summary, signed_in_core};
 
@@ -106,4 +108,21 @@ fn it_is_offered_only_with_a_voice() {
     assert!(!core.read_aloud().snapshot().offered);
     core.use_speech(Arc::new(Voice::default()));
     assert!(core.read_aloud().snapshot().offered);
+}
+
+#[test]
+fn locking_photon_stops_it() {
+    let (core, voice, _session) = in_general();
+    core.use_lock_store(Arc::new(FakeSecretStore::default()));
+    core.ask_pin(PinChange::Set);
+    let entry = PinEntry {
+        current: Password::new(String::new()),
+        new: Password::new("2468".to_owned()),
+        repeat: Password::new("2468".to_owned()),
+    };
+    block_on(core.save_pin(entry).expect("the PIN is taken"));
+    core.read_message(&EventId::new("$one"));
+    assert!(core.lock_app());
+    assert_eq!(reading(&core), None);
+    assert_eq!(*voice.stops.lock().expect("stops"), 1);
 }
