@@ -128,6 +128,7 @@ impl MessagesPort for FakePort {
         key: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Reacting to a message";
+        self.log_request("toggle_reaction");
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         Box::pin(async move {
