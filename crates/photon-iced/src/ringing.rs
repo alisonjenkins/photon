@@ -24,6 +24,8 @@ use photon_api::ringing::CutOffCallVm;
 use photon_api::ringing::IncomingCallVm;
 use photon_api::ringing::OutgoingCallVm;
 use photon_api::ringing::RingingVm;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
@@ -128,8 +130,8 @@ fn card<'a>(call: &IncomingCallVm, pictures: &Pictures) -> Element<'a, Message> 
     .spacing(12)
     .align_y(Vertical::Center);
     let answers = row![
-        answer("Join", Message::AnswerCall(call.room.clone(), call.kind)).style(look::primary),
-        answer("Decline", Message::DeclineCall(call.room.clone())).style(look::danger),
+        answer(tr!("Join"), Message::AnswerCall(call.room.clone(), call.kind)).style(look::primary),
+        answer(tr!("Decline"), Message::DeclineCall(call.room.clone())).style(look::danger),
     ]
     .spacing(8);
     raised(who.boxed(), answers.boxed())
@@ -137,10 +139,11 @@ fn card<'a>(call: &IncomingCallVm, pictures: &Pictures) -> Element<'a, Message> 
 
 /// The call Photon closed in, who is still there, and the way back.
 fn cut_off_card<'a>(call: &CutOffCallVm) -> Element<'a, Message> {
-    let still_in = match call.others {
-        1 => "1 person is still in the call you were in.".to_owned(),
-        others => format!("{others} people are still in the call you were in."),
-    };
+    let still_in = trn!(
+        call.others,
+        tr!("1 person is still in the call you were in."),
+        "{n} people are still in the call you were in."
+    );
     let what = column![
         text(call.room_name.to_string())
             .size(look::size::TITLE)
@@ -149,8 +152,8 @@ fn cut_off_card<'a>(call: &CutOffCallVm) -> Element<'a, Message> {
     ]
     .spacing(2);
     let answers = row![
-        answer(REJOIN, Message::AnswerCall(call.room.clone(), call.kind)).style(look::primary),
-        answer(NOT_NOW, Message::DismissCutOffCall).style(look::secondary),
+        answer(tr(REJOIN), Message::AnswerCall(call.room.clone(), call.kind)).style(look::primary),
+        answer(tr(NOT_NOW), Message::DismissCutOffCall).style(look::secondary),
     ]
     .spacing(8);
     raised(what.boxed(), answers.boxed())

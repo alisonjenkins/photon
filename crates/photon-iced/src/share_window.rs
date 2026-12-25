@@ -7,6 +7,7 @@
 use iced::widget::{container, hover, mouse_area, shader, stack, text};
 use iced::{Element, Fill, Widget as _, alignment, mouse, window};
 use photon_api::frames::{FrameTarget, VideoTrack};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::share_marks;
@@ -25,9 +26,9 @@ pub const BRING_BACK: &str = "Bring back";
 #[must_use]
 pub const fn fullscreen_label(fullscreen: bool) -> &'static str {
     if fullscreen {
-        "Exit full screen"
+        tr!("Exit full screen")
     } else {
-        "Full screen"
+        tr!("Full screen")
     }
 }
 
@@ -47,9 +48,9 @@ pub fn view<'a>(
     let camera = target.track == VideoTrack::Camera;
     let Some(picture) = frames.picture(target) else {
         let gone = if camera {
-            "This camera is off."
+            tr!("This camera is off.")
         } else {
-            "This screen is no longer shared."
+            tr!("This screen is no longer shared.")
         };
         return container(text(gone))
             .center(Fill)
@@ -101,7 +102,7 @@ pub fn view<'a>(
     }
     if windows.is_pop_out(id) {
         controls = controls
-            .push(focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed());
+            .push(focusable_button(text(tr(BRING_BACK)), StageMsg::PutBack(target.clone())).boxed());
     }
     let controls = container(container(controls).padding(8).style(container::rounded_box))
         .padding(12)

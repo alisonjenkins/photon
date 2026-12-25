@@ -266,7 +266,7 @@ fn post(post: &ForumPost) -> Element<'_, Message> {
             .extend(post.latest_trust.map(trust::mark));
     }
     let Some(root) = &post.root else {
-        let lines = lines.push(line("Sending…"));
+        let lines = lines.push(line(tr!("Sending…")));
         return iced::widget::container(lines).padding([10, 12]).boxed();
     };
     let facts = format!(

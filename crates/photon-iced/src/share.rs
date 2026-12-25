@@ -14,6 +14,7 @@ use photon_api::frames::VideoTrack;
 use photon_api::frontend::ScreenShareView;
 use photon_api::share::{RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::share_cut::ShareSends;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -88,14 +89,14 @@ fn offer<'a>(share: &RemoteShareVm, preview: Option<&VideoFrames>) -> Element<'a
         sound_offer(share)
     } else if share.watching {
         (
-            format!("Watching {}'s screen", share.user),
-            "Stop watching",
+            tr!("Watching {name}'s screen", name = share.user),
+            tr!("Stop watching"),
             false,
         )
     } else {
         (
-            format!("{} is sharing their screen", share.user),
-            "Watch",
+            tr!("{name} is sharing their screen", name = share.user),
+            tr!("Watch"),
             true,
         )
     };
@@ -111,9 +112,9 @@ fn offer<'a>(share: &RemoteShareVm, preview: Option<&VideoFrames>) -> Element<'a
     // A share that is only sound has no picture to preview.
     if !(share.watching || share.sound_only) {
         let (label, on) = if preview.is_some() {
-            ("Stop preview", false)
+            (tr!("Stop preview"), false)
         } else {
-            ("Preview", true)
+            (tr!("Preview"), true)
         };
         let press = Message::Share(ShareMsg::Preview(share.user.clone(), on));
         line = line.push(
@@ -140,7 +141,7 @@ fn preview_picture<'a>(user: &UserId, frames: &VideoFrames) -> Element<'a, Messa
         .find(|(target, _)| target.track == VideoTrack::Screen && &target.user == user);
     let inside: Element<'a, Message> = picture.map_or_else(
         || {
-            text("Waiting for the picture…")
+            text(tr!("Waiting for the picture…"))
                 .size(crate::look::size::BODY)
                 .style(crate::look::quiet_text)
                 .boxed()
@@ -164,18 +165,22 @@ fn preview_picture<'a>(user: &UserId, frames: &VideoFrames) -> Element<'a, Messa
 /// The words of [`offer`] for a share with no picture.
 fn sound_offer(share: &RemoteShareVm) -> (String, &'static str, bool) {
     if share.watching {
-        (format!("Listening to {}'s sound", share.user), "Stop listening", false)
+        (
+            tr!("Listening to {name}'s sound", name = share.user),
+            tr!("Stop listening"),
+            false,
+        )
     } else {
-        (format!("{} is sharing sound", share.user), "Listen", true)
+        (tr!("{name} is sharing sound", name = share.user), tr!("Listen"), true)
     }
 }
 
 /// Why the user's share is not live.
 #[must_use]
-pub const fn prompt_line(prompt: &SharePromptVm) -> &'static str {
+pub fn prompt_line(prompt: &SharePromptVm) -> &'static str {
     match prompt {
-        SharePromptVm::WaitingForStream => "Waiting for your stream to send a picture.",
-        SharePromptVm::StartFailed => "The screen share did not start.",
+        SharePromptVm::WaitingForStream => tr!("Waiting for your stream to send a picture."),
+        SharePromptVm::StartFailed => tr!("The screen share did not start."),
     }
 }
 
@@ -184,47 +189,52 @@ pub const fn prompt_line(prompt: &SharePromptVm) -> &'static str {
 pub fn indicator_line(share: &ShareVm) -> String {
     let sound_only = share.video == SharedVideo::SoundOnly;
     if share.cut.sends == ShareSends::Nothing {
-        return "Nothing of your share goes out yet".to_owned();
+        return tr!("Nothing of your share goes out yet").to_owned();
     }
     if share.flow == ShareFlow::Paused {
         return if sound_only {
-            "Your share is paused. The others hear nothing of it.".to_owned()
+            tr!("Your share is paused. The others hear nothing of it.").to_owned()
         } else {
-            "Your share is paused. The others keep its last picture.".to_owned()
+            tr!("Your share is paused. The others keep its last picture.").to_owned()
         };
     }
     if sound_only {
         return match &share.audio {
-            SharedAudio::Application { name } => format!("You are sharing only the sound of {name}"),
+            SharedAudio::Application { name } => {
+                tr!("You are sharing only the sound of {name}", name = name)
+            }
             SharedAudio::SystemMix | SharedAudio::Stream { .. } | SharedAudio::None => {
-                "You are sharing only sound".to_owned()
+                tr!("You are sharing only sound").to_owned()
             }
         };
     }
     let video = match &share.video {
-        SharedVideo::SoundOnly => "sound".to_owned(),
-        SharedVideo::Monitor { name } => format!("monitor {name}"),
-        SharedVideo::Window { title } => format!("window {title}"),
-        SharedVideo::Camera { name } => format!("camera {name}"),
-        SharedVideo::Stream { name } => format!("stream {name}"),
+        SharedVideo::SoundOnly => tr!("sound").to_owned(),
+        SharedVideo::Monitor { name } => tr!("monitor {name}", name = name),
+        SharedVideo::Window { title } => tr!("window {title}", title = title),
+        SharedVideo::Camera { name } => tr!("camera {name}", name = name),
+        SharedVideo::Stream { name } => tr!("stream {name}", name = name),
     };
     let audio = match &share.audio {
-        SharedAudio::Application { name } => format!("audio from {name}"),
-        SharedAudio::SystemMix => "all desktop audio".to_owned(),
-        SharedAudio::Stream { name } => format!("audio from stream {name}"),
-        SharedAudio::None => "no audio".to_owned(),
+        SharedAudio::Application { name } => tr!("audio from {name}", name = name),
+        SharedAudio::SystemMix => tr!("all desktop audio").to_owned(),
+        SharedAudio::Stream { name } => tr!("audio from stream {name}", name = name),
+        SharedAudio::None => tr!("no audio").to_owned(),
     };
-    let part = if matches!(share.cut.sends, ShareSends::Part(_)) {
-        "a part of "
+    let mut line = if matches!(share.cut.sends, ShareSends::Part(_)) {
+        tr!(
+            "You are sharing a part of {video}, with {audio}",
+            video = video,
+            audio = audio
+        )
     } else {
-        ""
+        tr!("You are sharing {video}, with {audio}", video = video, audio = audio)
     };
-    let mut line = format!("You are sharing {part}{video}, with {audio}");
     if share.follow_active_tab {
-        line.push_str(", following the active tab");
+        line.push_str(tr!(", following the active tab"));
     }
     if share.transcoded {
-        line.push_str(" (re-encoded)");
+        line.push_str(tr!(" (re-encoded)"));
     }
     line
 }

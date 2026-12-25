@@ -13,6 +13,7 @@ use iced::widget::container;
 use iced::widget::image::Handle;
 use iced::widget::text;
 use photon_api::phone_sign_in::PhoneSignInVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::link_device::CODE_SIZE;
@@ -94,31 +95,31 @@ impl PhoneSignInArea {
             .spacing(12)
             .width(Fit.max(WIDTH))
             .push(
-                text("Sign in with your phone")
+                text(tr!("Sign in with your phone"))
                     .size(look::size::TITLE)
                     .style(look::quiet_text)
                     .boxed(),
             );
         let card = match step {
-            PhoneSignInVm::Starting => card.push(quiet("Asking your server for a code…")),
+            PhoneSignInVm::Starting => card.push(quiet(tr!("Asking your server for a code…"))),
             PhoneSignInVm::Scan(_) => card
                 .push(say(
-                    "On a phone where you are signed in, open the app's settings, choose to link a new device, and scan this code.",
+                    tr!("On a phone where you are signed in, open the app's settings, choose to link a new device, and scan this code."),
                 ))
                 .extend(self.code.as_ref().map(|code| code_picture(code, CODE_SIZE))),
             PhoneSignInVm::Digits => card
-                .push(say("Type the two digits your phone shows."))
+                .push(say(tr!("Type the two digits your phone shows.")))
                 .push(digits_line(
                     DIGITS_FIELD,
                     &self.digits,
                     |typed| send(PhoneSignInMsg::Digits(typed)),
                     &send(PhoneSignInMsg::SendDigits),
                 ))
-                .push(quiet("No digits there? Cancel: something else scanned the code.")),
-            PhoneSignInVm::Checking => card.push(quiet("Checking the digits…")),
+                .push(quiet(tr!("No digits there? Cancel: something else scanned the code."))),
+            PhoneSignInVm::Checking => card.push(quiet(tr!("Checking the digits…"))),
             PhoneSignInVm::Allow { code } => card
-                .push(say("Now allow this sign-in on your phone."))
-                .push(quiet("If the page there shows a code, it must be this one:"))
+                .push(say(tr!("Now allow this sign-in on your phone.")))
+                .push(quiet(tr!("If the page there shows a code, it must be this one:")))
                 .push(
                     text(code.to_string())
                         .size(look::size::TITLE)
@@ -126,12 +127,12 @@ impl PhoneSignInArea {
                         .boxed(),
                 ),
             PhoneSignInVm::TakingKeys => {
-                card.push(quiet("Signed in. Your phone is sending your keys…"))
+                card.push(quiet(tr!("Signed in. Your phone is sending your keys…")))
             }
         };
         // Once signed in there is nothing left to stop.
         let cancel = (*step != PhoneSignInVm::TakingKeys).then(|| {
-            focusable_button("Cancel", Message::CancelSso)
+            focusable_button(tr!("Cancel"), Message::CancelSso)
                 .style(look::secondary)
                 .boxed()
         });

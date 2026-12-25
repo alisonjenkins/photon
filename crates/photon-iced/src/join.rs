@@ -228,9 +228,9 @@ impl JoinArea {
 
 fn people(room: &RoomPreview) -> String {
     if room.space {
-        trn!(room.people, "Space, 1 person", "Space, {n} people")
+        trn!(room.people, tr!("Space, 1 person"), "Space, {n} people")
     } else {
-        trn!(room.people, "Room, 1 person", "Room, {n} people")
+        trn!(room.people, tr!("Room, 1 person"), "Room, {n} people")
     }
 }
 

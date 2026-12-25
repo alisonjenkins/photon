@@ -17,6 +17,7 @@ use photon_api::accounts::AccountId;
 use photon_api::accounts::AccountsVm;
 use photon_api::session::Session;
 use photon_api::session::SignedOut;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -91,14 +92,14 @@ impl AccountsArea {
         }
         let accounts = self.vm.accounts.iter().map(|account| {
             let end = if account.in_use {
-                text("In use").size(12).style(look::quiet_text).boxed()
+                text(tr!("In use")).size(12).style(look::quiet_text).boxed()
             } else {
                 let use_it = Message::Accounts(AccountsMsg::Use(account.id));
-                focusable_button(text(format!("Use {}", account.name)).size(12), use_it).boxed()
+                focusable_button(text(tr!("Use {name}", name = account.name)).size(12), use_it).boxed()
             };
             let mut line = row![text(&account.name).width(Fill)];
             if account.has_news {
-                line = line.push(text(HAS_NEWS).size(12).boxed());
+                line = line.push(text(tr(HAS_NEWS)).size(12).boxed());
             }
             line.push(end)
                 .spacing(8)
@@ -106,19 +107,19 @@ impl AccountsArea {
                 .boxed()
         });
         let mut lines = column![
-            text(TITLE).size(18),
+            text(tr(TITLE)).size(18),
             scrollable(column(accounts).spacing(6)),
-            text(QUIET).size(12).style(look::quiet_text),
+            text(tr(QUIET)).size(12).style(look::quiet_text),
         ]
         .spacing(12)
         .width(460);
         if let Some(why) = self.vm.refused {
             lines = lines.push(text(why.to_string()).style(look::alarm_text).boxed());
         }
-        let close = focusable_button("Close", Message::Accounts(AccountsMsg::Close));
+        let close = focusable_button(tr!("Close"), Message::Accounts(AccountsMsg::Close));
         let mut buttons = row![close.style(look::secondary)].spacing(8);
         if self.vm.can_add {
-            let add = focusable_button(ADD, Message::Accounts(AccountsMsg::Add));
+            let add = focusable_button(tr(ADD), Message::Accounts(AccountsMsg::Add));
             buttons = buttons.push(add.style(look::secondary).boxed());
         }
         Some(lines.push(buttons.boxed()).boxed())
@@ -131,11 +132,11 @@ impl AccountsArea {
         others.peek()?;
         let buttons = others.map(|account| {
             let use_it = Message::Accounts(AccountsMsg::Use(account.id));
-            focusable_button(text(format!("Use {}", account.name)), use_it)
+            focusable_button(text(tr!("Use {name}", name = account.name)), use_it)
                 .style(look::secondary)
                 .boxed()
         });
-        let title = text("Or go on with an account you are signed in to");
+        let title = text(tr!("Or go on with an account you are signed in to"));
         Some(
             column![
                 title.size(12).style(look::quiet_text),

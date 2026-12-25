@@ -46,6 +46,7 @@ use crate::breakout;
 use crate::call_stage;
 use photon_api::breakout::BreakoutVm;
 use photon_api::stage::StageVm;
+use photon_text::tr;
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
@@ -390,9 +391,9 @@ impl Stage {
     fn beside_button<'a>(&self, slot: &Slot) -> Option<Element<'a, StageMsg>> {
         self.pins().find(|pin| *pin != slot)?;
         let words = if self.is_pinned(slot) {
-            "Not large any more"
+            tr!("Not large any more")
         } else {
-            "Show large as well"
+            tr!("Show large as well")
         };
         let button = focusable_button(
             text(words).size(look::size::SMALL),
@@ -743,7 +744,7 @@ impl TileSizes {
 /// What a popped-out screen's or camera's tile shows on the stage while the picture is in its own window.
 fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
     container(
-        text("Popped out into its own window")
+        text(tr!("Popped out into its own window"))
             .size(crate::look::size::SMALL)
             .style(crate::look::quiet_text),
     )
@@ -790,7 +791,7 @@ fn ask_to_mute<'a>(person: &ParticipantRow, asked: bool) -> Option<Element<'a, S
     }
     if asked {
         return Some(
-            text("Asked. They see it if they use Photon.")
+            text(tr!("Asked. They see it if they use Photon."))
                 .size(look::size::SMALL)
                 .style(look::quiet_text)
                 .boxed(),
@@ -798,7 +799,7 @@ fn ask_to_mute<'a>(person: &ParticipantRow, asked: bool) -> Option<Element<'a, S
     }
     Some(
         focusable_button(
-            text("Ask to mute").size(look::size::SMALL),
+            text(tr!("Ask to mute")).size(look::size::SMALL),
             StageMsg::AskToMute(person.user.clone()),
         )
         .padding([4, 8])
@@ -824,7 +825,7 @@ fn paused_card<'a>(paused: Vec<PausedVm>) -> Option<Element<'a, StageMsg>> {
         if paused.can_retry {
             line = line.push(
                 focusable_button(
-                    text(RETRY_PAUSED).size(look::size::SMALL),
+                    text(tr(RETRY_PAUSED)).size(look::size::SMALL),
                     StageMsg::RetryPaused(paused.user, paused.track),
                 )
                 .padding([4, 10])
@@ -1053,7 +1054,7 @@ impl Stage {
             let first = if popped {
                 focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed()
             } else {
-                focusable_button(text(POP_OUT), StageMsg::PopOut(target.clone())).boxed()
+                focusable_button(text(tr(POP_OUT)), StageMsg::PopOut(target.clone())).boxed()
             };
             // A popped-out screen goes full screen in its own window.
             let mut buttons = row![first].spacing(8);
@@ -1102,7 +1103,7 @@ impl Stage {
     fn reactions_button<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
         let hides = self.reactions.hides(user);
         focusable_button(
-            text(if hides { SHOW_REACTIONS } else { HIDE_REACTIONS }).size(look::size::SMALL),
+            text(if hides { tr(SHOW_REACTIONS) } else { tr(HIDE_REACTIONS) }).size(look::size::SMALL),
             StageMsg::HideReactions(user.clone(), !hides),
         )
         .padding([4, 8])
@@ -1114,7 +1115,7 @@ impl Stage {
     fn first_button<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
         let first = self.heard_first.contains(user);
         focusable_button(
-            text(HEAR_FIRST).size(look::size::SMALL),
+            text(tr(HEAR_FIRST)).size(look::size::SMALL),
             StageMsg::HearFirst(user.clone(), !first),
         )
         .padding([4, 8])
@@ -1177,15 +1178,15 @@ impl Stage {
                 p
             ))
             .width(140),
-            text(format!("{percent}%"))
+            text(tr!("{percent}%", percent = percent))
                 .size(look::size::SMALL)
                 .style(look::quiet_text)
                 .width(40),
             focusable_button(
                 text(if muted {
-                    "Unmute for me"
+                    tr!("Unmute for me")
                 } else {
-                    "Mute for me"
+                    tr!("Mute for me")
                 })
                 .size(look::size::SMALL),
                 StageMsg::ToggleMute(user.clone()),
@@ -1208,7 +1209,7 @@ impl Stage {
             let (label, message) = if windows.is_popped(target) {
                 (BRING_BACK, StageMsg::PutBack(target.clone()))
             } else {
-                (POP_OUT, StageMsg::PopOut(target.clone()))
+                (tr(POP_OUT), StageMsg::PopOut(target.clone()))
             };
             let window = focusable_button(text(label).size(look::size::SMALL), message)
                 .padding([4, 8])
@@ -1246,7 +1247,7 @@ impl Stage {
         if trust.can_verify() {
             line = line.push(
                 focusable_button(
-                    text(VERIFY).size(look::size::SMALL),
+                    text(tr(VERIFY)).size(look::size::SMALL),
                     StageMsg::Verify(user.clone()),
                 )
                 .padding([4, 8])

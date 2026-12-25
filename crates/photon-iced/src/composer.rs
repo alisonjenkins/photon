@@ -544,7 +544,7 @@ impl ComposerArea {
     fn how_it_went(&self) -> Option<Element<'_, Message>> {
         if self.sending {
             return Some(
-                text("Sending…")
+                text(tr!("Sending…"))
                     .size(look::size::SMALL)
                     .style(look::faint_text)
                     .boxed(),

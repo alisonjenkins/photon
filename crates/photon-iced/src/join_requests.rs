@@ -9,6 +9,8 @@ use iced::widget::text;
 use photon_api::join_requests::Answer;
 use photon_api::join_requests::JoinRequest;
 use photon_api::room_info::RoomInfoVm;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -35,17 +37,14 @@ pub fn lines<'a>(panel: &'a RoomInfoVm, pictures: &Pictures) -> Vec<Element<'a, 
     );
     if asking.failed {
         lines.push(small(
-            "The request could not be answered. The log has details.".to_owned(),
+            tr!("The request could not be answered. The log has details.").to_owned(),
         ));
     }
     lines
 }
 
 fn heading(people: usize) -> String {
-    match people {
-        1 => "1 person asks to join".to_owned(),
-        people => format!("{people} people ask to join"),
-    }
+    trn!(people, tr!("1 person asks to join"), "{n} people ask to join")
 }
 
 fn person_lines<'a>(
@@ -69,7 +68,7 @@ fn person_lines<'a>(
     }
     let asking = &panel.requests;
     if asking.answering.as_ref() == Some(&person.user) {
-        about = about.push(quiet("Answering…".to_owned()));
+        about = about.push(quiet(tr!("Answering…").to_owned()));
     } else if asking.answering.is_none() {
         let answer = |label, answer| {
             focusable_button(
@@ -79,10 +78,10 @@ fn person_lines<'a>(
         };
         let mut buttons = row![].spacing(8);
         if panel.may_invite {
-            buttons = buttons.push(answer("Let in", Answer::LetIn).style(look::primary).boxed());
+            buttons = buttons.push(answer(tr!("Let in"), Answer::LetIn).style(look::primary).boxed());
         }
         if asking.may_refuse {
-            buttons = buttons.push(answer("Refuse", Answer::Refuse).style(look::ghost).boxed());
+            buttons = buttons.push(answer(tr!("Refuse"), Answer::Refuse).style(look::ghost).boxed());
         }
         about = about.push(buttons.boxed());
     }

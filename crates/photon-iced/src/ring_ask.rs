@@ -11,6 +11,7 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::RoomId;
 use photon_api::ringing::CallKind;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -43,7 +44,7 @@ pub struct RingAskArea {
 /// What starting the call does to `name`.
 #[must_use]
 pub fn rings_line(name: &str) -> String {
-    format!("This rings {name} on all their devices.")
+    tr!("This rings {name} on all their devices.", name = name)
 }
 
 impl RingAskArea {
@@ -67,15 +68,15 @@ impl RingAskArea {
         let call = self.waiting.as_ref()?;
         let button = |label, message| focusable_button(text(label), Message::RingAsk(message));
         let title = match call.kind {
-            CallKind::Video => format!("Start a video call with {}?", call.name),
-            CallKind::Voice => format!("Start a voice call with {}?", call.name),
+            CallKind::Video => tr!("Start a video call with {name}?", name = call.name),
+            CallKind::Voice => tr!("Start a voice call with {name}?", name = call.name),
         };
         let lines = column![
             text(title).size(look::size::TITLE).style(look::main_text),
             text(rings_line(&call.name)).style(look::quiet_text),
             row![
-                button("Call", RingAskMsg::Call).style(look::primary),
-                button("Cancel", RingAskMsg::Cancel),
+                button(tr!("Call"), RingAskMsg::Call).style(look::primary),
+                button(tr!("Cancel"), RingAskMsg::Cancel),
             ]
             .spacing(8),
         ]

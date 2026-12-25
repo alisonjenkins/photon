@@ -42,6 +42,7 @@ use photon_api::share_cut::ShareCut;
 use photon_api::share_cut::SharePart;
 use photon_api::share_cut::ShareSends;
 use photon_api::share_zoom::Point as At;
+use photon_text::tr;
 
 use crate::call_bar::CallBarMsg;
 use crate::focusable_button::focusable_button;
@@ -98,18 +99,18 @@ pub(crate) fn menu(call: &CallVm) -> Vec<(String, CallBarMsg, bool)> {
     let row = |words: &str, message, chosen| (words.to_owned(), message, chosen);
     let Some(cut) = cut_of(call) else {
         return vec![
-            row("A screen or window", CallBarMsg::ToggleShare, false),
-            row("Only a part of one…", CallBarMsg::SharePart, false),
+            row(tr!("A screen or window"), CallBarMsg::ToggleShare, false),
+            row(tr!("Only a part of one…"), CallBarMsg::SharePart, false),
         ];
     };
     match cut.sends {
         ShareSends::Whole | ShareSends::Nothing => vec![
-            row("\u{2713} All of it", CallBarMsg::ShareAll, true),
-            row("Only a part of it…", CallBarMsg::SharePart, false),
+            row(tr!("\u{2713} All of it"), CallBarMsg::ShareAll, true),
+            row(tr!("Only a part of it…"), CallBarMsg::SharePart, false),
         ],
         ShareSends::Part(_) => vec![
-            row("All of it", CallBarMsg::ShareAll, false),
-            row("\u{2713} Only a part of it…", CallBarMsg::SharePart, true),
+            row(tr!("All of it"), CallBarMsg::ShareAll, false),
+            row(tr!("\u{2713} Only a part of it…"), CallBarMsg::SharePart, true),
         ],
     }
 }
@@ -134,39 +135,39 @@ impl SharePartArea {
             ShareSends::Nothing | ShareSends::Whole => None,
         });
         let line = if cut.sends == ShareSends::Nothing {
-            "Drag over the part to share. Nobody sees or hears any of it until you press Share \
-             this part."
+            tr!("Drag over the part to share. Nobody sees or hears any of it until you press Share \
+             this part.")
         } else {
-            "Drag over the part to share. What the others see stays as it is until you press \
-             Share this part."
+            tr!("Drag over the part to share. What the others see stays as it is until you press \
+             Share this part.")
         };
         let small = |words: &'static str, message| {
             focusable_button(text(words).size(look::size::BODY), send(message))
         };
         let presets = row![
-            small("Left half", SharePartMsg::Mark(SharePart::LEFT_HALF)),
-            small("Right half", SharePartMsg::Mark(SharePart::RIGHT_HALF)),
+            small(tr!("Left half"), SharePartMsg::Mark(SharePart::LEFT_HALF)),
+            small(tr!("Right half"), SharePartMsg::Mark(SharePart::RIGHT_HALF)),
         ]
         .spacing(8);
         let mut answers = row![].spacing(8);
         // Without a part there is nothing for the button to share.
         if let Some(part) = marked {
             answers = answers.push(
-                small("Share this part", SharePartMsg::Send(Some(part)))
+                small(tr!("Share this part"), SharePartMsg::Send(Some(part)))
                     .style(look::primary)
                     .boxed(),
             );
         }
         answers = answers
-            .push(small("Share all of it", SharePartMsg::Send(None)).boxed())
-            .push(small("Cancel", SharePartMsg::Cancel).boxed());
+            .push(small(tr!("Share all of it"), SharePartMsg::Send(None)).boxed())
+            .push(small(tr!("Cancel"), SharePartMsg::Cancel).boxed());
         let picture = call
             .own_screen
             .as_ref()
             .and_then(|target| frames.picture(target));
         Some(
             column![
-                text("Share a part of your screen")
+                text(tr!("Share a part of your screen"))
                     .size(look::size::TITLE)
                     .style(look::main_text),
                 text(line).size(look::size::BODY).style(look::quiet_text),
@@ -183,7 +184,7 @@ impl SharePartArea {
 
 fn waiting<'a>() -> Element<'a, Message> {
     container(
-        text("Waiting for the first picture of it…")
+        text(tr!("Waiting for the first picture of it…"))
             .size(look::size::BODY)
             .style(look::quiet_text),
     )

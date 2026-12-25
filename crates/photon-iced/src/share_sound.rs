@@ -14,6 +14,7 @@ use iced::widget::text::Wrapping;
 use photon_api::calls::CallVm;
 use photon_api::share::ShareSoundVm;
 use photon_api::share::SharedVideo;
+use photon_text::tr;
 
 use crate::call_bar::CallBarMsg;
 use crate::focusable_button::focusable_button;
@@ -42,12 +43,12 @@ pub fn menu<'a>(call: &CallVm, pictures: Element<'a, Message>) -> Element<'a, Me
     let Some(sounds) = sounds.filter(|_| call.local_share.is_none()) else {
         return pictures;
     };
-    let title = text("Only the sound of")
+    let title = text(tr!("Only the sound of"))
         .size(look::size::CAPTION)
         .style(look::faint_text);
     let mut lines = column![title.boxed()].spacing(2);
     if sounds.is_empty() {
-        lines = lines.push(text(NOTHING_PLAYS).size(look::size::BODY).boxed());
+        lines = lines.push(text(tr(NOTHING_PLAYS)).size(look::size::BODY).boxed());
     }
     let sounds = sounds
         .iter()
@@ -82,6 +83,6 @@ pub fn label(sound: &ShareSoundVm) -> String {
     if sound.playing {
         sound.name.to_string()
     } else {
-        format!("{} (paused)", sound.name)
+        tr!("{name} (paused)", name = sound.name)
     }
 }

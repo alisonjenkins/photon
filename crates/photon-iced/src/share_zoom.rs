@@ -14,6 +14,7 @@ use iced::widget::{progress_bar, row, text};
 use iced::{Element, Event, Rectangle, Size, Widget as _, alignment, keyboard, mouse};
 use photon_api::frames::FrameTarget;
 use photon_api::share_zoom::{Point, ShareZoom};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -241,7 +242,7 @@ pub fn bar<'a>(target: &FrameTarget, zoom: &ShareZoom) -> Element<'a, StageMsg> 
             .boxed(),
         button("+", ZoomMsg::In),
         text(zoom.percent_label()).boxed(),
-        button("Fit", ZoomMsg::Fit),
+        button(tr!("Fit"), ZoomMsg::Fit),
     ]
     .spacing(8)
     .align_y(alignment::Vertical::Center)

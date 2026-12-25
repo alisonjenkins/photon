@@ -16,6 +16,7 @@ use iced::widget::text_input;
 use photon_api::encryption::RecoveryKey;
 use photon_api::key_check::KeyCheckVm;
 use photon_api::key_check::PutOff;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -106,8 +107,8 @@ impl KeyCheckArea {
     pub fn view(&self) -> Element<'_, Message> {
         let mut part = Column::new().spacing(6);
         if self.open {
-            part = part.push(text(CHECK_LINE).boxed()).push(
-                text_input("Recovery key or passphrase", self.typed.expose())
+            part = part.push(text(tr(CHECK_LINE)).boxed()).push(
+                text_input(tr!("Recovery key or passphrase"), self.typed.expose())
                     .id(KEY_FIELD)
                     .secure(true)
                     .on_input(|typed| {
@@ -119,7 +120,7 @@ impl KeyCheckArea {
             );
         }
         if self.vm.busy {
-            return part.push(text("Checking the key…").boxed()).boxed();
+            return part.push(text(tr!("Checking the key…")).boxed()).boxed();
         }
         if let Some(result) = self.vm.result {
             part = part.push(text(result.to_string()).boxed());
@@ -128,13 +129,13 @@ impl KeyCheckArea {
             |label, message| focusable_button(text(label), Message::KeyCheck(message)).boxed();
         part.push(if self.open {
             row![
-                button(NOT_NOW, KeyCheckMsg::Cancel),
-                button(CHECK, KeyCheckMsg::Check),
+                button(tr(NOT_NOW), KeyCheckMsg::Cancel),
+                button(tr(CHECK), KeyCheckMsg::Check),
             ]
             .spacing(8)
             .boxed()
         } else {
-            button(ASK, KeyCheckMsg::Ask)
+            button(tr(ASK), KeyCheckMsg::Ask)
         })
         .boxed()
     }
@@ -156,13 +157,13 @@ impl KeyCheckArea {
         };
         container(
             row![
-                text(QUESTION)
+                text(tr(QUESTION))
                     .size(look::size::SMALL)
                     .style(look::main_text)
                     .width(Fill),
-                button(FIND, KeyCheckMsg::Ask),
-                button(LATER, KeyCheckMsg::PutOff(PutOff::Later)),
-                button(NEVER, KeyCheckMsg::PutOff(PutOff::Forever)),
+                button(tr(FIND), KeyCheckMsg::Ask),
+                button(tr(LATER), KeyCheckMsg::PutOff(PutOff::Later)),
+                button(tr(NEVER), KeyCheckMsg::PutOff(PutOff::Forever)),
             ]
             .spacing(8)
             .align_y(Alignment::Center),

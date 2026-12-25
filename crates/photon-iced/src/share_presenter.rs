@@ -6,6 +6,7 @@
 use iced::widget::{Space, container, responsive, shader};
 use iced::{Element, Fill, Size, Widget as _, alignment};
 use photon_api::frames::{FrameTarget, VideoTrack};
+use photon_text::tr;
 
 use crate::stage::StageMsg;
 use crate::tile::VideoTile;
@@ -23,9 +24,9 @@ const MARGIN: f32 = 12.0;
 #[must_use]
 pub const fn label(shown: bool) -> &'static str {
     if shown {
-        "Hide their camera"
+        tr!("Hide their camera")
     } else {
-        "Show their camera"
+        tr!("Show their camera")
     }
 }
 

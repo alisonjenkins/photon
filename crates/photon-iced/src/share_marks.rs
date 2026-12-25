@@ -34,6 +34,7 @@ use photon_api::share::ShareMarkVm;
 use photon_api::share_zoom::Point as At;
 use photon_api::share_zoom::ShareZoom;
 use photon_api::style::avatar_color;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -64,7 +65,7 @@ const EDGE: Color = Color {
 #[must_use]
 pub fn button<'a>(target: &FrameTarget, drawing: bool) -> Element<'a, StageMsg> {
     focusable_button(
-        text(if drawing { STOP_DRAWING } else { DRAW }),
+        text(tr(if drawing { tr(STOP_DRAWING) } else { tr(DRAW) })),
         StageMsg::Draw(target.clone()),
     )
     .boxed()

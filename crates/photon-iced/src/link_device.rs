@@ -18,6 +18,7 @@ use iced::widget::row;
 use iced::widget::text;
 use iced::widget::text_input;
 use photon_api::link_device::LinkDeviceVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -116,12 +117,12 @@ impl LinkDeviceArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let state = self.card.as_ref()?;
         let close = match state {
-            LinkDeviceVm::Done => "Done",
-            LinkDeviceVm::Failed(_) => "Close",
-            _ => "Cancel",
+            LinkDeviceVm::Done => tr!("Done"),
+            LinkDeviceVm::Failed(_) => tr!("Close"),
+            _ => tr!("Cancel"),
         };
         let header = row![
-            text("Link another device")
+            text(tr!("Link another device"))
                 .size(look::size::TITLE)
                 .style(look::main_text),
             Space::new().width(Fill),
@@ -132,26 +133,26 @@ impl LinkDeviceArea {
             .push(header.boxed())
             .spacing(12);
         let card = match state {
-            LinkDeviceVm::Starting => card.push(quiet("Asking your server for a code…")),
+            LinkDeviceVm::Starting => card.push(quiet(tr!("Asking your server for a code…"))),
             LinkDeviceVm::Scan(_) => self.code(card),
             LinkDeviceVm::Digits => self.ask_digits(card),
-            LinkDeviceVm::Checking => card.push(quiet("Checking the digits…")),
+            LinkDeviceVm::Checking => card.push(quiet(tr!("Checking the digits…"))),
             LinkDeviceVm::Allow => card
                 .push(say(
-                    "The devices are connected. Now allow the new one on your server's page.",
+                    tr!("The devices are connected. Now allow the new one on your server's page."),
                 ))
-                .push(main_button("Open the page", LinkMsg::Allow)),
+                .push(main_button(tr!("Open the page"), LinkMsg::Allow)),
             LinkDeviceVm::Allowing => self.allowing(card),
             LinkDeviceVm::SendingKeys => {
-                card.push(quiet("Signed in. Sending your keys to the new device…"))
+                card.push(quiet(tr!("Signed in. Sending your keys to the new device…")))
             }
             LinkDeviceVm::Done => card.push(say(
-                "The new device is signed in and verified. It can read your encrypted messages.",
+                tr!("The new device is signed in and verified. It can read your encrypted messages."),
             )),
             LinkDeviceVm::Failed(failure) => {
                 let card = card.push(failed(failure.to_string()));
                 if failure.can_retry() {
-                    card.push(main_button("Show a new code", LinkMsg::Start))
+                    card.push(main_button(tr!("Show a new code"), LinkMsg::Start))
                 } else {
                     card
                 }
@@ -162,11 +163,11 @@ impl LinkDeviceArea {
 
     fn code<'a>(&'a self, card: Column<Element<'a, Message>>) -> Column<Element<'a, Message>> {
         card.push(say(
-            "On the new device, choose to sign in with a QR code, and scan this one.",
+            tr!("On the new device, choose to sign in with a QR code, and scan this one."),
         ))
         .extend(self.code.as_ref().map(|code| code_picture(code, CODE_SIZE)))
         .push(quiet(
-            "Scan it only with a device of your own: whoever finishes this can read your messages.",
+            tr!("Scan it only with a device of your own: whoever finishes this can read your messages."),
         ))
     }
 
@@ -174,7 +175,7 @@ impl LinkDeviceArea {
         &'a self,
         card: Column<Element<'a, Message>>,
     ) -> Column<Element<'a, Message>> {
-        card.push(say("Type the two digits the new device shows."))
+        card.push(say(tr!("Type the two digits the new device shows.")))
             .push(digits_line(
                 DIGITS_FIELD,
                 &self.digits,
@@ -182,7 +183,7 @@ impl LinkDeviceArea {
                 &send(LinkMsg::SendDigits),
             ))
             .push(quiet(
-                "No digits there? Cancel: something else scanned the code.",
+                tr!("No digits there? Cancel: something else scanned the code."),
             ))
     }
 
@@ -191,10 +192,10 @@ impl LinkDeviceArea {
             card.push(failed(LINK_NOT_OPENED.to_owned()))
         } else {
             card.push(say(
-                "Allow the new device in your browser, if the page and the device show the same code.",
+                tr!("Allow the new device in your browser, if the page and the device show the same code."),
             ))
         };
-        card.push(button("Open the page again", LinkMsg::Allow))
+        card.push(button(tr!("Open the page again"), LinkMsg::Allow))
     }
 }
 
@@ -224,7 +225,7 @@ pub(crate) fn digits_line<'a>(
             .on_submit(sent.clone())
             .width(DIGITS_WIDTH)
             .style(look::field),
-        primary("Go on", sent.clone()),
+        primary(tr!("Go on"), sent.clone()),
     ]
     .spacing(8)
     .align_y(Center)

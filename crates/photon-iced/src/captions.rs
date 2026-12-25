@@ -16,6 +16,7 @@ use iced::widget::text;
 use photon_api::captions::CaptionLine;
 use photon_api::captions::Captions;
 use photon_api::captions::CaptionsVm;
+use photon_text::tr;
 
 use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
@@ -41,16 +42,16 @@ pub fn button<'a>(captions: &CaptionsVm, open: bool) -> Option<Element<'a, Messa
     }
     let press = CallBarMsg::Captions(!captions.wanted());
     Some(match &captions.captions {
-        Captions::On => control(Icon::Captions, "Captions", press, Style::On),
-        Captions::Starting => control(Icon::Captions, "Starting\u{2026}", press, Style::On),
+        Captions::On => control(Icon::Captions, tr!("Captions"), press, Style::On),
+        Captions::Starting => control(Icon::Captions, tr!("Starting\u{2026}"), press, Style::On),
         Captions::Fetching { percent } => control(
             Icon::Captions,
-            format!("Fetching {percent} %"),
+            tr!("Fetching {percent} %", percent = percent),
             press,
             Style::On,
         ),
         Captions::Off if captions.to_fetch == 0 => {
-            control(Icon::Captions, "Captions", press, Style::Quiet)
+            control(Icon::Captions, tr!("Captions"), press, Style::Quiet)
         }
         Captions::Off | Captions::Failed { .. } => {
             let toggle = if open {
@@ -60,7 +61,7 @@ pub fn button<'a>(captions: &CaptionsVm, open: bool) -> Option<Element<'a, Messa
                 CallBarMsg::Menu(BarMenu::Captions)
             };
             popover(
-                control(Icon::Captions, "Captions", toggle, Style::Quiet),
+                control(Icon::Captions, tr!("Captions"), toggle, Style::Quiet),
                 open.then(|| card(captions)),
             )
             .position(iced::widget::popover::Position::Top)
@@ -74,7 +75,7 @@ pub fn button<'a>(captions: &CaptionsVm, open: bool) -> Option<Element<'a, Messa
 fn card<'a>(captions: &CaptionsVm) -> Element<'a, Message> {
     let mut card = Column::<Element<'a, Message>>::new().spacing(8);
     if let Captions::Failed { reason } = &captions.captions {
-        let words = format!("The captions stopped: {reason}.");
+        let words = tr!("The captions stopped: {reason}.", reason = reason);
         card = card.push(
             text(words)
                 .size(look::size::SMALL)
@@ -83,10 +84,10 @@ fn card<'a>(captions: &CaptionsVm) -> Element<'a, Message> {
         );
     }
     let start = if captions.to_fetch == 0 {
-        "Try again".to_owned()
+        tr!("Try again").to_owned()
     } else {
-        card = card.push(text(EXPLAINED).size(look::size::SMALL).boxed());
-        format!("Fetch {} MB", captions.to_fetch.div_ceil(1_000_000))
+        card = card.push(text(tr(EXPLAINED)).size(look::size::SMALL).boxed());
+        tr!("Fetch {size} MB", size = captions.to_fetch.div_ceil(1_000_000))
     };
     let start = focusable_button(
         text(start).size(look::size::BODY),

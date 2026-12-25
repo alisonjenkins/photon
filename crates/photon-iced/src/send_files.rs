@@ -334,7 +334,7 @@ impl SendFilesArea {
         .style(look::secondary);
         if self.sending {
             let doing = self.shrinking.map_or_else(
-                || "Sending…".to_owned(),
+                || tr!("Sending…").to_owned(),
                 |done| tr!("Making the video smaller: {done} %", done = done),
             );
             lines = lines.push(text(doing).boxed()).push(cancel.boxed());

@@ -574,7 +574,7 @@ impl RowPieces {
             );
         }
         if self.invited {
-            line = line.push(word(tr_in("room list", INVITE), look::accent));
+            line = line.push(word(tr_in("room list", tr(INVITE)), look::accent));
         }
         if self.missed_call {
             line = line.push(word(tr!("Missed call"), look::alarm));

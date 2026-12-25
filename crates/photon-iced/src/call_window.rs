@@ -7,6 +7,7 @@
 use iced::widget::{column, container, responsive, shader, text};
 use iced::{Element, Event, Fill, Size, Task, Widget as _, event, window};
 use photon_api::calls::CallVm;
+use photon_text::tr;
 
 use crate::call::status_line;
 use crate::call_bar;
@@ -68,7 +69,7 @@ pub fn focused(event: Event, _: event::Status, id: window::Id) -> Option<Message
 /// The button that opens the window, or closes it while it is `open`.
 #[must_use]
 pub fn opener<'a>(open: bool) -> Element<'a, StageMsg> {
-    let words = if open { CLOSE } else { OPEN };
+    let words = if open { tr(CLOSE) } else { tr(OPEN) };
     focusable_button(text(words).size(look::size::SMALL), StageMsg::CallWindow)
         .padding([2, 8])
         .style(look::ghost)
@@ -91,7 +92,7 @@ pub fn view<'a>(
     }
     let shown = focus.map_or_else(
         || {
-            container(text("Nobody else is here yet.").style(look::faint_text))
+            container(text(tr!("Nobody else is here yet.")).style(look::faint_text))
                 .center(Fill)
                 .boxed()
         },

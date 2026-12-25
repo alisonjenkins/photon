@@ -22,6 +22,8 @@ use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::sounds::BoardSound;
 use photon_api::voice::{InputProfile, NoiseSuppression, VoiceVm};
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
@@ -193,7 +195,7 @@ pub fn presence_line(room: &RoomRow) -> Option<String> {
         return None;
     }
     let names: Vec<&str> = room.call.iter().map(|person| &*person.name).collect();
-    Some(format!("In the call here: {}", names.join(", ")))
+    Some(tr!("In the call here: {names}", names = names.join(", ")))
 }
 
 /// What there is to know of `room`'s call before joining it, a line each: who is in it, and
@@ -206,7 +208,7 @@ fn before_joining<'a>(call: &CallVm, room: &RoomRow) -> impl Iterator<Item = Ele
 #[must_use]
 pub fn about_line(call: &CallVm, room: &RoomRow) -> Option<String> {
     let topic = call.topic_in(room.id.as_str()).filter(|_| room.in_call())?;
-    Some(format!("The call is about: {topic}"))
+    Some(tr!("The call is about: {topic}", topic = topic))
 }
 
 /// Whether the share going out, or being waited for, is OBS's stream rather than the screen.
@@ -224,13 +226,13 @@ fn obs_label(call: &CallVm) -> &'static str {
     match &call.local_share {
         Some(share) if matches!(share.video, SharedVideo::Stream { .. }) => {
             if share.transcoded {
-                "OBS, re-encoding"
+                tr!("OBS, re-encoding")
             } else {
-                "Sharing OBS"
+                tr!("Sharing OBS")
             }
         }
-        _ if call.share_prompt == Some(SharePromptVm::WaitingForStream) => "Waiting for OBS",
-        _ => "Share OBS",
+        _ if call.share_prompt == Some(SharePromptVm::WaitingForStream) => tr!("Waiting for OBS"),
+        _ => tr!("Share OBS"),
     }
 }
 
@@ -238,12 +240,12 @@ fn obs_label(call: &CallVm) -> &'static str {
 #[must_use]
 pub fn obs_line(endpoint: &ObsEndpointVm) -> String {
     match &endpoint.key {
-        ObsKeyState::Ready => format!(
-            "OBS: stream to {}, with the key from Settings › OBS",
-            endpoint.server
+        ObsKeyState::Ready => tr!(
+            "OBS: stream to {server}, with the key from Settings › OBS",
+            server = endpoint.server
         ),
-        ObsKeyState::Making => "OBS: making a stream key…".to_owned(),
-        ObsKeyState::Missing { reason } => format!("OBS has no stream key: {reason}"),
+        ObsKeyState::Making => tr!("OBS: making a stream key…").to_owned(),
+        ObsKeyState::Missing { reason } => tr!("OBS has no stream key: {reason}", reason = reason),
     }
 }
 
@@ -274,12 +276,12 @@ fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
     let talk = voice.prefs.push_to_talk.on;
     let tick = if talk { "\u{2713} " } else { "" };
     items.push((
-        format!("{tick}Push to talk"),
+        format!("{tick}{}", tr!("Push to talk")),
         CallBarMsg::PushToTalk(!talk),
         talk,
     ));
     let custom = (current == InputProfile::Custom).then(|| profile_label(current, current));
-    let menu = menu_card("Microphone", std::mem::take(&mut items));
+    let menu = menu_card(tr!("Microphone"), std::mem::take(&mut items));
     match custom {
         Some(custom) => column![menu, text(custom).size(look::size::SMALL)].boxed(),
         None => menu,
@@ -322,9 +324,9 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
 #[must_use]
 pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPick)> {
     let fixed = [
-        ("Off", BackgroundPick::Off),
-        ("Blur", BackgroundPick::Blur),
-        ("Strong blur", BackgroundPick::StrongBlur),
+        (tr!("Off"), BackgroundPick::Off),
+        (tr!("Blur"), BackgroundPick::Blur),
+        (tr!("Strong blur"), BackgroundPick::StrongBlur),
     ];
     let pictures = effects
         .backgrounds
@@ -350,14 +352,14 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
         .chain([
             (
                 ticked(
-                    &format!("Colours: {}", filter.label()),
+                    &tr!("Colours: {name}", name = filter.label()),
                     filter != CameraFilter::None,
                 ),
                 BackgroundPick::Colours(filter.next()),
             ),
-            (ticked(SOFTEN, soften), BackgroundPick::Soften(!soften)),
+            (ticked(tr(SOFTEN), soften), BackgroundPick::Soften(!soften)),
             (
-                ticked(BRIGHTEN, brighten),
+                ticked(tr(BRIGHTEN), brighten),
                 BackgroundPick::Brighten(!brighten),
             ),
         ])
@@ -373,7 +375,7 @@ fn backgrounds<'a>(effects: &CameraEffectVm) -> Element<'a, Message> {
             (label, CallBarMsg::Background(pick), chosen)
         })
         .collect();
-    menu_card("Background", items)
+    menu_card(tr!("Background"), items)
 }
 
 /// The buttons that put this user in the call of `room`: joining the one going on, or starting
@@ -387,13 +389,13 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
         .padding([8, 16])
     };
     if room.in_call() {
-        return way("Join call", CallBarMsg::Join)
+        return way(tr!("Join call"), CallBarMsg::Join)
             .style(look::primary)
             .boxed();
     }
     row![
-        way("Video call", CallBarMsg::Start(CallKind::Video)).style(look::primary),
-        way("Voice call", CallBarMsg::Start(CallKind::Voice)),
+        way(tr!("Video call"), CallBarMsg::Start(CallKind::Video)).style(look::primary),
+        way(tr!("Voice call"), CallBarMsg::Start(CallKind::Voice)),
         focusable_button(
             text(PLAN).size(look::size::BODY),
             Message::PlannedCall(PlannedCallMsg::Open),
@@ -460,13 +462,13 @@ pub fn view<'a>(
     // One share at a time: each share button steps aside while the other is in use.
     if !stream {
         let share = if call.local_share.is_some() {
-            control(Icon::MonitorX, "Stop sharing", CallBarMsg::ToggleShare, Style::On)
+            control(Icon::MonitorX, tr!("Stop sharing"), CallBarMsg::ToggleShare, Style::On)
         } else {
-            control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
+            control(Icon::MonitorUp, tr!("Share screen"), CallBarMsg::ToggleShare, Style::Quiet)
         };
         let share = key_tip(share, keys, Action::ToggleScreenShare);
         let card = (menu == Some(BarMenu::Share))
-            .then(|| menu_card("Share", crate::share_part::menu(call)))
+            .then(|| menu_card(tr!("Share"), crate::share_part::menu(call)))
             .map(|card| crate::share_sound::menu(call, crate::share_camera::menu(call, card)));
         let caret = has_share_menu(call).then_some((BarMenu::Share, SHARE_MENU));
         let share = crate::screen_control::over(share, &call.control);
@@ -490,7 +492,7 @@ pub fn view<'a>(
         .push(key_tip(
             icon_button(
                 Icon::Sliders,
-                "Devices",
+                tr!("Devices"),
                 Message::DevicePicker(DevicePickerMsg::Open),
                 look::secondary,
             ),
@@ -499,7 +501,7 @@ pub fn view<'a>(
         ))
         .extend(way_back(call, open))
         .push(key_tip(
-            control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End),
+            control(Icon::PhoneOff, tr!("Leave"), CallBarMsg::Leave, Style::End),
             keys,
             Action::JoinOrLeaveCall,
         ));
@@ -533,7 +535,7 @@ pub(crate) fn small<'a>(
     voice: Option<&VoiceVm>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
-    let leave = control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End);
+    let leave = control(Icon::PhoneOff, tr!("Leave"), CallBarMsg::Leave, Style::End);
     row![
         mic(call, voice, keys),
         camera_control(call, keys),
@@ -551,11 +553,11 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
         .filter(|room| open.is_none_or(|open| open.id != *room))?;
     let button = icon_button(
         Icon::MessageSquare,
-        "Call's chat",
+        tr!("Call's chat"),
         Message::OpenRoom(room),
         look::secondary,
     );
-    Some(tip(button, "Go to the room this call is in"))
+    Some(tip(button, tr!("Go to the room this call is in")))
 }
 
 /// The control that shares from OBS, once that is set up and unless a screen is shared.
@@ -586,23 +588,23 @@ fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message
     let audio = share.audio_can_change.then(|| {
         control(
             Icon::Volume,
-            "Share audio",
+            tr!("Share audio"),
             CallBarMsg::NextShareAudio,
             Style::Quiet,
         )
     });
     let (words, style) = if share.follow_active_tab {
-        ("Stop following tab", Style::On)
+        (tr!("Stop following tab"), Style::On)
     } else {
-        ("Follow active tab", Style::Quiet)
+        (tr!("Follow active tab"), Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
     let filmed = matches!(share.video, SharedVideo::Camera { .. } | SharedVideo::SoundOnly);
     let follow = (!filmed).then_some(follow);
     let pause = if share.flow == ShareFlow::Paused {
-        control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
+        control(Icon::Play, tr!("Resume share"), CallBarMsg::TogglePauseShare, Style::On)
     } else {
-        control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
+        control(Icon::Pause, tr!("Pause share"), CallBarMsg::TogglePauseShare, Style::Quiet)
     };
     let clip = crate::share_clip::button(clip);
     std::iter::once(pause).chain(clip).chain(audio).chain(follow).collect()
@@ -613,7 +615,7 @@ fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message
 fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
     let face = column![
         icons::tinted(Icon::Eye, ICON_SIZE, look::quiet),
-        text(format!("{} watching", users.len()))
+        text(trn!(users.len(), tr!("One watching"), "{n} watching"))
             .size(look::size::CAPTION)
             .style(look::quiet_text)
     ]
@@ -627,10 +629,10 @@ fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
 /// nobody there.
 fn watcher_names(users: &[UserId]) -> String {
     if users.is_empty() {
-        return "Nobody is known to be watching. People on other apps are not counted.".to_owned();
+        return tr!("Nobody is known to be watching. People on other apps are not counted.").to_owned();
     }
     let names: Vec<String> = users.iter().map(fallback_name).collect();
-    format!("Watching: {}", names.join(", "))
+    tr!("Watching: {names}", names = names.join(", "))
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -666,34 +668,34 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.talking_muted {
         tip(
-            control(Icon::MicOff, "Muted!", toggle, Style::End),
-            says("You are talking, but nobody hears you. Unmute"),
+            control(Icon::MicOff, tr!("Muted!"), toggle, Style::End),
+            says(tr!("You are talking, but nobody hears you. Unmute")),
         )
     } else if call.mute.microphone_muted {
-        tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
+        tip(control(Icon::MicOff, tr!("Muted"), toggle, Style::Off), says("Unmute"))
     } else if call.microphone_trouble == Some(MicrophoneTrouble::Silent) {
         tip(
-            control(Icon::Mic, "No sound", toggle, Style::End),
-            "Your microphone gives only silence. It may be switched off, or the wrong one: \
-             pick another under Devices.",
+            control(Icon::Mic, tr!("No sound"), toggle, Style::End),
+            tr!("Your microphone gives only silence. It may be switched off, or the wrong one: \
+             pick another under Devices."),
         )
     } else if let Some(voice) = talk {
-        let words = format!(
-            "Hold {} to talk. Press to mute.",
-            voice.prefs.push_to_talk.key.label()
+        let words = tr!(
+            "Hold {key} to talk. Press to mute.",
+            key = voice.prefs.push_to_talk.key.label()
         );
         tip(
             if voice.talking {
-                control(Icon::Mic, "Talking", toggle, Style::On)
+                control(Icon::Mic, tr!("Talking"), toggle, Style::On)
             } else {
-                control(Icon::Mic, "Push to talk", toggle, Style::Quiet)
+                control(Icon::Mic, tr!("Push to talk"), toggle, Style::Quiet)
             },
             words,
         )
     } else if call.microphone_trouble == Some(MicrophoneTrouble::Noisy) {
-        tip(control(Icon::Mic, "Noisy", toggle, Style::Quiet), noisy(voice))
+        tip(control(Icon::Mic, tr!("Noisy"), toggle, Style::Quiet), noisy(voice))
     } else {
-        tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
+        tip(control(Icon::Mic, tr!("Mic"), toggle, Style::Quiet), says(tr!("Mute")))
     }
 }
 
@@ -701,17 +703,17 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
 fn noisy(voice: Option<&VoiceVm>) -> &'static str {
     match voice.map(|voice| (&voice.upstream, voice.in_effect.noise)) {
         Some((None, NoiseSuppression::Off)) => {
-            "The others hear steady noise from your microphone. Pick Voice in the menu beside \
-             this button to take it out. Press to mute."
+            tr!("The others hear steady noise from your microphone. Pick Voice in the menu beside \
+             this button to take it out. Press to mute.")
         }
         Some((None, NoiseSuppression::Standard)) => {
-            "The others hear steady noise from your microphone. Pick Voice isolation in the menu \
-             beside this button. Press to mute."
+            tr!("The others hear steady noise from your microphone. Pick Voice isolation in the menu \
+             beside this button. Press to mute.")
         }
         // As much as can be done is done, or another app does it.
         Some(_) | None => {
-            "The others hear steady noise from your microphone. Move it closer to you, or away \
-             from what makes the noise. Press to mute."
+            tr!("The others hear steady noise from your microphone. Move it closer to you, or away \
+             from what makes the noise. Press to mute.")
         }
     }
 }
@@ -723,13 +725,13 @@ fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
     let says = |words| keys.with_keys(words, Action::ToggleDeafen);
     if call.mute.deafened {
         tip(
-            control(Icon::HeadphonesOff, "Deafened", toggle, Style::Off),
-            says("Hear everyone again"),
+            control(Icon::HeadphonesOff, tr!("Deafened"), toggle, Style::Off),
+            says(tr!("Hear everyone again")),
         )
     } else {
         tip(
-            control(Icon::Headphones, "Sound", toggle, Style::Quiet),
-            says("Deafen: mute everyone and your microphone"),
+            control(Icon::Headphones, tr!("Sound"), toggle, Style::Quiet),
+            says(tr!("Deafen: mute everyone and your microphone")),
         )
     }
 }
@@ -740,9 +742,9 @@ fn camera_control<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleCamera;
     let says = |words| keys.with_keys(words, Action::ToggleCamera);
     if call.mute.camera_on {
-        tip(control(Icon::Video, "Camera", toggle, Style::Quiet), says("Turn camera off"))
+        tip(control(Icon::Video, tr!("Camera"), toggle, Style::Quiet), says("Turn camera off"))
     } else {
-        tip(control(Icon::VideoOff, "Camera off", toggle, Style::Quiet), says("Turn camera on"))
+        tip(control(Icon::VideoOff, tr!("Camera off"), toggle, Style::Quiet), says(tr!("Turn camera on")))
     }
 }
 

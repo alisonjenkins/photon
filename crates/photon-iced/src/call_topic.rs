@@ -11,6 +11,7 @@ use iced::widget::text;
 use iced::widget::text_input;
 use photon_api::calls::CallStatus;
 use photon_api::calls::CallVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -67,11 +68,11 @@ impl TopicField {
         }
         let content = self.0.as_ref().map_or_else(
             || {
-                let label = call.topic.as_deref().unwrap_or(SET_TOPIC).to_owned();
+                let label = call.topic.as_deref().unwrap_or(tr(SET_TOPIC)).to_owned();
                 press(label, CallTopicMsg::Edit)
             },
             |typed| {
-                let field = text_input("Everyone in the room can see this", typed)
+                let field = text_input(tr!("Everyone in the room can see this"), typed)
                     .id(TOPIC_FIELD)
                     .size(look::size::SMALL)
                     .padding([2, 8])
@@ -80,8 +81,8 @@ impl TopicField {
                     .on_submit(Message::CallTopic(CallTopicMsg::Save));
                 row![
                     field,
-                    press("Save topic".to_owned(), CallTopicMsg::Save),
-                    press("Cancel".to_owned(), CallTopicMsg::Cancel),
+                    press(tr!("Save topic").to_owned(), CallTopicMsg::Save),
+                    press(tr!("Cancel").to_owned(), CallTopicMsg::Cancel),
                 ]
                 .spacing(4)
                 .align_y(Center)

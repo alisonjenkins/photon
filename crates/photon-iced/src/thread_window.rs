@@ -264,7 +264,7 @@ impl ThreadWindowArea {
         match (self.which, self.room.as_str()) {
             (OwnWindow::Room, "") => "Photon".to_owned(),
             (OwnWindow::Room, room) => format!("{room} \u{b7} Photon"),
-            (OwnWindow::Thread, "") => "Thread \u{b7} Photon".to_owned(),
+            (OwnWindow::Thread, "") => tr!("Thread · Photon").to_owned(),
             (OwnWindow::Thread, room) => tr!("Thread in {room} \u{b7} Photon", room = room),
         }
     }

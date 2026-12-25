@@ -39,7 +39,7 @@ fn card<'a>() -> Element<'a, Message> {
         .padding([4, 10])
     };
     let buttons = row![
-        press("OK", CallBarMsg::CloseMenu).style(look::primary),
+        press(tr!("OK"), CallBarMsg::CloseMenu).style(look::primary),
         press(tr(USE_THIS), CallBarMsg::ToggleDeafen).style(look::ghost),
     ]
     .spacing(8);

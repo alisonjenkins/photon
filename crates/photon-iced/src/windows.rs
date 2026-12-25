@@ -13,6 +13,7 @@ use iced::time::{Duration, Instant};
 use iced::window::Id;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::watch_calm::calm;
+use photon_text::tr;
 
 /// The largest a pop-out opens, in logical pixels; the screen's shape decides which side
 /// reaches it.
@@ -54,12 +55,13 @@ pub fn open_size(track: VideoTrack, width: u32, height: u32) -> (f32, f32) {
 /// own.
 #[must_use]
 pub fn window_title(track: VideoTrack, name: Option<&str>) -> String {
-    let whose = name.map_or_else(|| "Your".to_owned(), |name| format!("{name}'s"));
-    let what = match track {
-        VideoTrack::Camera => "camera",
-        VideoTrack::Screen => "screen",
+    let what = match (track, name) {
+        (VideoTrack::Camera, None) => tr!("Your camera").to_owned(),
+        (VideoTrack::Screen, None) => tr!("Your screen").to_owned(),
+        (VideoTrack::Camera, Some(name)) => tr!("{name}'s camera", name = name),
+        (VideoTrack::Screen, Some(name)) => tr!("{name}'s screen", name = name),
     };
-    format!("{whose} {what} \u{b7} Photon")
+    format!("{what} \u{b7} Photon")
 }
 
 /// How often a full screen window checks whether the mouse has rested long enough to hide.

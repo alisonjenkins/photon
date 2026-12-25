@@ -252,7 +252,7 @@ fn message_row(one: &ScheduledRow, room: Option<String>) -> Element<'_, Message>
         );
     }
     if one.state == ScheduledState::Sending {
-        return about.push(quiet("Sending…".to_owned()).boxed()).boxed();
+        return about.push(quiet(tr!("Sending…").to_owned()).boxed()).boxed();
     }
     let buttons = row![
         small(tr(SEND_NOW), SendLaterMsg::SendNow(one.id)),

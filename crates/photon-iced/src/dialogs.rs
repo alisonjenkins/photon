@@ -97,20 +97,20 @@ const ROOM: Words = Words {
     title: "Create a room",
     name: "Room name",
     topic: "What the room is about",
-    private: "Private: invite only, end-to-end encrypted",
-    public: "Public: anyone can join; not encrypted",
-    submit: "Create room",
-    busy: "Creating the room...",
+    private: tr!("Private: invite only, end-to-end encrypted"),
+    public: tr!("Public: anyone can join; not encrypted"),
+    submit: tr!("Create room"),
+    busy: tr!("Creating the room..."),
 };
 
 const SPACE: Words = Words {
     title: "Create a space",
     name: "Space name",
-    topic: "What the space is for",
-    private: "Private: invite only",
-    public: "Public: anyone can find and join it",
+    topic: tr!("What the space is for"),
+    private: tr!("Private: invite only"),
+    public: tr!("Public: anyone can find and join it"),
     submit: "Create space",
-    busy: "Creating the space...",
+    busy: tr!("Creating the space..."),
 };
 
 /// The dialog that is open, with what was typed into it.
@@ -265,7 +265,7 @@ impl DialogsArea {
             opener(tr!("More rooms in this space"), message)
         };
         let new_room = opener(tr!("New room"), dialog(DialogMsg::OpenCreateRoom));
-        let start_chat = opener("Start chat", dialog(DialogMsg::OpenStartDm));
+        let start_chat = opener(tr!("Start chat"), dialog(DialogMsg::OpenStartDm));
         column![]
             .extend(space.map(explore))
             .push(with_keys(new_room, keys, Action::CreateRoom))

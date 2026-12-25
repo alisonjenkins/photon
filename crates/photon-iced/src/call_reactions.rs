@@ -14,6 +14,7 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::call_reactions::CALL_EMOJI;
 use photon_api::call_reactions::CallReactionsVm;
+use photon_text::tr;
 
 use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
@@ -36,9 +37,9 @@ const HAND: &str = "\u{270b}";
 /// The hand: lit while this user's is up.
 pub(crate) fn hand<'a>(reactions: &CallReactionsVm) -> Element<'a, Message> {
     if reactions.own_hand {
-        control(Icon::Hand, "Lower hand", CallBarMsg::RaiseHand(false), Style::On)
+        control(Icon::Hand, tr!("Lower hand"), CallBarMsg::RaiseHand(false), Style::On)
     } else {
-        control(Icon::Hand, "Raise hand", CallBarMsg::RaiseHand(true), Style::Quiet)
+        control(Icon::Hand, tr!("Raise hand"), CallBarMsg::RaiseHand(true), Style::Quiet)
     }
 }
 
@@ -51,7 +52,7 @@ pub(crate) fn react<'a>(open: bool) -> Element<'a, Message> {
         CallBarMsg::Menu(BarMenu::Reactions)
     };
     popover(
-        control(Icon::Smile, "React", toggle, Style::Quiet),
+        control(Icon::Smile, tr!("React"), toggle, Style::Quiet),
         open.then(emoji),
     )
     .position(iced::widget::popover::Position::Top)

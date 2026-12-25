@@ -24,6 +24,8 @@ use photon_api::planned_calls::PlannedCallRow;
 use photon_api::planned_calls::USUAL_LENGTH;
 use photon_api::scheduled::SendAt;
 use photon_api::scheduled::SendChoice;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::call_bar::CallBarMsg;
 use crate::focusable_button::focusable_button;
@@ -188,9 +190,9 @@ impl PlannedCallsArea {
         let card = self.card.as_ref()?;
         let mut lines = Column::<Element<'_, Message>>::new()
             .spacing(10)
-            .push(text(TITLE).size(20).boxed())
+            .push(text(tr(TITLE)).size(20).boxed())
             .push(
-                text_input("What is it about?", &card.title)
+                text_input(tr!("What is it about?"), &card.title)
                     .id(TITLE_FIELD)
                     .on_input(|title| send(PlannedCallMsg::Title(title)))
                     .on_submit(send(PlannedCallMsg::Send))
@@ -198,7 +200,7 @@ impl PlannedCallsArea {
             )
             .push(times(card))
             .push(
-                text_input("Or a time: 17:30, or 2026-12-25 09:00", &card.typed)
+                text_input(tr!("Or a time: 17:30, or 2026-12-25 09:00"), &card.typed)
                     .on_input(|time| send(PlannedCallMsg::Time(time)))
                     .on_submit(send(PlannedCallMsg::Send))
                     .boxed(),
@@ -208,12 +210,12 @@ impl PlannedCallsArea {
             lines = lines.push(text(why.to_string()).style(text::danger).boxed());
         }
         let first = if card.sending {
-            text("Sending…").style(look::quiet_text).boxed()
+            text(tr!("Sending…")).style(look::quiet_text).boxed()
         } else {
-            focusable_button(text(SEND_PLAN), send(PlannedCallMsg::Send)).boxed()
+            focusable_button(text(tr(SEND_PLAN)), send(PlannedCallMsg::Send)).boxed()
         };
         let cancel =
-            focusable_button(text("Cancel"), send(PlannedCallMsg::Close)).style(look::secondary);
+            focusable_button(text(tr!("Cancel")), send(PlannedCallMsg::Close)).style(look::secondary);
         let buttons = Row::<Element<'_, Message>>::new()
             .spacing(8)
             .align_y(Center)
@@ -247,9 +249,8 @@ fn times(card: &Card) -> Element<'_, Message> {
 /// "30 minutes", "1 hour".
 fn length_label(minutes: u32) -> String {
     match minutes {
-        60 => "1 hour".to_owned(),
-        hours if hours.is_multiple_of(60) => format!("{} hours", hours / 60),
-        _ => format!("{minutes} minutes"),
+        hours if hours.is_multiple_of(60) => trn!(hours / 60, tr!("1 hour"), "{n} hours"),
+        _ => trn!(minutes, tr!("1 minute"), "{n} minutes"),
     }
 }
 
@@ -282,7 +283,7 @@ pub fn planned_call<'a>(
         .push(text(call.when.to_string()).size(look::size::BODY).boxed());
     if call.over {
         lines = lines.push(
-            text(OVER)
+            text(tr(OVER))
                 .size(look::size::SMALL)
                 .style(look::quiet_text)
                 .boxed(),
@@ -293,9 +294,9 @@ pub fn planned_call<'a>(
     let mut foot = Row::<Element<'_, Message>>::new()
         .spacing(8)
         .align_y(Center)
-        .push(answer(GOING, &call.going, Attendance::Going, event))
+        .push(answer(tr(GOING), &call.going, Attendance::Going, event))
         .push(answer(
-            CANNOT_GO,
+            tr(CANNOT_GO),
             &call.cannot_go,
             Attendance::CannotGo,
             event,
@@ -303,7 +304,7 @@ pub fn planned_call<'a>(
     if event.is_some() {
         foot = foot.push(
             focusable_button(
-                text(JOIN).size(look::size::SMALL),
+                text(tr(JOIN)).size(look::size::SMALL),
                 Message::CallBar(CallBarMsg::Join),
             )
             .padding([4, 12])

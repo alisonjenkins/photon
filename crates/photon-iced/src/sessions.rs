@@ -25,6 +25,8 @@ use photon_api::sessions::EndSession;
 use photon_api::sessions::SessionRow;
 use photon_api::sessions::SessionTrust;
 use photon_api::sessions::SessionsVm;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
@@ -40,7 +42,6 @@ pub const PASSWORD_FIELD: &str = "session-password";
 
 const WIDTH: f32 = 640.0;
 const LIST_HEIGHT: f32 = 420.0;
-const SIGN_IN_AGAIN: &str = "to sign in again to use this account.";
 
 /// What the list of sessions reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,12 +197,12 @@ impl SessionsArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let list = self.list.as_ref()?;
         let header = row![
-            text("Your sessions")
+            text(tr!("Your sessions"))
                 .size(look::size::TITLE)
                 .style(look::main_text),
             Space::new().width(Fill),
-            small_button("Refresh", SessionsMsg::Open),
-            small_button("Close sessions", SessionsMsg::Close),
+            small_button(tr!("Refresh"), SessionsMsg::Open),
+            small_button(tr!("Close sessions"), SessionsMsg::Close),
         ]
         .spacing(8)
         .align_y(Center);
@@ -218,7 +219,7 @@ impl SessionsArea {
             });
         }
         if list.reading && list.rows.is_empty() {
-            card = card.push(quiet("Reading your sessions…".to_owned()));
+            card = card.push(quiet(tr!("Reading your sessions…").to_owned()));
         }
         if self.others().nth(1).is_some() {
             card = card.push(self.together(list));
@@ -268,7 +269,10 @@ impl SessionsArea {
             .as_ref()
             .filter(|ending| *ending.devices == [session.device.clone()]);
         if let Some(ending) = ending {
-            let question = format!("Sign out {}? It has {SIGN_IN_AGAIN}", session.name);
+            let question = tr!(
+                "Sign out {name}? It has to sign in again to use this account.",
+                name = session.name
+            );
             return column![words, self.question(question, ending, list.busy)]
                 .spacing(8)
                 .padding([10, 0])
@@ -277,11 +281,11 @@ impl SessionsArea {
         let mut buttons = Row::<Element<'_, Message>>::new().spacing(8);
         if !list.busy {
             let device = || session.device.clone();
-            buttons = buttons.push(small_button("Rename", SessionsMsg::Rename(device())));
+            buttons = buttons.push(small_button(tr!("Rename"), SessionsMsg::Rename(device())));
             if session.can_verify() {
-                buttons = buttons.push(small_button("Verify", SessionsMsg::Verify(device())));
+                buttons = buttons.push(small_button(tr!("Verify"), SessionsMsg::Verify(device())));
             }
-            buttons = buttons.push(small_button("Sign out…", SessionsMsg::AskEnd(vec![device()])));
+            buttons = buttons.push(small_button(tr!("Sign out…"), SessionsMsg::AskEnd(vec![device()])));
         }
         let several = self.others().nth(1).is_some();
         let choice = (several && !session.current).then(|| {
@@ -306,14 +310,18 @@ impl SessionsArea {
             && ending.devices.len() > 1
         {
             let count = ending.devices.len();
-            let question = format!("Sign out {count} sessions? They have {SIGN_IN_AGAIN}");
+            let question = trn!(
+                count,
+                tr!("Sign out one session? It has to sign in again to use this account."),
+                "Sign out {n} sessions? They have to sign in again to use this account."
+            );
             return self.question(question, ending, list.busy);
         }
         let others = self.others().count();
         let all = self.chosen.len() == others;
         let mut line = Row::<Element<'_, Message>>::new()
             .push(focusable_checkbox(
-                "Choose all but this one",
+                tr!("Choose all but this one"),
                 all,
                 |all| send(SessionsMsg::ChooseAll(all)),
             ))
@@ -322,7 +330,7 @@ impl SessionsArea {
             .align_y(Center);
         if !self.chosen.is_empty() && !list.busy {
             let ask = SessionsMsg::AskEnd(self.chosen.iter().cloned().collect());
-            let label = format!("Sign out {} chosen…", self.chosen.len());
+            let label = trn!(self.chosen.len(), tr!("Sign out the chosen one…"), "Sign out {n} chosen…");
             line = line.push(
                 focusable_button(text(label).size(look::size::SMALL), send(ask))
                     .padding([4, 10])
@@ -341,12 +349,12 @@ impl SessionsArea {
         busy: bool,
     ) -> Element<'a, Message> {
         if busy {
-            return quiet("Signing out…".to_owned());
+            return quiet(tr!("Signing out…").to_owned());
         }
         let (yes, no) = if ending.devices.len() == 1 {
-            ("Sign it out", "Keep it")
+            (tr!("Sign it out"), tr!("Keep it"))
         } else {
-            ("Sign them out", "Keep them")
+            (tr!("Sign them out"), tr!("Keep them"))
         };
         let mut lines = Column::<Element<'_, Message>>::new().spacing(8).push(
             text(question)
@@ -357,10 +365,10 @@ impl SessionsArea {
             let typed = self.password.as_ref().map_or("", Password::expose);
             lines = lines
                 .push(quiet(
-                    "Your server wants your password for this.".to_owned(),
+                    tr!("Your server wants your password for this.").to_owned(),
                 ))
                 .push(
-                    text_input("Password", typed)
+                    text_input(tr!("Password"), typed)
                         .id(PASSWORD_FIELD)
                         .secure(true)
                         .on_input(|typed| {
@@ -391,13 +399,13 @@ impl SessionsArea {
 
 fn rename_row(name: &str) -> Element<'_, Message> {
     row![
-        text_input("Name", name)
+        text_input(tr!("Name"), name)
             .id(NAME_FIELD)
             .on_input(|typed| send(SessionsMsg::Name(typed)))
             .on_submit(send(SessionsMsg::SaveName))
             .style(look::field),
-        small_button("Save", SessionsMsg::SaveName),
-        small_button("Cancel", SessionsMsg::KeepName),
+        small_button(tr!("Save"), SessionsMsg::SaveName),
+        small_button(tr!("Cancel"), SessionsMsg::KeepName),
     ]
     .spacing(8)
     .padding([10, 0])
@@ -412,7 +420,7 @@ fn trust_line(session: &SessionRow) -> Element<'static, Message> {
         SessionTrust::Unknown | SessionTrust::NoKeys => look::faint,
     };
     let words = if session.current {
-        format!("This session · {}", session.trust.text())
+        tr!("This session · {trust}", trust = session.trust.text())
     } else {
         session.trust.text().to_owned()
     };

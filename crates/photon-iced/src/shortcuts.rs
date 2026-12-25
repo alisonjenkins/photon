@@ -13,6 +13,7 @@ use iced::{Element, Fill, Fit, Widget as _};
 use photon_api::frontend::KeymapView;
 use photon_api::keymap::{Action, Key, KeyChord, KeymapVm, ModifierStyle};
 use photon_api::keymap_search::find_shortcuts;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -224,8 +225,8 @@ impl ShortcutsArea {
         let toggle = self
             .shown
             .label(Action::ShortcutsHelp)
-            .map_or_else(String::new, |keys| format!("{keys} or "));
-        format!("{toggle}Esc closes this card.")
+            .map_or_else(String::new, |keys| tr!("{keys} or ", keys = keys));
+        format!("{toggle}{}", tr!("Esc closes this card."))
     }
 
     /// The card while it is open: a field that searches it, then each section's
@@ -239,7 +240,7 @@ impl ShortcutsArea {
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         let found = find_shortcuts(&self.shown.help, &self.search);
         if found.is_empty() {
-            lines = lines.push(text(NOTHING_FOUND).boxed());
+            lines = lines.push(text(tr(NOTHING_FOUND)).boxed());
         }
         for (section, rows) in found {
             lines = lines.push(text(section.title).size(18).boxed());
@@ -254,16 +255,16 @@ impl ShortcutsArea {
                 );
             }
         }
-        let search = text_input("Search shortcuts", self.search.clone())
+        let search = text_input(tr!("Search shortcuts"), self.search.clone())
             .id(SEARCH_FIELD)
             .on_input(|typed| Message::Shortcuts(ShortcutsMsg::Search(typed)))
             .style(look::field);
         let card = column![
-            text("Keyboard shortcuts").size(24),
+            text(tr!("Keyboard shortcuts")).size(24),
             text(self.hint()),
             search,
             scrollable(lines).height(Fit.max(480)),
-            focusable_button(text("Close"), close),
+            focusable_button(text(tr!("Close")), close),
         ]
         .spacing(8);
         Some(

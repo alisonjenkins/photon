@@ -11,6 +11,7 @@ use std::time::Duration;
 use iced::widget::{column, container, row, text};
 use iced::{Element, Fit, Subscription, Widget as _};
 use photon_api::session::{SignOutStage, SignOutVm};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -36,8 +37,8 @@ Set up recovery first, or that history will be lost.";
 #[must_use]
 pub fn title(user_id: Option<&str>) -> String {
     user_id.map_or_else(
-        || "Sign out?".to_owned(),
-        |user| format!("Sign out of {user}?"),
+        || tr!("Sign out?").to_owned(),
+        |user| tr!("Sign out of {user}?", user = user),
     )
 }
 
@@ -45,9 +46,9 @@ pub fn title(user_id: Option<&str>) -> String {
 #[must_use]
 pub const fn status_line(stage: SignOutStage) -> &'static str {
     match stage {
-        SignOutStage::Asking => "Enter signs out, Escape cancels.",
-        SignOutStage::LeavingCall => "Leaving the call…",
-        SignOutStage::SigningOut => "Signing out…",
+        SignOutStage::Asking => tr!("Enter signs out, Escape cancels."),
+        SignOutStage::LeavingCall => tr!("Leaving the call…"),
+        SignOutStage::SigningOut => tr!("Signing out…"),
     }
 }
 
@@ -102,14 +103,14 @@ impl SignOutArea {
         let card = self.card?;
         let mut lines = column![text(title(self.user.as_deref())).size(18)].spacing(12);
         if card.loses_history {
-            lines = lines.push(text(HISTORY_WARNING).boxed());
+            lines = lines.push(text(tr(HISTORY_WARNING)).boxed());
         }
         if card.stage == SignOutStage::Asking {
             lines = lines.push(
                 row![
-                    focusable_button(text("Sign out"), Message::SignOut(SignOutMsg::Confirm))
+                    focusable_button(text(tr!("Sign out")), Message::SignOut(SignOutMsg::Confirm))
                         .style(iced::widget::button::danger),
-                    focusable_button(text("Cancel"), Message::SignOut(SignOutMsg::Keep))
+                    focusable_button(text(tr!("Cancel")), Message::SignOut(SignOutMsg::Keep))
                         .style(crate::look::secondary),
                 ]
                 .spacing(8)

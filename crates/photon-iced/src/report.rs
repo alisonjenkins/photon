@@ -143,7 +143,7 @@ impl ReportArea {
                 lines = lines.push(text(failed).style(text::danger).boxed());
             }
             let asks: Element<'_, Message> = if card.state == ReportState::Sending {
-                quiet("Sending…".to_owned()).boxed()
+                quiet(tr!("Sending…").to_owned()).boxed()
             } else {
                 focusable_button(text(tr(SEND)), send(ReportMsg::Send)).boxed()
             };

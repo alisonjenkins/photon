@@ -14,6 +14,7 @@ use iced::widget::scrollable;
 use iced::widget::text;
 use photon_api::UserId;
 use photon_api::ignore::IgnoredVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -73,7 +74,7 @@ impl IgnoreArea {
     pub fn section(&self, user: &UserId) -> Option<Element<'_, Message>> {
         let ignored = self.vm.ignores(user)?;
         let mut lines = column![
-            text(if ignored { IGNORED } else { COST }).size(12),
+            text(tr(if ignored { tr(IGNORED) } else { tr(COST) })).size(12),
             self.button(user, ignored)
         ]
         .spacing(4);
@@ -86,12 +87,12 @@ impl IgnoreArea {
     /// The button for `user`, or what is going on while the homeserver is asked about them.
     fn button(&self, user: &UserId, ignored: bool) -> Element<'_, Message> {
         if self.vm.changing.as_ref() == Some(user) {
-            return text(WORKING).size(12).boxed();
+            return text(tr(WORKING)).size(12).boxed();
         }
         let (label, message) = if ignored {
-            (STOP, IgnoreMsg::Hear(user.clone()))
+            (tr(STOP), IgnoreMsg::Hear(user.clone()))
         } else {
-            ("Ignore", IgnoreMsg::Ignore(user.clone()))
+            (tr!("Ignore"), IgnoreMsg::Ignore(user.clone()))
         };
         focusable_button(text(label).size(12), Message::Ignore(message)).boxed()
     }
@@ -102,11 +103,11 @@ impl IgnoreArea {
         if !self.open {
             return None;
         }
-        let mut lines = column![text(TITLE).size(18)].spacing(12).width(360);
+        let mut lines = column![text(tr(TITLE)).size(18)].spacing(12).width(360);
         match self.vm.people.as_deref() {
-            None if self.vm.failure.is_none() => lines = lines.push(text(READING).boxed()),
+            None if self.vm.failure.is_none() => lines = lines.push(text(tr(READING)).boxed()),
             None => {}
-            Some([]) => lines = lines.push(text(NOBODY).boxed()),
+            Some([]) => lines = lines.push(text(tr(NOBODY)).boxed()),
             Some(people) => {
                 let people = people.iter().map(|user| {
                     row![
@@ -123,7 +124,7 @@ impl IgnoreArea {
         if let Some(failure) = &self.vm.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
-        let close = focusable_button(text("Close"), Message::Ignore(IgnoreMsg::Close))
+        let close = focusable_button(text(tr!("Close")), Message::Ignore(IgnoreMsg::Close))
             .style(look::secondary);
         Some(lines.push(close.boxed()).boxed())
     }
