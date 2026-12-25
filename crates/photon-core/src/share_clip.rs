@@ -4,9 +4,9 @@
 //! memory alone. It is written to a file only when they ask, and let go of when the share ends.
 //! Nobody's voice is in it: only the picture and the sound that the user shares.
 
-mod h264;
+pub mod h264;
 pub mod moments;
-mod mp4;
+pub mod mp4;
 mod weave;
 mod webm;
 
@@ -279,6 +279,7 @@ mod tests {
         Clip {
             packing,
             size: (640, 360),
+            colours: moments::OF_A_CALL,
             pictures: vec![
                 piece(0, true, key),
                 piece(300, false, delta),
@@ -287,6 +288,7 @@ mod tests {
                 piece(1_200, false, delta),
             ],
             sound: vec![piece(500, true, &[1, 2, 3]), piece(520, true, &[4, 5])],
+            sound_codec: SoundCodec::Opus,
             length: Duration::from_millis(1_500),
         }
     }
