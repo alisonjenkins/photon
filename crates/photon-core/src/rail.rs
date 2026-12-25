@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use photon_api::RoomId;
-use photon_api::navigation::{RoomFilter, RoomSort};
+use photon_api::navigation::{RoomFilter, RoomSection, RoomSort};
 pub use photon_api::navigation::{RailEntry, RailUnread};
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{Membership, RoomKind, RoomRow};
@@ -162,19 +162,25 @@ pub fn every_chat<'a>(
         .collect()
 }
 
-/// Put `rows`, which are in room-list order, in the order of `sort`.
+/// The section of the list `room` is in.
+#[must_use]
+pub fn section_of(room: &RoomRow) -> RoomSection {
+    match room.tag {
+        _ if room.membership == Membership::Invited => RoomSection::Invites,
+        RoomTag::Favourite => RoomSection::Favourites,
+        RoomTag::None => RoomSection::Rooms,
+        RoomTag::LowPriority => RoomSection::LowPriority,
+    }
+}
+
+/// Put `rows`, which are in room-list order, in their sections, each in the order of `sort`.
 pub fn in_order(rows: &mut [&RoomRow], sort: RoomSort) {
     match sort {
-        RoomSort::Newest => {}
-        RoomSort::Name => rows.sort_by_cached_key(|row| {
-            let kept = match row.tag {
-                _ if row.membership == Membership::Invited => 0,
-                RoomTag::Favourite => 1,
-                RoomTag::None => 2,
-                RoomTag::LowPriority => 3,
-            };
-            (kept, row.name.to_lowercase())
-        }),
+        // Stable, so each section keeps the list's order.
+        RoomSort::Newest => rows.sort_by_key(|row| section_of(row)),
+        RoomSort::Name => {
+            rows.sort_by_cached_key(|row| (section_of(row), row.name.to_lowercase()));
+        }
     }
 }
 
@@ -205,7 +211,8 @@ pub fn unread_everywhere(rooms: &[RoomRow]) -> RailUnread {
     unread_over(rooms.iter().filter(|room| !is_space(room)))
 }
 
-fn unread_over<'r>(rooms: impl IntoIterator<Item = &'r RoomRow>) -> RailUnread {
+/// The unread state over `rooms` together.
+pub fn unread_over<'a>(rooms: impl IntoIterator<Item = &'a RoomRow>) -> RailUnread {
     let (mut counts, mut mentions, mut unread) = (0_u32, 0_u32, false);
     for room in rooms {
         counts = counts.saturating_add(badge_count(room.unread));

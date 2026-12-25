@@ -26,6 +26,7 @@ pub mod pump;
 pub mod remote;
 pub mod running_time;
 pub mod session;
+pub mod share_cut;
 pub mod share_pause;
 pub mod sights;
 pub mod state;

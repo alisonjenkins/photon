@@ -20,6 +20,7 @@ use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend, CameraError};
 use photon_platform::{AudioScope, MaybeSend};
 use photon_types::MediaDevice;
+use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
 use photon_api::strings::MessageId;
 use std::future::Future;
 use std::sync::Arc;
@@ -57,6 +58,8 @@ pub enum CallControlRequest {
     /// sends a picture. [`CallControlRequest::StopScreenShare`] stops the wait or the share.
     StartStreamShare,
     StopScreenShare,
+    /// Say how much of the share goes out.
+    CutShare(CutShare),
     /// Switch what the live share's audio carries to one of
     /// [`ControlsStatus::screen_audio_choices`].
     SetShareAudio(AudioScope),
@@ -94,6 +97,43 @@ pub enum CallControlRequest {
     Leave,
 }
 
+/// A change to how much of the screen share goes out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CutShare {
+    /// The share started next sends nothing until it is told what. A share that is live
+    /// already goes on, and a part of it is marked.
+    Hold,
+    /// Begin marking a part of the share, or stop without a change.
+    Choose(bool),
+    /// Send this part, or all of it.
+    Send(Option<SharePart>),
+}
+
+impl CutShare {
+    /// `cut` after this, `live` being whether the share is up.
+    #[must_use]
+    pub const fn apply(self, cut: ShareCut, live: bool) -> ShareCut {
+        match self {
+            Self::Hold if live => ShareCut {
+                choosing: true,
+                ..cut
+            },
+            Self::Hold => ShareCut {
+                sends: ShareSends::Nothing,
+                choosing: true,
+            },
+            Self::Choose(choosing) => ShareCut { choosing, ..cut },
+            Self::Send(part) => ShareCut {
+                sends: match part {
+                    Some(part) => ShareSends::Part(part),
+                    None => ShareSends::Whole,
+                },
+                choosing: false,
+            },
+        }
+    }
+}
+
 /// What the controls show right now.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -115,6 +155,8 @@ pub struct ControlsStatus {
     pub screen_paused: bool,
     /// What the live share carries, as the user is told; `None` while nothing is shared.
     pub screen_indicator: Option<ShareIndicator>,
+    /// How much of the live share goes out.
+    pub screen_cut: ShareCut,
     /// Why the last start of a share did not happen, until the next start or stop.
     pub screen_error: Option<String>,
     /// What the live share's audio may be switched to, [`AudioScope::NoAudio`] first; empty
@@ -315,6 +357,10 @@ pub trait MediaTap: photon_platform::MaybeSend + photon_platform::MaybeSync {
 
     /// The screen share stopped: forget its last picture so it is not sent again.
     fn share_ended(&self) {}
+
+    /// Send this much of the screen share from now on, until it ends. Not optional: a pipeline
+    /// that ignored it would send what the user kept back.
+    fn cut_share(&self, cut: ShareCut);
 }
 
 /// The microphone while it is muted, for [`CallControls::overhear`].
@@ -369,6 +415,7 @@ pub struct CallControls<A, C, X> {
     microphones: Vec<MediaDevice>,
     cameras: Vec<MediaDevice>,
     share: X,
+    share_cut: ShareCut,
     share_paused: bool,
 }
 
@@ -412,6 +459,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             microphones: Vec::new(),
             cameras: Vec::new(),
             share,
+            share_cut: ShareCut::default(),
             share_paused: false,
         }
     }
@@ -479,6 +527,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             camera_device: self.camera_source.device.clone(),
             microphones: self.microphones.clone(),
             cameras: self.cameras.clone(),
+            screen_cut: self.share_cut,
             ..ControlsStatus::default()
         };
         self.share.fill_status(&mut status);
@@ -611,13 +660,28 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.share_ended(session);
     }
 
-    /// The media pipeline forgets the share's last picture, and a pause ends with the share.
+    /// Send as much of the share as `change` says.
+    fn cut_share(&mut self, change: CutShare)
+    where
+        X: ShareState,
+    {
+        let live = self.status().screen_live;
+        self.share_cut = change.apply(self.share_cut, live);
+        tracing::info!(live, cut = ?self.share_cut, "how much of the screen share goes out");
+        if let Some(tap) = &self.media {
+            tap.cut_share(self.share_cut);
+        }
+    }
+
+    /// The media pipeline forgets the share's last picture. A pause ends with the share, and the
+    /// next one is whole again.
     fn share_ended<M, G, S>(&mut self, session: &CallSession<M, G, S>)
     where
         M: CallMediaBackend,
         G: SfuGrantProvider,
         S: MembershipPort,
     {
+        self.share_cut = ShareCut::default();
         // The next share starts running.
         self.share_paused = false;
         session.pause_share(false);
@@ -941,7 +1005,15 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 let started = self.share.start_screen(session).await;
                 self.share
                     .set_error(started.as_ref().err().map(|error| error_chain(error)));
+                if started.is_err() {
+                    // No share came of it, so what it was to send is not the next one's.
+                    self.share_ended(session);
+                }
                 started.map_err(ControlsError::Share)
+            }
+            CallControlRequest::CutShare(change) => {
+                self.cut_share(change);
+                Ok(())
             }
             CallControlRequest::StartStreamShare => {
                 let started = self.share.start_stream().await;

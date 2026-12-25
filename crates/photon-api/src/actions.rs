@@ -81,6 +81,8 @@ user_actions! {
     FilterRooms,
     /// Order the room list by newest message or by name.
     SortRooms,
+    /// Fold a section of the room list away under its heading, or show it again.
+    FoldSection,
     /// Hide the bar of spaces, or show it again.
     HideSpaces,
     /// Show or fold the room list.
@@ -140,6 +142,8 @@ user_actions! {
     LearnWord,
     /// Send the draft.
     Send,
+    /// Put the draft aside to send later, or change what waits.
+    SendLater,
     /// Try to send a message again after its send failed.
     RetrySend,
     /// Drop a message whose send failed, so it is never sent.
@@ -174,6 +178,8 @@ user_actions! {
     TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Play a voice message, pause it, or move to another place in it.
+    PlayVoice,
     /// Read a text file in the chat, without saving it.
     ReadFile,
     /// Show a saved file in its folder.
@@ -194,6 +200,8 @@ user_actions! {
     LoadNewer,
     /// Go back from an older message to the newest ones.
     ShowLatest,
+    /// Pick a message with the keyboard, to act on it with single keys.
+    PickMessage,
     /// Go to a day in the open room.
     JumpToDate,
     /// Search the messages of a room or of every room.
@@ -239,6 +247,8 @@ user_actions! {
     PickDevice,
     /// Share a screen or window, or stop.
     ToggleScreenShare,
+    /// Share only a part of a screen or window, or mark another part of the live share.
+    SharePart,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
     /// Step to the next share audio source.

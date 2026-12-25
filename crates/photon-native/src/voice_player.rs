@@ -1,0 +1,340 @@
+//! Plays voice messages through the speaker.
+//!
+//! The packets are decoded in the confined child that decodes calls (spec 010), started for
+//! the message and gone with it. The sound joins the call's output while one is open, and
+//! otherwise opens an output of its own, so nothing keeps the device open once it is over.
+
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::time::Duration;
+use std::time::Instant;
+
+use photon_codec::RemoteAudioDecoder;
+use photon_codec::RemoteDecodeError;
+use photon_codec::RemoteDecoders as _;
+use photon_decoder::SandboxedDecoders;
+use photon_media::audio_playback::AudioPlayer;
+use photon_media::audio_playback::AudioSink;
+use photon_media::audio_playback::SharedSink;
+use photon_media::audio_playback::shared_sink_progress;
+use photon_platform::voice_player::TellVoice;
+use photon_platform::voice_player::VoiceClip;
+use photon_platform::voice_player::VoicePlayer;
+use photon_platform::voice_player::VoiceProgress;
+use photon_platform::voice_player::VoiceRun;
+use photon_types::AudioFrame;
+use photon_types::PlaintextMedia;
+use photon_types::WireMedia;
+
+/// How far ahead of the speaker the sound is handed over: more than the mixer waits for (60
+/// ms) and less than it holds (240 ms), also with the longest packet, of 120 ms, on top.
+const LEAD: Duration = Duration::from_millis(100);
+
+/// How often it is told how much was heard.
+const TELL_EVERY: Duration = Duration::from_millis(200);
+
+/// What a decoder is fed before the place to play from, to sound right there (RFC 7845).
+const PREROLL: Duration = Duration::from_millis(80);
+
+/// This many packets refused in a row, and the message is given up.
+const MOST_REFUSED: u32 = 25;
+
+type Decoder = Box<dyn RemoteAudioDecoder>;
+
+/// Plays voice messages, one at a time.
+#[derive(Clone, Default)]
+pub struct SandboxedVoicePlayer {
+    /// Held by the one that plays. The next waits for it, as two outputs on one device
+    /// disturb each other.
+    speaker: Arc<Mutex<()>>,
+}
+
+impl std::fmt::Debug for SandboxedVoicePlayer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SandboxedVoicePlayer").finish_non_exhaustive()
+    }
+}
+
+impl VoicePlayer for SandboxedVoicePlayer {
+    fn play(&self, clip: VoiceClip, from: Duration, tell: TellVoice) -> VoiceRun {
+        let run = VoiceRun::default();
+        let stopped = run.stopped();
+        let speaker = Arc::clone(&self.speaker);
+        let told = Arc::clone(&tell);
+        let spawned = std::thread::Builder::new()
+            .name("voice-message".to_owned())
+            .spawn(move || {
+                let _alone = speaker.lock().unwrap_or_else(PoisonError::into_inner);
+                if stopped() {
+                    return;
+                }
+                let decoder = SandboxedDecoders::for_this_system().audio(None);
+                feed(decoder, &clip, from, &stopped, &*tell, &mut Output::default());
+            });
+        if let Err(error) = spawned {
+            tracing::error!(%error, "could not start the thread that plays a voice message");
+            told(VoiceProgress::Failed);
+        }
+        run
+    }
+}
+
+/// Where the sound goes, and the time it takes. A trait so that a test can stand in for the
+/// speaker.
+trait Speaker {
+    /// Hand over `frame`. `false` when there is no speaker.
+    fn play(&mut self, frame: AudioFrame) -> bool;
+    /// Wait until `after` has passed since the first call.
+    fn wait_until(&mut self, after: Duration);
+}
+
+#[derive(Default)]
+struct Output {
+    own: Option<AudioPlayer>,
+    began: Option<Instant>,
+}
+
+impl Output {
+    fn sink(&mut self) -> Option<AudioSink> {
+        // A call's output wins: one of our own would fight it for the device.
+        if let SharedSink::Ready(sink) = shared_sink_progress() {
+            self.own = None;
+            return Some(sink);
+        }
+        if self.own.is_none() {
+            match AudioPlayer::start() {
+                Ok(player) => self.own = Some(player),
+                Err(error) => {
+                    tracing::warn!(%error, "could not open the speaker for a voice message");
+                    return None;
+                }
+            }
+        }
+        self.own.as_ref().map(AudioPlayer::sink)
+    }
+}
+
+impl Speaker for Output {
+    fn play(&mut self, frame: AudioFrame) -> bool {
+        let Some(sink) = self.sink() else {
+            return false;
+        };
+        sink.play("voice-message", frame);
+        true
+    }
+
+    fn wait_until(&mut self, after: Duration) {
+        // The clock starts with the sound, not while the speaker is opened.
+        let began = *self.began.get_or_insert_with(Instant::now);
+        if let Some(until) = began.checked_add(after) {
+            std::thread::sleep(until.saturating_duration_since(Instant::now()));
+        }
+    }
+}
+
+/// Silence as long as `lasts`, which the mixer needs behind a sound shorter than it waits for.
+fn silence(lasts: Duration) -> AudioFrame {
+    // 96 numbers a millisecond: 48 for each of two channels.
+    let numbers = lasts.as_millis().saturating_mul(96);
+    AudioFrame {
+        sample_rate: 48_000,
+        channels: 2,
+        data: vec![0.0; usize::try_from(numbers).unwrap_or(0)],
+        timestamp_us: 0,
+    }
+}
+
+/// Play `clip` from `from` on `speaker`, and `tell` how it goes, until it ends or `stopped`.
+fn feed(
+    decoder: Result<Decoder, RemoteDecodeError>,
+    clip: &VoiceClip,
+    from: Duration,
+    stopped: &dyn Fn() -> bool,
+    tell: &dyn Fn(VoiceProgress),
+    speaker: &mut impl Speaker,
+) {
+    let mut decoder = match decoder {
+        Ok(decoder) => decoder,
+        Err(error) => {
+            tracing::warn!(%error, "no decoder for a voice message");
+            return tell(VoiceProgress::Failed);
+        }
+    };
+    let (first, starts) = clip.packet_at(from);
+    let (warm, _) = clip.packet_at(starts.saturating_sub(PREROLL));
+    // How much was handed over, and how much of that was heard when it was last told.
+    let mut handed = Duration::ZERO;
+    let mut told = Duration::ZERO;
+    let mut refused: u32 = 0;
+    let mut sounded = false;
+    for (index, packet) in clip.packets.iter().enumerate().skip(warm) {
+        if stopped() {
+            return;
+        }
+        // The core decrypted the file, where it was encrypted, and read these from it.
+        let wire = WireMedia::from_network(packet.bytes.clone());
+        let sound = decoder.decode(&PlaintextMedia::assume_peer_sends_unencrypted(wire));
+        if index < first {
+            continue;
+        }
+        let frame = match sound {
+            Ok(frame) => {
+                refused = 0;
+                sounded = true;
+                frame
+            }
+            Err(error) => {
+                refused = refused.saturating_add(1);
+                if refused >= MOST_REFUSED {
+                    tracing::warn!(%error, "a voice message could not be decoded");
+                    return tell(VoiceProgress::Failed);
+                }
+                silence(packet.lasts())
+            }
+        };
+        if !speaker.play(frame) {
+            return tell(VoiceProgress::Failed);
+        }
+        handed = handed.saturating_add(packet.lasts());
+        let heard = handed.saturating_sub(LEAD);
+        speaker.wait_until(heard);
+        if heard.saturating_sub(told) >= TELL_EVERY && !stopped() {
+            told = heard;
+            tell(VoiceProgress::At(starts.saturating_add(heard)));
+        }
+    }
+    let _ = speaker.play(silence(LEAD));
+    speaker.wait_until(handed);
+    if !stopped() {
+        let failed = refused > 0 && !sounded;
+        tell(if failed { VoiceProgress::Failed } else { VoiceProgress::Ended });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use photon_platform::voice_player::VoicePacket;
+
+    use super::*;
+
+    /// Gives each packet's first byte back as its sound, and refuses packets that start with
+    /// 255.
+    struct Echo;
+
+    impl RemoteAudioDecoder for Echo {
+        fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
+            match packet.as_bytes().first() {
+                Some(&first) if first < u8::MAX => Ok(AudioFrame {
+                    data: vec![f32::from(first)],
+                    ..silence(Duration::ZERO)
+                }),
+                _ => Err(RemoteDecodeError::new("refused")),
+            }
+        }
+    }
+
+    #[derive(Default)]
+    struct Heard {
+        /// The first number of each frame.
+        frames: Vec<f32>,
+        waited: Duration,
+        missing: bool,
+    }
+
+    impl Speaker for Heard {
+        fn play(&mut self, frame: AudioFrame) -> bool {
+            self.frames.extend(frame.data.first());
+            !self.missing
+        }
+
+        fn wait_until(&mut self, after: Duration) {
+            self.waited = after;
+        }
+    }
+
+    /// A message of 20 ms packets that start with `firsts`.
+    fn clip(firsts: impl IntoIterator<Item = u8>) -> VoiceClip {
+        let packet = |first| VoicePacket {
+            bytes: vec![first],
+            samples: 960,
+        };
+        VoiceClip {
+            packets: firsts.into_iter().map(packet).collect(),
+        }
+    }
+
+    /// Play `clip` from `from` and return what was heard and told.
+    fn played(clip: &VoiceClip, from: u64, mut heard: Heard) -> (Heard, Vec<VoiceProgress>) {
+        let told = RefCell::new(Vec::new());
+        feed(
+            Ok(Box::new(Echo)),
+            clip,
+            ms(from),
+            &|| false,
+            &|progress| told.borrow_mut().push(progress),
+            &mut heard,
+        );
+        (heard, told.into_inner())
+    }
+
+    const fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn it_tells_how_far_it_is_and_ends_when_all_was_heard() {
+        let (heard, told) = played(&clip([1; 30]), 0, Heard::default());
+        let expected = [
+            VoiceProgress::At(ms(200)),
+            VoiceProgress::At(ms(400)),
+            VoiceProgress::Ended,
+        ];
+        assert_eq!(told, expected);
+        assert_eq!(heard.waited, ms(600));
+        // The message, and the silence behind it.
+        assert_eq!(heard.frames.len(), 31);
+    }
+
+    #[test]
+    fn it_starts_in_the_middle_without_what_only_warms_the_decoder() {
+        let (heard, told) = played(&clip(0..40), 330, Heard::default());
+        assert_eq!(heard.frames.first(), Some(&16.0));
+        assert_eq!(told.first(), Some(&VoiceProgress::At(ms(520))));
+        let (heard, told) = played(&clip(0..30), 9_000, Heard::default());
+        assert_eq!((heard.frames.len(), told), (1, vec![VoiceProgress::Ended]));
+    }
+
+    #[test]
+    fn a_broken_packet_is_a_gap_and_a_broken_message_fails() {
+        let (heard, told) = played(&clip([1, 255, 3]), 0, Heard::default());
+        assert_eq!(heard.frames, [1.0, 0.0, 3.0, 0.0]);
+        assert_eq!(told, [VoiceProgress::Ended]);
+        for refused in [3, 100] {
+            let (_, told) = played(&clip(vec![255; refused]), 0, Heard::default());
+            assert_eq!(told.last(), Some(&VoiceProgress::Failed));
+        }
+    }
+
+    #[test]
+    fn without_a_speaker_it_fails() {
+        let heard = Heard {
+            missing: true,
+            ..Heard::default()
+        };
+        assert_eq!(played(&clip([1, 2]), 0, heard).1, [VoiceProgress::Failed]);
+    }
+
+    #[test]
+    fn nothing_is_told_once_it_was_stopped() {
+        let told = RefCell::new(0);
+        let tell = |_| *told.borrow_mut() += 1;
+        let mut heard = Heard::default();
+        let stopped = || true;
+        let clip = clip([1; 60]);
+        feed(Ok(Box::new(Echo)), &clip, ms(0), &stopped, &tell, &mut heard);
+        assert_eq!((told.into_inner(), heard.frames.len()), (0, 0));
+    }
+}
