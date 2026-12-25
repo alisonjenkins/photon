@@ -1523,6 +1523,21 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch(tasks)
     }
 
+    /// Close what is open of the profile card, or on it; `None` when nothing is.
+    fn dismiss_profile(&mut self) -> Option<Task<Message>> {
+        let profile = self.gui.profile_area();
+        if profile.ignore.is_open() {
+            Some(self.ignore(IgnoreMsg::Close))
+        } else if profile.is_editing() {
+            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
+            Some(Task::none())
+        } else if profile.moderation.is_asking() {
+            Some(self.moderate(ModerationMsg::Drop))
+        } else {
+            profile.is_open().then(|| self.profile_changed(true))
+        }
+    }
+
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.keymap.is_open() {
@@ -1597,14 +1612,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.dismiss_sessions();
         } else if self.gui.accounts.is_open() {
             return self.accounts(AccountsMsg::Close);
-        } else if self.gui.profile_area().ignore.is_open() {
-            return self.ignore(IgnoreMsg::Close);
-        } else if self.gui.profile_area().is_editing() {
-            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
-        } else if self.gui.profile_area().moderation.is_asking() {
-            return self.moderate(ModerationMsg::Drop);
-        } else if self.gui.profile_area().is_open() {
-            return self.profile_changed(true);
+        } else if let Some(task) = self.dismiss_profile() {
+            return task;
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
