@@ -542,6 +542,28 @@ where
             .unwrap_or_default()
     }
 
+    /// The tracks not received for now because they kept crashing the decoder; empty without a
+    /// media session.
+    #[must_use]
+    pub fn paused_media(&self) -> Vec<photon_platform::call_media::PausedMedia> {
+        self.media
+            .as_ref()
+            .map(photon_platform::call_media::MediaSession::paused_media)
+            .unwrap_or_default()
+    }
+
+    /// Receives `track` of `user_id` again, on each device it is paused for.
+    pub fn retry_paused(&self, user_id: &str, track: TrackKind) {
+        let Some(media) = self.media.as_ref() else {
+            return;
+        };
+        for paused in media.paused_media() {
+            if paused.participant.user_id == user_id && paused.track == track {
+                media.retry_paused(&paused.participant, track);
+            }
+        }
+    }
+
     /// The media transport's counters; empty without a media session.
     #[must_use]
     pub fn transport_stats(&self) -> TransportStats {

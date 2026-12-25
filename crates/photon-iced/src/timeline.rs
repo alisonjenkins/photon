@@ -1680,6 +1680,8 @@ pub struct Run<'a> {
 
 /// `body` cut into runs where a mention or a link starts or ends. A span that does not lie on
 /// the text, or overlaps the one before of its kind, is left out.
+///
+/// A link the core has a name for shows it in place of its address.
 #[must_use]
 pub fn body_runs<'a>(
     body: &'a str,
@@ -1687,7 +1689,7 @@ pub fn body_runs<'a>(
     links: &'a [LinkSpan],
 ) -> Vec<Run<'a>> {
     let mentions = on_text(body, mentions.iter().map(|m| (m.start, m.end, ())));
-    let linked = on_text(body, links.iter().map(|l| (l.start, l.end, &l.href)));
+    let linked = on_text(body, links.iter().map(|l| (l.start, l.end, l)));
     let mut cuts: Vec<usize> = vec![0, body.len()];
     for (start, end) in mentions
         .iter()
@@ -1704,13 +1706,14 @@ pub fn body_runs<'a>(
             let (&start, &end) = (pair.first()?, pair.get(1)?);
             let text = body.get(start..end).filter(|text| !text.is_empty())?;
             let covers = |from: usize, to: usize| from <= start && end <= to;
+            let link = linked.iter().find(|&&(from, to, _)| covers(from, to));
+            let name = link
+                .filter(|&&(from, to, _)| (from, to) == (start, end))
+                .and_then(|(_, _, link)| link.name.as_deref());
             Some(Run {
-                text,
+                text: name.unwrap_or(text),
                 mention: mentions.iter().any(|&(from, to, ())| covers(from, to)),
-                link: linked
-                    .iter()
-                    .find(|&&(from, to, _)| covers(from, to))
-                    .map(|&(_, _, href)| href),
+                link: link.map(|(_, _, link)| &link.href),
             })
         })
         .collect()
@@ -3759,7 +3762,20 @@ pub(crate) mod tests {
             start,
             end,
             href: Arc::from(href),
+            name: None,
         }
+    }
+
+    #[test]
+    fn a_link_with_a_name_shows_it_in_place_of_its_address() {
+        let named = LinkSpan {
+            name: Some(Arc::from("#General")),
+            ..link(4, 9, "matrix:r/a")
+        };
+        assert_eq!(
+            link_runs("see a.org!", &[], &[named]),
+            [("see ", false, None), ("#General", false, Some("matrix:r/a")), ("!", false, None)]
+        );
     }
 
     /// The runs of `body`, as text and where each goes.

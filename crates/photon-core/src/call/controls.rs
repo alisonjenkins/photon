@@ -88,6 +88,11 @@ pub enum CallControlRequest {
         user_id: String,
         on: bool,
     },
+    /// Receive the paused `track` of `user_id` again, on each of their devices.
+    RetryPaused {
+        user_id: String,
+        track: TrackKind,
+    },
     /// How much of each remote camera is needed, from how the GUI's tiles stand on screen. A
     /// camera not named is needed in full.
     SetCameraViews(Vec<(ParticipantId, CameraView)>),
@@ -1062,6 +1067,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             CallControlRequest::PreviewShare { user_id, on } => {
                 session.preview_share(&user_id, on, now).await;
+                Ok(())
+            }
+            CallControlRequest::RetryPaused { user_id, track } => {
+                session.retry_paused(&user_id, track);
                 Ok(())
             }
             CallControlRequest::SetCameraViews(views) => {

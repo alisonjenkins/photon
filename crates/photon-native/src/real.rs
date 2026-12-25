@@ -52,12 +52,15 @@ use photon_platform::capture::AudioFrameSink;
 use photon_platform::{BoxFuture, Traced};
 use photon_types::CorrelationId;
 use photon_webrtc::LiveKitCallMedia;
+use photon_webrtc::livekit::SfuTrust;
 use futures_channel::mpsc::UnboundedReceiver;
 
+use photon_core::authorities::AuthoritySettings;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::keys::KeyExchange;
 use photon_core::call::media_pipeline::{CallChoices, MediaPipeline};
 use photon_core::call::multi_sfu::{HttpRemoteSfus, MultiSfu};
+use photon_core::proxy::ProxySettings;
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::delayed_leave::HeldLeave;
@@ -89,6 +92,7 @@ pub struct RealCallBuilder {
     streams: Option<Arc<dyn EncodedShareProvider>>,
     even_loudness: EvenLoudness,
     voice_places: VoicePlaces,
+    authorities: AuthoritySettings,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -105,7 +109,16 @@ impl RealCallBuilder {
             streams: None,
             even_loudness: EvenLoudness::default(),
             voice_places: VoicePlaces::default(),
+            authorities: AuthoritySettings::beside(ProxySettings::system()),
         }
+    }
+
+    /// Let calls connect to a media server whose certificate comes from one of `authorities`,
+    /// read as each call starts.
+    #[must_use]
+    pub fn trusting(mut self, authorities: AuthoritySettings) -> Self {
+        self.authorities = authorities;
+        self
     }
 
     /// Let calls share the stream `provider` opens (OBS over WHIP).
@@ -241,6 +254,19 @@ fn publish(camera: bool, microphone: bool) -> Vec<TrackKind> {
     camera.into_iter().chain(microphone).collect()
 }
 
+/// The authorities the person added, for this call. Without them a media server they signed is not
+/// reached, and the call says so; one with a public certificate still is.
+fn sfu_trust(added: &AuthoritySettings) -> SfuTrust {
+    let trust = added
+        .read()
+        .map_err(|error| error.to_string())
+        .and_then(|added| SfuTrust::with(added.der()).map_err(|error| error.to_string()));
+    trust.unwrap_or_else(|reason| {
+        tracing::warn!(%reason, "the added certificate authorities are not used for this call");
+        SfuTrust::default()
+    })
+}
+
 /// Everything one call runs on. Opens no device and no socket: the session and controls do that
 /// when the call starts.
 // One list of the call's parts; splitting it would only move lines between helpers.
@@ -304,6 +330,7 @@ fn assemble(
         livekit_service_url.starts_with("http://"),
     );
     let media = LiveKitCallMedia::new(Arc::new(SandboxedDecoders::for_this_system()))
+        .trusting(sfu_trust(&builder.authorities))
         .with_even_loudness(builder.even_loudness)
         .with_voice_places(builder.voice_places);
     let media = MultiSfu::new(
