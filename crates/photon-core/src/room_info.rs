@@ -491,6 +491,10 @@ fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
             let now = read.levels.needed.contains(&(action, level));
             (!now).then_some(RoomEdit::Needs(action, role))
         }
+        RoomEdit::Keeps(keep) => {
+            let now = read.access.keeps?.asked;
+            (now != keep.age()).then_some(RoomEdit::Keeps(keep))
+        }
     }
 }
 
@@ -518,6 +522,7 @@ fn port_edit(edit: RoomEdit, everyone: i64) -> photon_client::RoomEdit {
         RoomEdit::Needs(action, role) => {
             photon_client::RoomEdit::Needs(action, level_of(role, everyone))
         }
+        RoomEdit::Keeps(keep) => photon_client::RoomEdit::Keeps(keep),
     }
 }
 
@@ -590,5 +595,6 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
         reads: details.may.reads,
         rules: details.may.rules,
         addresses: details.may.addresses,
+        keeps: details.may.keeps,
     };
 }

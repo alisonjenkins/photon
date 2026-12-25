@@ -2,6 +2,7 @@
 
 use std::pin::pin;
 
+use futures_util::FutureExt as _;
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 use matrix_sdk::notification_settings::NotificationSettings;
@@ -98,6 +99,9 @@ pub async fn room_details(
     let mut people = member_events.subscribe();
     let settings = room.client().notification_settings().await;
     let mut push_rules = settings.subscribe_to_changes();
+    // Asked for only while waiting, so a slow answer does not hold back the rest.
+    let client = room.client();
+    let mut limits = pin!(client.retention_configuration().fuse());
     loop {
         let details = read(&room, &settings).await;
         if known.as_ref() != Some(&details) {
@@ -105,7 +109,12 @@ pub async fn room_details(
         }
         let rules_changed = pin!(push_rules.recv());
         let someone_moved = pin!(people.next());
-        let other_changes = select(rules_changed, someone_moved);
+        let limits_known = limits.as_mut().map(|limits| {
+            if let Err(error) = limits {
+                tracing::debug!(%error, "how long messages may last was not read");
+            }
+        });
+        let other_changes = select(select(rules_changed, someone_moved), limits_known);
         let goes_on = match select(pin!(changes.next()), other_changes).await {
             Either::Left((info, _)) => info.is_some(),
             // Missed changes are changes too; the read above sees them all. The rules cannot

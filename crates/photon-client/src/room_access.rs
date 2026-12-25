@@ -2,13 +2,17 @@
 
 use matrix_sdk::Room;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
+use matrix_sdk::ruma::events::room::retention::RoomRetentionEventContent;
 use matrix_sdk::ruma::OwnedRoomId;
 use matrix_sdk::ruma::room::AllowRule;
 use matrix_sdk::ruma::room::JoinRule;
 use matrix_sdk::ruma::room::Restricted;
+use photon_api::keeping::KeepFor;
+use photon_api::keeping::Keeping;
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 
-/// Who may join and read `room` now.
+/// Who may join and read `room` now, and for how long. The homeserver's limits are those it was
+/// last asked for.
 pub fn room_access(room: &Room) -> RoomAccess {
     let rules = room.clone_info().room_version_rules_or_default().authorization;
     RoomAccess {
@@ -16,7 +20,24 @@ pub fn room_access(room: &Room) -> RoomAccess {
         reads: reads(&room.history_visibility_or_default()),
         takes_requests: rules.knocking,
         takes_spaces: rules.restricted_join_rule,
+        keeps: keeps(room),
     }
+}
+
+fn keeps(room: &Room) -> Option<Keeping> {
+    let known = room.client().subscribe_to_retention_configuration().get()?;
+    let real = room.effective_retention_with_server_config(known.data());
+    Some(Keeping {
+        asked: room.retention().and_then(|asked| asked.max_lifetime()),
+        real: real.and_then(|real| real.max_lifetime()),
+    })
+}
+
+/// The room's rule that keeps messages for `keep`.
+pub fn keeping_rule(keep: KeepFor) -> RoomRetentionEventContent {
+    keep.age()
+        .and_then(|age| RoomRetentionEventContent::new().at_most(age))
+        .unwrap_or_default()
 }
 
 /// The rooms, spaces as a rule, whose members may join `room` now.

@@ -9,6 +9,8 @@ use matrix_sdk::ruma::room_id;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use photon_api::keeping::KeepFor;
+use photon_api::keeping::Keeping;
 use photon_api::room_access::{JoinChoice, WhoReads};
 use photon_api::room_rules::RoomAction;
 use photon_client::{
@@ -151,4 +153,43 @@ async fn a_level_matrix_cannot_carry_is_refused_unsent() {
     let refused = edit_room(&alice.session, ROOM, edit).await;
     assert!(matches!(refused, Err(EditRoomError::InvalidLevel { .. })));
     assert!(alice.sent().await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn how_long_messages_last_is_known_once_the_homeserver_says_it_does_that() {
+    let alice = alice().await;
+    let month = KeepFor::Month.age().expect("an age");
+    wiremock::Mock::given(method("GET"))
+        .and(path_regex("/retention/configuration$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "policies": { "*": { "max_lifetime": month.as_millis() } },
+            "limits": {},
+        })))
+        .mount(alice.server.server())
+        .await;
+    let first = room_details(&alice.session, ROOM, None).await.expect("known");
+    assert_eq!(first.access.keeps, None, "opening waited for the homeserver");
+    let second = room_details(&alice.session, ROOM, Some(first));
+    let second = tokio::time::timeout(std::time::Duration::from_secs(20), second)
+        .await
+        .expect("it changes")
+        .expect("known");
+    let keeping = Keeping {
+        asked: None,
+        real: Some(month),
+    };
+    assert_eq!(second.access.keeps, Some(keeping));
+    assert!(second.may.keeps);
+}
+
+#[tokio::test]
+async fn how_long_messages_last_is_sent_as_matrixs_own_rule() {
+    let alice = alice().await;
+    alice.make(RoomEdit::Keeps(KeepFor::Day)).await;
+    alice.make(RoomEdit::Keeps(KeepFor::Always)).await;
+    let rule = |content| ("m.room.retention".to_owned(), content);
+    assert_eq!(
+        alice.sent().await,
+        [rule(json!({ "max_lifetime": 86_400_000 })), rule(json!({}))]
+    );
 }

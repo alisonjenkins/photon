@@ -4,11 +4,12 @@ use matrix_sdk::Room;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, RoomPowerLevelsEventContent};
 use matrix_sdk::ruma::{Int, RoomId, UserId};
+use photon_api::keeping::KeepFor;
 use photon_api::room_access::{JoinChoice, WhoReads};
 use photon_api::room_rules::RoomAction;
 
 use crate::SignedIn;
-use crate::room_access::{history_rule, join_rule, joins_from};
+use crate::room_access::{history_rule, join_rule, joins_from, keeping_rule};
 use crate::room_rules::set_needed;
 
 /// Which of a room's details the account may change.
@@ -27,6 +28,8 @@ pub struct RoomEditPowers {
     pub rules: bool,
     /// The addresses the room names.
     pub addresses: bool,
+    /// How long messages last.
+    pub keeps: bool,
 }
 
 /// One change to a room.
@@ -43,6 +46,8 @@ pub enum RoomEdit {
     Reads(WhoReads),
     /// The power level this action needs.
     Needs(RoomAction, i64),
+    /// How long messages last.
+    Keeps(KeepFor),
 }
 
 /// Why a room was not changed.
@@ -136,6 +141,10 @@ pub async fn edit_room(
             let level = Int::try_from(level).map_err(|_| EditRoomError::InvalidLevel { level })?;
             require(&room, action, level).await
         }
+        RoomEdit::Keeps(keep) => {
+            let rule = keeping_rule(keep);
+            room.privacy_settings().update_room_retention(rule).await
+        }
     }
     .map_err(EditRoomError::Request)?;
     tracing::info!("room changed");
@@ -168,6 +177,7 @@ pub fn edit_powers(levels: &RoomPowerLevels, me: &UserId) -> RoomEditPowers {
         reads: may(StateEventType::RoomHistoryVisibility),
         rules: may(StateEventType::RoomPowerLevels),
         addresses: may(StateEventType::RoomCanonicalAlias),
+        keeps: may(StateEventType::RoomRetention),
     }
 }
 

@@ -1,7 +1,7 @@
-//! Who may join the room and who may read it, in the room panel.
+//! Who may join the room, who may read it, and how long its messages last, in the room panel.
 //!
 //! Each is one line. For an account that may change it, the line is a button that opens the
-//! choices under it. A choice that lets strangers in is asked about once more.
+//! choices under it. A choice that lets strangers in or deletes messages is asked about once more.
 
 use iced::Element;
 use iced::Fill;
@@ -10,6 +10,7 @@ use iced::widget::Column;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::edit_room::RoomEdit;
+use photon_api::keeping::KeepFor;
 use photon_api::room_access::RoomAccess;
 use photon_api::room_access::WhoJoins;
 use photon_api::room_access::toggled;
@@ -20,11 +21,12 @@ use crate::look;
 use crate::room_info::RoomInfoMsg;
 use crate::shell::Message;
 
-/// One of the two lists of choices.
+/// One of the lists of choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessList {
     Joins,
     Reads,
+    Keeps,
 }
 
 /// Something about who may join and read.
@@ -40,7 +42,7 @@ pub enum AccessMsg {
     Cancel,
 }
 
-/// The two lists, of which one at most is open.
+/// The lists, of which one at most is open.
 #[derive(Debug, Default)]
 pub struct AccessArea {
     open: Option<AccessList>,
@@ -78,7 +80,7 @@ impl AccessArea {
         }
     }
 
-    /// Both lines, and the open list; nothing until the room is read. A space has no messages to
+    /// The lines, and the open list; nothing until the room is read. A space has no messages to
     /// read, so it has only the first.
     #[must_use]
     pub fn view<'a>(&'a self, panel: &'a RoomInfoVm, space: bool) -> Vec<Element<'a, Message>> {
@@ -113,6 +115,15 @@ impl AccessArea {
                 )
             },
         ));
+        if let Some(keeping) = access.keeps {
+            lines.extend(self.list(AccessList::Keeps, keeping.line(), panel.may.keeps, || {
+                let choices = KeepFor::ALL.into_iter().map(|keep| {
+                    let now = keeping.asked == keep.age();
+                    (keep.label(), RoomEdit::Keeps(keep), now)
+                });
+                (choices.collect(), keeping.note())
+            }));
+        }
         lines
     }
 
@@ -159,6 +170,7 @@ impl AccessArea {
             let go = match list {
                 AccessList::Joins => "Let anyone join",
                 AccessList::Reads => "Let anyone read",
+                AccessList::Keeps => "Delete old messages",
             };
             lines.push(small(warning));
             lines.push(
