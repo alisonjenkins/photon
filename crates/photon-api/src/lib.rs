@@ -41,6 +41,7 @@ pub mod frames;
 pub mod explore;
 pub mod export;
 pub mod frontend;
+pub mod games;
 pub mod hidden_words;
 pub mod ids;
 pub mod identity_reset;

@@ -89,6 +89,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CaptionsApi", "show_captions", User(&[ShowCaptions])),
     ("ChatLogApi", "chat_log", User(&[CopyMessages])),
     ("CloseRoomApi", "close_room", User(&[CloseRoom])),
+    ("CommandsApi", "play_invite", User(&[Send])),
     ("CommandsApi", "read_command", User(&[Send])),
     ("CommandsApi", "suggest_commands", User(&[PickCommand])),
     ("ConnectionApi", "connection", Gui(SHOWN)),
