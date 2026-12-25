@@ -116,6 +116,7 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.start_with(start);
         self.calls.starts_in(self.rooms.is_direct(room.as_str()));
         let stage = self.follow_stage(&room, &session.user().user_id);
+        let groups = self.follow_groups(&room, &session.user().user_id);
         let told = self.calls.who_tells_to_leave();
         let judged = self.port.taken_out(room.as_str().to_owned(), told);
         let shared = Arc::clone(&self.calls);
@@ -153,6 +154,7 @@ impl<P: CallsPort> CallApi for Core<P> {
                 match Arc::clone(&shared).join(room.as_str().to_owned()).await {
                     Ok(()) => {
                         shared.spawn(stage);
+                        shared.spawn(groups);
                         cut_off.joined(&user, &room, kind);
                         call_log.joined(&room, kind, starts);
                         if let Some(announced) = announced {

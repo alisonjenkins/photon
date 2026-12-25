@@ -419,6 +419,9 @@ impl Frontend for BevyFrontend {
             | UserAction::HearFirst
             | UserAction::SetStage
             | UserAction::LetSpeak
+            | UserAction::SplitCall
+            | UserAction::MoveToGroup
+            | UserAction::EndGroups
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::AskToMute

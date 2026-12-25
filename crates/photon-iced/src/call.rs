@@ -23,11 +23,13 @@ use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
 use photon_api::keymap::KeymapVm;
 use photon_api::ringing::OutgoingCallVm;
+use photon_api::breakout::BreakoutVm;
 use photon_api::stage::StageVm;
 use photon_api::voice::VoiceVm;
 
 use crate::call_bar;
 use crate::call_bar::BarMenu;
+use crate::breakout::Breakout;
 use crate::call_stage;
 use crate::call_lock;
 use crate::call_topic::{CallTopicMsg, TopicField};
@@ -48,6 +50,7 @@ use crate::windows::{Windows, open_size, window_title};
 pub struct CallArea {
     /// The call bar's menu open above it, if any.
     bar_menu: Option<BarMenu>,
+    pub(crate) breakout: Breakout,
     call: CallVm,
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
@@ -117,6 +120,12 @@ impl CallArea {
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
         self.stage.reactions()
+    }
+
+    /// The breakout rooms of the call.
+    pub fn show_breakout(&mut self, groups: &BreakoutVm) {
+        self.breakout.show(groups);
+        self.stage.show_breakout(groups);
     }
 
     /// Who may speak in the call.
@@ -557,14 +566,20 @@ impl CallArea {
                 .size(crate::look::size::SMALL)
                 .style(style),
             connector
-        ]
-        .extend(self.topic.view(&self.call))
-        .extend(call_stage::beside_status(&self.call, self.stage.speakers()))
-        .extend(self.window_button())
-        .extend(self.link_button())
-        .extend(self.lock_control())
-        .spacing(4)
-        .align_y(iced::Center);
+        ];
+        let rooms = self.breakout.view(&self.call);
+        let status = if self.breakout.fills_the_line() {
+            status.extend(rooms)
+        } else {
+            status
+                .extend(self.topic.view(&self.call))
+                .extend(rooms)
+                .extend(call_stage::beside_status(&self.call, self.stage.speakers()))
+                .extend(self.window_button())
+                .extend(self.link_button())
+                .extend(self.lock_control())
+        };
+        let status = status.spacing(4).align_y(iced::Center);
         let area = column![status]
             .extend(self.lock_lines())
             .spacing(6);

@@ -136,6 +136,9 @@ const fn later_text(id: MessageId) -> &'static str {
         MessageId::TakenOutOfCall => "A moderator took you out of the call.",
         MessageId::MaySpeakNow => "You can speak on the stage now. Your microphone is still off.",
         MessageId::StageNotChanged => "Who may speak in the call could not be changed.",
+        MessageId::InAGroupNow => "You are in a breakout room now. Only its people hear you.",
+        MessageId::GroupChanged => "You left the breakout room.",
+        MessageId::GroupsNotChanged => "The breakout rooms could not be changed.",
         MessageId::OnlySpeakersOnStage => {
             "This call has a stage and you are listening. Raise your hand to ask to speak."
         }
@@ -149,7 +152,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 105] = [
+    const PINNED: [(MessageId, &str); 108] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -347,6 +350,18 @@ mod tests {
         (
             MessageId::StageNotChanged,
             "Who may speak in the call could not be changed.",
+        ),
+        (
+            MessageId::InAGroupNow,
+            "You are in a breakout room now. Only its people hear you.",
+        ),
+        (
+            MessageId::GroupChanged,
+            "You left the breakout room.",
+        ),
+        (
+            MessageId::GroupsNotChanged,
+            "The breakout rooms could not be changed.",
         ),
     ];
 

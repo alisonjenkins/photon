@@ -275,6 +275,12 @@ user_actions! {
     SetStage,
     /// Let someone speak on the stage of the call, or have them listen again.
     LetSpeak,
+    /// Split the call into breakout rooms.
+    SplitCall,
+    /// Put someone in a breakout room, or back in the main room.
+    MoveToGroup,
+    /// Bring everybody back from the breakout rooms.
+    EndGroups,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Show what people in the call say, written down.

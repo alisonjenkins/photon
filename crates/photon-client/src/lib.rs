@@ -26,6 +26,7 @@ mod bots;
 mod call_alerts;
 mod call_lock;
 mod call_reactions;
+mod call_groups;
 mod call_stage;
 mod call_trust;
 mod call_members;
@@ -90,6 +91,7 @@ mod reacted;
 pub mod recovery;
 mod removed;
 mod room_access;
+mod room_extension;
 mod room_files;
 mod room_info;
 mod room_rules;
@@ -139,6 +141,7 @@ pub use auth::{
     sign_in_with_oauth_through, sign_in_with_password, sign_in_with_password_through,
     sign_in_with_phone, sign_in_with_phone_through, sign_out,
 };
+pub use call_groups::{CallGroups, follow_call_groups, set_call_groups};
 pub use call_stage::{CallStage, CallStageError, follow_call_stage, set_call_stage};
 pub use call_trust::{CallTrustError, TrustWatch, call_device_trust};
 pub use call_reactions::{

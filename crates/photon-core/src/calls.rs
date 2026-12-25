@@ -36,6 +36,7 @@ use crate::call::pump::FramePump;
 use crate::call::remote::RemoteMedia;
 use crate::call::screen_control::ControlRequest;
 use crate::call::sights::{camera_views, hidden_tiles};
+use crate::call::stage::Speakers;
 use crate::call::stage::sends_something;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
@@ -46,9 +47,11 @@ use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::captions::CaptionsShared;
 use crate::recording::RecordingShared;
+use crate::breakout::BreakoutShared;
 use crate::stage::StageShared;
 use crate::share_clip::Clips;
 use crate::request_ui_wake;
+use crate::runtime::unix_now_ms;
 use crate::runtime::KeyClock;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
@@ -126,6 +129,10 @@ pub struct CallShared {
     own_board: Mutex<OwnBoard>,
     /// Who may speak in the running call.
     stage: StageShared,
+    /// The breakout rooms of the running call.
+    groups: BreakoutShared,
+    /// Whom the running call was last told this user hears. A call begins with everybody.
+    heard: Mutex<Speakers>,
     /// What the next call starts with.
     start: Mutex<CallStart>,
     left_alone: Arc<LeftAlone>,
@@ -211,6 +218,8 @@ impl CallShared {
             speakers: Mutex::default(),
             own_board: Mutex::default(),
             stage: StageShared::default(),
+            groups: BreakoutShared::default(),
+            heard: Mutex::default(),
             start: Mutex::default(),
             left_alone: Arc::default(),
             told: Mutex::default(),
@@ -276,6 +285,23 @@ impl CallShared {
     /// The stage of the running call.
     pub(crate) const fn stage(&self) -> &StageShared {
         &self.stage
+    }
+
+    /// The breakout rooms of the running call.
+    pub(crate) const fn groups(&self) -> &BreakoutShared {
+        &self.groups
+    }
+
+    /// Tell the running call whom this user hears, by its stage and its groups.
+    pub(crate) fn tell_who_is_heard(&self) {
+        let within = self.groups.within(unix_now_ms());
+        let speakers = self.stage.speakers().of(within);
+        let mut heard = lock(&self.heard);
+        if *heard != speakers {
+            heard.clone_from(&speakers);
+            // Under the lock, so that the call hears them in this order.
+            self.send(CallControlRequest::SetSpeakers(speakers));
+        }
     }
 
     /// Tell the user `event`.
@@ -775,6 +801,8 @@ impl CallShared {
         let ended = std::mem::take(&mut task.ended);
         drop(task);
         self.stage.over();
+        self.groups.over();
+        *lock(&self.heard) = Speakers::default();
         // A task that ends has left its call, whatever it last reported.
         if !matches!(self.detail().1.call.state, CallState::Idle) {
             self.publish_detail(CallDetail::default());

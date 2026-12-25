@@ -1030,6 +1030,9 @@ impl GuiHarness for Iced {
             | UserAction::PlayCallSound
             | UserAction::SetStage
             | UserAction::LetSpeak
+            | UserAction::SplitCall
+            | UserAction::MoveToGroup
+            | UserAction::EndGroups
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
             | UserAction::AskToMute
