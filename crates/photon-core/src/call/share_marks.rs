@@ -62,14 +62,11 @@ impl ShareMarks {
         let known = in_call.iter().any(|participant| {
             participant.user_id == event.user_id && participant.device_id == event.device_id
         });
-        let mark = ShareMark::read(&event.content);
-        match mark.filter(|_| known) {
-            Some(mark) => self.drew(&event.user_id, mark, now),
-            None => {
-                tracing::warn!(known, "dropped a mark on a share");
-                false
-            }
-        }
+        let Some(mark) = ShareMark::read(&event.content).filter(|_| known) else {
+            tracing::warn!(known, "dropped a mark on a share");
+            return false;
+        };
+        self.drew(&event.user_id, mark, now)
     }
 
     /// Drops the marks that have shown for long enough at `now`; whether there were any.

@@ -218,7 +218,7 @@ fn ring(renderer: &mut Renderer, middle: Point, colour: Color) {
 }
 
 /// `name` beside `at`, readable on any picture.
-fn label(renderer: &mut Renderer, name: &str, at: Point, colour: Color, shown: Rectangle) {
+fn label(renderer: &mut Renderer, name: &str, at: Point, shown: Rectangle) {
     let words = |content: String| iced::advanced::Text {
         content,
         bounds: Size::new(shown.width, 24.0),
@@ -235,7 +235,7 @@ fn label(renderer: &mut Renderer, name: &str, at: Point, colour: Color, shown: R
     let at = Point::new(at.x + RING / 2.0, at.y - THICK);
     let under = Point::new(at.x + 1.0, at.y + 1.0);
     renderer.fill_text(words(name.to_owned()), under, Color::BLACK, shown);
-    renderer.fill_text(words(name.to_owned()), at, colour, shown);
+    renderer.fill_text(words(name.to_owned()), at, look::TEXT, shown);
 }
 
 impl iced::advanced::widget::Meta for MarkLayer {}
@@ -324,7 +324,7 @@ impl Widget<StageMsg, Theme, Renderer> for MarkLayer {
             if let Some(end) = mark.line.last() {
                 let end = self.on_screen(*end, shown);
                 if shown.contains(end) {
-                    label(renderer, &mark.by, end, mark.colour, shown);
+                    label(renderer, &mark.by, end, shown);
                 }
             }
         }
