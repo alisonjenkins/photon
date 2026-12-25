@@ -72,6 +72,7 @@ pub mod quote;
 pub mod recording;
 pub mod removed;
 pub mod report;
+pub mod ring_ask;
 pub mod ring_in;
 pub mod ringing;
 pub mod room_access;
