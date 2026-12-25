@@ -262,6 +262,15 @@ pub struct DevicesVm {
     pub speaker: Option<Arc<str>>,
 }
 
+/// Why the others may not hear the user well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicrophoneTrouble {
+    /// It has given only silence since it opened.
+    Silent,
+    /// The others hear steady noise from it.
+    Noisy,
+}
+
 /// What the core publishes about the call.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CallVm {
@@ -270,8 +279,8 @@ pub struct CallVm {
     pub room: Option<RoomId>,
     pub participants: Arc<[ParticipantRow]>,
     pub mute: MuteVm,
-    /// The microphone is on and has given only silence since it opened.
-    pub microphone_silent: bool,
+    /// What is wrong with the sound of the microphone, while it is on.
+    pub microphone_trouble: Option<MicrophoneTrouble>,
     pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,

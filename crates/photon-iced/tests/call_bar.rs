@@ -158,6 +158,21 @@ fn a_microphone_that_gives_only_silence_is_told_on_its_control() {
 }
 
 #[test]
+fn a_noisy_microphone_is_said_on_its_control() {
+    let (mut shell, _) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "Noisy"));
+    let calls = shell.core().calls();
+    let (_, mut detail) = calls.detail();
+    detail.controls.microphone_noisy = true;
+    calls.publish_detail(detail);
+    settle_shows(&mut shell, "Noisy");
+}
+
+#[test]
 fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     support::sign_in(&mut shell);
