@@ -171,6 +171,9 @@ fn the_camera_and_share_quality_are_picked_apart_followed_by_calls_and_kept() {
     core.edit_setting("calls", "share-quality", Edit::Choose(3))
         .expect("the quality is the core's");
     assert_eq!(picked(&core).1, VideoQuality::Text.screen());
+    core.edit_setting("calls", "share-quality", Edit::Choose(4))
+        .expect("the quality is the core's");
+    assert_eq!(picked(&core).1, VideoQuality::Smooth.screen());
     let unlisted = core.edit_setting("calls", "camera-quality", Edit::Choose(3));
     assert!(unlisted.is_err(), "a camera has no choice for text");
 }

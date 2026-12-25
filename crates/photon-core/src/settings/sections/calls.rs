@@ -410,11 +410,13 @@ fn quality_rows(kept: KeptQuality) -> [Row; 2] {
                 "Standard (1080p)",
                 "Sharper (1080p, twice the data)",
                 "Text (up to 1440p, 10 pictures a second)",
+                "Smooth (720p, 60 pictures a second)",
             ],
             at(&VideoQuality::SCREEN, kept.share),
         )
         .hint("Sharper helps with games and video. Text keeps small letters readable, as in \
-             code, from the next share on. A stream from OBS is sent as OBS made it."),
+             code, and Smooth is for fast games; both work fully from the next share on. A \
+             stream from OBS is sent as OBS made it."),
     ]
 }
 
