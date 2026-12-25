@@ -76,6 +76,7 @@ pub(super) struct Shown {
     phone_sign_in: Seen,
     pins: Seen,
     profile: Seen,
+    recording: Seen,
     removed: Seen,
     report: Seen,
     ringing: Seen,
@@ -175,6 +176,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_removed();
         self.show_call_reactions();
         self.show_call_trust();
+        self.show_recording();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -605,6 +607,15 @@ impl<C: PhotonCore> Shell<C> {
         let trust = self.core.call_trust();
         if self.shown.call_trust.moved(trust.version()) {
             self.gui.call().show_call_trust(&trust.snapshot());
+        }
+    }
+
+    fn show_recording(&mut self) {
+        let recording = self.core.recording();
+        let version = recording.version();
+        if self.shown.recording.moved(version) {
+            self.gui.call_area().show_recording(&recording.snapshot());
+            tracing::debug!(version, "showed the call's recording");
         }
     }
 

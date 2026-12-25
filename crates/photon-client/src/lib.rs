@@ -117,7 +117,7 @@ pub use call_reactions::{
 };
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
-    decline_call, ring_person, RINGS_FOR,
+    decline_call, ring_person, tell_call, RINGS_FOR,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};

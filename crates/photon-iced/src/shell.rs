@@ -200,6 +200,7 @@ mod refresh;
 mod report;
 mod call_reactions;
 mod call_trust;
+mod recording;
 mod ring_in;
 mod ringing;
 mod removed;
@@ -1209,6 +1210,12 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::Record(on) => return self.record_call(on),
+            CallBarMsg::ForgetRecording => {
+                self.core.forget_recording();
+                self.refresh();
+                return Task::none();
+            }
             CallBarMsg::PlaySound(sound) => {
                 let Some(call) = &self.joined else {
                     tracing::debug!(?sound, "sound ignored: no call is up");
@@ -1282,6 +1289,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::Record(_)
+            | CallBarMsg::ForgetRecording
             | CallBarMsg::React(_)
             | CallBarMsg::PlaySound(_)
             | CallBarMsg::Profile(_)

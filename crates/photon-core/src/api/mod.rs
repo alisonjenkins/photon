@@ -49,6 +49,7 @@ mod pins;
 mod playing;
 mod polls;
 mod profiles;
+mod recording;
 mod removed;
 mod report;
 mod ring_in;

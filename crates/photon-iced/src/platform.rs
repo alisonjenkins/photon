@@ -157,6 +157,9 @@ fn assemble(
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
+        photon_native::files::downloads_dir(),
+    )));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     // Mute and deafen from a key the desktop binds, while another window has the keyboard.
     let keyed_core = Arc::clone(&core);
