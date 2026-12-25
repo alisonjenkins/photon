@@ -537,20 +537,12 @@ impl IcedFrontend {
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys, &self.key_check));
         }
-        if let Some(card) = self.room_info.card(&self.pictures) {
-            return Some(card);
-        }
-        if let Some(card) = self.link_device.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.sessions.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.profile.ignore.card() {
-            return Some(card);
-        }
-        self.profile
-            .view(&self.pictures)
+        self.room_info
+            .card(&self.pictures)
+            .or_else(|| self.link_device.card())
+            .or_else(|| self.sessions.card())
+            .or_else(|| self.profile.ignore.card())
+            .or_else(|| self.profile.view(&self.pictures))
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
