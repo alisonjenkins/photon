@@ -7,10 +7,13 @@
 
 use super::*;
 use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use std::collections::BTreeSet;
 use photon_api::call_trust::CallTrust;
 use photon_client::CallAlert;
 use photon_client::CallIntent;
 use photon_client::CallReaction;
+use photon_client::CallStage;
 use photon_client::RaisedHand;
 use photon_platform::BoxFuture;
 use std::sync::Arc;
@@ -89,6 +92,29 @@ pub trait CallsPort {
     /// rooms. `None` when nothing waits. Never blocks.
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         None
+    }
+
+    /// Tells `tell` who may speak in the call of `room_id`, now and after each change.
+    fn follow_call_stage(
+        &self,
+        _room_id: String,
+        _tell: UnboundedSender<CallStage>,
+    ) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+
+    /// Give the call of `room_id` a stage on which these people may speak beside its hosts, or
+    /// take the stage away.
+    fn set_call_stage(
+        &self,
+        _room_id: String,
+        _invited: Option<BTreeSet<String>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing who may speak",
+            })
+        })
     }
 
     /// Whether any device or identity this account knows changed since the last call. Never
@@ -294,6 +320,22 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         told: UnboundedReceiver<String>,
     ) -> BoxFuture<'static, bool> {
         (**self).taken_out(room_id, told)
+    }
+
+    fn follow_call_stage(
+        &self,
+        room_id: String,
+        tell: UnboundedSender<CallStage>,
+    ) -> BoxFuture<'static, ()> {
+        (**self).follow_call_stage(room_id, tell)
+    }
+
+    fn set_call_stage(
+        &self,
+        room_id: String,
+        invited: Option<BTreeSet<String>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_call_stage(room_id, invited)
     }
 
     fn decline_call(

@@ -36,6 +36,7 @@ use crate::call::pump::FramePump;
 use crate::call::remote::RemoteMedia;
 use crate::call::screen_control::ControlRequest;
 use crate::call::sights::{camera_views, hidden_tiles};
+use crate::call::stage::sends_something;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::call::tiles::TileTrack;
@@ -45,6 +46,7 @@ use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::captions::CaptionsShared;
 use crate::recording::RecordingShared;
+use crate::stage::StageShared;
 use crate::share_clip::Clips;
 use crate::request_ui_wake;
 use crate::runtime::KeyClock;
@@ -122,6 +124,8 @@ pub struct CallShared {
     speakers: Mutex<SpeakerChoice>,
     /// The user's own sounds, as last shown. Written under [`Self::publishing`].
     own_board: Mutex<OwnBoard>,
+    /// Who may speak in the running call.
+    stage: StageShared,
     /// What the next call starts with.
     start: Mutex<CallStart>,
     left_alone: Arc<LeftAlone>,
@@ -206,6 +210,7 @@ impl CallShared {
             obs: Mutex::new(None),
             speakers: Mutex::default(),
             own_board: Mutex::default(),
+            stage: StageShared::default(),
             start: Mutex::default(),
             left_alone: Arc::default(),
             told: Mutex::default(),
@@ -266,6 +271,16 @@ impl CallShared {
     /// The running call's recording.
     pub(crate) const fn recording(&self) -> &Arc<RecordingShared> {
         &self.recording
+    }
+
+    /// The stage of the running call.
+    pub(crate) const fn stage(&self) -> &StageShared {
+        &self.stage
+    }
+
+    /// Tell the user `event`.
+    pub(crate) fn say(&self, event: Event) {
+        self.events.push(event);
     }
 
     /// Whether the user asked to be told when they talk while muted.
@@ -759,6 +774,7 @@ impl CallShared {
         let connected = task.connected.take();
         let ended = std::mem::take(&mut task.ended);
         drop(task);
+        self.stage.over();
         // A task that ends has left its call, whatever it last reported.
         if !matches!(self.detail().1.call.state, CallState::Idle) {
             self.publish_detail(CallDetail::default());
@@ -772,8 +788,14 @@ impl CallShared {
         }
     }
 
-    /// Send `request` to the running call task; with none running it is dropped.
+    /// Send `request` to the running call task; with none running it is dropped, and so is one
+    /// to send something while the stage leaves this user to listen.
     pub fn send(&self, request: CallControlRequest) {
+        if sends_something(&request) && self.stage.vm().snapshot().listening {
+            tracing::debug!("only the speakers on the stage send something");
+            self.events.push(Event::Toast(MessageId::OnlySpeakersOnStage));
+            return;
+        }
         let task = lock(&self.task);
         let sent = task
             .requests

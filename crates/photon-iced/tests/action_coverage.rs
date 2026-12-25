@@ -1028,6 +1028,8 @@ impl GuiHarness for Iced {
             | UserAction::LoadOlder
             | UserAction::JoinOrLeaveCall
             | UserAction::PlayCallSound
+            | UserAction::SetStage
+            | UserAction::LetSpeak
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
             | UserAction::AskToMute

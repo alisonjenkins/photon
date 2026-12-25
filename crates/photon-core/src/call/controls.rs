@@ -32,6 +32,7 @@ use thiserror::Error;
 use crate::voice::NoisyMic;
 use crate::voice::Overheard;
 
+use super::stage::Speakers;
 use super::door::DoorChange;
 use super::indicator::ShareIndicator;
 use crate::voice::SilentMic;
@@ -130,6 +131,9 @@ pub enum CallControlRequest {
     WatchTogether(WatchRequest),
     /// Let go of the asks to mute without muting. The call owner keeps them.
     DismissMuteAsks,
+    /// Hear nobody but these people. Whoever is not among them sends nothing. The call owner
+    /// keeps them.
+    SetSpeakers(Speakers),
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
     /// that lost the SFU tries again on the new network at once. The call owner handles it.
     NetworkChanged,
@@ -1168,6 +1172,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             // The call owner runs these (`CallSession::network_changed`, `TopicControl::set`);
             // there is nothing for the controls themselves to do.
             CallControlRequest::NetworkChanged
+            | CallControlRequest::SetSpeakers(_)
             | CallControlRequest::MarkShare(_)
             | CallControlRequest::ControlScreen(_)
             | CallControlRequest::SetTopic(_)

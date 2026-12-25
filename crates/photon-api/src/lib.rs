@@ -121,6 +121,7 @@ pub mod space_folders;
 pub mod space_rooms;
 pub mod spaces;
 pub mod spelling;
+pub mod stage;
 pub mod status_end;
 pub mod streamer;
 pub mod strings;

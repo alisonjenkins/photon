@@ -417,6 +417,8 @@ impl Frontend for BevyFrontend {
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
             | UserAction::HearFirst
+            | UserAction::SetStage
+            | UserAction::LetSpeak
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::AskToMute

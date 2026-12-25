@@ -29,6 +29,7 @@ use crate::call::controls::CutShare;
 use crate::call::door::{DoorChange, DoorState};
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
+use crate::call::stage::Speakers;
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::screen_control::ControlRequest;
 use crate::call::share_marks::ShownMark;
@@ -40,6 +41,8 @@ use crate::client_port::{CallsPort, ClientPortError};
 use photon_client::CallAlert;
 use photon_client::CallIntent;
 use photon_client::CallReaction;
+use photon_client::CallStage;
+use std::collections::BTreeSet;
 use photon_client::RaisedHand;
 
 /// What the core asked of the fake call, oldest first.
@@ -73,6 +76,8 @@ pub enum FakeCallCommand {
         user_id: String,
         percent: u16,
     },
+    /// Hear nobody but these people.
+    Speakers(Speakers),
     ShareScreen,
     CutShare(CutShare),
     ShareStream,
@@ -212,6 +217,17 @@ pub struct FakeCalls {
     told: Vec<(String, String)>,
     /// The room, the person and the kind of call of each who was rung in, oldest first.
     rung: Vec<(String, String, CallIntent)>,
+    /// The stage of the call, and who hears of its changes.
+    stage: CallStage,
+    stage_heard_by: Vec<UnboundedSender<CallStage>>,
+}
+
+impl FakeCalls {
+    fn set_stage(&mut self, stage: CallStage) {
+        self.stage_heard_by
+            .retain(|tell| tell.unbounded_send(stage.clone()).is_ok());
+        self.stage = stage;
+    }
 }
 
 fn lock(calls: &Mutex<FakeCalls>) -> MutexGuard<'_, FakeCalls> {
@@ -313,6 +329,17 @@ impl FakePort {
     /// now on, or take them again.
     pub fn refuse_call_reactions(&self, refuse: bool) {
         lock(&self.calls).refuse_reactions = refuse;
+    }
+
+    /// The room says this of the stage of its call.
+    pub fn set_stage(&self, stage: CallStage) {
+        lock(&self.calls).set_stage(stage);
+    }
+
+    /// What the room says of the stage of its call.
+    #[must_use]
+    pub fn stage(&self) -> CallStage {
+        lock(&self.calls).stage.clone()
     }
 
     /// The builder of fake call tasks that share this port's script and command record.
@@ -417,6 +444,43 @@ impl CallsPort for FakePort {
 
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         lock(&self.calls).reactions.pop_front()
+    }
+
+    fn follow_call_stage(
+        &self,
+        _room_id: String,
+        tell: UnboundedSender<CallStage>,
+    ) -> BoxFuture<'static, ()> {
+        let mut calls = lock(&self.calls);
+        let _ = tell.unbounded_send(calls.stage.clone());
+        calls.stage_heard_by.push(tell);
+        drop(calls);
+        Box::pin(std::future::pending())
+    }
+
+    fn set_call_stage(
+        &self,
+        _room_id: String,
+        invited: Option<BTreeSet<String>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            let stage = CallStage {
+                on: invited.is_some(),
+                invited: invited.unwrap_or_default(),
+                hosts: calls.stage.hosts.clone(),
+            };
+            calls.set_stage(stage);
+        }
+        drop(calls);
+        Box::pin(std::future::ready(if refused {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing who may speak",
+            })
+        } else {
+            Ok(())
+        }))
     }
 
     fn poll_trust_changed(&self) -> bool {
@@ -745,6 +809,9 @@ async fn run_fake_call(
                 detail.controls.deafened = on;
                 detail.controls.microphone_live = !on && live_before;
                 status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetSpeakers(speakers)) => {
+                record(FakeCallCommand::Speakers(speakers));
             }
             Input::Request(CallControlRequest::AskToMute { user_id }) => {
                 record(FakeCallCommand::AskToMute { user_id });

@@ -132,6 +132,7 @@ mod bot_commands;
 mod call_reactions;
 mod call_trust;
 mod recording;
+mod stage;
 mod removed;
 mod ring_in;
 pub mod ringing;

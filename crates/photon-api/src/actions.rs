@@ -271,6 +271,10 @@ user_actions! {
     WatchTogether,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
+    /// Give the call a stage, on which only some are heard, or take it away.
+    SetStage,
+    /// Let someone speak on the stage of the call, or have them listen again.
+    LetSpeak,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Show what people in the call say, written down.

@@ -16,6 +16,7 @@ pub mod call_bar;
 pub mod call_list;
 pub mod call_lock;
 pub mod call_reactions;
+pub mod call_stage;
 pub mod call_topic;
 pub mod call_window;
 pub mod cards;
