@@ -1,7 +1,8 @@
 //! A video in its row: its picture with a button to play it, and below that a bar to move
-//! through it and its time. A song has just the button, the bar and the time. A video can also
-//! be looked at larger, on a card over the window, which has the same controls and keys for
-//! them.
+//! through it and its time.
+//!
+//! A song has just the button, the bar and the time. A video can also be looked at larger, on a
+//! card over the window, which has the same controls and keys for them.
 //!
 //! The core holds what plays ([`photon_api::videos`]) and lends its pictures, which are drawn
 //! as those of a call are.
