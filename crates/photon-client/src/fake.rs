@@ -32,6 +32,7 @@ mod timeouts;
 mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::keeping::Keeping;
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
@@ -63,6 +64,10 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     reads: Some(WhoReads::Members),
     takes_requests: true,
     takes_spaces: true,
+    keeps: Some(Keeping {
+        asked: None,
+        real: None,
+    }),
 };
 
 const fn no_addresses() -> RoomAddresses {
@@ -1265,6 +1270,7 @@ impl FakeClient {
                 reads: room.powers.edit_room,
                 rules: room.powers.edit_room,
                 addresses: room.powers.edit_room,
+                keeps: room.powers.edit_room,
             },
         })
     }
@@ -1805,6 +1811,13 @@ impl FakeClient {
             RoomEdit::Reads(who) => {
                 let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
                 access.reads = Some(who);
+            }
+            RoomEdit::Keeps(keep) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.keeps = Some(Keeping {
+                    asked: keep.age(),
+                    real: keep.age(),
+                });
             }
             RoomEdit::Needs(action, level) => {
                 let levels = levels

@@ -212,3 +212,21 @@ fn what_a_role_may_do_is_only_read_without_the_power() {
     click(&mut shell, "Invite people: Everyone");
     assert!(!shows(&shell, "Moderators and admins"));
 }
+
+#[test]
+fn deleting_old_messages_is_asked_about_first() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, "Delete old messages…");
+    click(&mut shell, "After 30 days");
+    follow(&mut shell);
+    assert!(!shows(&shell, "Old messages: deleted after 30 days"), "it was not asked");
+    click(&mut shell, "Delete old messages");
+    follow(&mut shell);
+    assert!(shows(&shell, "Old messages: deleted after 30 days"));
+
+    click(&mut shell, "Old messages: deleted after 30 days");
+    click(&mut shell, "Keep them");
+    follow(&mut shell);
+    assert!(shows(&shell, "Delete old messages…"));
+    assert!(!shows(&shell, "Old messages: kept"));
+}

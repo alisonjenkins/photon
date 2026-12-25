@@ -45,6 +45,7 @@ pub mod invite_block;
 pub mod join;
 pub mod join_requests;
 pub mod jump;
+pub mod keeping;
 pub mod kept_drafts;
 pub mod jump_date;
 pub mod key_check;
