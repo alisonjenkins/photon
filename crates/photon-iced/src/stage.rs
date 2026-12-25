@@ -24,6 +24,7 @@ use photon_api::connection::picture_line;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
+use photon_api::screen_control::{ControlOf, ScreenAct};
 use photon_api::share::ShareMarkVm;
 use photon_api::share_zoom::Point as At;
 use photon_api::share_zoom::ShareZoom;
@@ -33,6 +34,7 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::screen_control::{self, ControlLayer};
 use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
@@ -107,6 +109,14 @@ pub enum StageMsg {
     Draw(FrameTarget),
     /// The user drew this line on this shared screen, or pointed at one place.
     Mark(FrameTarget, Vec<At>),
+    /// Ask to control this shared screen, take that back, or stop controlling it.
+    Control(FrameTarget),
+    /// Let this person control the screen this user shares, or say no.
+    LetControl(UserId, bool),
+    /// Do these on the screen this user controls.
+    Act(Vec<ScreenAct>),
+    /// Let go of every key and button held there.
+    LetGo,
     /// Open the small window with the whole call in it, or close it.
     CallWindow,
     /// This window has the focus: if it is the small call window, let it be resized.
@@ -159,6 +169,10 @@ pub struct Stage {
     drawing: Option<FrameTarget>,
     /// What people drew on the shared screens, for the tiles.
     marks: Arc<[ShareMarkVm]>,
+    /// Whose screen this user controls, or asks to.
+    control: ControlOf,
+    /// This user's own shared screen, which is theirs to use as it is.
+    own_screen: Option<FrameTarget>,
     /// How the person whose card is open reaches this device.
     connection: Option<ConnectionVm>,
     hidden: Hidden,
@@ -261,6 +275,10 @@ impl Stage {
             // Whose emoji are hidden, a retry and what is drawn on a share are the core's.
             StageMsg::HideReactions(..)
             | StageMsg::Mark(..)
+            | StageMsg::Control(_)
+            | StageMsg::LetControl(..)
+            | StageMsg::Act(_)
+            | StageMsg::LetGo
             | StageMsg::RetryPaused(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
@@ -422,7 +440,21 @@ impl Stage {
         self.marks.clone_from(marks);
     }
 
-    /// `picture`, the share at `target` with its picture's `size`, under what people draw on it.
+    /// Whose screen this user controls now, or asks to.
+    pub fn show_control(&mut self, of: &ControlOf, own_screen: Option<&FrameTarget>) {
+        self.control.clone_from(of);
+        self.own_screen = own_screen.cloned();
+    }
+
+    /// The button that asks to control the share at `target`, unless it is this user's own.
+    #[must_use]
+    pub fn control_button<'a>(&self, target: &FrameTarget) -> Option<Element<'a, StageMsg>> {
+        let others = self.own_screen.as_ref() != Some(target);
+        others.then(|| screen_control::button(target, &self.control))
+    }
+
+    /// `picture`, the share at `target` with its picture's `size`, under what people draw on it
+    /// and what passes the mouse on while this user controls it.
     #[must_use]
     pub fn with_marks<'a>(
         &self,
@@ -433,7 +465,10 @@ impl Stage {
         let zoom = self.zoom_of(target);
         let layer = MarkLayer::new(target, size, zoom, &self.marks, self.draws_on(target));
         let layer = layer.map(iced::Widget::boxed);
-        stack(std::iter::once(picture).chain(layer)).boxed()
+        let controls = matches!(&self.control, ControlOf::Theirs(on) if on == target)
+            && !self.draws_on(target);
+        let hands = controls.then(|| ControlLayer::new(size, zoom).boxed());
+        stack(std::iter::once(picture).chain(layer).chain(hands)).boxed()
     }
 
     /// Whether the pointer draws on the share at `target`.
@@ -965,6 +1000,7 @@ impl Stage {
                     .boxed(),
                 );
                 buttons = buttons.push(share_marks::button(target, self.draws_on(target)));
+                buttons = buttons.extend(self.control_button(target));
             }
             cell = cell.push(buttons.boxed());
         }

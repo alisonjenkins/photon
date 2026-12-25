@@ -9698,6 +9698,8 @@ dependencies = [
  "wasm-bindgen-futures",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
  "web-sys",
  "zbus 6.8.0",
 ]

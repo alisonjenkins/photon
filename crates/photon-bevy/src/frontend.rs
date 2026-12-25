@@ -452,6 +452,8 @@ impl Frontend for BevyFrontend {
             | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::DrawOnShare
+            | UserAction::ControlScreen
+            | UserAction::LetControlScreen
             | UserAction::RenameSession
             | UserAction::LinkDevice
             | UserAction::EndSession

@@ -69,6 +69,7 @@ mod room_notify;
 mod reminders;
 mod scheduled;
 mod saved;
+mod screen_control;
 mod search;
 mod server_page;
 mod session;

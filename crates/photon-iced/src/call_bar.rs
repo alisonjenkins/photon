@@ -42,6 +42,8 @@ pub enum CallBarMsg {
     ToggleMicrophone,
     /// Send away those who ask this user to mute.
     DismissMuteAsk,
+    /// Nobody controls the shared screen any more.
+    TakeBackControl,
     ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
@@ -459,6 +461,7 @@ pub fn view<'a>(
             .then(|| menu_card("Share", crate::share_part::menu(call)))
             .map(|card| crate::share_sound::menu(call, crate::share_camera::menu(call, card)));
         let caret = has_share_menu(call).then_some((BarMenu::Share, SHARE_MENU));
+        let share = crate::screen_control::over(share, &call.control);
         controls = controls.push(with_menu(share, caret, card));
     }
     controls = controls.extend(obs_share(call, stream));

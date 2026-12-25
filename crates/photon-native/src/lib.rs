@@ -59,6 +59,8 @@ pub mod recorder;
 pub mod running;
 #[cfg(target_os = "linux")]
 pub mod screen;
+#[cfg(target_os = "linux")]
+pub mod screen_input;
 pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod secrets;

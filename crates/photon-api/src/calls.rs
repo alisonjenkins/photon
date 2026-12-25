@@ -14,6 +14,7 @@ pub use photon_types::LinkQuality;
 use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::share::ShareMarkVm;
 use crate::ringing::CallKind;
+use crate::screen_control::ScreenControlVm;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareSoundVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
@@ -319,6 +320,8 @@ pub struct CallVm {
     pub share_watchers: Arc<[UserId]>,
     /// Who asks this user to mute, the first to ask first. Empty while the microphone is off.
     pub mute_asks: Arc<[UserId]>,
+    /// Who may use whose mouse and keyboard on a shared screen.
+    pub control: ScreenControlVm,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,

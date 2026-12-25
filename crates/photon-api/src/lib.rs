@@ -90,6 +90,7 @@ pub mod room_rules;
 pub mod rooms;
 pub mod scheduled;
 pub mod saved;
+pub mod screen_control;
 pub mod search;
 pub mod server_page;
 pub mod session;

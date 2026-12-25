@@ -27,6 +27,7 @@ pub mod presence_feed;
 pub mod pump;
 pub mod remote;
 pub mod running_time;
+pub mod screen_control;
 pub mod session;
 pub mod share_cut;
 pub mod share_marks;

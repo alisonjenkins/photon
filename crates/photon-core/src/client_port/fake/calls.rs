@@ -29,6 +29,7 @@ use crate::call::controls::CutShare;
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
+use crate::call::screen_control::ControlRequest;
 use crate::call::share_marks::ShownMark;
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
@@ -70,6 +71,7 @@ pub enum FakeCallCommand {
     ShareSound(AudioScope),
     StopShare,
     MarkShare(ShareMark),
+    ControlScreen(ControlRequest),
     ShareAudio(AudioScope),
     SharePaused(bool),
     FollowActiveTab {
@@ -732,6 +734,9 @@ async fn run_fake_call(
                 let controls = &mut detail.controls;
                 controls.screen_cut = change.apply(controls.screen_cut, controls.screen_live);
                 status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::ControlScreen(request)) => {
+                record(FakeCallCommand::ControlScreen(request));
             }
             Input::Request(CallControlRequest::MarkShare(mark)) => {
                 record(FakeCallCommand::MarkShare(mark.clone()));

@@ -1,6 +1,9 @@
 //! Enumerate and capture monitors and windows.
 
+use std::sync::Arc;
+
 use crate::capture::{CaptureHandle, VideoFrameSink};
+use crate::screen_input::ScreenInput;
 use crate::{BoxError, BoxFuture, MaybeSend, MaybeSync};
 
 /// What this implementation can capture. A platform with no capture reports all `false`.
@@ -85,4 +88,11 @@ pub trait ScreenCaptureBackend: MaybeSend + MaybeSync {
         source: ShareSource,
         sink: VideoFrameSink,
     ) -> BoxFuture<'_, Result<CaptureHandle, CaptureStartError>>;
+
+    /// The mouse and keyboard of `source`, which was picked and not yet started; `None` when
+    /// it is not a whole monitor, or this desktop lets no application use them.
+    fn input_of(&self, source: &ShareSource) -> Option<Arc<dyn ScreenInput>> {
+        let _ = source;
+        None
+    }
 }
