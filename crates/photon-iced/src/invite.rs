@@ -53,7 +53,7 @@ pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, M
     if let Some(inviter) = state.inviter.as_ref().filter(|_| !invite.busy) {
         let refuse = Message::Ignore(IgnoreMsg::Refuse(inviter.user.clone()));
         lines = lines
-            .push(focusable_button(text(REFUSE), refuse))
+            .push(focusable_button(text(REFUSE), refuse).boxed())
             .push(text(REFUSE_COST).size(13).boxed());
     }
     if let Some(failure) = &invite.failure {
