@@ -893,13 +893,14 @@ impl FakeClient {
     /// A scripted failure, [`FakeError::SignedOut`], or [`FakeError::UnknownMedia`].
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn fetch_media(&self, media: &Media, size: MediaSize) -> Result<Vec<u8>, FakeError> {
-        let _ = size;
         let mut state = self.state();
         Self::check(&mut state, Operation::FetchMedia)?;
         Self::signed_in(&state, Operation::FetchMedia)?;
-        state
-            .media
-            .get(media.key())
+        // The sender's own small picture where a test gave it, as a server would.
+        let small = media.thumbnail_key().filter(|_| size != MediaSize::Full);
+        small
+            .and_then(|small| state.media.get(small))
+            .or_else(|| state.media.get(media.key()))
             .cloned()
             .ok_or_else(|| FakeError::UnknownMedia {
                 key: media.key().to_owned(),
