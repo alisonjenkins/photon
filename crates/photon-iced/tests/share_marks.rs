@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use iced::{Event, Point, mouse};
 use iced_test::simulator;
-use photon_api::calls::{CallStatus, CallVm, LinkQuality, ParticipantRow};
+use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frames::{CpuPicture, FrameSink as _, FrameTarget, VideoTrack};
 use photon_api::frontend::CallView as _;
 use photon_api::ids::{DeviceId, UserId};
@@ -36,14 +36,6 @@ fn area(marks: Vec<ShareMarkVm>) -> CallArea {
     let mut area = CallArea::default();
     area.show_call(&CallVm {
         status: CallStatus::Connected,
-        participants: Arc::from([ParticipantRow {
-            user: share().user,
-            speaking: false,
-            microphone_muted: false,
-            deafened: false,
-            music: false,
-            connection: LinkQuality::Fine,
-        }]),
         share_marks: marks.into(),
         ..CallVm::default()
     });
