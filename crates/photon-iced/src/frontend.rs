@@ -527,9 +527,6 @@ impl IcedFrontend {
         if let Some(viewer) = self.viewer.card(&self.pictures) {
             return Some(viewer);
         }
-        if let Some(card) = self.app_lock.card() {
-            return Some(card);
-        }
         // Over the encryption panel, which opens it.
         if let Some(card) = self.identity_reset.card() {
             return Some(card);
@@ -549,8 +546,9 @@ impl IcedFrontend {
         if let Some(card) = self.profile.ignore.card() {
             return Some(card);
         }
-        self.profile
-            .view(&self.pictures)
+        self.app_lock
+            .card()
+            .or_else(|| self.profile.view(&self.pictures))
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
