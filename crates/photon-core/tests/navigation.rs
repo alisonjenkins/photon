@@ -207,7 +207,32 @@ fn the_switcher_labels_rooms_as_the_list_does() {
         .iter()
         .map(|row| row.label.to_string())
         .collect();
-    assert_eq!(labels[1], "Team  (2 unread, mentioned)");
+    assert_eq!(labels[0], "Team  (2 unread, mentioned)");
+}
+
+#[test]
+fn the_rooms_opened_most_come_first_until_the_account_signs_out() {
+    let names = ["!a:example.org", "!b:example.org", "!c:example.org", "!d:example.org"];
+    let quiet = names.map(|id| summary(id, id, RoomKind::Room, 0, 0));
+    let (core, session) = loaded(&seeded(quiet.to_vec()));
+    let [a, b, c, d] = names;
+    let listed = || -> Vec<String> {
+        let rows = core.switcher("").rows;
+        rows.iter().map(|row| row.room.to_string()).collect()
+    };
+    let before = listed();
+    for room in [d, b, d, c, a] {
+        block_on(core.open_room(&session, id(&core, room))).expect("it opens");
+    }
+
+    // The one looked at before, the one opened twice, the one opened once, and the open one.
+    assert_eq!(listed(), [c, d, b, a]);
+
+    let _ = block_on(photon_api::session::SessionApi::sign_out(&core, session));
+    let session = support::fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    assert_eq!(listed(), before);
 }
 
 #[test]

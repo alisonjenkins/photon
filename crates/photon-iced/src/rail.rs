@@ -14,9 +14,11 @@ use iced::{Background, Border, Color, Element, Shrink, Theme};
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem, RailUnread};
-use photon_api::space_folders::{FolderChange, RailRow, SpaceFolder, folder_of, rail_rows};
+use photon_api::space_folders::{FolderChange, RailPart, RailRow, SpaceFolder, folder_of, rail_rows};
 
 use crate::dialogs::DialogMsg;
+use crate::drag::Dragged;
+use crate::drag::draggable;
 use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
@@ -37,9 +39,34 @@ pub const NEW_SPACE: &str = "rail-new-space";
 pub struct RailArea {
     nav: Arc<NavVm>,
     folders: Arc<Vec<SpaceFolder>>,
+    /// What is dragged now, also when the rail takes none of it.
+    dragged: Option<Dragged>,
 }
 
 impl RailArea {
+    /// Drag this over the rail, or nothing any more.
+    pub fn set_dragged(&mut self, dragged: Option<Dragged>) {
+        self.dragged = dragged;
+    }
+
+    pub(crate) const fn is_dragging(&self) -> bool {
+        self.dragged.is_some()
+    }
+
+    /// `content`, which is dragged as `part` and takes what may be dropped beside or in it.
+    fn part<'a>(&self, part: RailPart, content: Element<'a, Message>) -> Element<'a, Message> {
+        let onto_folder = matches!(part, RailPart::Folder(_));
+        let what = Dragged::Rail(part);
+        let held = self.dragged.as_ref().filter(|held| match held {
+            Dragged::Room(_) => false,
+            Dragged::Rail(_) => **held != what,
+        });
+        // A folder goes in no other.
+        let holds = onto_folder && matches!(held, Some(Dragged::Rail(RailPart::Space(_))));
+        let held = held.cloned();
+        draggable(content, Some(what), held, holds)
+    }
+
     /// Keep the core's rail. Shared, not copied.
     pub fn show_nav(&mut self, nav: Arc<NavVm>) {
         self.nav = nav;
@@ -105,7 +132,11 @@ impl RailArea {
     }
 
     fn entry<'a>(&self, item: &'a RailItem, pictures: &Pictures) -> Element<'a, Message> {
-        icon(item, item.entry == self.nav.shown, pictures)
+        let icon = icon(item, item.entry == self.nav.shown, pictures);
+        match &item.entry {
+            RailEntry::Space(space) => self.part(RailPart::Space(space.clone()), icon),
+            RailEntry::People | RailEntry::Home => icon,
+        }
     }
 
     /// A folder: its button, then its spaces while it is open. Closed, it is lit while one of
@@ -141,7 +172,8 @@ impl RailArea {
         if folder.open {
             let fold = icons::tinted(Icon::ChevronUp, 16.0, look::quiet).boxed();
             let inside = spaces.iter().map(|item| self.entry(item, pictures));
-            return container(column![toggle(fold, false), name].extend(inside).spacing(6))
+            let head = self.part(RailPart::Folder(folder.id), toggle(fold, false).boxed());
+            return container(column![head, name].extend(inside).spacing(6))
                 .style(open_folder)
                 .boxed();
         }
@@ -154,14 +186,14 @@ impl RailArea {
         let faces = container(row(faces).spacing(2).wrap().vertical_spacing(2))
             .width(2.0_f32.mul_add(SMALL_FACE, 2.0))
             .boxed();
-        column![
+        let closed = column![
             row![toggle(faces, lit), mark(unread)]
                 .spacing(2)
                 .align_y(Top),
             name
         ]
-        .spacing(2)
-        .boxed()
+        .spacing(2);
+        self.part(RailPart::Folder(folder.id), closed.boxed())
     }
 }
 

@@ -76,6 +76,7 @@ use crate::device_check::DeviceCheckMsg;
 use crate::device_picker::DevicePickerMsg;
 use crate::diagnostics::Diagnostics;
 use crate::dialogs::DialogMsg;
+use crate::drag::DragMsg;
 use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
 use crate::dialogs::USER_FIELD;
@@ -183,6 +184,7 @@ mod close_room;
 mod commands;
 mod device_check;
 mod diagnostics;
+mod drag;
 mod edits;
 mod emoji_picker;
 mod emoji_suggestions;
@@ -362,6 +364,8 @@ pub enum Message {
     DismissRemoved(RoomId),
     /// A task ended with nothing to report.
     Done,
+    /// A room or a space dragged into place.
+    Drag(DragMsg),
     /// Something about how a message was edited.
     Edits(EditsMsg),
     /// Something on the emoji picker card.
@@ -960,6 +964,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::DismissCutOffCall => self.dismiss_cut_off_call(),
             Message::DismissRemoved(room) => self.dismiss_removed(&room),
             Message::Done => Task::none(),
+            Message::Drag(message) => self.drag(message),
             Message::Edits(message) => self.edits(message),
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::EmojiSuggestion(message) => self.emoji_suggestion(message),
@@ -2683,6 +2688,11 @@ impl<C: PhotonCore> Shell<C> {
                 .with(self.gui.call.windows().main())
                 .filter_map(panels::resized),
             drag,
+            if self.gui.is_dragging() {
+                iced::event::listen_with(crate::drag::ended)
+            } else {
+                Subscription::none()
+            },
             zoom,
             watch,
             window::close_requests().map(Message::CloseRequested),

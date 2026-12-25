@@ -15,12 +15,14 @@ use photon_api::RoomId;
 use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
+use photon_api::room_menu::DropAt;
 use photon_api::room_menu::RoomMove;
 use photon_api::room_menu::RoomTag;
 use photon_api::room_menu::Snooze;
 use photon_api::room_notify::NotifyMode;
 use photon_api::rooms::Membership;
 use photon_api::rooms::RoomRow;
+use photon_api::rooms::RoomsFailure;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -177,6 +179,43 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> RoomMenuApi for Core<P> {
                     rooms.mark(&room, |marks| marks.place = Some(place));
                 }
                 menu.ended(generation, None);
+            }
+            .instrument(span),
+        ))
+    }
+
+    fn drop_room(
+        &self,
+        _: &Session<SignedIn>,
+        room: &RoomId,
+        onto: &RoomId,
+        at: DropAt,
+    ) -> Option<BoxFuture<Result<(), RoomsFailure>>> {
+        let sort = self.rooms.nav().snapshot().sort;
+        let step = Step::beside(&self.rooms.list().snapshot(), sort, room, onto, at)?;
+        // One drag at a time, of a room or a space: the next is worked out from what this gives.
+        let moving = self.space_folders.begin_move()?;
+        let places = step.places();
+        let span = tracing::info_span!("rooms.drop", %room, places = places.len());
+        let asked: Vec<_> = places
+            .into_iter()
+            .map(|(room, place)| {
+                let asked = self.port.place_room(room.to_string(), place);
+                (room, place, asked)
+            })
+            .collect();
+        let rooms = Arc::clone(&self.rooms);
+        Some(Box::pin(
+            async move {
+                // Held until the future ends or is dropped.
+                let _moving = moving;
+                for (room, place, asked) in asked {
+                    asked
+                        .await
+                        .map_err(|error| failure_of(&error, "Moving the room in the list"))?;
+                    rooms.mark(&room, |marks| marks.place = Some(place));
+                }
+                Ok(())
             }
             .instrument(span),
         ))
