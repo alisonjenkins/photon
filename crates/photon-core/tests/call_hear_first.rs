@@ -13,8 +13,9 @@ use call_harness::{Call, wait_for};
 use photon_api::UserId;
 use photon_api::calls::CallApi as _;
 use photon_core::call::controls::CallControlRequest;
-use photon_core::call::owner::fake::{FakeCallHarness, PlaybackChange};
+use photon_core::call::owner::fake::FakeCallHarness;
 use photon_platform::call_media::ParticipantId;
+use photon_platform::fake::PlaybackChange;
 use support::{fake_client, fake_core};
 
 const GM: &str = "@gm:example.test";
