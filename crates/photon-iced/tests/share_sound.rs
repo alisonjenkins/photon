@@ -8,7 +8,7 @@ use photon_client::RoomSummary;
 use photon_core::FakeCallCommand;
 use photon_core::FakeCore;
 use photon_core::FakePort;
-use photon_iced::call_bar::SHARE_SOUND_MENU;
+use photon_iced::call_bar::SHARE_MENU;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use support::click;
@@ -43,7 +43,7 @@ fn in_a_call() -> (Shell<FakeCore>, FakePort) {
 fn click_caret(shell: &mut Shell<FakeCore>) -> bool {
     let (found, messages): (bool, Vec<Message>) = {
         let mut ui = iced_test::simulator(shell.view());
-        let found = ui.click(iced_test::selector::id(SHARE_SOUND_MENU)).is_ok();
+        let found = ui.click(iced_test::selector::id(SHARE_MENU)).is_ok();
         (found, ui.into_messages().collect())
     };
     for message in messages {

@@ -2,12 +2,14 @@
 
 use crate::Core;
 use crate::call::controls::CallControlRequest;
+use crate::call::controls::CutShare;
 use crate::calls;
 use photon_api::UserId;
 use photon_api::calls::Call;
 use photon_api::calls::Joined;
 use photon_api::share::ShareApi;
 use photon_api::share::ShareSoundVm;
+use photon_api::share_cut::SharePart;
 
 impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.start_screen", skip_all)]
@@ -28,6 +30,24 @@ impl<P> ShareApi for Core<P> {
             return;
         };
         self.calls.send(CallControlRequest::StartSoundShare(scope));
+    }
+
+    #[tracing::instrument(name = "share.start_part", skip_all)]
+    fn start_part_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::CutShare(CutShare::Hold));
+        self.calls.send(CallControlRequest::StartScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.choose_part", skip_all, fields(choosing = choosing))]
+    fn choose_share_part(&self, _call: &Call<Joined>, choosing: bool) {
+        self.calls
+            .send(CallControlRequest::CutShare(CutShare::Choose(choosing)));
+    }
+
+    #[tracing::instrument(name = "share.send_part", skip_all, fields(whole = part.is_none()))]
+    fn send_share_part(&self, _call: &Call<Joined>, part: Option<SharePart>) {
+        self.calls
+            .send(CallControlRequest::CutShare(CutShare::Send(part)));
     }
 
     #[tracing::instrument(name = "share.start_stream", skip_all)]

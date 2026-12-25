@@ -128,6 +128,18 @@ impl DraftStore {
         empty
     }
 
+    /// Put `text` in draft `id`, on a line of its own after anything written there.
+    pub fn add_line(&self, id: &DraftId, text: &str) {
+        let mut drafts = self.drafts.lock().unwrap_or_else(PoisonError::into_inner);
+        let draft = drafts.entry(id.clone()).or_default();
+        draft.text = if draft.text.trim().is_empty() {
+            text.into()
+        } else {
+            format!("{}\n{text}", draft.text).into()
+        };
+        drop(drafts);
+    }
+
     pub fn get(&self, id: &DraftId) -> DraftVm {
         self.drafts
             .lock()

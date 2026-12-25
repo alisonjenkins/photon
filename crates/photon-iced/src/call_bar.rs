@@ -41,6 +41,10 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Share the sound at this place in [`CallVm::share_sounds`], with no picture.
     ShareSound(usize),
+    /// Send all of the live share again.
+    ShareAll,
+    /// Mark a part of the live share, or start a share of a part.
+    SharePart,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
     /// Pause the own share, or go on with it.
@@ -78,12 +82,12 @@ pub enum BarMenu {
     Background,
     /// The microphone's input profiles.
     Microphone,
-    /// The sounds to share with no picture.
-    ShareSound,
     /// The emoji to react with.
     Reactions,
     /// Why this device is silent: it is the user's second one in the call. Opens by itself.
     SecondDevice,
+    /// How much of a screen to share, or which sound alone.
+    Share,
     /// The sounds to play into the call.
     Soundboard,
     /// What recording the call does, and the button that starts it.
@@ -94,9 +98,9 @@ pub enum BarMenu {
 pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
-
-/// The ▾ beside the share button, which opens the sounds to share with no picture.
-pub const SHARE_SOUND_MENU: &str = "call-bar-share-sound-menu";
+/// The ▾ beside the share button, which opens how much of a screen to share, and the sounds
+/// to share with no picture.
+pub const SHARE_MENU: &str = "call-bar-share-menu";
 
 /// What the camera's background menu calls [`BackgroundPick::Brighten`].
 pub const BRIGHTEN: &str = "Brighten when dark";
@@ -398,11 +402,12 @@ pub fn view<'a>(
         } else {
             control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
         };
-        controls = controls.push(with_menu(
-            key_tip(share, keys, Action::ToggleScreenShare),
-            crate::share_sound::menu(call),
-            crate::share_sound::card(call, menu),
-        ));
+        let share = key_tip(share, keys, Action::ToggleScreenShare);
+        let card = (menu == Some(BarMenu::Share))
+            .then(|| crate::share_sound::menu(call, menu_card("Share", crate::share_part::menu(call))));
+        // A sound shared by itself has nothing to cut.
+        let caret = (!crate::share_sound::is_live(call)).then_some((BarMenu::Share, SHARE_MENU));
+        controls = controls.push(with_menu(share, caret, card));
     }
     controls = controls.extend(obs_share(call, stream));
     controls = controls.extend(call.local_share.iter().flat_map(share_controls));
@@ -564,9 +569,9 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Each opens from its own control; see `call_reactions::react`, `second_device::over`,
-        // `share_sound::card` and `soundboard::board`.
-        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::ShareSound | BarMenu::Soundboard) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions`, `recording`, `second_device`,
+        // `share_part` and `soundboard`.
+        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -788,6 +793,7 @@ mod tests {
     use std::sync::Arc;
 
     use photon_api::share::SharedAudio;
+    use photon_api::share_cut::ShareCut;
 
     use super::*;
 
@@ -809,6 +815,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            cut: ShareCut::default(),
             flow: ShareFlow::Running,
         }
     }

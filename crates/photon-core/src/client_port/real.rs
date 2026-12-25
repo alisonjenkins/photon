@@ -41,6 +41,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod scheduled;
 mod saved;
 mod search;
 mod server_page;
@@ -378,7 +379,7 @@ impl Inner {
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
-        let reacted = photon_client::ReactedWatch::start(&signed_in.client);
+        let reacted = photon_client::ReactedWatch::start(&signed_in.client, &signed_in.push_rules);
         let trust = photon_client::TrustWatch::start(&signed_in.client);
         let removed = photon_client::RemovedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;

@@ -191,6 +191,7 @@ fn joined_now(state: &HarnessState) -> Vec<Joined> {
                     .map_or(0, |(_, count)| *count),
                 member_id: None,
             },
+            topic: None,
             identities: Vec::new(),
             music: false,
             sfu: state.sfus.get(peer).cloned(),

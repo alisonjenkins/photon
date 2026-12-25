@@ -44,10 +44,10 @@ use crate::{
     Said,
     JoinRequest,
     JoinRequests,
-    AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
+    AddressChange, AddressEdit, AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
-    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomAddresses, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomLevels, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
@@ -60,6 +60,14 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     takes_requests: true,
     takes_spaces: true,
 };
+
+const fn no_addresses() -> RoomAddresses {
+    RoomAddresses {
+        main: None,
+        others: Vec::new(),
+        listed: false,
+    }
+}
 
 /// What a room nobody changed asks for, of an admin or of an ordinary member.
 fn new_levels(admin: bool) -> RoomLevels {
@@ -101,6 +109,8 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 pub enum Operation {
     AcceptIdentity,
     FindServer,
+    ChangeAddresses,
+    RoomAddresses,
     SignInPassword,
     SignInOauth,
     SignInPhone,
@@ -134,6 +144,7 @@ pub enum Operation {
     LookUpRoom,
     JoinRoom,
     KeepDrafts,
+    KeepScheduled,
     AskToJoin,
     TakeBackRequest,
     DeclineInvite,
@@ -275,6 +286,8 @@ struct State {
     saved: Option<FakeSession>,
     /// What was last kept of the drafts; it goes with the session.
     kept_drafts: Option<String>,
+    /// What was last kept of the messages to send later; it goes with the session.
+    kept_scheduled: Option<String>,
     rooms: Vec<RoomSummary>,
     timelines: HashMap<String, Vec<TimelineItem>>,
     reports: Vec<FakeReport>,
@@ -354,6 +367,8 @@ struct State {
     let_in: HashMap<String, Vec<String>>,
     /// The power levels of a room that is not as [`new_levels`].
     levels: HashMap<String, RoomLevels>,
+    /// The addresses of each room that has any, or is listed.
+    addresses: HashMap<String, RoomAddresses>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     new_devices: devices::NewDevices,
@@ -447,6 +462,7 @@ impl FakeClient {
                 session: None,
                 saved: None,
                 kept_drafts: None,
+                kept_scheduled: None,
                 rooms: Vec::new(),
                 timelines: HashMap::new(),
                 reports: Vec::new(),
@@ -504,6 +520,7 @@ impl FakeClient {
                 access: HashMap::new(),
                 let_in: HashMap::new(),
                 levels: HashMap::new(),
+                addresses: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -994,6 +1011,7 @@ impl FakeClient {
         state.session = None;
         state.saved = None;
         state.kept_drafts = None;
+        state.kept_scheduled = None;
         scripted
     }
 
@@ -1017,6 +1035,30 @@ impl FakeClient {
         Self::check(&mut state, Operation::KeepDrafts)?;
         Self::signed_in(&state, Operation::KeepDrafts)?;
         state.kept_drafts = drafts;
+        drop(state);
+        Ok(())
+    }
+
+    /// What [`Self::keep_scheduled`] last kept.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    pub fn kept_scheduled(&self) -> Result<Option<String>, FakeError> {
+        let state = self.state();
+        Self::signed_in(&state, Operation::KeepScheduled)?;
+        Ok(state.kept_scheduled.clone())
+    }
+
+    /// Keep `messages` until the account signs out.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in, and the failure set with
+    /// [`Self::fail_next`].
+    pub fn keep_scheduled(&self, messages: Option<String>) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::KeepScheduled)?;
+        Self::signed_in(&state, Operation::KeepScheduled)?;
+        state.kept_scheduled = messages;
         drop(state);
         Ok(())
     }
@@ -1099,6 +1141,7 @@ impl FakeClient {
                 joins: room.powers.edit_room,
                 reads: room.powers.edit_room,
                 rules: room.powers.edit_room,
+                addresses: room.powers.edit_room,
             },
         })
     }
@@ -1628,6 +1671,77 @@ impl FakeClient {
             }
         }
         Ok(())
+    }
+
+    /// The addresses of `room_id`: none, until some are added.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn room_addresses(&self, room_id: &str) -> Result<RoomAddresses, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::RoomAddresses)?;
+        Self::signed_in(&state, Operation::RoomAddresses)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        Ok(state
+            .addresses
+            .get(room_id)
+            .cloned()
+            .unwrap_or_else(no_addresses))
+    }
+
+    /// Make `edit` to the addresses of `room_id`. An address any room has is taken.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn change_addresses(
+        &self,
+        room_id: &str,
+        edit: AddressEdit,
+    ) -> Result<AddressChange, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChangeAddresses)?;
+        Self::signed_in(&state, Operation::ChangeAddresses)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        let taken = |address: &String| {
+            state
+                .addresses
+                .values()
+                .any(|room| room.main.as_ref() == Some(address) || room.others.contains(address))
+        };
+        if matches!(&edit, AddressEdit::Add(address) if taken(address)) {
+            return Ok(AddressChange::Taken);
+        }
+        let now = state
+            .addresses
+            .entry(room_id.to_owned())
+            .or_insert_with(no_addresses);
+        match edit {
+            AddressEdit::Add(address) if now.main.is_none() => now.main = Some(address),
+            AddressEdit::Add(address) => now.others.push(address),
+            AddressEdit::Remove(address) => {
+                now.main = now.main.take().filter(|main| *main != address);
+                now.others.retain(|other| *other != address);
+            }
+            AddressEdit::MakeMain(address) => {
+                now.others.retain(|other| *other != address);
+                now.others.extend(now.main.replace(address));
+            }
+            AddressEdit::List(listed) => now.listed = listed,
+        }
+        now.others.sort();
+        Ok(AddressChange::Made)
     }
 
     /// Every field of `user_id`'s profile, as given with [`Self::with_profile`].
@@ -2272,7 +2386,12 @@ impl FakeClient {
         self.state().read_in_private.contains(room_id)
     }
 
-    /// The bytes of each file and room picture sent, oldest first.
+    /// Keep the bytes of a picture that was sent, for [`Self::uploads`].
+    pub fn note_upload(&self, bytes: Vec<u8>) {
+        self.state().uploads.push(bytes);
+    }
+
+    /// The bytes of each file, room picture and own picture sent, oldest first.
     #[must_use]
     pub fn uploads(&self) -> Vec<Vec<u8>> {
         self.state().uploads.clone()

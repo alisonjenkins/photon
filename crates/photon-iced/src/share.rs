@@ -12,6 +12,7 @@ use photon_api::UserId;
 use photon_api::calls::CallVm;
 use photon_api::frontend::ScreenShareView;
 use photon_api::share::{RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::share_cut::ShareSends;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -126,6 +127,9 @@ pub const fn prompt_line(prompt: &SharePromptVm) -> &'static str {
 #[must_use]
 pub fn indicator_line(share: &ShareVm) -> String {
     let sound_only = share.video == SharedVideo::SoundOnly;
+    if share.cut.sends == ShareSends::Nothing {
+        return "Nothing of your share goes out yet".to_owned();
+    }
     if share.flow == ShareFlow::Paused {
         return if sound_only {
             "Your share is paused. The others hear nothing of it.".to_owned()
@@ -153,7 +157,12 @@ pub fn indicator_line(share: &ShareVm) -> String {
         SharedAudio::Stream { name } => format!("audio from stream {name}"),
         SharedAudio::None => "no audio".to_owned(),
     };
-    let mut line = format!("You are sharing {video}, with {audio}");
+    let part = if matches!(share.cut.sends, ShareSends::Part(_)) {
+        "a part of "
+    } else {
+        ""
+    };
+    let mut line = format!("You are sharing {part}{video}, with {audio}");
     if share.follow_active_tab {
         line.push_str(", following the active tab");
     }
@@ -166,6 +175,8 @@ pub fn indicator_line(share: &ShareVm) -> String {
 #[cfg(test)]
 mod tests {
     use iced_test::simulator;
+    use photon_api::share_cut::ShareCut;
+    use photon_api::share_cut::SharePart;
 
     use super::*;
 
@@ -178,6 +189,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: true,
             audio_can_change: false,
+            cut: ShareCut::default(),
             flow: ShareFlow::Running,
         }
     }
@@ -219,6 +231,21 @@ mod tests {
         let mut ui = simulator(area.view(&call));
         assert!(ui.find(indicator_line(&live).as_str()).is_err());
         assert!(ui.find(prompt_line(&SharePromptVm::StartFailed)).is_err());
+    }
+
+    #[test]
+    fn the_line_says_when_only_a_part_or_nothing_goes_out() {
+        let cut = |sends| {
+            let mut live = share(SharedAudio::None);
+            live.cut.sends = sends;
+            indicator_line(&live)
+        };
+        assert!(cut(ShareSends::Whole).starts_with("You are sharing window Notes"));
+        assert!(
+            cut(ShareSends::Part(SharePart::LEFT_HALF))
+                .starts_with("You are sharing a part of window Notes")
+        );
+        assert!(cut(ShareSends::Nothing).starts_with("Nothing of your share goes out"));
     }
 
     #[test]

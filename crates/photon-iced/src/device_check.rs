@@ -33,6 +33,7 @@ use crate::device_picker::section;
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::look;
+use crate::ring_ask::rings_line;
 use crate::shell::Message;
 use crate::tile::VideoTile;
 use crate::video::VideoFrames;
@@ -60,6 +61,8 @@ pub enum DeviceCheckMsg {
 #[derive(Debug, Default)]
 pub struct DeviceCheckArea {
     shown: Option<DeviceCheckVm>,
+    /// Who the call rings, as of opening the check.
+    rings: Option<Arc<str>>,
 }
 
 impl DeviceCheckView for DeviceCheckArea {
@@ -76,6 +79,11 @@ impl DeviceCheckArea {
     #[must_use]
     pub const fn is_open(&self) -> bool {
         self.shown.is_some()
+    }
+
+    /// Say that the call about to be joined rings this person, or nobody.
+    pub fn rings(&mut self, name: Option<Arc<str>>) {
+        self.rings = name;
     }
 
     /// The card, or nothing while there is no check. `call` has the speakers, `frames` the
@@ -118,9 +126,7 @@ impl DeviceCheckArea {
             ));
         }
         let card = column![
-            text("Check your camera and microphone")
-                .size(look::size::TITLE)
-                .color(look::TEXT),
+            title(self.rings.as_deref()),
             picture(check, frames, say),
             switches(check, say),
             microphone_line(check, say),
@@ -139,6 +145,20 @@ impl DeviceCheckArea {
         .width(CARD_WIDTH);
         Some(card.boxed())
     }
+}
+
+/// What the card is for, and that the call rings `name`.
+fn title<'a>(rings: Option<&str>) -> Element<'a, Message> {
+    let title = text("Check your camera and microphone")
+        .size(look::size::TITLE)
+        .color(look::TEXT);
+    let rings = rings.map(|name| {
+        text(rings_line(name))
+            .size(look::size::BODY)
+            .color(look::TEXT_2)
+            .boxed()
+    });
+    column![title].extend(rings).spacing(4).boxed()
 }
 
 /// What to put behind the person. The picture above shows it as the call would, so it can be

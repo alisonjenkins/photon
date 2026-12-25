@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use photon_api::accent::Accent;
 use photon_api::emoji::EmojiApi;
+use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::settings::{Appearance, Edit, SettingsApi};
 use photon_core::FakeCore;
 use photon_core::settings::{MemoryStorage, SettingsService, SettingsStorage};
@@ -108,4 +109,22 @@ fn enter_sends_until_it_is_turned_off_also_at_the_next_start() {
         .expect("it is taken");
     assert!(!core.appearance().snapshot().enter_sends);
     assert!(!started(&storage).appearance().snapshot().enter_sends);
+}
+
+#[test]
+fn ones_own_reactions_come_first_in_the_tone_chosen_also_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert_eq!(core.quick_reactions(), QUICK_REACTIONS);
+    core.edit_setting("appearance", "own-reactions", Edit::Text("🚀 :wave:".to_owned()))
+        .expect("it is taken");
+    core.edit_setting("appearance", "skin-tone", Edit::Choose(3))
+        .expect("it is taken");
+    let expected = ["🚀", "👋🏽", "👍🏽", "❤️", "😂", "😮"];
+    assert_eq!(core.quick_reactions(), expected);
+    assert_eq!(started(&storage).quick_reactions(), expected);
+
+    core.edit_setting("appearance", "own-reactions", Edit::Text(String::new()))
+        .expect("it is taken");
+    assert_eq!(core.quick_reactions()[1..], QUICK_REACTIONS[1..]);
 }

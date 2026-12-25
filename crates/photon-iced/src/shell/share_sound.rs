@@ -8,7 +8,7 @@ use crate::call_bar::BarMenu;
 impl<C: PhotonCore> Shell<C> {
     /// Looks the sounds up as their menu opens, so it lists what plays now.
     pub(super) fn list_share_sounds(&self, menu: BarMenu) {
-        if menu == BarMenu::ShareSound
+        if menu == BarMenu::Share
             && let Some(call) = &self.joined
         {
             self.core.list_share_sounds(call);
