@@ -14,6 +14,7 @@ use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, DeviceKind, S
 use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::awake::StayAwake;
+use photon_platform::overlay::Overlay;
 use photon_platform::loudness::EvenLoudness;
 use photon_platform::voice_places::VoicePlaces;
 use serde::{Deserialize, Serialize};
@@ -23,8 +24,11 @@ use crate::call_log::KeptPastCalls;
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::video_quality::{VideoQuality, VideoQualityControl};
 use crate::device_check::CallStart;
+use crate::call_overlay::CallOverlay;
 use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
+use crate::settings::sections::call_overlay;
+use crate::settings::sections::call_overlay::{KeptOverlay, OVERLAY, OVERLAY_CORNER};
 use crate::settings::transfer::Moved;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::settings::sections::lower_others::{KeptLowerOthers, LOWER_OTHERS, LowerOthers};
@@ -299,7 +303,7 @@ fn talking_muted_row(on: bool) -> Row {
 
 /// What of this page travels to another computer: not its devices, how loud each person is,
 /// nor what suits one connection.
-pub(crate) const fn moved() -> [Moved; 11] {
+pub(crate) const fn moved() -> [Moved; 12] {
     [
         Moved::whole::<CallLook>(),
         Moved::whole::<KeptLowerOthers>(),
@@ -312,6 +316,7 @@ pub(crate) const fn moved() -> [Moved; 11] {
         Moved::whole::<KeptAwake>(),
         Moved::whole::<KeptVoicePlaces>(),
         Moved::whole::<KeptTalkingMuted>(),
+        Moved::whole::<KeptOverlay>(),
     ]
 }
 
@@ -511,6 +516,8 @@ pub struct CallsPage {
     awake: KeepAwake,
     /// Tell the user when they talk while muted.
     talking_muted: OverhearChoice,
+    /// Lists the people in the call over other windows.
+    overlay: CallOverlay,
     /// The switch the call audio follows. Set once by the frontend, or there is none.
     even_loudness: Mutex<Option<EvenLoudness>>,
     /// The places the call audio follows. Set once by the frontend, or there are none.
@@ -534,6 +541,7 @@ impl CallsPage {
             lower_others: LowerOthers::default(),
             awake: KeepAwake::default(),
             talking_muted: OverhearChoice::default(),
+            overlay: CallOverlay::default(),
             even_loudness: Mutex::default(),
             voice_places: Mutex::default(),
             quality: Arc::default(),
@@ -745,6 +753,17 @@ impl CallsPage {
         self.show_again();
     }
 
+    /// List the people in the call over other windows with `desktop`, and offer to.
+    pub(crate) fn use_overlay(&self, desktop: Arc<dyn Overlay>) {
+        self.overlay.use_desktop(desktop);
+        self.show_again();
+    }
+
+    /// Photon's window got the keyboard, or lost it.
+    pub(crate) fn window_focused(&self, focused: bool) {
+        self.overlay.window_focused(focused);
+    }
+
     pub(super) fn show_again(&self) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         self.show(*held);
@@ -758,6 +777,7 @@ impl CallsPage {
         // A call that failed waits to be left, perhaps all night.
         let failed = matches!(call.status, CallStatus::Failed(_));
         self.awake.set_in_call(now && !failed);
+        self.overlay.follow(call, now && !failed);
         if *held != now {
             *held = now;
             self.show(*held);
@@ -825,6 +845,9 @@ impl CallsPage {
             (LOWER_OTHERS, Edit::Choose(index)) if self.lower_others.is_offered() => {
                 settings.set(&KeptLowerOthers::at(*index).ok_or_else(|| unknown_row(row))?)
             }
+            (OVERLAY | OVERLAY_CORNER, _) if self.overlay.is_offered() => {
+                call_overlay::pick(&settings, row, edit)?
+            }
             (RING_ASK, Edit::Toggle(on)) => settings.set(&KeptRingAsk { ask: *on }),
             (TALKING_MUTED, Edit::Toggle(on)) => settings.set(&KeptTalkingMuted { warn: *on }),
             (MICROPHONE_ON, Edit::Toggle(on)) => settings.set(&KeptOn {
@@ -878,6 +901,7 @@ impl CallsPage {
         rows.push(talking_muted_row(warn));
         rows.extend(self.lower_others_row(&settings));
         rows.push(end_direct_row(self.ends_direct_calls()));
+        call_overlay::show(&self.overlay, &settings, &mut rows);
         let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
         self.awake.set_wanted(awake);
         if self.awake.is_offered() {
@@ -916,6 +940,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptPastCalls>();
     settings.keep::<KeptRingAsk>();
     settings.keep::<KeptVolumes>();
+    settings.keep::<KeptOverlay>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();
     settings.keep::<KeptTalkingMuted>();

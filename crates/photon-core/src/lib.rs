@@ -14,6 +14,7 @@ pub mod authorities;
 pub mod avatars;
 pub mod call;
 mod call_log;
+mod call_overlay;
 mod call_story;
 mod calls;
 pub mod camera_backgrounds;
@@ -647,6 +648,11 @@ impl<P> Core<P> {
     /// once they have it.
     pub fn let_other_apps_be(&self) {
         self.calls_page.let_other_apps_be();
+    }
+
+    /// List the people in a call over other windows with `desktop`, and offer to.
+    pub fn use_overlay(&self, desktop: Arc<dyn photon_platform::overlay::Overlay>) {
+        self.calls_page.use_overlay(desktop);
     }
 
     /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a

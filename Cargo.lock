@@ -9685,6 +9685,7 @@ dependencies = [
  "photon-voice",
  "photon-webrtc",
  "regex",
+ "rustix 1.1.7",
  "symphonia",
  "tempfile",
  "thiserror 2.0.24",
@@ -9696,6 +9697,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
  "web-sys",
  "zbus 6.8.0",
 ]
