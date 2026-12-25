@@ -340,3 +340,63 @@ fn a_notification_leads_to_its_message_or_its_mention() {
     assert_eq!(of(NotificationKind::Call), None);
     assert_eq!(of(NotificationKind::Invite), None);
 }
+
+fn answer(core: &FakeCore, session: &Session<SignedIn>, reply: &str, to: &str) -> Result<(), JumpFailed> {
+    let (reply, to) = (EventId::new(reply), EventId::new(to));
+    block_on(core.show_answered(session, RoomId::new(ROOM), &reply, &to))
+}
+
+/// Go back to a reply; whether there was one.
+fn back(core: &FakeCore, session: &Session<SignedIn>) -> bool {
+    core.back_to_reply(session)
+        .is_some_and(|going| block_on(going).is_ok())
+}
+
+#[test]
+fn from_an_answered_message_the_way_leads_back_through_each_reply() {
+    let (core, _, session) = subject();
+    open(&core, &session, ROOM);
+    assert!(!vm(&core).back);
+    assert!(!back(&core, &session));
+
+    answer(&core, &session, "$m9", "$m5").expect("the message is found");
+    answer(&core, &session, "$m5", "$m1").expect("the message is found");
+
+    assert!(vm(&core).back);
+    assert!(back(&core, &session));
+    assert_eq!(jumped(&core), Some(("$m5".to_owned(), None)));
+    assert!(vm(&core).back, "the first reply is forgotten");
+    assert!(back(&core, &session));
+    assert_eq!(jumped(&core), Some(("$m9".to_owned(), None)));
+    assert!(!vm(&core).back);
+}
+
+#[test]
+fn going_anywhere_else_forgets_the_way_back() {
+    let (core, _, session) = subject();
+    open(&core, &session, ROOM);
+    let leave = || answer(&core, &session, "$m9", "$m4").expect("the message is found");
+
+    leave();
+    show(&core, &session, ROOM, "$m2").expect("the message is found");
+    assert!(!vm(&core).back, "after another message");
+
+    leave();
+    block_on(core.show_latest(&session).expect("the room is in the past"));
+    assert!(!vm(&core).back, "after the newest messages");
+
+    leave();
+    open(&core, &session, OTHER);
+    assert!(!vm(&core).back, "in another room");
+}
+
+#[test]
+fn an_answered_message_that_is_gone_leaves_no_way_back() {
+    let (core, _, session) = subject();
+    open(&core, &session, ROOM);
+    assert_eq!(
+        answer(&core, &session, "$m9", "$gone"),
+        Err(JumpFailed::NotFound)
+    );
+    assert!(!vm(&core).back);
+}
