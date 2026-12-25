@@ -248,25 +248,36 @@ impl H264Encoder {
         bitrate_kbps: u32,
         max_framerate: u32,
     ) -> Result<Self, CodecError> {
-        use openh264::encoder::{
-            BitRate, EncoderConfig, FrameRate, Profile, RateControlMode, UsageType,
-        };
+        use openh264::encoder::{BitRate, FrameRate, Profile, UsageType};
+        Self::with(width, height, |config| {
+            config
+                .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
+                .max_frame_rate(FrameRate::from_hz(f32::from(
+                    u16::try_from(max_framerate.max(1)).unwrap_or(u16::MAX),
+                )))
+                .usage_type(UsageType::CameraVideoRealTime)
+                // What every browser and Element Call decode, and what the VAAPI path sends.
+                .profile(Profile::Baseline)
+                .skip_frames(true)
+        })
+    }
+
+    /// An encoder for `width` x `height`, set up by `configure`.
+    fn with(
+        width: u32,
+        height: u32,
+        configure: impl FnOnce(
+            openh264::encoder::EncoderConfig,
+        ) -> openh264::encoder::EncoderConfig,
+    ) -> Result<Self, CodecError> {
+        use openh264::encoder::{EncoderConfig, RateControlMode};
         if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
             return Err(CodecError::new(
                 Codec::H264Software,
                 CodecErrorKind::GeometryMismatch { width, height },
             ));
         }
-        let config = EncoderConfig::new()
-            .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
-            .max_frame_rate(FrameRate::from_hz(f32::from(
-                u16::try_from(max_framerate.max(1)).unwrap_or(u16::MAX),
-            )))
-            .usage_type(UsageType::CameraVideoRealTime)
-            .rate_control_mode(RateControlMode::Bitrate)
-            // What every browser and Element Call decode, and what the VAAPI path sends.
-            .profile(Profile::Baseline)
-            .skip_frames(true);
+        let config = configure(EncoderConfig::new().rate_control_mode(RateControlMode::Bitrate));
         let inner = openh264::encoder::Encoder::with_api_config(
             openh264::OpenH264API::from_source(),
             config,
@@ -278,6 +289,32 @@ impl H264Encoder {
             height,
             keyframe_wanted: true,
             pts: 0,
+        })
+    }
+
+    /// An encoder for a file: it takes its time for better pictures, and leaves none out.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn for_file(
+        width: u32,
+        height: u32,
+        bitrate_kbps: u32,
+        max_framerate: u32,
+    ) -> Result<Self, CodecError> {
+        Self::with(width, height, |config| {
+            use openh264::encoder::{BitRate, Complexity, FrameRate, Profile, UsageType};
+            config
+                .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
+                .max_frame_rate(FrameRate::from_hz(f32::from(
+                    u16::try_from(max_framerate.max(1)).unwrap_or(u16::MAX),
+                )))
+                // It refuses to start with the kind of use that is not in real time.
+                .usage_type(UsageType::CameraVideoRealTime)
+                .complexity(Complexity::High)
+                .profile(Profile::High)
+                .skip_frames(false)
         })
     }
 
@@ -387,6 +424,27 @@ mod tests {
 
     fn packet(bytes: &[u8]) -> PlaintextMedia {
         PlaintextMedia::from_decrypted(bytes.to_vec())
+    }
+
+    /// An encoder for files leaves no picture out, whatever it costs.
+    #[test]
+    fn a_file_keeps_every_picture() {
+        for (width, height) in [(48, 64), (640, 360)] {
+            let mut encoder = H264Encoder::for_file(width, height, 300, 30).expect("encoder");
+            let mut decoder = H264Decoder::for_file().expect("decoder");
+            let mut shown = 0;
+            for index in 0..60_u8 {
+                let (w, h) = (usize::try_from(width).expect("small"), usize::try_from(height).expect("small"));
+                let y: Vec<u8> = (0..w * h).map(|at| u8::try_from(at % 251).expect("small") ^ (index * 4)).collect();
+                let uv = vec![128; (w / 2) * (h / 2)];
+                let frame = I420Frame::from_planes(width, height, &y, &uv, &uv, 0).expect("frame");
+                let made = encoder.encode(&frame).expect("encoded");
+                assert_eq!(made.len(), 1, "picture {index} of {width}");
+                shown += decoder.decode(&made[0].data).expect("decoded").len();
+            }
+            shown += decoder.remaining().expect("the rest").len();
+            assert_eq!(shown, 60);
+        }
     }
 
     #[test]
