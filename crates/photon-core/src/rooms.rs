@@ -208,19 +208,6 @@ impl RoomsShared {
         drop(state);
     }
 
-    /// Show the rail entry below (`down`) or above the shown one.
-    pub fn move_rail(&self, down: bool) {
-        let mut state = self.lock();
-        let rows = self.list.snapshot();
-        let next = navigation::moved(&rows, &state.shown, down);
-        if !state.how.rail_hidden && state.shown != next {
-            state.shown = next;
-            state.awaited = None;
-            self.publish_nav(&rows, &mut state);
-        }
-        drop(state);
-    }
-
     /// Hide the rail and list every chat, or show the rail again on Home.
     pub fn hide_rail(&self, hidden: bool) {
         let mut state = self.lock();

@@ -165,6 +165,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     } = parts;
     let own = keys.own.clone();
     let quality = status.video_quality();
+    session.follow_quality(Arc::clone(&quality));
     let (incoming, mut keys) = keys.split();
     let mut incoming = Some(incoming);
     keys.tag(session.call_id().clone());
@@ -433,6 +434,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     keys.retry_unsent().await;
                     status.topic().tick(unix_now_ms());
                     session.renew_membership(keys.now()).await;
+                    session.hear_first(&status.heard_first(), &known, keys.now());
                     let mut changed = speakers_changed(&session, &mut speaking);
                     changed |= weak_links.follow(&session);
                     changed |= microphones_changed(&session, &mut microphones);
@@ -448,6 +450,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .await;
                     let upstream = status.voice().upstream().is_some();
                     changed |= controls.check_microphone(upstream, keys.now());
+                    changed |= controls.check_noise(status.voice());
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);

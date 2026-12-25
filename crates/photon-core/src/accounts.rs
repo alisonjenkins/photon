@@ -15,6 +15,7 @@ use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
 use photon_client::NewsKind;
 
+use crate::notifications::CALLED;
 use crate::notifications::INVITED;
 use crate::notifications::MENTIONED;
 use crate::notifications::ONE_MESSAGE;
@@ -143,6 +144,7 @@ impl AccountsShared {
                 NewsKind::Mention => (NotificationKind::Mention, MENTIONED),
                 NewsKind::Invite => (NotificationKind::Invite, INVITED),
                 NewsKind::Message => (NotificationKind::Messages(1), ONE_MESSAGE),
+                NewsKind::Call { .. } => (NotificationKind::Call, CALLED),
             };
             let room = (account, news.room_id.clone());
             let told = state.told.get(&room).copied();

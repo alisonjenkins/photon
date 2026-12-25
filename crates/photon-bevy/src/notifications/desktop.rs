@@ -50,6 +50,7 @@ fn deliver(mut shows: MessageReader<ShowNotification>, clicks: Res<Clicks>) {
             body: show.body.clone(),
             // Only the iced window does it.
             can_mark_read: false,
+            can_reply: false,
         });
     }
 }

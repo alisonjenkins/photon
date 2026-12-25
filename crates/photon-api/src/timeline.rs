@@ -594,8 +594,18 @@ pub enum Attachment {
         /// none to show until it plays.
         pictured: bool,
     },
-    /// A file to name. Sound that is no voice message, and a video too large to play, are files
-    /// too.
+    /// A sound file that is no voice message, such as a song, which plays as a video does.
+    Audio {
+        name: Arc<str>,
+        /// In bytes, if the sender said.
+        size: Option<u64>,
+        key: Arc<str>,
+        /// What was written with it.
+        caption: Option<Arc<str>>,
+        /// How long it plays, if the sender said.
+        length: Option<Duration>,
+    },
+    /// A file to name. Sound and videos too large to play are files too.
     File {
         name: Arc<str>,
         size: Option<u64>,

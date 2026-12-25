@@ -18,6 +18,7 @@ use photon_client::{
     Sender, TimelineItem, UnreadCounts,
 };
 use photon_core::{CallSpawn, Core, FakeCore, FakePort};
+use photon_iced::friends::FriendsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::{Field, FindServerMsg};
 
@@ -77,8 +78,8 @@ pub fn call_spawn() -> CallSpawn {
 /// Run what `update` handed back to iced, feeding each message it yields back in, as the
 /// iced runtime would. A card's presence refresh starts the next one for as long as the card
 /// is open, so here each refresh's end only redraws, and no next one starts: a test sends
-/// [`Message::PresenceRefreshed`] or [`Message::MembersPresenceRefreshed`] itself to refresh
-/// again.
+/// [`Message::PresenceRefreshed`], [`Message::MembersPresenceRefreshed`] or
+/// [`FriendsMsg::Refreshed`] itself to refresh again.
 pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
     run_tasks(shell, task);
     // The core's wake hook is not installed in a test; deliver its wake by hand, and run what
@@ -107,7 +108,9 @@ fn run_tasks(shell: &mut Shell<FakeCore>, task: Task<Message>) {
         let messages: Vec<Message> = runtime.block_on(outputs.collect());
         for message in messages {
             match message {
-                Message::PresenceRefreshed | Message::MembersPresenceRefreshed => {
+                Message::PresenceRefreshed
+                | Message::MembersPresenceRefreshed
+                | Message::Friends(FriendsMsg::Refreshed) => {
                     let _ = shell.update(Message::CoreChanged);
                 }
                 message => pending.push(shell.update(message)),
