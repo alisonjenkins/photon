@@ -28,10 +28,12 @@ use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 
+use crate::voice::NoisyMic;
 use crate::voice::Overheard;
 
 use super::indicator::ShareIndicator;
 use crate::voice::SilentMic;
+use crate::voice::VoiceControl;
 use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
@@ -166,6 +168,8 @@ pub struct ControlsStatus {
     pub deafened: bool,
     /// The live microphone has given only silence since it opened; see [`SilentMic`].
     pub microphone_silent: bool,
+    /// The live microphone sends steady noise; see [`NoisyMic`].
+    pub microphone_noisy: bool,
     pub camera_live: bool,
     /// Why the camera last failed to start or change, until it next starts or is turned off.
     pub camera_failure: Option<CameraFailure>,
@@ -441,6 +445,7 @@ pub struct CallControls<A, C, X> {
     /// While deafened, whether the microphone was live before.
     deafened: Option<bool>,
     silent_mic: SilentMic,
+    noisy_mic: NoisyMic,
     camera_source: Source,
     camera_failure: Option<CameraFailure>,
     camera_failures: u32,
@@ -484,6 +489,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             microphone: Source::default(),
             overhearing: Overhearing::Closed,
             silent_mic,
+            noisy_mic: NoisyMic::default(),
             camera_source: Source::default(),
             deafened: None,
             camera_failure: None,
@@ -554,6 +560,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             deafened: self.deafened.is_some(),
             microphone_silent: self.microphone.live()
                 && self.silent_mic.is_silent(self.microphone.device.as_ref()),
+            microphone_noisy: self.microphone.live() && self.noisy_mic.is_noisy(),
             camera_live: self.camera_source.live(),
             camera_failure: self.camera_failure.clone(),
             microphone_device: self.microphone.device.clone(),
@@ -679,6 +686,15 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         let live = self.microphone.live() && !upstream;
         let device = live.then(|| self.microphone.device.clone());
         self.silent_mic.look(device, now)
+    }
+
+    /// Looks whether the live microphone sends steady noise; run on the call's 1 s tick. Music
+    /// is sent as it sounds, noise and all, so nothing is said of it. Returns whether
+    /// [`ControlsStatus::microphone_noisy`] changed.
+    pub fn check_noise(&mut self, voice: &VoiceControl) -> bool {
+        let quietest = voice.noise().take();
+        let told = self.microphone.live() && !voice.voice().music();
+        self.noisy_mic.look(quietest.filter(|_| told))
     }
 
     /// Ends the share the user started. Nothing to do when none is live.

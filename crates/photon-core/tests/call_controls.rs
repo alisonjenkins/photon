@@ -30,12 +30,14 @@ use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
 use photon_platform::{AudioScope, BoxFuture, MaybeSend};
 use photon_types::{AudioFrame, MediaDevice};
 use photon_api::strings::MessageId;
+use photon_api::voice::Encoding;
 use photon_core::call::controls::{
     CallControlRequest, CallControls, ControlsError, ControlsStatus, ShareChange, ShareControl,
     ShareState,
 };
 use photon_core::call::session::{CallSession, CallSessionConfig, LeaveReport, MembershipPort};
 use photon_core::call::state::{CallState, ReconnectPolicy};
+use photon_core::voice::{MicVoice, VoiceControl};
 
 const NOW: Duration = Duration::ZERO;
 
@@ -476,6 +478,34 @@ async fn silence_behind_other_voice_processing_may_be_its_gate_and_is_not_told()
     give(&rig, 0.0);
     h.controls.check_microphone(true, Duration::from_secs(10));
     assert!(!h.status().microphone_silent);
+}
+
+#[tokio::test]
+async fn steady_noise_is_told_while_the_microphone_is_on_and_not_of_music() {
+    let (mut h, _rig) = joined_call().await;
+    let voice = VoiceControl::default();
+    let second = |h: &mut Harness| {
+        voice.noise().hear(&[0.05; 960]);
+        h.controls.check_noise(&voice)
+    };
+    for _ in 0..9 {
+        assert!(!second(&mut h));
+    }
+    assert!(second(&mut h), "it changed");
+    assert!(h.status().microphone_noisy);
+
+    h.send(CallControlRequest::SetMuted(true)).await;
+    assert!(!h.status().microphone_noisy, "at once");
+    second(&mut h);
+    h.send(CallControlRequest::SetMuted(false)).await;
+    assert!(!h.status().microphone_noisy);
+
+    let mut music = MicVoice::default();
+    music.stages.encoding = Encoding::Music;
+    voice.set(music);
+    for _ in 0..20 {
+        assert!(!second(&mut h));
+    }
 }
 
 #[tokio::test]

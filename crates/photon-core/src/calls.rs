@@ -9,8 +9,8 @@ use photon_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{
-    CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MuteVm,
-    ParticipantRow,
+    CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MicrophoneTrouble,
+    MuteVm, ParticipantRow,
 };
 use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
@@ -728,6 +728,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+const fn microphone_trouble_of(controls: &ControlsStatus) -> Option<MicrophoneTrouble> {
+    if controls.microphone_silent {
+        Some(MicrophoneTrouble::Silent)
+    } else if controls.microphone_noisy {
+        Some(MicrophoneTrouble::Noisy)
+    } else {
+        None
+    }
+}
+
 /// What frontends see of a call, read off what its task last reported. The only way a
 /// [`CallVm`] is made, so the view model cannot disagree with the call task.
 #[must_use]
@@ -744,7 +754,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             talking_muted: detail.controls.talking_muted,
             deafened: detail.controls.deafened,
         },
-        microphone_silent: detail.controls.microphone_silent,
+        microphone_trouble: microphone_trouble_of(&detail.controls),
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_sounds: share_sounds::shown(&detail.controls),

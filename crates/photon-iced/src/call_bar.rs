@@ -4,6 +4,7 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
+use photon_api::calls::MicrophoneTrouble;
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm};
@@ -16,7 +17,7 @@ use photon_api::rooms::RoomRow;
 use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::sounds::BoardSound;
-use photon_api::voice::{InputProfile, VoiceVm};
+use photon_api::voice::{InputProfile, NoiseSuppression, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
@@ -613,7 +614,7 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
         )
     } else if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
-    } else if call.microphone_silent {
+    } else if call.microphone_trouble == Some(MicrophoneTrouble::Silent) {
         tip(
             control(Icon::Mic, "No sound", toggle, Style::End),
             "Your microphone gives only silence. It may be switched off, or the wrong one: \
@@ -632,8 +633,29 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
             },
             words,
         )
+    } else if call.microphone_trouble == Some(MicrophoneTrouble::Noisy) {
+        tip(control(Icon::Mic, "Noisy", toggle, Style::Quiet), noisy(voice))
     } else {
         tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
+    }
+}
+
+/// What to do about steady noise from the microphone, given how much of it is removed now.
+fn noisy(voice: Option<&VoiceVm>) -> &'static str {
+    match voice.map(|voice| (&voice.upstream, voice.in_effect.noise)) {
+        Some((None, NoiseSuppression::Off)) => {
+            "The others hear steady noise from your microphone. Pick Voice in the menu beside \
+             this button to take it out. Press to mute."
+        }
+        Some((None, NoiseSuppression::Standard)) => {
+            "The others hear steady noise from your microphone. Pick Voice isolation in the menu \
+             beside this button. Press to mute."
+        }
+        // As much as can be done is done, or another app does it.
+        Some(_) | None => {
+            "The others hear steady noise from your microphone. Move it closer to you, or away \
+             from what makes the noise. Press to mute."
+        }
     }
 }
 
