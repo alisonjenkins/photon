@@ -62,6 +62,7 @@ use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
 use photon_iced::voice_messages::VoiceMessageMsg;
+use photon_iced::voice_recording::VoiceRecordingMsg;
 
 const USER: &str = "@alice:example.org";
 const PASSWORD: &str = "test password";
@@ -462,6 +463,7 @@ impl GuiHarness for Iced {
             UserAction::ListThreads
             | UserAction::PinMessage
             | UserAction::PlayVoice
+            | UserAction::RecordVoice
             | UserAction::ToggleRoomFiles
             | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
@@ -488,6 +490,25 @@ impl GuiHarness for Iced {
                 support::click(shell, "Edit");
                 let name = RoomInfoMsg::Name("Games".to_owned());
                 support::send(shell, Message::RoomInfo(name));
+            }
+            UserAction::ArrangeSpace => {
+                let child = photon_client::SpaceChild {
+                    room_id: ROOM.to_owned(),
+                    name: None,
+                    avatar: None,
+                    order: None,
+                    joined: true,
+                };
+                self.port.client().set_space_children(
+                    SPACE,
+                    photon_client::SpaceChildren {
+                        children: vec![child],
+                        may_change: true,
+                    },
+                );
+                self.signed_in_shell()?;
+                let space = RoomInfoMsg::Space(RoomId::new(SPACE));
+                support::send(self.shell()?, Message::RoomInfo(space));
             }
             UserAction::CreateSpace => {
                 self.signed_in_shell()?;
@@ -744,6 +765,9 @@ impl GuiHarness for Iced {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
                 self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
             }
+            UserAction::RecordVoice => {
+                self.send(Message::VoiceRecording(VoiceRecordingMsg::Record))?;
+            }
             UserAction::AskForKey => {
                 let ask = photon_iced::unreadable::UnreadableMsg::Ask(photon_api::EventId::new("$locked"));
                 self.send(Message::Unreadable(ask))?;
@@ -767,6 +791,7 @@ impl GuiHarness for Iced {
             }
             UserAction::ReadFile => support::click(self.shell()?, photon_iced::text_file::READ),
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
+            UserAction::ArrangeSpace => support::click(self.shell()?, "Remove"),
             UserAction::CreateSpace => self.click("Create space")?,
             UserAction::AnswerJoinRequest => support::click(self.shell()?, "Let in"),
             UserAction::InvitePerson => {
@@ -1004,6 +1029,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "EditRoom",
         "ChangeAddresses",
         "SetRoomNotify",
+        "ArrangeSpace",
         "CreateSpace",
         "InvitePerson",
         "AnswerJoinRequest",
