@@ -192,6 +192,7 @@ impl CallBuilder for RealCallBuilder {
                     voice,
                     camera_effects: Arc::clone(status.camera_effects()),
                     quality: status.video_quality(),
+                    topic: Arc::clone(status.topic()),
                 },
                 start,
             );
@@ -209,6 +210,7 @@ impl CallBuilder for RealCallBuilder {
             let played = Arc::clone(status.voice());
             photon_media::playback_tap::set(Some(Arc::new(move |samples, rate, channels| {
                 played.played().offer(samples, rate, channels);
+                played.tape().offer_heard(samples, rate, channels);
             })));
             run_call(parts, room_id, requests, status).await;
             photon_media::playback_tap::set(None);
@@ -323,6 +325,7 @@ fn assemble(
         sent: SentJoin::default(),
         held: HeldLeave::default(),
         voice: Arc::clone(&choices.voice),
+        topic: Arc::clone(&choices.topic),
     };
     let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {

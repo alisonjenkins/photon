@@ -17,8 +17,11 @@ use photon_client::{
     AccountDevice, CallAlert, CallIntent, CallMember, CallNotification, DeviceTrust, Membership,
     RoomSummary, UnreadCounts,
 };
+use iced::widget::text_editor::Action;
+use iced::widget::text_editor::Edit;
 use photon_api::actions::{UserAction, WayIn};
 use photon_api::contract::actions::{Drive, GuiHarness, actions_contract};
+use photon_api::scheduled::SendAt;
 use photon_api::session::SessionApi;
 use photon_api::session::{Password, PasswordSignIn, Session, SignedOut};
 use photon_api::{Frontend, RoomId};
@@ -26,6 +29,7 @@ use photon_api::timeline::TimelineApi;
 use photon_core::client_port::RoomsPort;
 use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
+use photon_iced::composer::ComposerMsg;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
@@ -47,11 +51,13 @@ use photon_iced::edits::EditsMsg;
 use photon_iced::saved::SavedMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
+use photon_iced::send_later::SendLaterMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::phone_sign_in::PhoneSignInMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::voice_messages::VoiceMessageMsg;
 
 const USER: &str = "@alice:example.org";
 const PASSWORD: &str = "test password";
@@ -355,6 +361,17 @@ impl GuiHarness for Iced {
                     support::send(shell, Message::Polls(message));
                 }
             }
+            UserAction::SendLater => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                let typed = Action::Edit(Edit::Insert('a'));
+                support::send(shell, Message::Composer(ComposerMsg::Edit(typed)));
+                support::send(shell, Message::SendLater(SendLaterMsg::Open));
+                let at = SendLaterMsg::Pick(SendAt::Typed("23:59".to_owned()));
+                support::send(shell, Message::SendLater(at));
+                support::send(shell, Message::SendLater(SendLaterMsg::Open));
+            }
             UserAction::AskToJoin => {
                 let room = photon_client::FoundRoom {
                     room_id: "!asking:other.org".to_owned(),
@@ -412,13 +429,37 @@ impl GuiHarness for Iced {
                 support::click(shell, "Room info");
                 support::click(shell, "Export chat");
             }
-            UserAction::SaveMessage | UserAction::SeeEdits | UserAction::ViewSource => {
+            UserAction::MarkUnreadFrom
+            | UserAction::SaveMessage
+            | UserAction::SeeEdits
+            | UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
                 drop(self.port.client().clone().with_history(ROOM, vec![said]));
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
-            UserAction::ListThreads | UserAction::PinMessage | UserAction::ToggleRoomFiles | UserAction::ToggleRoomInfo => {
+            UserAction::ReadFile => {
+                let notes = photon_client::ItemContent::File {
+                    name: "notes.txt".to_owned(),
+                    caption: None,
+                    size: Some(3),
+                    media: photon_client::Media::plain("mxc://example.org/notes"),
+                };
+                let mut sent = support::message_from_bob("notes", "");
+                if let photon_client::ItemBody::Event(event) = &mut sent.body {
+                    event.content = notes;
+                }
+                drop(self.port.client().clone().with_history(ROOM, vec![sent]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+            }
+            UserAction::ListThreads
+            | UserAction::PinMessage
+            | UserAction::PlayVoice
+            | UserAction::ToggleRoomFiles
+            | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
@@ -427,6 +468,13 @@ impl GuiHarness for Iced {
                 let shell = self.shell()?;
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
+            }
+            UserAction::ChangeAddresses => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
+                support::click(shell, "Addresses");
             }
             UserAction::EditRoom => {
                 self.signed_in_shell()?;
@@ -515,8 +563,10 @@ impl GuiHarness for Iced {
                 self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
-            UserAction::RaiseHand | UserAction::ReactInCall => {
+            UserAction::RaiseHand | UserAction::ReactInCall | UserAction::RecordCall => {
                 self.called()?;
+                self.core
+                    .use_recorder(Arc::new(photon_platform::fake::FakeRecorder::default()));
                 support::click(self.shell()?, "Join");
                 support::settle_shows(self.shell()?, "In the call.");
                 self.take_requests();
@@ -597,6 +647,10 @@ impl GuiHarness for Iced {
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
             UserAction::RaiseHand => support::click(self.shell()?, "Raise hand"),
+            UserAction::RecordCall => {
+                support::click(self.shell()?, "Record");
+                support::click(self.shell()?, "Start recording");
+            }
             UserAction::ReactInCall => {
                 support::click(self.shell()?, "React");
                 support::click(self.shell()?, "\u{1f44d}");
@@ -637,6 +691,10 @@ impl GuiHarness for Iced {
             UserAction::VotePoll => self.click("Noodles")?,
             UserAction::EndPoll => self.click(END_NOW)?,
             UserAction::CreatePoll => self.click(START)?,
+            // It is written down before it goes, so what the click starts is run.
+            UserAction::SendLater => {
+                support::click(self.shell()?, photon_iced::send_later::SEND_NOW);
+            }
             UserAction::Forward => self.click("Send")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
             UserAction::AskToJoin => self.click("Ask to join")?,
@@ -654,7 +712,18 @@ impl GuiHarness for Iced {
                 let event = photon_api::EventId::new(PINNABLE);
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
+            UserAction::MarkUnreadFrom => {
+                let event = photon_api::EventId::new("$said");
+                let shell = self.shell()?;
+                // The room starts empty, so its history shows a page at a time.
+                support::draw(shell);
+                support::send(shell, Message::UnreadFrom(event));
+            }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::PlayVoice => {
+                let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
+                self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
+            }
             UserAction::AskForKey => {
                 let ask = photon_iced::unreadable::UnreadableMsg::Ask(photon_api::EventId::new("$locked"));
                 self.send(Message::Unreadable(ask))?;
@@ -676,6 +745,7 @@ impl GuiHarness for Iced {
                 let open = SourceMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Source(open))?;
             }
+            UserAction::ReadFile => support::click(self.shell()?, photon_iced::text_file::READ),
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::CreateSpace => self.click("Create space")?,
             UserAction::AnswerJoinRequest => support::click(self.shell()?, "Let in"),
@@ -756,6 +826,7 @@ impl GuiHarness for Iced {
             }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
+            UserAction::ChangeAddresses => support::click(self.shell()?, "Put it in the list"),
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -774,8 +845,10 @@ impl GuiHarness for Iced {
             | UserAction::PickSpace
             | UserAction::FilterRooms
             | UserAction::SortRooms
+            | UserAction::FoldSection
             | UserAction::HideSpaces
             | UserAction::PushToTalk
+            | UserAction::SetCallTopic
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm
@@ -786,6 +859,7 @@ impl GuiHarness for Iced {
             | UserAction::FixSpelling
             | UserAction::LearnWord
             | UserAction::PickEmoji
+            | UserAction::EditPicture
             | UserAction::PickMention
             | UserAction::Send
             | UserAction::Reply
@@ -813,6 +887,7 @@ impl GuiHarness for Iced {
             | UserAction::CheckDevices
             | UserAction::PickDevice
             | UserAction::ToggleScreenShare
+            | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
             | UserAction::PauseShare
@@ -836,6 +911,7 @@ impl GuiHarness for Iced {
             | UserAction::RestoreRecovery
             | UserAction::OpenSettings
             | UserAction::EditSetting
+            | UserAction::PickMessage
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => {
                 return Ok(Drive::NotDriven("the iced harness does not drive it yet"));
@@ -874,11 +950,14 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "Forward",
         "JoinRoom",
         "AskToJoin",
+        "SendLater",
         "RetrySend",
         "DeleteUnsent",
         "VotePoll",
         "EndPoll",
         "CreatePoll",
+        "PlayVoice",
+        "ReadFile",
         "ShowMessage",
         "LoadNewer",
         "ShowLatest",
@@ -889,8 +968,10 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "RaiseHand",
         "ReactInCall",
+        "RecordCall",
         "ListThreads",
         "PinMessage",
+        "MarkUnreadFrom",
         "ToggleRoomInfo",
         "SaveMessage",
         "ListSaved",
@@ -900,6 +981,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ViewSource",
         "AskForKey",
         "EditRoom",
+        "ChangeAddresses",
         "SetRoomNotify",
         "CreateSpace",
         "InvitePerson",

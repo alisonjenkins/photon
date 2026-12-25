@@ -370,6 +370,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ArrangeSpaces
             | UserAction::FilterRooms
             | UserAction::SortRooms
+            | UserAction::FoldSection
             | UserAction::MarkAllRead
             | UserAction::FixSpelling
             | UserAction::LearnWord
@@ -384,6 +385,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VotePoll
             | UserAction::EndPoll
             | UserAction::CreatePoll
+            | UserAction::PickMessage
             | UserAction::TakeScreenshot
             | UserAction::SearchMessages
             | UserAction::ShowMentions
@@ -394,12 +396,14 @@ impl Frontend for BevyFrontend {
             | UserAction::JoinRoom
             | UserAction::AskToJoin
             | UserAction::RetrySend
+            | UserAction::SendLater
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
             | UserAction::PlayCallSound
             | UserAction::AnswerCall
             | UserAction::DeclineCall
             | UserAction::RingPerson
+            | UserAction::RecordCall
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
@@ -407,17 +411,24 @@ impl Frontend for BevyFrontend {
             | UserAction::ListThreads
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::EditPicture
             | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
+            | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
             | UserAction::SaveMessage
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::PlayVoice
+            | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom
+            | UserAction::SharePart
             | UserAction::ToggleDeafen
+            | UserAction::ChangeAddresses
             | UserAction::SetRoomNotify
+            | UserAction::SetCallTopic
             | UserAction::CreateSpace
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
@@ -523,9 +534,10 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 7] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 8] = [
         (Chord::NextMention, UserAction::NextMention),
         (Chord::NextSpace, UserAction::NextSpace),
+        (Chord::PickMessage, UserAction::PickMessage),
         (Chord::PreviousSpace, UserAction::PreviousSpace),
         (Chord::RoomBack, UserAction::RoomBack),
         (Chord::RoomForward, UserAction::RoomForward),
@@ -751,6 +763,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            cut: photon_api::share_cut::ShareCut::default(),
             flow: photon_api::share::ShareFlow::Running,
         };
         gui.screen_share().show_share(Some(&share));

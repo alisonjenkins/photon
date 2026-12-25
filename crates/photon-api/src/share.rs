@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use crate::calls::{Call, Joined};
 use crate::ids::UserId;
+use crate::share_cut::{ShareCut, SharePart};
 
 /// Starting and stopping the local share of a joined call, and what it carries.
 ///
@@ -22,6 +23,17 @@ use crate::ids::UserId;
 pub trait ShareApi: Sized {
     /// Ask the platform for a monitor or window and share it, with its audio when it has any.
     fn start_screen_share(&self, call: &Call<Joined>);
+
+    /// As [`Self::start_screen_share`], for a part of what is picked: neither picture nor sound
+    /// goes out until [`Self::send_share_part`] says which part.
+    fn start_part_share(&self, call: &Call<Joined>);
+
+    /// Begin marking another part of the live share, or stop without a change.
+    /// [`ShareVm::cut`] says whether a part is being marked.
+    fn choose_share_part(&self, call: &Call<Joined>, choosing: bool);
+
+    /// Send only `part` of the live share, or all of it for `None`.
+    fn send_share_part(&self, call: &Call<Joined>, part: Option<SharePart>);
 
     /// Share the stream another app sends (OBS over WHIP): listen for it, and go live once it
     /// sends a picture. Until then the call shows [`SharePromptVm::WaitingForStream`].
@@ -96,6 +108,8 @@ pub struct ShareVm {
     /// The share's audio can be switched to something else with
     /// [`ShareApi::next_share_audio`].
     pub audio_can_change: bool,
+    /// How much of the monitor or window goes out.
+    pub cut: ShareCut,
     pub flow: ShareFlow,
 }
 
