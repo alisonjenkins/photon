@@ -9,6 +9,8 @@ use iced_test::simulator;
 use photon_api::RoomId;
 use photon_api::navigation::NavigationApi;
 use photon_api::navigation::RailEntry;
+use photon_api::navigation::RoomSection;
+use photon_api::navigation::SectionVm;
 use photon_api::room_menu::DropAt;
 use photon_client::RoomKind;
 use photon_client::RoomSummary;
@@ -43,6 +45,8 @@ fn with(spaces: &[&str], favourites: &[&str]) -> Shell<FakeCore> {
         favourite.marks.tag = RoomTag::Favourite;
         client.with_room(favourite, Vec::new())
     });
+    // Headings show only when there are two of them.
+    let client = client.with_room(room(id("plain").as_str(), "plain"), Vec::new());
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
@@ -81,9 +85,12 @@ fn drag(shell: &mut Shell<FakeCore>, from: &str, to: &str, below: bool) -> Vec<M
     sent
 }
 
+/// The favourites, from the top.
 fn listed(shell: &Shell<FakeCore>) -> Vec<RoomId> {
     let nav = shell.core().navigation().snapshot();
-    nav.sections.iter().flat_map(|section| section.rooms.to_vec()).collect()
+    let favourites = |section: &&SectionVm| section.section == RoomSection::Favourites;
+    let section = nav.sections.iter().find(favourites);
+    section.map(|section| section.rooms.to_vec()).unwrap_or_default()
 }
 
 fn on_rail(shell: &Shell<FakeCore>) -> Vec<String> {

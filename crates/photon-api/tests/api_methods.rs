@@ -317,10 +317,10 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RoomInfoApi", "room_info", Gui(SHOWN)),
     ("RoomMenuApi", "archive_room", User(&[ArchiveRoom])),
     ("RoomMenuApi", "close_room_menu", Gui(CLOSES)),
+    ("RoomMenuApi", "drop_room", User(&[OrderRoom])),
     ("RoomMenuApi", "mark_notified_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_unread", User(&[MarkRoomUnread])),
-    ("RoomMenuApi", "drop_room", User(&[OrderRoom])),
     ("RoomMenuApi", "move_room", User(&[OrderRoom])),
     ("RoomMenuApi", "mute_room", User(&[SetRoomNotify])),
     (
