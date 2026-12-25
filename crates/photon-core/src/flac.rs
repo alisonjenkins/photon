@@ -68,10 +68,10 @@ fn header(bytes: &[u8]) -> Option<Header> {
     let (samples, after) = match size {
         0 => return None,
         1 => (192, 0),
-        2..=5 => (576 << (size - 2), 0),
+        2..=5 => (144 << size, 0),
         6 => (u32::from(at(0)?).saturating_add(1), 1),
         7 => (u32::from(u16::from_be_bytes([at(0)?, at(1)?])).saturating_add(1), 2),
-        _ => (256 << (size - 8), 0),
+        _ => (1 << size, 0),
     };
     let rate = match third & 0xf {
         12 => 1,

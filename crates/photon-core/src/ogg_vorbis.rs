@@ -49,6 +49,7 @@ fn opens(packet: &[u8]) -> Option<Opening> {
 }
 
 /// Reads bits from the end of a packet to its start.
+#[derive(Clone, Copy)]
 struct Backwards<'a> {
     packet: &'a [u8],
     left: usize,
@@ -86,7 +87,8 @@ fn modes(setup: &[u8]) -> Option<Vec<bool>> {
         }
         read.push(from_end.bits(1)? == 1);
         // How many there are, less one, stands before the first.
-        let before = Backwards { ..from_end }.bits(6)?;
+        let mut ahead = from_end;
+        let before = ahead.bits(6)?;
         if usize::try_from(before).ok()?.checked_add(1) == Some(read.len()) {
             found = Some(read.len());
         }
@@ -134,7 +136,7 @@ pub fn read(file: &[u8]) -> Option<Song> {
     // What a decoder needs to start.
     let mut header = Vec::new();
     let mut held: Vec<u8> = Vec::new();
-    let mut packed = Vec::new();
+    let mut song = Vec::new();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut samples = 0_u64;
     let mut said = 0_u64;
@@ -170,12 +172,12 @@ pub fn read(file: &[u8]) -> Option<Song> {
                     continue;
                 };
                 pieces.push(Piece {
-                    start: packed.len(),
+                    start: song.len(),
                     len: packet.len(),
                     at: time(samples, lengths.opening.rate),
                     key: true,
                 });
-                packed.extend_from_slice(&packet);
+                song.extend_from_slice(&packet);
                 samples = samples.saturating_add(new);
                 continue;
             }
@@ -210,7 +212,7 @@ pub fn read(file: &[u8]) -> Option<Song> {
     // stream says more than there is.
     let length = if said == 0 { samples } else { said.min(samples) };
     Some(Song {
-        file: packed,
+        file: song,
         sound: ClipSound {
             packets: pieces.into(),
             codec: SoundCodec::Vorbis {
