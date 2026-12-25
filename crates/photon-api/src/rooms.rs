@@ -11,6 +11,7 @@ use crate::capabilities::{CanEditRoom, CanModerate};
 use crate::ids::{RoomId, UserId};
 use crate::observable::{Observable, ObservableList};
 use crate::ringing::CallKind;
+use crate::room_menu::Place;
 use crate::room_menu::RoomTag;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -89,6 +90,8 @@ pub struct RoomRow {
     pub archived: bool,
     /// The heading of the user's own that they put the room under.
     pub own_section: Option<Arc<str>>,
+    /// Where the user put the room by hand under its heading, if they did.
+    pub place: Option<Place>,
     /// The room's picture's `mxc://` URI, if it has one.
     pub avatar: Option<Arc<str>>,
     /// The people in the room's call, each once, this account included. Empty when no call is
@@ -128,6 +131,7 @@ impl RoomRow {
             tag: RoomTag::None,
             archived: false,
             own_section: None,
+            place: None,
             avatar: None,
             call: Arc::from([]),
             call_kind: None,

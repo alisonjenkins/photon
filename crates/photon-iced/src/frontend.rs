@@ -1007,6 +1007,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::TagRoom => control("room_menu.tag"),
         UserAction::ArchiveRoom => control("room_menu.archive"),
         UserAction::SetOwnSection => control("room_menu.own_section"),
+        UserAction::OrderRoom => control("room_menu.move"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
@@ -1145,6 +1146,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
         UserAction::DrawOnShare => control("call.draw_on_share"),
+        // Beside it, on a screen somebody else shares.
+        UserAction::ControlScreen => control("call.control_screen"),
+        // On the card over the share button while somebody asks or controls.
+        UserAction::LetControlScreen => control("call_bar.control.allow"),
         // Retry on the tile of the person whose stream is paused.
         UserAction::RetryPausedMedia => control("call.retry_paused"),
         // A person's Volume button on their tile, then its slider.

@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use photon_client::MediaDetails;
 use photon_platform::video_player::ClipSound;
 use photon_platform::video_player::PictureCodec;
 use photon_platform::video_player::Piece;
@@ -16,6 +17,9 @@ use photon_platform::video_player::VideoClip;
 
 /// The most pictures or packets of sound read of one track: over four hours at 60 a second.
 const MOST_PIECES: usize = 1_000_000;
+/// The most tracks looked at. A video has one of pictures, one of sound, and perhaps a few of
+/// subtitles or other languages.
+const MOST_TRACKS: usize = 32;
 
 /// Why a file is not a video that can be played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -151,6 +155,46 @@ fn turn_of(track: Bytes<'_>) -> Option<Turn> {
         [0, -1, 1, 0] => Turn::ThreeQuarters,
         _ => Turn::None,
     })
+}
+
+/// How large a track's pictures are shown, once turned.
+fn size_of(track: Bytes<'_>) -> Option<(u32, u32)> {
+    let turn = turn_of(track)?;
+    let (version, mut rest) = track.find(*b"tkhd")?.versioned()?;
+    rest.take(if version == 1 { 84 } else { 72 })?;
+    // Pixels, then a fraction of one.
+    let (width, height) = (rest.u32()? >> 16, rest.u32()? >> 16);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(match turn {
+        Turn::Quarter | Turn::ThreeQuarters => (height, width),
+        Turn::None | Turn::Half => (width, height),
+    })
+}
+
+/// How large the pictures in `file` are and how long it lasts, as its index says. Also for
+/// one this cannot play.
+#[must_use]
+pub fn said(file: &[u8]) -> MediaDetails {
+    let Some(movie) = Bytes(file).find(*b"moov") else {
+        return MediaDetails::default();
+    };
+    let length = movie.find(*b"mvhd").and_then(|header| {
+        let scale = scale_of(header)?;
+        let (version, mut rest) = header.versioned()?;
+        let wide = version == 1;
+        rest.take(if wide { 20 } else { 12 })?;
+        // All ones is how a file says that it does not know.
+        let unknown = if wide { u64::MAX } else { u64::from(u32::MAX) };
+        let lasts = rest.number(wide)?;
+        time(lasts, scale).filter(|length| lasts != unknown && !length.is_zero())
+    });
+    let mut tracks = movie.boxes().filter(|(name, _)| *name == *b"trak");
+    MediaDetails {
+        size: tracks.find_map(|(_, track)| size_of(track)),
+        length,
+    }
 }
 
 /// When a track starts, and how much of its front is left out: its edit list, of which only
@@ -417,10 +461,8 @@ pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
     let mut pictures = None;
     let mut sound = None;
     let mut unknown = false;
-    for (name, track) in movie.boxes() {
-        if name != *b"trak" {
-            continue;
-        }
+    let tracks = movie.boxes().filter(|(name, _)| name == b"trak");
+    for (_, track) in tracks.take(MOST_TRACKS) {
         let parts = track.find(*b"mdia").and_then(|media| {
             let (_, handler) = media.find(*b"hdlr")?.versioned()?;
             let table = media.at(&[b"minf", b"stbl"])?;
@@ -435,12 +477,14 @@ pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
         if kind == b"vide" && pictures.is_none() {
             let codec = (format == *b"avc1").then(|| h264(entry)).flatten();
             unknown |= codec.is_none();
-            pictures = codec
-                .zip(placed().filter(|pieces| !pieces.is_empty()))
-                .map(|(codec, pieces)| (codec, pieces, turn_of(track).unwrap_or_default()));
+            // The pieces are many: only looked for in a track that can be played.
+            pictures = codec.and_then(|codec| {
+                let pieces = placed().filter(|pieces| !pieces.is_empty())?;
+                Some((codec, pieces, turn_of(track).unwrap_or_default()))
+            });
         } else if kind == b"soun" && sound.is_none() {
             sound = sound_format(format, entry)
-                .zip(placed())
+                .and_then(|codec| Some((codec, placed()?)))
                 .map(|(codec, packets)| ClipSound {
                     packets: packets.into(),
                     codec,
@@ -534,6 +578,25 @@ mod tests {
         assert_eq!(error(&other), Some(Unreadable::UnknownFormat));
         assert_eq!(error(b"no video at all"), Some(Unreadable::NotMp4));
         assert_eq!(error(&[]), Some(Unreadable::NotMp4));
+    }
+
+    #[test]
+    fn only_so_many_tracks_are_looked_at() {
+        let moov = Bytes(SMALL).find(*b"moov").expect("the index").0;
+        let boxed = |name: &[u8; 4], held: &[u8]| {
+            let size = u32::try_from(held.len() + 8).expect("a small box");
+            [&size.to_be_bytes()[..], name, held].concat()
+        };
+        let with_empty_tracks = |many: usize| {
+            let held = [boxed(b"trak", &[]).repeat(many), moov.to_vec()].concat();
+            // The pictures still lie where the index says: it is after them.
+            let before = SMALL.len() - moov.len() - 8;
+            assert_eq!(&SMALL[before + 4..before + 8], b"moov");
+            read([&SMALL[..before], &boxed(b"moov", &held)].concat())
+        };
+        let clip = with_empty_tracks(MOST_TRACKS - 2).expect("a video");
+        assert_eq!((clip.pictures.len(), clip.sound.is_some()), (12, true));
+        assert_eq!(with_empty_tracks(MOST_TRACKS).err(), Some(Unreadable::Empty));
     }
 
     /// Whatever a file says, no piece lies outside it and reading it ends.

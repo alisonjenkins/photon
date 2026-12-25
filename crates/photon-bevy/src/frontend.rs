@@ -383,6 +383,7 @@ impl Frontend for BevyFrontend {
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
             | UserAction::SetOwnSection
+            | UserAction::OrderRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -459,6 +460,8 @@ impl Frontend for BevyFrontend {
             | UserAction::SaveClip
             | UserAction::AcceptSession
             | UserAction::DrawOnShare
+            | UserAction::ControlScreen
+            | UserAction::LetControlScreen
             | UserAction::RenameSession
             | UserAction::LinkDevice
             | UserAction::EndSession

@@ -81,6 +81,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::TagRoom => Ok("set_room_tag"),
         UserAction::ArchiveRoom => Ok("set_room_archived"),
         UserAction::SetOwnSection => Ok("set_own_section"),
+        UserAction::OrderRoom => Ok("place_room"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
         UserAction::ShowMessage => Ok("open_room_at"),
@@ -162,6 +163,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickEmoji
         | UserAction::PickMessage
         | UserAction::DrawOnShare
+        | UserAction::ControlScreen
+        | UserAction::LetControlScreen
         | UserAction::FixSpelling
         | UserAction::LearnWord
         | UserAction::PickSpace
@@ -407,6 +410,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn every_action_is_reported_once_in_order() {
         let Ok(coverage) = run(Stub::new) else {
             panic!("a harness that logs each expected request passes");
@@ -433,6 +437,7 @@ mod tests {
                 UserAction::TagRoom,
                 UserAction::ArchiveRoom,
                 UserAction::SetOwnSection,
+                UserAction::OrderRoom,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
                 UserAction::ExploreSpace,

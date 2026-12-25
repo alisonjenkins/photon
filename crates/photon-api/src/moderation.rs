@@ -87,8 +87,12 @@ pub enum ModerationStep {
     TakeBackInvite,
     /// Make them leave and keep them out.
     Ban,
+    /// Ban them here and from the other rooms of the same spaces that the user moderates.
+    BanEverywhere,
     /// Let them join again.
     Unban,
+    /// Let them join again here and in the other rooms of the same spaces that the user moderates.
+    UnbanEverywhere,
     /// Delete the messages of theirs that are loaded in the room.
     DeleteMessages,
 }
@@ -106,7 +110,9 @@ impl ModerationStep {
             Self::Remove => "Remove from room",
             Self::TakeBackInvite => "Take back invite",
             Self::Ban => "Ban from room",
+            Self::BanEverywhere => "Ban from whole space",
             Self::Unban => "Lift ban",
+            Self::UnbanEverywhere => "Lift ban in whole space",
             Self::DeleteMessages => "Delete recent messages",
         }
     }
@@ -120,8 +126,8 @@ impl ModerationStep {
             Self::EndTimeout => "End timeout",
             Self::Remove => "Remove",
             Self::TakeBackInvite => "Take back",
-            Self::Ban => "Ban",
-            Self::Unban => "Unban",
+            Self::Ban | Self::BanEverywhere => "Ban",
+            Self::Unban | Self::UnbanEverywhere => "Unban",
             Self::DeleteMessages => "Delete",
         }
     }
@@ -129,7 +135,7 @@ impl ModerationStep {
     /// Whether the user may say why, for the person and the room to read.
     #[must_use]
     pub const fn takes_reason(self) -> bool {
-        matches!(self, Self::Remove | Self::Ban)
+        matches!(self, Self::Remove | Self::Ban | Self::BanEverywhere)
     }
 }
 
@@ -220,6 +226,9 @@ pub struct ModerationVm {
     pub steps: Arc<[ModerationStep]>,
     /// How many of their messages [`ModerationStep::DeleteMessages`] would delete.
     pub messages: usize,
+    /// How many other rooms [`ModerationStep::BanEverywhere`] and
+    /// [`ModerationStep::UnbanEverywhere`] would reach.
+    pub elsewhere: usize,
     /// The step being asked about; `None` while there is no question.
     pub asking: Option<ModerationAsk>,
 }
@@ -229,6 +238,10 @@ impl ModerationVm {
     #[must_use]
     pub fn question(&self, step: ModerationStep, name: &str) -> String {
         let room = &self.room_name;
+        let others = match self.elsewhere {
+            1 => "1 other room of the same space that you moderate".to_owned(),
+            others => format!("{others} other rooms of the same space that you moderate"),
+        };
         match step {
             ModerationStep::SetRole(role) => {
                 format!("Make {name} {} of {room}?", role.a_name())
@@ -242,6 +255,12 @@ impl ModerationVm {
                 format!("Take back {name}'s invite to {room}?")
             }
             ModerationStep::Ban => format!("Ban {name} from {room}?"),
+            ModerationStep::BanEverywhere => {
+                format!("Ban {name} from {room} and from {others}?")
+            }
+            ModerationStep::UnbanEverywhere => {
+                format!("Let {name} join {room} and {others} again?")
+            }
             ModerationStep::Unban => format!("Let {name} join {room} again?"),
             ModerationStep::DeleteMessages => match self.messages {
                 1 => format!("Delete {name}'s message in {room}?"),
@@ -310,6 +329,7 @@ mod tests {
             timed_out: None,
             steps: Arc::new([]),
             messages: 4,
+            elsewhere: 2,
             asking: None,
         };
         let roles = RoomRole::ALL.map(ModerationStep::SetRole);
@@ -319,7 +339,9 @@ mod tests {
             ModerationStep::Remove,
             ModerationStep::TakeBackInvite,
             ModerationStep::Ban,
+            ModerationStep::BanEverywhere,
             ModerationStep::Unban,
+            ModerationStep::UnbanEverywhere,
             ModerationStep::DeleteMessages,
         ];
         let mut asked = std::collections::BTreeSet::new();
@@ -334,6 +356,8 @@ mod tests {
     fn only_removing_and_banning_take_a_reason() {
         assert!(ModerationStep::Remove.takes_reason());
         assert!(ModerationStep::Ban.takes_reason());
+        assert!(ModerationStep::BanEverywhere.takes_reason());
+        assert!(!ModerationStep::UnbanEverywhere.takes_reason());
         assert!(!ModerationStep::Unban.takes_reason());
         assert!(!ModerationStep::TakeBackInvite.takes_reason());
         assert!(!ModerationStep::DeleteMessages.takes_reason());

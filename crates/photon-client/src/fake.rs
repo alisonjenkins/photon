@@ -342,6 +342,7 @@ struct State {
     next_unsent: Option<SendFailure>,
     /// The direct message room with each user, by user id.
     dms: HashMap<String, String>,
+    chat_partners: Vec<crate::FoundUser>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
     pages: HashMap<String, LinkedPage>,
@@ -534,6 +535,7 @@ impl FakeClient {
                 next_local: 0,
                 next_unsent: None,
                 dms: HashMap::new(),
+                chat_partners: Vec::new(),
                 media: HashMap::new(),
                 pages: HashMap::new(),
                 downloads_stop: false,
@@ -628,6 +630,19 @@ impl FakeClient {
     pub fn with_directory(self, people: Vec<crate::FoundUser>) -> Self {
         self.state().directory = people;
         self
+    }
+
+    /// The account has direct chats with `people`, the newest first.
+    #[must_use]
+    pub fn with_chat_partners(self, people: Vec<crate::FoundUser>) -> Self {
+        self.state().chat_partners = people;
+        self
+    }
+
+    /// Those given with [`Self::with_chat_partners`].
+    #[must_use]
+    pub fn chat_partners(&self) -> Vec<crate::FoundUser> {
+        self.state().chat_partners.clone()
     }
 
     /// The first `limit` people of the directory whose name or id contains `term`, any case.
@@ -2533,7 +2548,23 @@ impl FakeClient {
         room_id: &str,
         section: Option<String>,
     ) -> Result<(), FakeError> {
-        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
+        self.mark(Operation::TagRoom, room_id, |marks| {
+            marks.own_section = section;
+            marks.place = None;
+        })
+    }
+
+    /// Put `room_id` at `place` under its heading.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn place_room(
+        &self,
+        room_id: &str,
+        place: photon_api::room_menu::Place,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.place = Some(place))
     }
 
     fn mark(
@@ -2888,10 +2919,11 @@ impl FakeClient {
         room_id: &str,
         filename: &str,
         bytes: &[u8],
+        details: crate::MediaDetails,
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, caption);
+        let content = Self::file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2909,9 +2941,10 @@ impl FakeClient {
         root: &str,
         filename: &str,
         bytes: &[u8],
+        details: crate::MediaDetails,
         caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, caption);
+        let content = Self::file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, Some(root), None)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2945,22 +2978,39 @@ impl FakeClient {
 
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
-    fn file_content(filename: &str, bytes: &[u8], caption: Option<&str>) -> ItemContent {
+    fn file_content(
+        filename: &str,
+        bytes: &[u8],
+        details: crate::MediaDetails,
+        caption: Option<&str>,
+    ) -> ItemContent {
+        let (width, height) = details.size.unzip();
+        let caption = caption.map(ToOwned::to_owned);
         let media = Media::plain(&format!("mxc://fake.local/sent-{filename}"));
         if crate::is_image(filename) {
             ItemContent::Image {
-                body: caption.unwrap_or(filename).to_owned(),
+                body: caption.unwrap_or_else(|| filename.to_owned()),
                 media,
-                width: None,
-                height: None,
+                width,
+                height,
                 moves: filename.to_lowercase().ends_with(".gif"),
+            }
+        } else if crate::content_type(filename).starts_with("video/") {
+            ItemContent::Video {
+                name: filename.to_owned(),
+                caption,
+                size: u64::try_from(bytes.len()).ok(),
+                media,
+                width,
+                height,
+                length: details.length,
             }
         } else {
             ItemContent::File {
                 name: filename.to_owned(),
                 size: u64::try_from(bytes.len()).ok(),
                 media,
-                caption: caption.map(ToOwned::to_owned),
+                caption,
             }
         }
     }

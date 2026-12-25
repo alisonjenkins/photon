@@ -139,6 +139,8 @@ mod tests {
             archived: false,
             own_section: None,
             own_sections: Arc::default(),
+            may_move_up: false,
+            may_move_down: false,
             unread: false,
             muted: false,
             snoozed: None,
