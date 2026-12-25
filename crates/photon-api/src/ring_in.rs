@@ -95,6 +95,7 @@ mod tests {
             speaking: false,
             microphone_muted: false,
             deafened: false,
+            me: false,
             music: false,
             connection: LinkQuality::Fine,
         };

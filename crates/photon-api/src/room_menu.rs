@@ -3,7 +3,7 @@
 //!
 //! [`RoomMenuApi::open_room_menu`] opens one room's menu; every other call acts on the room it
 //! is open for. A request that goes through closes the menu, and one that fails says so on it.
-//! [`RoomMenuApi::mark_notified_read`] is apart: a notification has no menu.
+//! [`RoomMenuApi::mark_notified_read`] is apart: a notification has no menu, nor has a key.
 
 use std::sync::Arc;
 
@@ -109,8 +109,8 @@ pub trait RoomMenuApi: Sized {
     /// open or a request is running.
     fn snooze_room(&self, snooze: Option<Snooze>);
 
-    /// Mark `room` read to its end from a notification about it, with no menu open. One that
-    /// fails leaves the room unread in the list. `None` when the user is not in the room.
+    /// Mark `room` read to its end from a notification about it, or with a key, with no menu
+    /// open. One that fails leaves the room unread in the list. `None` when the user is not in the room.
     fn mark_notified_read(
         &self,
         session: &Session<SignedIn>,

@@ -50,6 +50,10 @@ user_actions! {
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
+    /// Use another account that is signed in on this device.
+    SwitchAccount,
+    /// Sign in to one more account.
+    AddAccount,
     /// Open the passphrase-protected store, or create it, before signing in.
     UnlockStore,
     /// Delete the saved sign-in because its passphrase is lost.
@@ -237,6 +241,10 @@ user_actions! {
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
     ToggleDeafen,
+    /// Ask someone in the call to mute their microphone.
+    AskToMute,
+    /// Send away those who ask this user to mute, without muting.
+    DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Record the call's sound to a file.
@@ -255,6 +263,8 @@ user_actions! {
     SharePart,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
+    /// Share the sound of an application, with no picture.
+    ShareSound,
     /// Step to the next share audio source.
     NextShareAudio,
     /// Pause the own share, or go on with it.

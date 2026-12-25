@@ -159,6 +159,8 @@ impl ShareState for Share {
 
     fn set_follow_active_tab(&mut self, _on: bool) {}
 
+    async fn list_sounds(&mut self) {}
+
     async fn follow_audio(&mut self, _now: Duration) -> bool {
         self.follow
     }
@@ -193,6 +195,14 @@ where
             return std::future::ready(Err(ShareError));
         }
         self.live = true;
+        std::future::ready(Ok(()))
+    }
+
+    fn start_sound(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+        _scope: AudioScope,
+    ) -> impl Future<Output = Result<(), ShareError>> + MaybeSend {
         std::future::ready(Ok(()))
     }
 
