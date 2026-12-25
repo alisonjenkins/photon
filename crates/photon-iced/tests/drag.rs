@@ -1,6 +1,8 @@
 //! Dragging rooms and spaces into place in the iced window, over the real core and its
 //! in-memory back-end.
 
+#![allow(clippy::expect_used, clippy::unreachable)]
+
 mod support;
 
 use iced::Event;
