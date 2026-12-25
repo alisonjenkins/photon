@@ -95,9 +95,10 @@ impl RoomInfoVm {
     /// What somebody invited now gets to read; `None` while the room's rule is not known.
     ///
     /// Earlier encrypted messages open only with keys. This account sends the ones it has along
-    /// with the invite, so the note promises nothing there.
+    /// with an invite, so the note promises nothing there. They cannot go with one that has a
+    /// message.
     #[must_use]
-    pub fn invite_note(&self) -> Option<&'static str> {
+    pub fn invite_note(&self, with_message: bool) -> Option<&'static str> {
         Some(match (self.access?.reads?, self.encrypted) {
             (WhoReads::SinceJoined, _) => {
                 "People you invite can read only what is sent after they join."
@@ -107,6 +108,9 @@ impl RoomInfoVm {
             }
             (WhoReads::Members | WhoReads::Anyone, Some(false)) => {
                 "People you invite can read earlier messages."
+            }
+            (WhoReads::Members | WhoReads::Anyone, _) if with_message => {
+                "People you invite with a message cannot read earlier messages. Without one, they may be able to."
             }
             (WhoReads::Members | WhoReads::Anyone, _) => {
                 "People you invite may be able to read earlier messages."
@@ -223,7 +227,7 @@ mod tests {
                 }),
                 ..vm()
             }
-            .invite_note()
+            .invite_note(false)
             .unwrap_or_default()
         };
         for encrypted in [None, Some(false), Some(true)] {
@@ -239,6 +243,24 @@ mod tests {
                 assert!(note(Some(reads), encrypted).contains("may be able to read earlier"));
             }
         }
-        assert_eq!(vm().invite_note(), None, "the room is not read yet");
+        assert_eq!(vm().invite_note(false), None, "the room is not read yet");
+    }
+
+    #[test]
+    fn a_message_with_an_invite_costs_only_earlier_encrypted_messages() {
+        let changes = |reads, encrypted| {
+            let vm = RoomInfoVm {
+                encrypted,
+                access: Some(RoomAccess {
+                    reads: Some(reads),
+                    ..RoomAccess::default()
+                }),
+                ..vm()
+            };
+            vm.invite_note(true) != vm.invite_note(false)
+        };
+        assert!(changes(WhoReads::Members, Some(true)) && changes(WhoReads::Anyone, None));
+        assert!(!changes(WhoReads::Members, Some(false)));
+        assert!(!changes(WhoReads::SinceInvited, Some(true)));
     }
 }

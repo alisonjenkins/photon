@@ -28,6 +28,7 @@ mod clip_in_hand;
 mod colour_filter;
 mod commands;
 pub mod device_check;
+mod direct_files;
 pub mod download_name;
 mod downloads;
 mod drafts;
@@ -71,6 +72,7 @@ mod mark_all_read;
 mod members;
 mod mentions;
 mod message_place;
+mod model_parts;
 mod moderation;
 mod moving;
 mod mp3;
@@ -178,6 +180,7 @@ pub mod thread;
 mod thread_list;
 pub mod timeline;
 mod timeouts;
+mod translations;
 mod tray;
 mod typing;
 mod unread;
@@ -249,6 +252,7 @@ pub struct Core<P> {
     speakers: Arc<speakers::Speakers>,
     backup: Arc<settings::sections::backup::BackupPage>,
     spelling: spelling::Spelling,
+    translations: Arc<translations::Translations>,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
@@ -257,6 +261,7 @@ pub struct Core<P> {
     new_sessions: Arc<new_sessions::NewSessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
+    direct_files: Arc<direct_files::DirectFilesShared>,
     watch: watch_calm::WatchShared,
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
@@ -416,6 +421,7 @@ impl<P> Core<P> {
             speakers,
             backup: Arc::default(),
             spelling: spelling::Spelling::default(),
+            translations: Arc::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
             session: Arc::new(SessionShared::new(
@@ -429,6 +435,7 @@ impl<P> Core<P> {
             new_sessions: Arc::new(new_sessions::NewSessionsShared::new()),
             calls,
             device_check,
+            direct_files: Arc::new(direct_files::DirectFilesShared::new()),
             cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),
             encryption: Arc::new(EncryptionShared::new(
                 Arc::clone(&account),
@@ -712,6 +719,11 @@ impl<P> Core<P> {
     /// Record calls with `recorder`, and offer to.
     pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
         self.calls.recording().use_recorder(recorder);
+    }
+
+    /// Hand files straight to people over `links`, and offer to.
+    pub fn use_direct_links(&self, links: Arc<dyn photon_platform::direct_link::DirectLinks>) {
+        self.direct_files.use_links(links);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.

@@ -62,6 +62,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.attachments.choose_ended();
                 self.look_at_files(at, chosen)
             }
+            SendFilesMsg::HandOver(row) => match self.files_at(at).hand_over(row) {
+                Some((place, file)) => self.send_direct(&place, file),
+                None => Task::none(),
+            },
             SendFilesMsg::Found(found) => self.look_at_files(at, found),
             SendFilesMsg::Dropped(path) => {
                 tracing::info!("a file was dropped");
@@ -147,10 +151,11 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Find out which of `files` can be sent, to put them on the card.
     fn look_at_files(&mut self, at: At, files: Result<Vec<PathBuf>, String>) -> Task<Message> {
-        if self.files_go(at).is_none() {
+        let Some(place) = self.files_go(at) else {
             tracing::debug!("files ignored: there is no room to send them to");
             return Task::none();
-        }
+        };
+        let any_size = self.core.may_send_direct(&place.room);
         let files = match files {
             Ok(files) if files.is_empty() => return Task::none(),
             Ok(files) => files,
@@ -163,7 +168,11 @@ impl<C: PhotonCore> Shell<C> {
         let look = async move {
             let mut found = Vec::with_capacity(files.len());
             for path in files {
-                let file = photon_native::files::find_file(path).await;
+                let file = if any_size {
+                    photon_native::files::find_file_of_any_size(path).await
+                } else {
+                    photon_native::files::find_file(path).await
+                };
                 found.push(file.map_err(|error| error.to_string()));
             }
             found

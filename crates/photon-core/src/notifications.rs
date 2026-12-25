@@ -132,6 +132,8 @@ fn body_of(kind: NotificationKind) -> String {
         NotificationKind::Call => CALLED.to_owned(),
         // Announced by the wait for them; the room list never says it.
         NotificationKind::Online => CAME_ONLINE.to_owned(),
+        // Told by the offer itself; the room list never says it.
+        NotificationKind::File => crate::direct_files::OFFERED.to_owned(),
         NotificationKind::Reaction => REACTED.to_owned(),
         // Given by `crate::reminders`; the room list never says it.
         NotificationKind::Reminder => REMINDED.to_owned(),

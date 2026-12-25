@@ -1231,6 +1231,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
+        UserAction::HandOverFile => control("files.hand_over"),
         UserAction::ShowSavedFile => control("files.show_saved"),
         // A message's picture, which opens the picture viewer.
         UserAction::ViewPicture => control("timeline.picture"),
@@ -1357,6 +1358,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Room info button above the timeline, and the panel's Close.
         UserAction::MarkUnreadFrom => control("timeline.unread_from"),
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // Translate in the message's action menu, and Hide beside the translation.
+        UserAction::TranslateMessage => control("timeline.translate"),
         // Read aloud in the message's action menu, and Stop reading under the timeline.
         UserAction::ReadAloud => control("timeline.read_aloud"),
         UserAction::ExportChat => control("room_info.export"),

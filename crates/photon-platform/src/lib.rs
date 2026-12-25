@@ -18,6 +18,7 @@ pub mod codec;
 pub mod decoder_stats;
 pub mod devices;
 pub mod dictionaries;
+pub mod direct_link;
 pub mod do_not_disturb;
 pub mod encoded_share;
 #[cfg(feature = "fake")]
@@ -42,6 +43,7 @@ pub mod speakers;
 pub mod speech;
 pub mod start_at_login;
 pub mod traced;
+pub mod translator;
 pub mod tray;
 pub mod ui_wake;
 pub mod upstream;

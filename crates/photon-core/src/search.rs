@@ -479,6 +479,7 @@ fn resolve(
         senders: ids(&asked.from)?,
         mentions: ids(&asked.mentions)?,
         reacted_to: ids(&asked.reacted_to)?,
+        replied_to: ids(&asked.replied_to)?,
         words: asked.words,
         scope,
         has: asked.has,

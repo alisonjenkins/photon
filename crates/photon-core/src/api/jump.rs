@@ -184,6 +184,7 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
             }
             NotificationKind::Messages(_) => false,
             NotificationKind::Call
+            | NotificationKind::File
             | NotificationKind::Invite
             | NotificationKind::Online
             | NotificationKind::Removed => return None,

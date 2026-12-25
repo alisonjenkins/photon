@@ -112,7 +112,7 @@ fn is_news(sent: MilliSecondsSinceUnixEpoch) -> bool {
 }
 
 /// `reason` on one line and not too long; `None` when it says nothing.
-fn one_line(reason: &str) -> Option<String> {
+pub fn one_line(reason: &str) -> Option<String> {
     let mut words = reason
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty());

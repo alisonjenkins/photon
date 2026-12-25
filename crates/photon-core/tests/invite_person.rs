@@ -41,23 +41,33 @@ fn bob() -> UserId {
 #[test]
 fn someone_is_invited_once_and_the_panel_says_so() {
     let (core, session, client) = opened(fake_client());
-    let invite = core.invite(&session, bob()).expect("it is sent");
+    let invite = core.invite(&session, bob(), "").expect("it is sent");
     assert_eq!(state(&core), InviteState::Sending(bob()));
-    assert!(core.invite(&session, bob()).is_none(), "sent twice at once");
+    assert!(core.invite(&session, bob(), "").is_none(), "sent twice at once");
     assert!(block_on(invite));
     assert_eq!(state(&core), InviteState::Sent(bob()));
     assert_eq!(client.invited(), [(GAMES.to_owned(), BOB.to_owned())]);
 
-    let again = core.invite(&session, bob()).expect("it is asked");
+    let again = core.invite(&session, bob(), "").expect("it is asked");
     assert!(!block_on(again));
     let there = InviteState::Failed(bob(), InviteFailure::AlreadyThere);
     assert_eq!(state(&core), there);
 }
 
 #[test]
+fn a_message_goes_along_unless_it_is_blank() {
+    let (core, session, client) = opened(fake_client());
+    for (who, message) in [("@a:example.org", " \n"), ("@b:example.org", " Come in! ")] {
+        let invite = core.invite(&session, UserId::new(who), message);
+        assert!(block_on(invite.expect("it is sent")));
+    }
+    assert_eq!(client.invite_messages(), [None, Some("Come in!".to_owned())]);
+}
+
+#[test]
 fn without_the_power_nothing_is_sent() {
     let (core, session, client) = opened(fake_client().without_inviting(GAMES));
-    assert!(core.invite(&session, bob()).is_none());
+    assert!(core.invite(&session, bob(), "").is_none());
     let refused = InviteState::Failed(bob(), InviteFailure::NotAllowed);
     assert_eq!(state(&core), refused);
     assert!(client.invited().is_empty());
@@ -67,18 +77,18 @@ fn without_the_power_nothing_is_sent() {
 fn a_failed_invite_is_said_and_can_be_tried_again() {
     let (core, session, client) = opened(fake_client());
     client.fail_next(Operation::InviteUser, "no");
-    assert!(!block_on(core.invite(&session, bob()).expect("it is sent")));
+    assert!(!block_on(core.invite(&session, bob(), "").expect("it is sent")));
     let failed = InviteState::Failed(bob(), InviteFailure::Failed);
     assert_eq!(state(&core), failed);
-    assert!(block_on(core.invite(&session, bob()).expect("it is sent")));
+    assert!(block_on(core.invite(&session, bob(), "").expect("it is sent")));
 }
 
 #[test]
 fn an_answer_for_a_closed_panel_does_not_reach_the_next() {
     let (core, session, _) = opened(fake_client());
-    let invite = core.invite(&session, bob()).expect("it is sent");
+    let invite = core.invite(&session, bob(), "").expect("it is sent");
     core.close_room_info();
-    assert!(core.invite(&session, bob()).is_none(), "no panel is open");
+    assert!(core.invite(&session, bob(), "").is_none(), "no panel is open");
     let read = core.open_room_info(&session, RoomId::new(GAMES));
     block_on(read.expect("the panel opens"));
     block_on(invite);
@@ -95,7 +105,7 @@ fn the_panel_knows_who_is_there_already() {
     };
     let (core, session, _) = opened(fake_client().with_members(GAMES, vec![member]));
     let eve = UserId::new("@eve:example.org");
-    assert!(block_on(core.invite(&session, eve.clone()).expect("it is sent")));
+    assert!(block_on(core.invite(&session, eve.clone(), "").expect("it is sent")));
     block_on(core.read_who_is_there(&session).expect("the room is read"));
 
     let panel = core.room_info().snapshot();

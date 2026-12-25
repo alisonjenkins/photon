@@ -28,6 +28,8 @@ pub mod diagnostics_export;
 pub mod dictionaries;
 #[cfg(target_os = "linux")]
 pub mod do_not_disturb;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod direct;
 pub mod files;
 #[cfg(target_os = "linux")]
 pub mod games;
@@ -38,6 +40,8 @@ pub mod logging;
 #[cfg(target_os = "linux")]
 pub mod matrix_links;
 pub mod memory;
+#[cfg(target_os = "linux")]
+mod model_file;
 #[cfg(target_os = "linux")]
 pub mod music;
 
@@ -83,6 +87,8 @@ pub mod speech;
 #[cfg(target_os = "linux")]
 pub mod start_at_login;
 pub mod stream_share;
+#[cfg(target_os = "linux")]
+pub mod translator;
 #[cfg(target_os = "linux")]
 pub mod tray;
 #[cfg(target_os = "linux")]

@@ -425,7 +425,7 @@ async fn an_invite_from_the_room_panel_arrives() {
     ana.info(&room).await;
     let sent = ana
         .core
-        .invite(&ana.session, bo.user.clone())
+        .invite(&ana.session, bo.user.clone(), "")
         .expect("ana may invite");
     assert!(sent.await, "{:?}", ana.core.room_info().snapshot());
     bo.accept(&room).await;
@@ -516,7 +516,7 @@ async fn an_account_that_refuses_invites_gets_none() {
     let room = ana.make("Kitchen", RoomPrivacy::Private, &[]).await;
     let invite = || async {
         ana.info(&room).await;
-        let sent = ana.core.invite(&ana.session, bo.user.clone());
+        let sent = ana.core.invite(&ana.session, bo.user.clone(), "");
         sent.expect("ana may invite").await
     };
     bo.core.read_invite_block(&bo.session).await;

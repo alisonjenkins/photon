@@ -20,6 +20,7 @@ use crate::commands::CommandsApi;
 use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
+use crate::direct_files::DirectFilesApi;
 use crate::drafts::DraftsApi;
 use crate::addresses::AddressesApi;
 use crate::edit_room::EditRoomApi;
@@ -109,6 +110,7 @@ use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
 use crate::thread_window::ThreadWindowApi;
 use crate::timeline::TimelineApi;
+use crate::translations::TranslationsApi;
 use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
@@ -207,6 +209,7 @@ pub trait PhotonCore:
     + RoomMenuApi
     + RoomNotifyApi
     + RoomWindowApi
+    + TranslationsApi
     + UnreadableApi
     + VaultApi
     + VoiceApi
@@ -236,6 +239,7 @@ pub trait PhotonCore:
     + ConnectionApi
     + DeleteSeveralApi
     + DeviceCheckApi
+    + DirectFilesApi
     + RemovedApi
     + RingAskApi
     + RingInApi
@@ -326,6 +330,7 @@ impl<T> PhotonCore for T where
         + RoomMenuApi
         + RoomNotifyApi
         + RoomWindowApi
+        + TranslationsApi
         + UnreadableApi
         + VaultApi
     + VoiceApi
@@ -355,6 +360,7 @@ impl<T> PhotonCore for T where
         + ConnectionApi
         + DeleteSeveralApi
         + DeviceCheckApi
+        + DirectFilesApi
         + RemovedApi
         + RingAskApi
         + RingInApi

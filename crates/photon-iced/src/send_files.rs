@@ -23,11 +23,13 @@ use iced::window;
 use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::RoomId;
+use photon_api::direct_files::SEE_EACH_OTHER;
 use photon_api::media::format_size;
 use photon_api::smaller::may_shrink;
 use photon_api::smaller::may_shrink_video;
 use photon_native::files::ChosenFile;
 use photon_native::files::FoundFile;
+use photon_native::files::MAX_ATTACH_BYTES;
 
 use crate::attach::Found;
 use crate::composer::ComposerMsg;
@@ -46,6 +48,8 @@ pub const SEND_FILES: &str = "Send";
 pub const CANCEL_FILES: &str = "Cancel";
 /// The button that leaves one file out.
 pub const LEAVE_OUT: &str = "Remove";
+/// Offers a file that is too large for the chat to the person it is with.
+pub const HAND_OVER: &str = "Send from my computer to theirs";
 /// The choice to send large pictures and videos with fewer pixels.
 pub const MAKE_SMALLER: &str = "Make large pictures and videos smaller";
 /// What the card says when another room was opened under it.
@@ -63,6 +67,8 @@ pub enum SendFilesMsg {
     Caption(String),
     /// The file chooser answered.
     Chosen(Found),
+    /// Offer the large file at this place straight to the person the chat is with.
+    HandOver(usize),
     /// A file was dropped on the window.
     Dropped(PathBuf),
     /// The clipboard was looked through for files.
@@ -135,6 +141,8 @@ pub enum Shrinks {
 pub struct SendFilesArea {
     place: Option<Place>,
     files: Vec<FoundFile>,
+    /// Files too large for the chat, which can go straight to the person it is with.
+    large: Vec<FoundFile>,
     caption: String,
     /// Why some files are not here, or were not sent.
     problems: Vec<String>,
@@ -180,6 +188,7 @@ impl SendFilesArea {
         self.place.get_or_insert(place);
         for file in found {
             match file {
+                Ok(file) if file.bytes > MAX_ATTACH_BYTES => self.large.push(file),
                 Ok(file) => self.files.push(file),
                 Err(why) => self.problems.push(why),
             }
@@ -222,9 +231,19 @@ impl SendFilesArea {
             return;
         }
         self.files.remove(at);
-        if self.files.is_empty() {
+        if self.files.is_empty() && self.large.is_empty() {
             self.close();
         }
+    }
+
+    /// Take the large file at `at` off the card, to hand it over where the card's files go.
+    pub fn hand_over(&mut self, at: usize) -> Option<(Place, FoundFile)> {
+        let place = self.place.clone()?;
+        let file = (at < self.large.len()).then(|| self.large.remove(at))?;
+        if self.files.is_empty() && self.large.is_empty() {
+            self.close();
+        }
+        Some((place, file))
     }
 
     /// Start sending, unless that is under way. Returns the first file to read.
@@ -257,7 +276,10 @@ impl SendFilesArea {
         self.files.remove(0);
         let next = self.files.first().map(|file| file.path.clone());
         if next.is_none() {
-            self.close();
+            self.sending = false;
+            if self.large.is_empty() {
+                self.close();
+            }
         }
         next
     }
@@ -275,6 +297,7 @@ impl SendFilesArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         self.place.as_ref()?;
         let title = match self.files.len() {
+            0 if !self.large.is_empty() => "Too large for the chat".to_owned(),
             0 => "These files can't be sent".to_owned(),
             1 => "Send this file?".to_owned(),
             files => format!("Send these {files} files?"),
@@ -287,6 +310,14 @@ impl SendFilesArea {
             let files = Column::with_children(files.map(|(at, file)| self.file(at, file)));
             let list = scrollable(files.spacing(4)).width(Fill);
             lines = lines.push(container(list).height(Fit.max(LIST_HEIGHT)).boxed());
+        }
+        if !self.large.is_empty() {
+            for (at, file) in self.large.iter().enumerate() {
+                lines = lines.push(large_file(at, file));
+            }
+            let line = format!("They have to be online and accept it. {SEE_EACH_OTHER}");
+            let line = text(line).size(look::size::SMALL).style(look::quiet_text);
+            lines = lines.push(line.boxed());
         }
         for why in &self.problems {
             lines = lines.push(text(why.as_str()).size(look::size::SMALL).boxed());
@@ -350,6 +381,20 @@ impl SendFilesArea {
         }
         line.boxed()
     }
+}
+
+/// A file too large for the chat, and what offers it to the person the chat is with.
+fn large_file(at: usize, file: &FoundFile) -> Element<'_, Message> {
+    let size = text(format_size(file.bytes))
+        .size(look::size::SMALL)
+        .style(look::quiet_text);
+    let name = text(file.filename.as_str()).width(Fill);
+    let offer = Message::SendFiles(SendFilesMsg::HandOver(at));
+    Column::<Element<'_, Message>>::new()
+        .spacing(6)
+        .push(row![name, size].spacing(8).align_y(Alignment::Center).boxed())
+        .push(focusable_button(text(HAND_OVER), offer).style(look::primary).boxed())
+        .boxed()
 }
 
 #[cfg(test)]

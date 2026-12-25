@@ -74,6 +74,7 @@ use crate::device_check::DeviceCheckMsg;
 use crate::device_picker::DevicePickerMsg;
 use crate::diagnostics::Diagnostics;
 use crate::dialogs::DialogMsg;
+use crate::direct_files::DirectFileMsg;
 use crate::drag::DragMsg;
 use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
@@ -167,6 +168,7 @@ use crate::thread_window::ThreadWindowMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
+use crate::translations::TranslationMsg;
 use crate::typed::TypedMsg;
 use crate::unreadable::UnreadableMsg;
 use crate::vault_gate::GateArea;
@@ -186,6 +188,7 @@ mod close_room;
 mod commands;
 mod device_check;
 mod diagnostics;
+mod direct_files;
 mod drag;
 mod edits;
 mod edit_message;
@@ -277,6 +280,7 @@ mod text_file;
 mod thread_list;
 mod thread_window;
 mod thread_window_lists;
+mod translations;
 mod typed;
 mod uncover;
 mod unread_from;
@@ -370,6 +374,8 @@ pub enum Message {
     Dialog(DialogMsg),
     /// The dialog's room or chat was made, or could not be.
     DialogDone(Result<RoomId, RoomsFailure>),
+    /// Something on the cards of files handed straight to somebody.
+    DirectFile(DirectFileMsg),
     /// Do not go back into the call Photon closed in.
     DismissCutOffCall,
     /// The user read about a room they were removed from.
@@ -605,6 +611,8 @@ pub enum Message {
     },
     /// Something about the video shown to the call.
     Together(TogetherMsg),
+    /// Something about a message in another language.
+    Translation(TranslationMsg),
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
     /// Show a message that is hidden for a word in it.
@@ -994,6 +1002,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::DevicePicker(message) => self.device_picker(message),
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
+            Message::DirectFile(message) => self.direct_file(message),
             Message::DismissCutOffCall => self.dismiss_cut_off_call(),
             Message::DismissRemoved(room) => self.dismiss_removed(&room),
             Message::Done => Task::none(),
@@ -1112,6 +1121,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Together(message) => self.together(message),
+            Message::Translation(message) => self.translation(message),
             Message::Typed(message) => self.typed(message),
             Message::Uncover(event) => self.uncover(&event),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
@@ -2317,6 +2327,14 @@ impl<C: PhotonCore> Shell<C> {
                         .inspect_err(|failure| tracing::info!(%failure, "set-up failed"))
                         .ok();
                     Message::Encryption(EncryptionMsg::SetUpFinished(Handoff::new(key)))
+                })
+            }
+            EncryptionRequest::Copy(key) => {
+                Task::perform(photon_native::clipboard::write_secret(key), |result| {
+                    if let Err(error) = &result {
+                        tracing::warn!(%error, "the new key was not copied");
+                    }
+                    Message::Encryption(EncryptionMsg::KeyCopied(result.is_ok()))
                 })
             }
             EncryptionRequest::Restore(key) => {

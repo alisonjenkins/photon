@@ -5,10 +5,12 @@
 
 use std::pin::Pin;
 
+use futures_util::future::{Either, select};
 use futures_util::{Stream, StreamExt, stream};
 use matrix_sdk::Client;
+use matrix_sdk::executor::spawn;
 use matrix_sdk::encryption::verification::{
-    QrVerificationData, Verification, VerificationRequest, VerificationRequestState,
+    QrVerificationData, SasState, Verification, VerificationRequest, VerificationRequestState,
 };
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{MessageType, OriginalSyncRoomMessageEvent};
@@ -181,6 +183,18 @@ pub fn direct_target(client: &Client, room_id: &str) -> Result<OwnedUserId, Veri
 }
 
 impl VerificationHandle {
+    /// A handle on `request`, which joins the comparison if the other side starts it.
+    fn over(request: VerificationRequest, session_id: &CorrelationId) -> Self {
+        drop(spawn(join_comparisons(
+            boxed(request.changes()),
+            session_id.clone(),
+        )));
+        Self {
+            request,
+            session_id: session_id.clone(),
+        }
+    }
+
     /// Ask one device of `user_id` to verify.
     ///
     /// # Errors
@@ -212,10 +226,7 @@ impl VerificationHandle {
             .request_verification()
             .await
             .map_err(|source| VerificationError::Request { target, source })?;
-        Ok(Self {
-            request,
-            session_id: session_id.clone(),
-        })
+        Ok(Self::over(request, session_id))
     }
 
     /// Ask `user_id` to verify. For our own user id this is self-verification: every other
@@ -262,10 +273,7 @@ impl VerificationHandle {
             .request_verification()
             .await
             .map_err(|source| VerificationError::RequestUser { target, source })?;
-        Ok(Self {
-            request,
-            session_id: session_id.clone(),
-        })
+        Ok(Self::over(request, session_id))
     }
 
     /// Pick up a request the other side started.
@@ -288,10 +296,7 @@ impl VerificationHandle {
             .encryption()
             .get_verification_request(&user, flow_id)
             .await
-            .map(|request| Self {
-                request,
-                session_id: session_id.clone(),
-            })
+            .map(|request| Self::over(request, session_id))
             .ok_or_else(unknown)
     }
 
@@ -350,12 +355,20 @@ impl VerificationHandle {
         }
     }
 
-    /// Compare emoji.
+    /// Compare emoji. When the other side has started that already, its comparison is the one
+    /// that goes on: a second one would cancel both.
     ///
     /// # Errors
     /// [`VerificationError::Unsupported`] when the other side cannot do emoji.
     #[tracing::instrument(name = "verification.start_sas", skip(self), fields(session_id = %self.session_id))]
     pub async fn start_sas(&self) -> Result<(), VerificationError> {
+        if let VerificationRequestState::Transitioned {
+            verification: Verification::SasV1(_),
+        } = self.request.state()
+        {
+            tracing::debug!("the other side has started the comparison");
+            return Ok(());
+        }
         match self
             .request
             .start_sas()
@@ -485,6 +498,30 @@ const fn wrong_state(action: &'static str, state: &VerificationRequestState) -> 
     VerificationError::WrongState { action, state }
 }
 
+/// Accept each emoji comparison the other side starts in the flow whose `changes` these are,
+/// until it ends.
+///
+/// Both people agreed to verify before a comparison can start, so there is nothing to ask again.
+async fn join_comparisons(
+    mut changes: Boxed<VerificationRequestState>,
+    session_id: CorrelationId,
+) {
+    while let Some(state) = changes.next().await {
+        match state {
+            VerificationRequestState::Transitioned {
+                verification: Verification::SasV1(sas),
+            } if matches!(sas.state(), SasState::Started { .. }) => {
+                tracing::info!(%session_id, "joining the comparison the other side started");
+                if let Err(error) = sas.accept().await {
+                    tracing::warn!(%session_id, %error, "the comparison could not be joined");
+                }
+            }
+            VerificationRequestState::Done | VerificationRequestState::Cancelled(_) => return,
+            _ => {}
+        }
+    }
+}
+
 /// Follows the request, then the SAS or QR flow it turns into.
 struct Driver {
     changes: Boxed<VerificationRequestState>,
@@ -501,12 +538,25 @@ impl Driver {
                 return None;
             }
             let next = if let Some(inner) = self.inner.as_mut() {
-                let state = inner.next().await;
-                if state.is_none() {
-                    self.inner = None;
-                    continue;
+                // The request is followed too: when both sides start a comparison at once, one
+                // of the two takes the other's place.
+                match select(inner.next(), self.changes.next()).await {
+                    Either::Left((None, _)) => {
+                        self.inner = None;
+                        continue;
+                    }
+                    Either::Left((state, _)) => state,
+                    Either::Right((
+                        Some(VerificationRequestState::Transitioned { verification }),
+                        _,
+                    )) => {
+                        self.inner = inner_states(&verification);
+                        continue;
+                    }
+                    // How the request ends, the flow inside it says as well.
+                    Either::Right((Some(_), _)) => continue,
+                    Either::Right((None, inner)) => inner.await,
                 }
-                state
             } else {
                 let request_state = match self.first.take() {
                     Some(state) => state,

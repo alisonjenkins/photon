@@ -274,6 +274,8 @@ pub struct InviterVm {
     /// The name they gave themselves. Anyone can take any name, so [`Self::from_line`] always
     /// has their user id too.
     pub name: Option<Arc<str>>,
+    /// What they wrote with the invite, on one line.
+    pub message: Option<Arc<str>>,
     /// The account has a direct chat with them.
     pub chat: bool,
     /// The names of the other rooms both have joined, in room-list order.
@@ -445,6 +447,7 @@ mod tests {
         let mut from = InviterVm {
             user: UserId::new("@mal:example.org"),
             name: Some(Arc::from("Bob")),
+            message: None,
             chat: false,
             shared: Arc::new([]),
         };
@@ -459,6 +462,7 @@ mod tests {
             InviterVm {
                 user: UserId::new("@bob:example.org"),
                 name: None,
+                message: None,
                 chat,
                 shared: rooms.iter().map(|room| Arc::from(*room)).collect(),
             }

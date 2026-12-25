@@ -32,6 +32,12 @@ pub trait EncryptionPort {
     /// Read whether recovery and key backup are set up and whether older history can be read.
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>>;
 
+    /// Whether the account's own identity vouches for this session; `None` while that is not
+    /// known or nobody is signed in. Never blocks.
+    fn session_verified(&self) -> Option<bool> {
+        None
+    }
+
     /// Ask this account's other sessions to verify this one. The flow shows up through
     /// [`Self::poll_verification`].
     fn start_verification(&self) -> BoxFuture<'static, Result<(), ClientPortError>>;
@@ -171,6 +177,10 @@ impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
 
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         (**self).encryption_status()
+    }
+
+    fn session_verified(&self) -> Option<bool> {
+        (**self).session_verified()
     }
 
     fn start_verification(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {

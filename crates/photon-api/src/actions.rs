@@ -198,6 +198,8 @@ user_actions! {
     RecordVoice,
     /// Draw on, crop or turn an attached picture before it is sent.
     EditPicture,
+    /// Translate a message on this computer, or hide the translation.
+    TranslateMessage,
     /// Take a picture of the screen, or a part of it, into the draft.
     TakeScreenshot,
     /// Save a file or picture from the timeline.
@@ -212,6 +214,8 @@ user_actions! {
     ReadFile,
     /// Show a saved file in its folder.
     ShowSavedFile,
+    /// Hand a file straight to somebody, take one, or stop it.
+    HandOverFile,
     /// View a picture full size.
     ViewPicture,
     /// Copy several messages as one text.
