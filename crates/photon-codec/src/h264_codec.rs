@@ -424,6 +424,27 @@ mod tests {
         PlaintextMedia::from_decrypted(bytes.to_vec())
     }
 
+    /// An encoder for files leaves no picture out, whatever it costs.
+    #[test]
+    fn a_file_keeps_every_picture() {
+        for (width, height) in [(48, 64), (640, 360)] {
+            let mut encoder = H264Encoder::for_file(width, height, 300, 30).expect("encoder");
+            let mut decoder = H264Decoder::for_file().expect("decoder");
+            let mut shown = 0;
+            for index in 0..60_u8 {
+                let (w, h) = (usize::try_from(width).expect("small"), usize::try_from(height).expect("small"));
+                let y: Vec<u8> = (0..w * h).map(|at| u8::try_from(at % 251).expect("small") ^ (index * 4)).collect();
+                let uv = vec![128; (w / 2) * (h / 2)];
+                let frame = I420Frame::from_planes(width, height, &y, &uv, &uv, 0).expect("frame");
+                let encoded = encoder.encode(&frame).expect("encoded");
+                assert_eq!(encoded.len(), 1, "picture {index} of {width}");
+                shown += decoder.decode(&encoded[0].data).expect("decoded").len();
+            }
+            shown += decoder.remaining().expect("the rest").len();
+            assert_eq!(shown, 60);
+        }
+    }
+
     #[test]
     fn it_reports_the_codec_it_decodes() {
         let d = H264Decoder::new().expect("decoder");
@@ -603,26 +624,5 @@ mod roundtrip_tests {
             pictures > 0,
             "the encoder produced packets but the decoder produced no picture"
         );
-    }
-
-    /// An encoder for files leaves no picture out, whatever it costs.
-    #[test]
-    fn a_file_keeps_every_picture() {
-        for (width, height) in [(48, 64), (640, 360)] {
-            let mut encoder = H264Encoder::for_file(width, height, 300, 30).expect("encoder");
-            let mut decoder = H264Decoder::for_file().expect("decoder");
-            let mut shown = 0;
-            for index in 0..60_u8 {
-                let (w, h) = (usize::try_from(width).expect("small"), usize::try_from(height).expect("small"));
-                let y: Vec<u8> = (0..w * h).map(|at| (at % 251) as u8 ^ (index * 4)).collect();
-                let uv = vec![128; (w / 2) * (h / 2)];
-                let frame = I420Frame::from_planes(width, height, &y, &uv, &uv, 0).expect("frame");
-                let encoded = encoder.encode(&frame).expect("encoded");
-                assert_eq!(encoded.len(), 1, "picture {index} of {width}");
-                shown += decoder.decode(&encoded[0].data).expect("decoded").len();
-            }
-            shown += decoder.remaining().expect("the rest").len();
-            assert_eq!(shown, 60);
-        }
     }
 }
