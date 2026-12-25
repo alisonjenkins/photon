@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
-use ksni::{Icon, MenuItem, OfflineReason, ToolTip};
+use ksni::{Error, Icon, MenuItem, ToolTip};
 use photon_platform::tray::{OnTrayPress, Tray, TrayPress, TrayState};
 
 /// The icon's sizes; the tray picks the nearest and scales it.
@@ -92,7 +92,7 @@ fn run(
         // Only the last of a burst matters.
         let told = inbox.try_iter().last().unwrap_or(told);
         match (told, &shown) {
-            (Some(state), Some(handle)) if !handle.is_closed() => {
+            (Some(state), Some(handle)) if !handle.is_stopped() => {
                 handle.update(|item| item.state = state);
             }
             (Some(state), _) => shown = start(state, pressed.cloned(), visible),
@@ -145,7 +145,7 @@ impl Item {
     fn entry(label: &str, press: TrayPress) -> MenuItem<Self> {
         StandardItem {
             label: label.to_owned(),
-            activate: Box::new(move |item: &mut Self| item.press(press)),
+            activate: Box::new(move |item: &mut Self, _token: Option<String>| item.press(press)),
             ..StandardItem::default()
         }
         .into()
@@ -175,7 +175,7 @@ impl ksni::Tray for Item {
         }
     }
 
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         self.press(TrayPress::Show);
     }
 
@@ -187,12 +187,12 @@ impl ksni::Tray for Item {
         ]
     }
 
-    fn watcher_online(&self) {
+    fn tray_available(&self) {
         tracing::info!("the tray is back");
         self.visible.store(true, Ordering::SeqCst);
     }
 
-    fn watcher_offline(&self, _reason: OfflineReason) -> bool {
+    fn tray_unavailable(&self, _reason: Error) -> bool {
         tracing::info!("there is no tray now; waiting for one");
         self.visible.store(false, Ordering::SeqCst);
         // A closed window has no icon to bring it back.

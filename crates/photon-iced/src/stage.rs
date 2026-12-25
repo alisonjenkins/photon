@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use iced::window;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
@@ -35,6 +36,7 @@ use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
+use crate::tile_order::{Step, TileOrder};
 use crate::video::VideoFrames;
 use crate::windows::Windows;
 
@@ -54,7 +56,8 @@ pub enum Slot {
 }
 
 impl Slot {
-    const fn user(&self) -> &UserId {
+    #[must_use]
+    pub const fn user(&self) -> &UserId {
         match self {
             Self::Video(target) => &target.user,
             Self::Person(user) => user,
@@ -72,6 +75,8 @@ pub enum StageMsg {
     AlsoLarge(Slot),
     /// Verify this person: their menu closes, and the encryption area does the rest.
     Verify(UserId),
+    /// Swap this tile with the one before or after it.
+    Move(Slot, Step),
     /// Open this person's menu, or close it when it is open.
     ToggleMenu(UserId),
     /// The volume slider moved to this percent.
@@ -91,6 +96,10 @@ pub enum StageMsg {
     /// Take this screen's window full screen, or out of it: the main window's, when the
     /// screen has none of its own.
     Fullscreen(FrameTarget),
+    /// Open the small window with the whole call in it, or close it.
+    CallWindow,
+    /// This window has the focus: if it is the small call window, let it be resized.
+    Focused(window::Id),
 }
 
 /// A volume for the core to apply to one person.
@@ -131,6 +140,7 @@ pub struct Stage {
     pinned: Option<Slot>,
     /// Shown large beside `pinned`, in the order they were picked.
     also_large: Vec<Slot>,
+    order: TileOrder,
     menu: Option<UserId>,
     /// How the person whose card is open reaches this device.
     connection: Option<ConnectionVm>,
@@ -178,6 +188,10 @@ impl Stage {
                 self.menu = None;
                 None
             }
+            StageMsg::Move(slot, step) => {
+                self.order.step(&slot, step);
+                None
+            }
             StageMsg::ToggleMenu(user) => {
                 self.menu = if self.menu.as_ref() == Some(&user) {
                     None
@@ -212,7 +226,11 @@ impl Stage {
             // Whose emoji are hidden, and a retry, are the core's.
             StageMsg::HideReactions(..)
             | StageMsg::RetryPaused(..)
-            | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
+            | StageMsg::PopOut(_)
+            | StageMsg::PutBack(_)
+            | StageMsg::Fullscreen(_)
+            | StageMsg::CallWindow
+            | StageMsg::Focused(_) => None,
         }
     }
 
@@ -241,6 +259,38 @@ impl Stage {
         if self.pinned.as_ref() == Some(slot) {
             self.pinned = (!self.also_large.is_empty()).then(|| self.also_large.remove(0));
         }
+    }
+
+    /// The one cell the small call window shows, of `slots`: the user's pick, else a shared
+    /// screen, else whoever speaks or spoke last. This user's own camera only when it is all
+    /// there is.
+    #[must_use]
+    pub fn small_focus(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<Slot> {
+        if let Some(pinned) = self.pinned.as_ref().filter(|pin| slots.contains(pin)) {
+            return Some(pinned.clone());
+        }
+        let screen = slots
+            .iter()
+            .find(|slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen));
+        if let Some(screen) = screen {
+            return Some(screen.clone());
+        }
+        let own = |slot: &&Slot| matches!(slot, Slot::Video(t) if self.mirrored(t));
+        let others: Vec<Slot> = slots.iter().filter(|slot| !own(slot)).cloned().collect();
+        let mut last = self.last_speaker.borrow_mut();
+        let shown = speaker_slot(&others, people, last.as_ref())
+            .or_else(|| others.first().cloned());
+        if shown.is_some() {
+            last.clone_from(&shown);
+        }
+        drop(last);
+        shown.or_else(|| slots.first().cloned())
+    }
+
+    /// How a speaking person's tile shows it.
+    #[must_use]
+    pub const fn look(&self) -> SpeakingLook {
+        self.look
     }
 
     fn pins(&self) -> impl Iterator<Item = &Slot> {
@@ -379,7 +429,7 @@ impl Stage {
         self.hidden = hidden;
     }
 
-    /// The cells to draw: those of [`slots`] without the ones the user hid.
+    /// The cells to draw, in the user's order: those of [`slots`] without the ones they hid.
     ///
     /// People without video stay until another person sends some, so the user's own camera or
     /// screen never hides the person they talk to. Their own camera stays while it is all there
@@ -400,6 +450,7 @@ impl Stage {
         if self.hidden.without_video && slots.iter().any(|slot| video(slot) && theirs(slot)) {
             slots.retain(video);
         }
+        self.order.arrange(&mut slots);
         slots
     }
 
@@ -528,12 +579,7 @@ fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
 /// The tile for `slot`: a person's name, whether they speak, whether their microphone is off,
 /// whether they send music and how their connection holds up; on their face, not on their
 /// screen, their raised hand and the emoji they sent.
-fn tile_vm(
-    slot: &Slot,
-    people: &[ParticipantRow],
-    reactions: &CallReactionsVm,
-    paused: Arc<[PausedVm]>,
-) -> TileVm {
+pub(crate) fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) -> TileVm {
     let screen = matches!(slot, Slot::Video(target) if target.track == VideoTrack::Screen);
     let reactions = (!screen).then_some(reactions);
     let user = slot.user();
@@ -548,11 +594,12 @@ fn tile_vm(
         },
         speaking: person.is_some_and(|person| person.speaking),
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
+        deafened: person.is_some_and(|person| person.deafened),
         music: person.is_some_and(|person| person.music),
         trust: None,
         connection: person.map_or_else(LinkQuality::default, |person| person.connection),
         unsupported: None,
-        paused,
+        paused: Arc::default(),
         hand: reactions.and_then(|now| now.place(user)),
         reaction: reactions.and_then(|now| now.reaction(user)).cloned(),
     }
@@ -766,7 +813,8 @@ impl Stage {
         let tile = TileVm {
             trust: self.trust.of(slot.user()),
             unsupported: self.notice(slot, frames),
-            ..tile_vm(slot, people, &self.reactions, paused)
+            paused,
+            ..tile_vm(slot, people, &self.reactions)
         };
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
@@ -943,6 +991,7 @@ impl Stage {
         });
         let card = card.extend(lines);
         let card = card.extend(self.beside_button(slot));
+        let card = card.extend(self.order.buttons(slot));
         let card = opaque(
             container(card.push(self.reactions_button(user)))
                 .padding([6, 10])
@@ -1031,6 +1080,7 @@ mod tests {
             user: user(name),
             speaking,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         }

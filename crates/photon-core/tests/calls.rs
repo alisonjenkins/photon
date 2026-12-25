@@ -15,6 +15,7 @@ use photon_api::contract::share::{ShareSubject, share_contract};
 use photon_api::ringing::CallKind;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::share::{RemoteShareVm, ShareApi};
+use photon_api::share_cut::SharePart;
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
 use photon_core::{
@@ -63,6 +64,10 @@ impl CallApi for Fake {
 
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool) {
         self.core.set_microphone_muted(call, muted);
+    }
+
+    fn set_call_topic(&self, call: &Call<Joined>, topic: &str) {
+        self.core.set_call_topic(call, topic);
     }
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool) {
@@ -125,6 +130,18 @@ impl CallApi for Fake {
 impl ShareApi for Fake {
     fn start_screen_share(&self, call: &Call<Joined>) {
         self.core.start_screen_share(call);
+    }
+
+    fn start_part_share(&self, call: &Call<Joined>) {
+        self.core.start_part_share(call);
+    }
+
+    fn choose_share_part(&self, call: &Call<Joined>, choosing: bool) {
+        self.core.choose_share_part(call, choosing);
+    }
+
+    fn send_share_part(&self, call: &Call<Joined>, part: Option<SharePart>) {
+        self.core.send_share_part(call, part);
     }
 
     fn start_stream_share(&self, call: &Call<Joined>) {

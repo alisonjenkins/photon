@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use photon_api::call_trust::CallTrust;
+use photon_api::share_cut::ShareCut;
 use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
@@ -23,6 +24,7 @@ use futures_util::stream;
 use super::FakePort;
 use crate::CallShared;
 use crate::call::controls::CallControlRequest;
+use crate::call::controls::CutShare;
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
@@ -47,6 +49,8 @@ pub enum FakeCallCommand {
     Deafen {
         on: bool,
     },
+    /// Say what the call is about.
+    Topic(String),
     Camera {
         on: bool,
     },
@@ -55,6 +59,7 @@ pub enum FakeCallCommand {
         percent: u16,
     },
     ShareScreen,
+    CutShare(CutShare),
     ShareStream,
     StopShare,
     ShareAudio(AudioScope),
@@ -162,6 +167,8 @@ pub struct FakeCalls {
     trust_changed: bool,
     /// How often devices were looked up.
     trust_looks: usize,
+    /// The room and the words of each message about a call, oldest first.
+    told: Vec<(String, String)>,
     /// The room, the person and the kind of call of each who was rung in, oldest first.
     rung: Vec<(String, String, CallIntent)>,
 }
@@ -244,13 +251,20 @@ impl FakePort {
         lock(&self.calls).trust_looks
     }
 
+    /// The room and the words of each message about a call, oldest first.
+    #[must_use]
+    pub fn told_of_calls(&self) -> Vec<(String, String)> {
+        lock(&self.calls).told.clone()
+    }
+
     /// The room, the person and the kind of call of each who was rung in, oldest first.
     #[must_use]
     pub fn rung_people(&self) -> Vec<(String, String, CallIntent)> {
         lock(&self.calls).rung.clone()
     }
 
-    /// Refuse hands, emoji and ringing someone in from now on, or take them again.
+    /// Refuse hands, emoji, messages about a call and ringing someone in from
+    /// now on, or take them again.
     pub fn refuse_call_reactions(&self, refuse: bool) {
         lock(&self.calls).refuse_reactions = refuse;
     }
@@ -355,6 +369,21 @@ impl CallsPort for FakePort {
             })
             .collect();
         Box::pin(std::future::ready(Ok(answers)))
+    }
+
+    fn tell_call(
+        &self,
+        room_id: String,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("tell_call");
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            calls.told.push((room_id, words));
+        }
+        drop(calls);
+        Box::pin(std::future::ready(refusal(refused, "Telling the call's room")))
     }
 
     fn ring_person(
@@ -537,6 +566,7 @@ fn end_share(detail: &mut CallDetail) {
     detail.controls.screen_live = false;
     detail.controls.screen_paused = false;
     detail.controls.screen_indicator = None;
+    detail.controls.screen_cut = ShareCut::default();
     detail.controls.screen_audio_choices.clear();
     detail.controls.stream_waiting = false;
 }
@@ -606,6 +636,11 @@ async fn run_fake_call(
                 detail.controls.microphone_live = !on && live_before;
                 status.publish_detail(detail.clone());
             }
+            Input::Request(CallControlRequest::SetTopic(text)) => {
+                detail.topic = Some(text.clone()).filter(|text| !text.is_empty());
+                record(FakeCallCommand::Topic(text));
+                status.publish_detail(detail.clone());
+            }
             Input::Request(CallControlRequest::SetCameraOn(on)) => {
                 record(FakeCallCommand::Camera { on });
                 detail.controls.camera_live = on;
@@ -624,6 +659,12 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::StartScreenShare) => {
                 record(FakeCallCommand::ShareScreen);
                 share_screen(&mut detail, AudioScope::NoAudio);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::CutShare(change)) => {
+                record(FakeCallCommand::CutShare(change));
+                let controls = &mut detail.controls;
+                controls.screen_cut = change.apply(controls.screen_cut, controls.screen_live);
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::StartStreamShare) => {

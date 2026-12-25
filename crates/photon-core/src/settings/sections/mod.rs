@@ -7,10 +7,13 @@ pub mod backup;
 pub mod calls;
 pub mod camera;
 pub mod hidden_reactions;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 pub mod privacy;
+pub mod ring_ask;
 pub mod ring_speaker;
 pub mod search;
 pub mod shortcuts;

@@ -15,7 +15,7 @@ use photon_client::{
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::navigation::{
-    NavVm, RailEntry, RailItem, RoomFilter, RoomSort, RoomStep, SwitcherVm, Visit,
+    NavVm, RailEntry, RailItem, RoomFilter, RoomSection, RoomSort, RoomStep, SwitcherVm, Visit,
 };
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
@@ -25,7 +25,7 @@ use photon_api::rooms::{
 };
 use photon_api::room_menu::RoomTag;
 use photon_api::sounds::SoundId;
-use photon_api::timeline::{NotificationKind, NotificationVm};
+use photon_api::timeline::NotificationVm;
 use photon_api::{Observable, ObservableList, RoomId, UserId};
 
 use photon_api::rooms::RoomsApi;
@@ -36,10 +36,22 @@ use crate::client_port::{ClientPortError, RoomsPort};
 use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
+use crate::sections::unfolded;
 use crate::settings::sections::notifications::NotificationPrefs;
 use crate::tray::TrayShared;
 use crate::visits::Visits;
 use crate::{Core, request_ui_wake};
+
+/// How the user has the room list show. It is theirs, so it stays at sign-out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Arrangement {
+    pub filter: RoomFilter,
+    pub sort: RoomSort,
+    /// The sections whose rooms are folded away.
+    pub folded: BTreeSet<RoomSection>,
+    /// The user hid the rail, so the list shows every chat.
+    pub rail_hidden: bool,
+}
 
 #[derive(Debug, Default)]
 struct State {
@@ -53,12 +65,8 @@ struct State {
     open_seq: u64,
     /// The rail entry whose rooms the list shows.
     shown: RailEntry,
-    /// Which of them it shows.
-    filter: RoomFilter,
-    /// How it orders them.
-    sort: RoomSort,
-    /// The user hid the rail, so the list shows every chat.
-    rail_hidden: bool,
+    /// Which of them it shows, and how.
+    how: Arrangement,
     /// A space just made, to show once the list has it.
     awaited: Option<RoomId>,
     /// The rooms of the calls that rang out since the room was last opened.
@@ -170,6 +178,13 @@ impl RoomsShared {
             .unwrap_or_default()
     }
 
+    /// Who a call that `me` starts in `room` rings: the name of a chat between two people,
+    /// while nobody but `me` is in its call.
+    pub fn rung_by_call(&self, room: &str, me: &str) -> Option<Arc<str>> {
+        let alone = self.people_in_call(room).iter().all(|user| user == me);
+        (alone && self.is_direct(room)).then(|| self.name_of(room)).flatten()
+    }
+
     /// Show the rooms of `space`, now or once it is on the rail, unless another entry is picked
     /// first.
     pub fn show_space_once_listed(&self, space: RoomId) {
@@ -183,7 +198,7 @@ impl RoomsShared {
     pub fn show_rail_entry(&self, entry: RailEntry) {
         let mut state = self.lock();
         let rows = self.list.snapshot();
-        if !state.rail_hidden && navigation::on_rail(&rows, &entry) && state.shown != entry {
+        if !state.how.rail_hidden && navigation::on_rail(&rows, &entry) && state.shown != entry {
             state.shown = entry;
             state.awaited = None;
             self.publish_nav(&rows, &mut state);
@@ -196,7 +211,7 @@ impl RoomsShared {
         let mut state = self.lock();
         let rows = self.list.snapshot();
         let next = navigation::moved(&rows, &state.shown, down);
-        if !state.rail_hidden && state.shown != next {
+        if !state.how.rail_hidden && state.shown != next {
             state.shown = next;
             state.awaited = None;
             self.publish_nav(&rows, &mut state);
@@ -207,8 +222,8 @@ impl RoomsShared {
     /// Hide the rail and list every chat, or show the rail again on Home.
     pub fn hide_rail(&self, hidden: bool) {
         let mut state = self.lock();
-        if state.rail_hidden != hidden {
-            state.rail_hidden = hidden;
+        if state.how.rail_hidden != hidden {
+            state.how.rail_hidden = hidden;
             state.shown = RailEntry::Home;
             state.awaited = None;
             self.publish_nav(&self.list.snapshot(), &mut state);
@@ -219,8 +234,8 @@ impl RoomsShared {
     /// Show only the rooms `filter` lets through.
     pub fn filter(&self, filter: RoomFilter) {
         let mut state = self.lock();
-        if state.filter != filter {
-            state.filter = filter;
+        if state.how.filter != filter {
+            state.how.filter = filter;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -229,10 +244,34 @@ impl RoomsShared {
     /// Order the list by `sort`.
     pub fn sort(&self, sort: RoomSort) {
         let mut state = self.lock();
-        if state.sort != sort {
-            state.sort = sort;
+        if state.how.sort != sort {
+            state.how.sort = sort;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
+        drop(state);
+    }
+
+    /// Fold `section` away, or show it again; the sections folded now.
+    pub fn fold(&self, section: RoomSection, folded: bool) -> BTreeSet<RoomSection> {
+        let mut state = self.lock();
+        let changed = if folded {
+            state.how.folded.insert(section)
+        } else {
+            state.how.folded.remove(&section)
+        };
+        if changed {
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        let folded = state.how.folded.clone();
+        drop(state);
+        folded
+    }
+
+    /// Show the list as `how` says.
+    pub fn arrange(&self, how: Arrangement) {
+        let mut state = self.lock();
+        state.how = how;
+        self.publish_nav(&self.list.snapshot(), &mut state);
         drop(state);
     }
 
@@ -240,9 +279,17 @@ impl RoomsShared {
     pub fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let state = self.lock();
         let rows = self.list.snapshot();
+        let nav = self.nav.snapshot();
+        // Going through the unread rooms finds one in a folded section too.
+        let listed = match step {
+            RoomStep::NextMention | RoomStep::NextUnread | RoomStep::PreviousUnread => {
+                nav.visible.to_vec()
+            }
+            RoomStep::Next | RoomStep::Previous => unfolded(&nav.visible, &nav.sections),
+        };
         navigation::stepped(
             &rows,
-            &self.nav.snapshot().visible,
+            &listed,
             navigation::open_room(&state.vm.open),
             step,
         )
@@ -303,16 +350,16 @@ impl RoomsShared {
         }
         // Reading a room takes it out of Unread, but not from under the pointer.
         let kept = navigation::open_room(&state.vm.open).filter(|open| {
-            before.filter == state.filter
+            before.filter == state.how.filter
                 && before.shown == state.shown
                 && before.visible.contains(open)
         });
+        let open = navigation::open_room(&state.vm.open);
         let loaded = state.vm.loaded;
-        let (filter, sort) = (state.filter, state.sort);
-        let nav = if state.rail_hidden {
-            navigation::nav_without_rail(rows, filter, sort, kept, loaded)
+        let nav = if state.how.rail_hidden {
+            navigation::nav_without_rail(rows, &state.how, open, kept, loaded)
         } else {
-            navigation::nav_of(rows, &mut state.shown, filter, sort, kept, loaded)
+            navigation::nav_of(rows, &mut state.shown, &state.how, open, kept, loaded)
         };
         if *before != nav {
             self.nav.publish(nav);
@@ -388,9 +435,7 @@ impl RoomsShared {
         let mut state = self.lock();
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
-            filter: state.filter,
-            sort: state.sort,
-            rail_hidden: state.rail_hidden,
+            how: std::mem::take(&mut state.how),
             ..State::default()
         };
         self.publish_rooms(&mut state);
@@ -464,6 +509,10 @@ impl RoomsShared {
             RoomOpenState::Opening { room: room.clone() }
         };
         self.vm.publish(state.vm.clone());
+        // The open room shows in a folded section too.
+        if !state.how.folded.is_empty() {
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
         (state.open_seq, invited)
     }
 
@@ -907,16 +956,12 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         let notices = self
             .rooms
             .poll(|| self.port.poll_room_list(), reading.as_deref());
-        let mentioned = notices
-            .iter()
-            .any(|notice| {
-                notice.kind == NotificationKind::Mention && !self.events.snoozer().holds(notice)
-            });
+        let heard = notices.iter().any(|notice| self.events.is_heard(notice));
         for notice in notices {
             self.events.notify(notice);
         }
-        // However many mentions came in at once, one sound.
-        if mentioned {
+        // However many messages came in at once, one sound.
+        if heard {
             self.events.play(SoundId::Mention);
         }
         self.tell_reactions(reading.as_deref());

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use photon_client::CallMemberWatch;
 use photon_matrixrtc::membership::{Form, Membership, StateEvent, active_members};
+use photon_matrixrtc::topic::CallTopic;
 use photon_platform::call_media::{ParticipantId, SfuAddress};
 use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
 use futures_util::future::{Either, select};
@@ -31,6 +32,8 @@ pub struct JoinEpoch {
 pub struct Joined {
     pub participant: ParticipantId,
     pub epoch: JoinEpoch,
+    /// What its membership says the call is about.
+    pub topic: Option<CallTopic>,
     /// The SFU identities this join may use. Sorted.
     pub identities: Vec<String>,
     /// Its membership says it is sending music (spec 020).
@@ -155,10 +158,21 @@ fn add_joined(
     joined.push(Joined {
         participant: participant.clone(),
         epoch,
+        topic: None,
         identities: identities.to_vec(),
         music,
         sfu,
     });
+}
+
+/// The newest topic of `participant`'s memberships counts.
+fn add_topic(joined: &mut [Joined], participant: &ParticipantId, topic: Option<CallTopic>) {
+    let held = joined.iter_mut().find(|join| join.participant == *participant);
+    if let (Some(topic), Some(held)) = (topic, held)
+        && held.topic.as_ref().is_none_or(|held| held.at_ms() < topic.at_ms())
+    {
+        held.topic = Some(topic);
+    }
 }
 
 /// The other devices in the call at `now_ms`, from the room's membership state events. `own` is
@@ -179,6 +193,7 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
             user_id,
             device_id,
             music,
+            topic,
             ..
         } = member;
         let participant = ParticipantId { user_id, device_id };
@@ -193,6 +208,7 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
             music,
             sfu,
         );
+        add_topic(&mut joined, &participant, topic);
         identities.extend(
             backend_identities
                 .into_iter()
