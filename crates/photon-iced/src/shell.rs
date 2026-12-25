@@ -1718,6 +1718,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.saved(SavedMsg::Close);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.timeline.videos.enlarged().is_some() {
+            self.gui.timeline_area().videos.close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.app_lock.is_open() {

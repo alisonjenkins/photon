@@ -1030,6 +1030,8 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.timeline().show_timeline(&shown);
         let thread = thread.snapshot();
         self.gui.timeline_area().show_thread(&thread);
+        let rows = shown.rows.iter().chain(thread.rows.iter());
+        self.gui.timeline_area().videos.keep_shown(rows);
         self.point_composer(shown.room.as_ref());
         self.end_edit_of_deleted(&shown.rows);
         self.end_edit_of_deleted(&thread.rows);
