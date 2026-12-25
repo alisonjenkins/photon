@@ -51,7 +51,8 @@ impl<P: SessionPort + Clone + Send + Sync + 'static> AccountsApi for Core<P> {
             if let Some(notice) = self.accounts.heard(news, unix_now_ms()) {
                 tracing::debug!(account = account.get(), kind = ?notice.kind, "news for an account not in use");
                 heard |= self.events.is_heard(&notice);
-                rung |= rings && self.events.is_heard(&notice);
+                // As in the account in use: the room's choice is about its messages.
+                rung |= rings;
                 self.events.notify_other(account, notice);
             }
         }

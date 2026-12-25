@@ -27,7 +27,7 @@ pub enum NewsKind {
     Message,
     Mention,
     Invite,
-    /// Someone started a call; `ring` when they ask to ring.
+    /// Someone started a call; `ring` when it would ring in the account in use.
     Call { ring: bool },
 }
 
@@ -94,10 +94,11 @@ impl AccountNewsWatch {
         // A call of the past and an answer to one are for the account's own list of calls.
         while let Some(alert) = self.calls.try_next() {
             if let CallAlert::Started(call) = alert {
+                let kind = NewsKind::Call { ring: call.rings() };
                 return Some(AccountNews {
                     room_id: call.room_id,
                     room_name: call.room_name,
-                    kind: NewsKind::Call { ring: call.ring },
+                    kind,
                     age_ms: Some(0),
                 });
             }
