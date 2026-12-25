@@ -37,13 +37,7 @@ pub struct KeptDraftsError(#[from] StoreError);
 )]
 #[tracing::instrument(name = "drafts.read_kept", skip_all, fields(session_id = %signed_in.session_id))]
 pub async fn kept_drafts(signed_in: &SignedIn) -> Result<Option<String>, KeptDraftsError> {
-    let store = signed_in.client.state_store();
-    let kept = store
-        .get_kv_data(StateStoreDataKey::ComposerDraft(place(), None))
-        .await?;
-    Ok(kept
-        .and_then(StateStoreDataValue::into_composer_draft)
-        .map(|draft| draft.plain_text))
+    Ok(kept(signed_in, place()).await?)
 }
 
 /// Keep `drafts`, whatever the caller makes of the text, in place of what was kept; with
@@ -63,9 +57,43 @@ pub async fn keep_drafts(
     signed_in: &SignedIn,
     drafts: Option<String>,
 ) -> Result<(), KeptDraftsError> {
+    Ok(keep(signed_in, place(), drafts).await?)
+}
+
+/// The text kept at `place`, if any.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn kept(signed_in: &SignedIn, place: &RoomId) -> Result<Option<String>, StoreError> {
     let store = signed_in.client.state_store();
-    let key = StateStoreDataKey::ComposerDraft(place(), None);
-    match drafts {
+    let kept = store
+        .get_kv_data(StateStoreDataKey::ComposerDraft(place, None))
+        .await?;
+    Ok(kept
+        .and_then(StateStoreDataValue::into_composer_draft)
+        .map(|draft| draft.plain_text))
+}
+
+/// Keep `text`, encrypted, at `place`; with `None`, keep nothing there.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn keep(
+    signed_in: &SignedIn,
+    place: &RoomId,
+    text: Option<String>,
+) -> Result<(), StoreError> {
+    let store = signed_in.client.state_store();
+    let key = StateStoreDataKey::ComposerDraft(place, None);
+    match text {
         Some(plain_text) => {
             let draft = ComposerDraft {
                 plain_text,

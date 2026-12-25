@@ -40,6 +40,8 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill,
 };
+use photon_api::link_previews::LinkPreview;
+use photon_api::link_previews::LinkPreviewsVm;
 use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
 use photon_api::emoji::QUICK_REACTIONS;
@@ -78,6 +80,8 @@ use crate::near_rows::key;
 use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
+use crate::voice_messages::VoiceMessagesArea;
+use crate::link_previews;
 use crate::pins::PinsArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
@@ -90,6 +94,7 @@ use crate::selection::SelectionArea;
 use crate::selection::SelectionMsg;
 use crate::shell::Message;
 use crate::shortcuts::with_keys;
+use crate::text_file::file_line;
 use crate::transfers;
 use crate::trust;
 use crate::thread_list::ThreadListMsg;
@@ -276,7 +281,7 @@ pub const NEW_MESSAGES: &str = "New messages";
 const LOAD_AHEAD: f32 = 600.0;
 
 /// Room left above the "New messages" line when the pill jumps to it, in pixels.
-const JUMP_MARGIN: f32 = 8.0;
+pub const JUMP_MARGIN: f32 = 8.0;
 
 /// How far above the newest message the view goes, in pixels, before the way back shows.
 const AWAY: f32 = 200.0;
@@ -304,6 +309,8 @@ pub struct TimelineArea {
     hovered: Option<Arc<str>>,
     /// The row whose action bar was opened with its button; it stays open until closed.
     pinned: Option<Arc<str>>,
+    /// The message picked from the keyboard, by its row's id.
+    keyed: Option<Arc<str>>,
     /// The row whose action menu, with the actions past the bar's, is open.
     menu: Option<Arc<str>>,
     /// The reactions the action bar offers, once the core has said which.
@@ -320,6 +327,10 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The voice message that plays, if any.
+    pub voice: VoiceMessagesArea,
+    /// What the links in the open room lead to.
+    pub previews: LinkPreviewsVm,
     /// The messages saved for later.
     pub saved: SavedArea,
     /// The messages picked to copy together.
@@ -431,6 +442,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            self.keyed = None;
             self.picture_menu = None;
             let _ = self.selection.stop();
         }
@@ -461,6 +473,56 @@ impl TimelineArea {
         };
         if let Some(fold) = self.timeline.folds.iter().find(holds) {
             self.open_folds.insert(Arc::clone(&fold.first));
+        }
+    }
+
+    /// The message picked from the keyboard. `None` when none is, or it is gone, and in a
+    /// thread, whose messages nothing acts on.
+    #[must_use]
+    pub fn keyed_row(&self) -> Option<&TimelineRow> {
+        let keyed = self.keyed.as_ref()?;
+        if self.thread_root().is_some() {
+            return None;
+        }
+        self.timeline.rows.iter().find(|row| row.id == *keyed)
+    }
+
+    /// Close the open action menu. Returns whether one was open.
+    pub fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
+    /// Pick no message any more. Returns whether one was picked.
+    pub fn leave_keyed(&mut self) -> bool {
+        let was = self.keyed_row().is_some();
+        self.keyed = None;
+        was
+    }
+
+    /// Pick the message before the picked one, or after it, and bring it into view. With none
+    /// picked, that is the newest; after the newest, none.
+    pub fn step_keyed(&mut self, older: bool) {
+        let messages = |row: &&TimelineRow| row.kind == RowKind::Message && row.event_id.is_some();
+        let rows = &self.timeline.rows;
+        let at = self
+            .keyed_row()
+            .and_then(|keyed| rows.iter().position(|row| row.id == keyed.id));
+        let next = match at {
+            _ if self.thread_root().is_some() => None,
+            None => rows.iter().rev().find(messages).filter(|_| older),
+            // The oldest stays picked, while more history loads above it.
+            Some(at) if older => rows
+                .iter()
+                .take(at)
+                .rev()
+                .find(messages)
+                .or_else(|| rows.get(at)),
+            Some(at) => rows.iter().skip(at.saturating_add(1)).find(messages),
+        };
+        self.keyed = next.map(|row| Arc::clone(&row.id));
+        self.menu = None;
+        if let Some(event) = next.and_then(|row| row.event_id.clone()) {
+            self.landing.show(event);
         }
     }
 
@@ -816,7 +878,7 @@ impl TimelineArea {
     fn bar_open(&self, row: &str) -> bool {
         // The bar of a compact message lies over its words, so pointing does not open it.
         let hovered = self.hovered.as_ref().filter(|_| !self.compact);
-        [hovered, self.pinned.as_ref(), self.menu.as_ref()]
+        [hovered, self.pinned.as_ref(), self.keyed.as_ref(), self.menu.as_ref()]
             .into_iter()
             .flatten()
             .any(|open| **open == *row)
@@ -881,7 +943,15 @@ impl TimelineArea {
                     .filter(|_| !self.compact)
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
                 let readers = row.readers.iter().flat_map(readers::wanted);
-                picture.into_iter().chain(playing).chain(avatar).chain(readers)
+                let page = self
+                    .preview_of(row)
+                    .and_then(|(_, page)| link_previews::wanted(page));
+                picture
+                    .into_iter()
+                    .chain(playing)
+                    .chain(avatar)
+                    .chain(readers)
+                    .chain(page)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
@@ -909,6 +979,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            voice: &self.voice,
             saved: &self.saved,
             say,
             compact: self.compact,
@@ -966,7 +1037,7 @@ let look = Look {
             || container(space().height(0).boxed()),
             |banner| container(banner).padding(iced::Padding::ZERO.bottom(6)),
         );
-        column![banner, rows, typing_view(&vm.typing)].boxed()
+        column![banner, rows, typing_view(&vm.typing, self.keyed_row())].boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -1068,8 +1139,14 @@ let look = Look {
         lines.push(NearRows::new(sized, build).mark(mark).boxed())
     }
 
+    /// What the link in `row` leads to, once looked up.
+    fn preview_of(&self, row: &TimelineRow) -> Option<(&Arc<str>, &LinkPreview)> {
+        self.previews.of(self.timeline.room.as_ref(), row)
+    }
+
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
-    /// action bar, its picture's state, and whether it is a long message shown whole.
+    /// action bar, its picture's state, its link's preview, and whether it is a long message
+    /// shown whole.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
             Some(Attachment::Image { .. } | Attachment::Sticker { .. })
@@ -1087,14 +1164,22 @@ let look = Look {
             }
             _ => None,
         };
+        let voice = match &row.attachment {
+            Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
+            _ => None,
+        };
         let bar = acts && self.bar_open(&row.id);
         let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
+        let previewed = self.preview_of(row).is_some();
         let picking = acts && self.selection.is_on();
-        if acts && !bar && !long && picture.is_none() && !look.compact && !picking {
+        let more = voice.is_some() || previewed;
+        let plain = picture.is_none() && !more && !long;
+        if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture, long, look.compact, picking))
+        let shown = (picture, voice, previewed);
+        placed.with((acts, bar, shown, long, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -1131,6 +1216,7 @@ let look = Look {
             face: None,
             head: None,
             readers: None,
+            preview: self.preview_of(message),
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -1194,7 +1280,9 @@ let look = Look {
         let mut lit = container(drawn)
             .width(iced::Length::Fill)
             .padding([if look.compact { 1 } else { 2 }, 4]);
-        if jump::is_target(&self.timeline, message.event_id.as_ref()) {
+        if acts && self.keyed.as_ref() == Some(id)
+            || jump::is_target(&self.timeline, message.event_id.as_ref())
+        {
             lit = lit.style(jump::target_style);
         } else if message.mentions_me {
             lit = lit.style(mention_style).padding([2, 6]);
@@ -1319,6 +1407,10 @@ pub struct LineSpot {
     pub content: f32,
     /// How far below the top of the content the line is, less a small margin.
     pub from_top: f32,
+    /// The height of the line.
+    pub height: f32,
+    /// How far below the top of the content the view is.
+    pub seen_from: f32,
 }
 
 /// Find the marked row ([`NearRows::mark`]) of the list that `scroll` scrolls: the "New
@@ -1399,6 +1491,8 @@ impl Operation<Option<LineSpot>> for FindLine {
                     view,
                     content,
                     from_top,
+                    height: line.height,
+                    seen_from: in_view.y - top,
                 }
             },
         );
@@ -1455,6 +1549,12 @@ fn mention_style(theme: &Theme) -> container::Style {
 
 
 /// A button on a message's action bar: compact, so the bar fits the name line.
+/// The "⋯" of the message in the row with this id, for the keyboard to go to.
+#[must_use]
+pub fn actions_id(row: &str) -> iced::widget::Id {
+    format!("timeline.actions {row}").into()
+}
+
 fn bar_button(face: Element<'_, Message>, press: Message) -> Element<'_, Message> {
     focusable_button(face, press)
         .padding([1, 5])
@@ -1636,6 +1736,8 @@ pub const EDITED: &str = "(edited)";
 pub const REPORT: &str = "Report…";
 /// The menu line that shows the JSON a message came as.
 pub const VIEW_SOURCE: &str = "View source";
+/// The menu line that marks the room unread from a message.
+pub const UNREAD_FROM: &str = "Mark unread from here";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1661,6 +1763,7 @@ pub fn link_label(href: &str) -> String {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    voice: &'a VoiceMessagesArea,
     saved: &'a SavedArea,
     say: Words,
     compact: bool,
@@ -1708,6 +1811,8 @@ struct RowLines<'a> {
     copy: Option<Message>,
     /// Who has read up to the message, at the name line's end.
     readers: Option<Element<'a, Message>>,
+    /// What the row's link leads to, and its address.
+    preview: Option<(&'a Arc<str>, &'a LinkPreview)>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1725,6 +1830,34 @@ struct RowLines<'a> {
     face: Option<Element<'a, Message>>,
     /// The sender's name and the time, the first line beside the disc.
     head: Option<Vec<Element<'a, Message>>>,
+}
+
+impl RowLines<'_> {
+    /// A voice message where it can play, and otherwise its name, as for any file.
+    fn voice_or_file(&mut self, attachment: &Attachment, name: &Arc<str>) {
+        if let Attachment::Voice {
+            key,
+            length,
+            loudness,
+            ..
+        } = attachment
+            && self.look.voice.can_play
+        {
+            self.push(self.look.voice.view(key, *length, loudness));
+            return;
+        }
+        let Attachment::File {
+            caption, size, key, ..
+        } = attachment
+        else {
+            self.push(text(name.to_string()).size(12).boxed());
+            return;
+        };
+        self.push(file_line(&MediaKey::new(Arc::clone(key)), name, *size));
+        if let Some(caption) = caption {
+            self.push(text(caption.to_string()).size(look::size::BODY).boxed());
+        }
+    }
 }
 
 impl RowParts for RowLines<'_> {
@@ -1889,6 +2022,7 @@ impl RowParts for RowLines<'_> {
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
         );
+        self.push_preview();
     }
 
     fn formatted(
@@ -1912,23 +2046,22 @@ impl RowParts for RowLines<'_> {
         }
         let spoilers = formatted::Spoilers { row, open: &open };
         self.push_words(body, formatted::view(formatted, spoilers));
+        self.push_preview();
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
         | Attachment::Sticker { name, key, .. }
+        | Attachment::Voice { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
-            self.copy = (!matches!(attachment, Attachment::File { .. }))
+            self.copy = (!matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }))
                 .then(|| picture_menu::copy(&media, name));
         }
-        if let Attachment::File { caption, .. } = attachment {
-            self.push(text(name.to_string()).size(12).boxed());
-            if let Some(caption) = caption {
-                self.push(text(caption.to_string()).size(look::size::BODY).boxed());
-            }
+        if matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }) {
+            self.voice_or_file(attachment, name);
             return;
         }
         if self.hidden_pictures.hides(self.id) {
@@ -2140,7 +2273,10 @@ impl RowParts for RowLines<'_> {
             (true, true) => TimelineMsg::CloseMenu(id),
         });
         let more = iced::widget::popover(
-            bar_button(text(ACTIONS_LABEL).size(look::size::SMALL).boxed(), toggle),
+            focusable_button(text(ACTIONS_LABEL).size(look::size::SMALL), toggle)
+                .id(actions_id(self.id))
+                .padding([1, 5])
+                .style(look::ghost),
             menu,
         )
         .position(iced::widget::popover::Position::Bottom)
@@ -2160,6 +2296,14 @@ impl RowParts for RowLines<'_> {
 impl<'a> RowLines<'a> {
     fn push(&mut self, line: impl Into<Element<'a, Message>>) {
         self.lines.push(line.into());
+    }
+
+    /// The card of the page the row links to, if it is known.
+    fn push_preview(&mut self) {
+        if let Some((href, preview)) = self.preview {
+            let card = link_previews::card(href, preview, self.look.pictures);
+            self.push(card);
+        }
     }
 
     /// Add a message's `words`, which say `body`, folded when they are very long.
@@ -2200,6 +2344,7 @@ impl<'a> RowLines<'a> {
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        menu = menu.push(menu_line(UNREAD_FROM, Message::UnreadFrom(event.clone())));
         if let Some((label, press)) = self.look.pins.offer(event) {
             menu = menu.push(menu_line(label, press));
         }
@@ -2860,6 +3005,7 @@ pub(crate) mod tests {
                 shift: false,
                 pictures,
                 pins: &area.pins,
+                voice: &area.voice,
                 saved: &area.saved,
                 say,
             };
@@ -2936,7 +3082,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

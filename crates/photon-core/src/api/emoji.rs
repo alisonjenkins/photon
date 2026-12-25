@@ -1,6 +1,7 @@
 //! [`EmojiApi`](photon_api) for [`Core`].
 
 use crate::Core;
+use crate::emoji::toned;
 use crate::settings::sections::appearance;
 use crate::shortcodes;
 use photon_api::emoji::EmojiApi;
@@ -24,7 +25,9 @@ impl<P> EmojiApi for Core<P> {
     }
 
     fn quick_reactions(&self) -> QuickReactions {
-        self.emoji.quick(appearance::skin_tone(&self.settings))
+        let tone = appearance::skin_tone(&self.settings);
+        appearance::own_reactions(&self.settings)
+            .before(self.emoji.quick(tone), |emoji| toned(emoji, tone).as_str())
     }
 
     fn suggest_emoji(&self, text: &str, caret: usize) -> Option<EmojiSuggestions> {

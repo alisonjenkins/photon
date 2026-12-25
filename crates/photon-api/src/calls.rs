@@ -137,10 +137,16 @@ pub enum CallStatus {
 
 /// One other person's device in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent fact about one person"
+)]
 pub struct ParticipantRow {
     pub user: UserId,
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// They hear nobody, by their client's own word; only Photon says so.
+    pub deafened: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
     /// How their connection to the call holds up; this user's own on their row.
@@ -274,22 +280,31 @@ pub struct CallVm {
     pub unsupported: Arc<[UnsupportedVm]>,
     /// The others' tracks that are paused, each once.
     pub paused: Arc<[PausedVm]>,
+    /// The user is in this call on another device as well, so this one joined deafened: two in
+    /// one room would echo. `false` once this one is heard again or the other left.
+    pub second_device: bool,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Low bandwidth mode is on in the running call: nobody else's camera is received.
+    pub cameras_held: bool,
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,
+    /// The tile this user's own shared screen is shown on, while there is one.
+    pub own_screen: Option<FrameTarget>,
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
+    /// What the call is about, as someone in it wrote.
+    pub topic: Option<Arc<str>>,
 }
 
 impl CallVm {
@@ -436,6 +451,9 @@ pub trait CallApi: Sized {
     /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
     /// back as it was. Unmuting the microphone while deafened ends that as well.
     fn set_deafened(&self, call: &Call<Joined>, deafened: bool);
+
+    /// Say what the call is about, for everyone in it; empty takes it away.
+    fn set_call_topic(&self, call: &Call<Joined>, topic: &str);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
 
