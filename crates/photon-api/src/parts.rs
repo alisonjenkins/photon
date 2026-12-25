@@ -245,6 +245,10 @@ pub enum TileKind {
 
 /// One call tile, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent part of one tile's look"
+)]
 pub struct TileVm {
     pub user: UserId,
     /// What the name pill says; the caller has already chosen the person's name.
@@ -253,6 +257,8 @@ pub struct TileVm {
     /// The person is speaking now.
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// The person hears nobody. Their microphone is off with it.
+    pub deafened: bool,
     /// The person sends music (the Music and teaching profile), so others hear it unfiltered.
     pub music: bool,
     /// What is known about the person and their device, once it was looked up.
@@ -275,6 +281,8 @@ pub trait TileParts {
     fn name(&mut self, name: &str);
     /// Not called unless the microphone is muted.
     fn mute_badge(&mut self);
+    /// Not called unless the person is deafened; then in place of the mute badge.
+    fn deafened_badge(&mut self);
     /// Not called unless the person sends music (spec 020 D6).
     fn music_badge(&mut self);
     /// Not called unless the person or their device needs a look: `badge` says why.
@@ -302,6 +310,7 @@ impl TileVm {
             kind,
             speaking,
             microphone_muted,
+            deafened,
             music,
             trust,
             connection,
@@ -311,7 +320,9 @@ impl TileVm {
         } = self;
         parts.tile(user, *kind);
         parts.name(name);
-        if *microphone_muted {
+        if *deafened {
+            parts.deafened_badge();
+        } else if *microphone_muted {
             parts.mute_badge();
         }
         if *music {
@@ -411,6 +422,7 @@ mod tests {
             let name = match attachment {
                 Attachment::Image { name, .. }
                 | Attachment::Sticker { name, .. }
+                | Attachment::Voice { name, .. }
                 | Attachment::File { name, .. } => name,
             };
             self.0.push(format!("attachment {name}"));
@@ -682,6 +694,9 @@ mod tests {
         fn mute_badge(&mut self) {
             self.0.push("mute_badge".to_owned());
         }
+        fn deafened_badge(&mut self) {
+            self.0.push("deafened_badge".to_owned());
+        }
         fn music_badge(&mut self) {
             self.0.push("music_badge".to_owned());
         }
@@ -715,6 +730,7 @@ mod tests {
             kind,
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             trust: None,
             connection: LinkQuality::Fine,
@@ -736,6 +752,18 @@ mod tests {
             tile_calls(&tile(TileKind::Camera)),
             ["tile @alice:example.org Camera", "name Alice"]
         );
+    }
+
+    #[test]
+    fn being_deafened_is_said_in_place_of_being_muted() {
+        let deafened = TileVm {
+            microphone_muted: true,
+            deafened: true,
+            ..tile(TileKind::Camera)
+        };
+        let drawn = tile_calls(&deafened);
+        assert!(drawn.contains(&"deafened_badge".to_owned()));
+        assert!(!drawn.contains(&"mute_badge".to_owned()));
     }
 
     #[test]

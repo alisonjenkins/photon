@@ -94,6 +94,7 @@ mod tests {
             user: user.clone(),
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         };
