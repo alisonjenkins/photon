@@ -275,7 +275,9 @@ impl RoomsShared {
         let nav = self.nav.snapshot();
         // Going through the unread rooms finds one in a folded section too.
         let listed = match step {
-            RoomStep::NextUnread | RoomStep::PreviousUnread => nav.visible.to_vec(),
+            RoomStep::NextMention | RoomStep::NextUnread | RoomStep::PreviousUnread => {
+                nav.visible.to_vec()
+            }
             RoomStep::Next | RoomStep::Previous => unfolded(&nav.visible, &nav.sections),
         };
         navigation::stepped(
