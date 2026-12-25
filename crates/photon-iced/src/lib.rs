@@ -125,6 +125,7 @@ pub mod text_file;
 pub mod thread_list;
 pub mod tile;
 pub mod tile_chrome;
+pub mod tile_order;
 pub mod timeline;
 mod transfers;
 pub mod trust;
