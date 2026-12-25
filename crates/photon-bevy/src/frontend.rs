@@ -417,6 +417,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::AskToMute
+            | UserAction::TakeOutOfCall
             | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage

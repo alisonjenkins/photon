@@ -255,6 +255,8 @@ user_actions! {
     ToggleDeafen,
     /// Ask someone in the call to mute their microphone.
     AskToMute,
+    /// Take someone out of the call, as a moderator of its room.
+    TakeOutOfCall,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.

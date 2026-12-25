@@ -223,11 +223,13 @@ pub enum MessageId {
     NoGpuAdapter,
     /// What to check when no graphics adapter is usable, one idea per line.
     NoGpuAdapterHelp,
+    /// Why the call ended: somebody who may do so took this user out.
+    TakenOutOfCall,
 }
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 101] = [
+    pub const ALL: [Self; 102] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -329,6 +331,7 @@ impl MessageId {
         Self::JoinCall,
         Self::NoGpuAdapter,
         Self::NoGpuAdapterHelp,
+        Self::TakenOutOfCall,
     ];
 }
 

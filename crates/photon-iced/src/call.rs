@@ -109,6 +109,16 @@ impl CallArea {
         self.stage.reactions()
     }
 
+    /// See [`Stage::show_may_take_out`](crate::stage::Stage::show_may_take_out).
+    pub fn show_may_take_out(&mut self, may: bool) {
+        self.stage.show_may_take_out(may);
+    }
+
+    /// See [`Stage::press_take_out`](crate::stage::Stage::press_take_out).
+    pub fn press_take_out(&mut self) -> bool {
+        self.stage.press_take_out()
+    }
+
     /// Show how recording the call stands.
     pub fn show_recording(&mut self, recording: &RecordingVm) {
         self.recording.clone_from(recording);

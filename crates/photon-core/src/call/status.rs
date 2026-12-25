@@ -68,6 +68,8 @@ pub struct CallDetail {
     pub deafened: Vec<String>,
     /// Who asks this user to mute: user ids, the first to ask first.
     pub mute_asks: Vec<String>,
+    /// Who last said that this device has to leave, by user id. Nothing says yet that they may.
+    pub told_to_leave: Option<String>,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
     /// The others' tracks not received for now, because they kept crashing the decoder.
