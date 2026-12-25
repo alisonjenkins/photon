@@ -127,7 +127,11 @@ impl Places {
             AccountChoice::New => self.free_place(),
         };
         place.is_some_and(|place| {
-            tracing::info!(account = place.id.get(), ?next, "using another account's place");
+            tracing::info!(
+                account = place.id.get(),
+                ?next,
+                "using another account's place"
+            );
             self.use_place(place);
             true
         })
@@ -219,10 +223,7 @@ impl Places {
     }
 
     #[cfg(target_arch = "wasm32")]
-    #[allow(
-        clippy::unused_self,
-        reason = "same signature as the native build"
-    )]
+    #[allow(clippy::unused_self, reason = "same signature as the native build")]
     const fn free_place(&self) -> Option<Place> {
         None
     }
@@ -341,7 +342,10 @@ mod tests {
 
         assert_eq!(place.store, dir.path().join("store"));
         assert_eq!(users(&places), [("@a:example.org".to_owned(), true)]);
-        assert!(!dir.path().join("accounts").exists(), "nothing is made for others");
+        assert!(
+            !dir.path().join("accounts").exists(),
+            "nothing is made for others"
+        );
     }
 
     #[test]
@@ -430,7 +434,11 @@ mod tests {
         assert!(places.choose(AccountChoice::New));
         let ended = sign_in(&places, "@b:example.org");
         assert!(places.choose(AccountChoice::Saved(FIRST)));
-        ended.session_file.expect("a session file").clear().expect("cleared");
+        ended
+            .session_file
+            .expect("a session file")
+            .clear()
+            .expect("cleared");
         let kept = ended.store.with_file_name("store.retired");
         std::fs::create_dir_all(&kept).expect("kept");
 

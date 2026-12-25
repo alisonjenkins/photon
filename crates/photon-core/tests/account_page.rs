@@ -8,6 +8,7 @@ mod support;
 
 use std::sync::Arc;
 
+use photon_api::accounts::AccountsApi;
 use photon_api::contract::events::Recorder;
 use photon_api::encryption::EncryptionApi;
 use photon_api::events::{Event, EventSink, EventsApi, Surface};
@@ -81,4 +82,17 @@ fn the_account_buttons_ask_the_frontend_to_open_its_panels() {
             Event::OpenServerPage(ServerPage::CloseAccount),
         ]
     );
+}
+
+#[test]
+fn the_other_accounts_have_a_row_once_they_are_read() {
+    let core = fake_core(&fake_client());
+    assert!(account_rows(&core).iter().all(|row| row.id != "accounts"));
+
+    core.read_accounts();
+
+    let rows = account_rows(&core);
+    assert_eq!(rows.get(1).map(|row| &*row.id), Some("accounts"));
+    let opened = photon_core::settings::sections::account::surface_of("open-accounts");
+    assert_eq!(opened, Some(Surface::Accounts));
 }

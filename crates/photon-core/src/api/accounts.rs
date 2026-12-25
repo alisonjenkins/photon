@@ -66,7 +66,10 @@ impl<P: SessionPort + Clone + Send + Sync + 'static> AccountsApi for Core<P> {
                 }
                 rooms.clear();
                 if !port.choose_account(next) {
-                    tracing::warn!(?next, "there is no such account; going back to the last one");
+                    tracing::warn!(
+                        ?next,
+                        "there is no such account; going back to the last one"
+                    );
                 }
                 session.left()
             }

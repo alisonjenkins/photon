@@ -110,9 +110,12 @@ impl AccountsArea {
         });
         let title = text("Or go on with an account you are signed in to");
         Some(
-            column![title.size(12).color(look::TEXT_2), column(buttons).spacing(6)]
-                .spacing(6)
-                .boxed(),
+            column![
+                title.size(12).color(look::TEXT_2),
+                column(buttons).spacing(6)
+            ]
+            .spacing(6)
+            .boxed(),
         )
     }
 }

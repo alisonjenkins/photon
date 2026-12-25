@@ -9,6 +9,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use photon_api::accounts::AccountChoice;
+use photon_api::accounts::AccountId;
+use photon_api::accounts::AccountsApi;
+use photon_api::session::SessionSlot;
 use photon_api::RoomId;
 use photon_api::call_log::CallLogApi;
 use photon_api::calls::{Call, CallApi, Joined};
@@ -241,4 +245,26 @@ fn a_call_heard_again_after_a_restart_is_left_as_it_was() {
         sent_ms,
     });
     assert_eq!(run.lines(), ["Video call, less than a minute"]);
+}
+
+#[test]
+fn each_account_on_this_computer_has_its_own_list() {
+    let dir = folder();
+    let run = Run::start(dir.path());
+    drop(run.port.client().clone().with_other_account("@work:example.org"));
+    run.bob_calls();
+    drop(run.core.decline_call(&run.session, &RoomId::new(ROOM)));
+    let accounts = [AccountId::new(2), AccountId::new(1)];
+
+    let mut session = run.session;
+    for (account, lines) in accounts.into_iter().zip([0, 1]) {
+        let leaving = run.core.leave_account(session, AccountChoice::Saved(account));
+        let signed_out = block_on(leaving.expect("no call is on"));
+        let SessionSlot::SignedIn(next) = block_on(run.core.restore(signed_out)) else {
+            panic!("the account is signed in on this computer");
+        };
+        block_on(run.core.start_room_list(&next)).expect("the room list opens");
+        assert_eq!(run.core.past_calls(&next).len(), lines, "{account:?}");
+        session = next;
+    }
 }
