@@ -33,6 +33,8 @@ pub const NEWER_FAILED: &str = "Newer messages could not be loaded.";
 pub const RETRY_NEWER: &str = "Try again";
 /// The pill while the newest messages are out of view.
 pub const SHOW_LATEST: &str = "↓  Jump to latest";
+/// The pill beside it after a press on a reply's quote.
+pub const BACK_TO_REPLY: &str = "↩  Back to the reply";
 /// The pill while a message is being looked for.
 pub const FINDING: &str = "Looking for the message…";
 
@@ -41,12 +43,16 @@ pub const FINDING: &str = "Looking for the message…";
 pub enum JumpMsg {
     /// An answer written in a notice of `room` was `sent`, or not.
     Answered { room: RoomId, sent: bool },
+    /// Go back to the reply that the message shown was gone to from.
+    BackToReply,
     /// The row to bring into view is there.
     Landed,
     /// Load the messages after the newest one shown.
     LoadNewer,
     /// Go back to the room's newest messages.
     ShowLatest,
+    /// Go to the message `answered` of the open room, from the message `reply` that answers it.
+    ShowAnswered { reply: EventId, answered: EventId },
     /// Go to this message of the open room.
     ShowMessage(EventId),
     /// Going to a message ended.
@@ -248,7 +254,7 @@ pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
 
 /// The pill over the foot of the timeline, `None` when there is nothing to say.
 ///
-/// It goes back to the newest messages, or says that a message is being looked for. `away` is
+/// It goes back to the newest messages, and to the reply the user came from, or says that a message is being looked for. `away` is
 /// whether the view is scrolled up from the newest row shown.
 #[must_use]
 pub fn pill<'a>(vm: &TimelineVm, away: bool) -> Option<iced::Element<'a, Message>> {
@@ -258,12 +264,22 @@ pub fn pill<'a>(vm: &TimelineVm, away: bool) -> Option<iced::Element<'a, Message
             .style(finding_style)
             .boxed()
     } else if away || vm.past.is_some() {
-        focusable_button(
+        let latest = focusable_button(
             text(SHOW_LATEST).size(look::size::SMALL),
             Message::Jump(JumpMsg::ShowLatest),
         )
-        .style(look::primary)
-        .boxed()
+        .style(look::primary);
+        let back = vm.back.then(|| {
+            focusable_button(
+                text(BACK_TO_REPLY).size(look::size::SMALL),
+                Message::Jump(JumpMsg::BackToReply),
+            )
+            .style(look::primary)
+            .boxed()
+        });
+        row(back.into_iter().chain([latest.boxed()]))
+            .spacing(6)
+            .boxed()
     } else {
         return None;
     };

@@ -11,9 +11,12 @@ use photon_platform::video_player::Turn;
 use photon_platform::video_player::VideoClip;
 use photon_platform::voice_player::VoiceClip;
 
+use crate::flac;
 use crate::mp3;
 use crate::mp4;
 use crate::ogg_opus;
+use crate::ogg_vorbis;
+use crate::wav;
 use crate::webm;
 
 /// How a `WebM` file starts.
@@ -26,7 +29,7 @@ pub enum Unreadable {
     Ogg(#[from] ogg_opus::Unreadable),
     #[error("the WebM file is not readable")]
     WebM(#[from] webm::Unreadable),
-    #[error("the file is no MP4 or MP3 that is readable")]
+    #[error("the file is no MP4 or song that is readable")]
     Other(#[from] mp4::Unreadable),
 }
 
@@ -37,6 +40,9 @@ pub enum Unreadable {
 pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
     let file = file.into();
     if file.starts_with(b"OggS") {
+        if let Some(song) = ogg_vorbis::read(&file) {
+            return Ok(sound_alone(song.file, song.sound, song.length));
+        }
         return Ok(song(&ogg_opus::read(&file)?));
     }
     if file.starts_with(&EBML) {
@@ -45,11 +51,16 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
     if file.get(4..8) == Some(b"ftyp") {
         return Ok(mp4::read(file)?);
     }
-    // Old QuickTime files start with any box, so MP3 is asked first: it is the pickier.
-    match mp3::read(&file) {
+    // Old QuickTime files start with any box, so songs are asked first: they are the pickier.
+    match plain_song(&file) {
         Some((sound, length)) => Ok(sound_alone(file, sound, length)),
         None => Ok(mp4::read(file)?),
     }
+}
+
+/// The song in a file that is neither an Ogg nor an MP4, and how long it lasts.
+pub fn plain_song(file: &[u8]) -> Option<(ClipSound, Duration)> {
+    flac::read(file).or_else(|| wav::read(file)).or_else(|| mp3::read(file))
 }
 
 /// `packets` as the pieces of a file that holds nothing else.
@@ -102,6 +113,15 @@ mod tests {
         }
         let song = read(SONG.to_vec()).expect("a song");
         assert!(song.pictures.is_empty() && song.sound.is_some());
+        let songs: [&[u8]; 2] = [
+            include_bytes!("../tests/data/song.flac"),
+            include_bytes!("../tests/data/song.ogg"),
+        ];
+        for song in songs {
+            let song = read(song.to_vec()).expect("a song");
+            assert_eq!(song.length, Duration::from_millis(600));
+            assert!(song.pictures.is_empty() && song.sound(0).is_some());
+        }
         assert!(matches!(read(b"OggS and no more".to_vec()), Err(Unreadable::Ogg(_))));
         assert!(matches!(read(b"a letter".to_vec()), Err(Unreadable::Other(_))));
         assert!(read(Vec::<u8>::new()).is_err());

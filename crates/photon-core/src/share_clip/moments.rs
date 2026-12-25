@@ -133,11 +133,13 @@ impl Moments {
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.pictures.is_empty()
     }
 
     /// The moments up to `now`, or `None` when there are none.
+    #[must_use]
     pub fn clip(&self, now: Instant) -> Option<Clip> {
         let (packing, size) = self.form.clone()?;
         let start = self.pictures.front()?.at;

@@ -21,6 +21,8 @@ use photon_api::timeline::TimelineApi;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::MemberChange;
+use photon_client::Poll;
+use photon_client::PollAnswer;
 use photon_client::QuotedEvent;
 use photon_client::ReplyQuote;
 use photon_client::TimelineItem;
@@ -131,6 +133,57 @@ fn what_others_write_with_a_chosen_word_is_covered_and_so_are_quotes_of_it() {
 
     hide(&core, "");
     assert_eq!(core.timeline().snapshot().rows, before.rows);
+}
+
+#[test]
+fn a_word_counts_wherever_the_message_shows_it() {
+    let formatted = |id: &str, html: &str| {
+        let mut item = message_from_other(id, "nothing of note");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.formatted = Some(html.to_owned());
+        }
+        item
+    };
+    let poll = |id: &str, question: &str, answer: &str| {
+        let mut item = message_from_other(id, "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.content = ItemContent::Poll(Poll {
+                question: question.to_owned(),
+                answers: vec![PollAnswer {
+                    id: "a".to_owned(),
+                    text: answer.to_owned(),
+                    votes: 0,
+                    mine: false,
+                    others: Vec::new(),
+                }],
+                max_choices: 1,
+                disclosed: true,
+                voters: 0,
+                ended: false,
+            });
+        }
+        item
+    };
+    let items = vec![
+        formatted("bold", "the fin<b>ale</b> was sad"),
+        formatted("quote", "<blockquote><p>that <i>finale</i></p></blockquote>"),
+        formatted("list", "<ul><li>one</li><li><b>finale</b></li></ul>"),
+        formatted("code", "<pre><code>finale()</code></pre>"),
+        formatted("reason", "<span data-mx-spoiler=\"finale\">it</span>"),
+        formatted("other", "the <b>finales</b>"),
+        poll("asks", "Watch the finale?", "Yes"),
+        poll("answers", "Watch what?", "The finale"),
+        poll("lunch", "Lunch?", "Yes"),
+    ];
+    let client = fake_client().with_room(room_summary(ROOM), items);
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    block_on(core.read_invite_block(&session));
+    show(&core, ROOM);
+    hide(&core, "finale");
+
+    let hidden = ["bold", "quote", "list", "code", "reason", "asks", "answers"];
+    assert_eq!(covered(&core), hidden);
 }
 
 #[test]

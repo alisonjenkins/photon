@@ -263,13 +263,7 @@ impl ProfileArea {
         if let Some(when) = self.status_clears() {
             lines = lines.push(text(status_end::line(when)).size(12).boxed());
         }
-        if let Some(about) = &card.about {
-            lines = lines.push(
-                column![text("About me").size(14), text(about.as_ref())]
-                    .spacing(2)
-                    .boxed(),
-            );
-        }
+        lines = lines.extend(about(card)).extend(game_accounts(card));
         if let Some(time) = card.time_line() {
             lines = lines.push(text(time).size(12).boxed());
         }
@@ -311,6 +305,35 @@ impl ProfileArea {
         };
         Some(scrollable(column![lines, buttons].spacing(12).padding(16).width(360)).boxed())
     }
+}
+
+/// What `card`'s person says about themselves.
+fn about(card: &ProfileCardVm) -> Option<Element<'_, Message>> {
+    let about = card.about.as_deref()?;
+    let lines = column![text("About me").size(14), text(about)];
+    Some(lines.spacing(2).boxed())
+}
+
+/// The game accounts `card`'s person lists, each with a button to copy the name.
+fn game_accounts(card: &ProfileCardVm) -> Option<Element<'_, Message>> {
+    if card.game_accounts.is_empty() {
+        return None;
+    }
+    let heading = column![text("Game accounts").size(14)].spacing(2);
+    let accounts = card.game_accounts.iter().fold(heading, |accounts, account| {
+        let copy = Message::CopyGameName(Arc::clone(&account.name));
+        accounts.push(
+            row![
+                text(account.line()).size(12),
+                focusable_button(text("Copy name").size(12), copy),
+            ]
+            .spacing(8)
+            .align_y(iced::Center)
+            .wrap()
+            .boxed(),
+        )
+    });
+    Some(accounts.boxed())
 }
 
 /// The editor: each field, and Save and Cancel.
@@ -407,6 +430,7 @@ fn status_line(status: &StatusVm) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use iced_test::simulator;
+    use photon_api::profiles::GameAccount;
     use photon_api::profiles::{MutualRoom, Presence};
     use photon_api::{RoomId, UserId};
 
@@ -496,6 +520,28 @@ mod tests {
         }
         assert!(!shows(&area, "Loading profile…"));
         assert!(!shows(&area, "This is you"));
+    }
+
+    #[test]
+    fn a_game_account_shows_and_its_name_can_be_copied() {
+        let mut area = ProfileArea::default();
+        area.show_profile(Some(&bob()));
+        assert!(!shows(&area, "Game accounts"));
+        area.show_profile(Some(&ProfileCardVm {
+            game_accounts: Arc::new([GameAccount {
+                service: Arc::from("Steam"),
+                name: Arc::from("Bobby99"),
+            }]),
+            ..bob()
+        }));
+        assert!(shows(&area, "Game accounts"));
+        assert!(shows(&area, "Steam: Bobby99"));
+        let copied = area.view(&Pictures::default()).and_then(|view| {
+            let mut ui = simulator(view);
+            ui.click("Copy name").ok()?;
+            ui.into_messages().next()
+        });
+        assert_eq!(copied, Some(Message::CopyGameName(Arc::from("Bobby99"))));
     }
 
     #[test]

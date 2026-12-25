@@ -122,8 +122,10 @@ h264-reader = "0.10"
 cpal = { version = "0.18", features = ["pipewire"] }
 opus = "0.4"
 # The sound of videos people send, decoded in the decoder child. Pure Rust.
+symphonia-bundle-flac = "0.6"
 symphonia-bundle-mp3 = { version = "0.6", default-features = false, features = ["mp3"] }
 symphonia-codec-aac = "0.6"
+symphonia-codec-vorbis = "0.6"
 symphonia-core = "0.6"
 
 # Video

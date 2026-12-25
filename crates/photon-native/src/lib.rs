@@ -94,6 +94,8 @@ pub mod voice;
 #[cfg(target_os = "linux")]
 pub mod voice_player;
 #[cfg(target_os = "linux")]
+pub mod voice_writer;
+#[cfg(target_os = "linux")]
 pub mod wire;
 
 /// Run as the confined child that decodes a call's media, if this start was asked to be one.

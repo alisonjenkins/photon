@@ -192,6 +192,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Record a video with the camera into the draft, or discard it.
+    RecordVideo,
     /// Record a voice message, stop, send it or discard it.
     RecordVoice,
     /// Draw on, crop or turn an attached picture before it is sent.
@@ -204,6 +206,8 @@ user_actions! {
     PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
+    /// Write out a voice message as text, or hide that text.
+    WriteOutVoice,
     /// Read a text file in the chat, without saving it.
     ReadFile,
     /// Show a saved file in its folder.
@@ -220,6 +224,8 @@ user_actions! {
     LoadOlder,
     /// Go to a message, such as the one a reply answers.
     ShowMessage,
+    /// Go back to the reply that the message shown was gone to from.
+    BackToReply,
     /// Load the messages after the ones shown around an older message.
     LoadNewer,
     /// Go back from an older message to the newest ones.

@@ -130,12 +130,13 @@ fn tracks(clip: &Clip) -> Vec<u8> {
                 &[
                     &count(id::WIDTH, u64::from(width)),
                     &count(id::HEIGHT, u64::from(height)),
-                    // As in the MP4 file: sRGB, turned as BT.601 says, over the full range.
+                    // As in the MP4 file: sRGB, turned as BT.601 says, over the range
+                    // of television.
                     &element(
                         id::COLOUR,
                         &[
                             &count(id::MATRIX, 6),
-                            &count(id::RANGE, 2),
+                            &count(id::RANGE, 1),
                             &count(id::TRANSFER, 13),
                             &count(id::PRIMARIES, 1),
                         ],
