@@ -524,7 +524,7 @@ pub async fn order_space(
     space
         .set_account_data_raw(RoomAccountDataEventType::from(SPACE_ORDER), content)
         .await
-        .map_err(|error| RoomMarkError::Request(error.into()))?;
+        .map_err(RoomMarkError::Request)?;
     tracing::info!("space put in its place");
     Ok(())
 }
