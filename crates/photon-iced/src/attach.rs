@@ -30,6 +30,7 @@ pub type Chosen = Result<Option<ChosenFile>, String>;
 pub type Found = Result<Vec<PathBuf>, String>;
 
 type ReadClipboard = dyn Fn() -> BoxFuture<Pasted> + Send + Sync;
+type TakePicture = dyn Fn() -> BoxFuture<Pasted> + Send + Sync;
 type ChooseFile = dyn Fn() -> BoxFuture<Chosen> + Send + Sync;
 type FindFiles = dyn Fn() -> BoxFuture<Found> + Send + Sync;
 
@@ -40,8 +41,10 @@ pub struct Attachments {
     choose: Arc<ChooseFile>,
     choose_many: Arc<FindFiles>,
     copied: Arc<FindFiles>,
+    screenshot: Arc<TakePicture>,
     reading: bool,
     choosing: bool,
+    taking: bool,
 }
 
 impl fmt::Debug for Attachments {
@@ -49,6 +52,7 @@ impl fmt::Debug for Attachments {
         f.debug_struct("Attachments")
             .field("reading", &self.reading)
             .field("choosing", &self.choosing)
+            .field("taking", &self.taking)
             .finish_non_exhaustive()
     }
 }
@@ -88,6 +92,13 @@ impl Default for Attachments {
                 })
             },
         )
+        .with_screenshot(|| {
+            Box::pin(async {
+                photon_native::screenshot::take_screenshot(MAX_ATTACH_BYTES)
+                    .await
+                    .map_err(|error| error.to_string())
+            })
+        })
     }
 }
 
@@ -102,8 +113,10 @@ impl Attachments {
             choose: Arc::new(choose),
             choose_many: Arc::new(|| Box::pin(std::future::ready(Ok(Vec::new())))),
             copied: Arc::new(|| Box::pin(std::future::ready(Ok(Vec::new())))),
+            screenshot: Arc::new(|| Box::pin(std::future::ready(Ok(None)))),
             reading: false,
             choosing: false,
+            taking: false,
         }
     }
 
@@ -118,6 +131,30 @@ impl Attachments {
         self.choose_many = Arc::new(choose);
         self.copied = Arc::new(copied);
         self
+    }
+
+    /// Take pictures of the screen with `take`. Without this there are none.
+    #[must_use]
+    pub fn with_screenshot(
+        mut self,
+        take: impl Fn() -> BoxFuture<Pasted> + Send + Sync + 'static,
+    ) -> Self {
+        self.screenshot = Arc::new(take);
+        self
+    }
+
+    /// Take a picture of the screen, or `None` while the desktop is asking about one.
+    pub fn take_screenshot(&mut self) -> Option<BoxFuture<Pasted>> {
+        if self.taking {
+            return None;
+        }
+        self.taking = true;
+        Some((self.screenshot)())
+    }
+
+    /// The desktop answered about the screenshot.
+    pub const fn screenshot_ended(&mut self) {
+        self.taking = false;
     }
 
     /// Open the chooser for any number of files, or `None` while one is open.
@@ -180,13 +217,13 @@ mod tests {
         let mut attachments = idle();
         assert_eq!(
             format!("{attachments:?}"),
-            "Attachments { reading: false, choosing: false, .. }"
+            "Attachments { reading: false, choosing: false, taking: false, .. }"
         );
         let _read = attachments.read();
         let _choose = attachments.choose();
         assert_eq!(
             format!("{attachments:?}"),
-            "Attachments { reading: true, choosing: true, .. }"
+            "Attachments { reading: true, choosing: true, taking: false, .. }"
         );
     }
 }
