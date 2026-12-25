@@ -7,6 +7,8 @@ pub mod addresses;
 pub mod alerts;
 pub mod app_lock;
 pub mod asked;
+#[cfg(feature = "bin")]
+pub mod assembly;
 pub mod attach;
 pub mod backdrop;
 pub mod banner;
@@ -156,6 +158,7 @@ pub mod tile;
 pub mod tile_chrome;
 pub mod tile_order;
 pub mod timeline;
+pub mod translations;
 mod transfers;
 pub mod trust;
 pub mod typed;

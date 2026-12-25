@@ -69,8 +69,8 @@ test-homeserver:
     cd test-env && ./configure-synapse.sh
     cd test-env && docker compose up -d --wait synapse rtc-transports
     cargo test -p photon-core --features fake --test rooms_on_homeserver \
-        --test messages_on_homeserver --test offline_on_homeserver \
-        --test verification_on_homeserver -- --ignored
+        --test messages_on_homeserver --test more_messages_on_homeserver \
+        --test offline_on_homeserver --test verification_on_homeserver -- --ignored
 
 # SC-005 against the new app: set PHOTON_KEYFRAME_WATCH_MS=600000 for the full ten minutes.
 test-native-keyframe-rate:

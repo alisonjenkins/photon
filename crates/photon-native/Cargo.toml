@@ -97,6 +97,7 @@ photon-camera-effects = { workspace = true }
 # Writes down what is said in a call, for its captions (captions.rs), and checks the model it
 # fetches for that.
 photon-speech = { workspace = true }
+photon-translate = { workspace = true }
 sha2 = "0.11"
 photon-codec = { workspace = true }
 # Decodes other people's media in a confined child (spec 010).

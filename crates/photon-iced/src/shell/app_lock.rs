@@ -61,9 +61,10 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Put the focus in the field for the PIN when one is shown.
     pub(super) fn follow_app_lock(&mut self) -> Task<Message> {
+        let covering = self.is_covered();
         self.gui
             .app_lock
-            .take_focus()
+            .take_focus(covering)
             .map_or_else(Task::none, |field| {
                 iced::widget::operation::focus(field.id())
             })

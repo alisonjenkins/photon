@@ -377,7 +377,7 @@ impl OwnSounds {
                 }
             })
             .collect();
-        state.settings.show_more(PAGE.id, rows);
+        state.settings.show_more(PAGE.id, "own-sounds", rows);
         drop(state);
     }
 

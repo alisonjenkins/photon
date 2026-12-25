@@ -44,6 +44,7 @@ impl TractSegmenter {
     /// # Errors
     /// [`SegmentError`] when the model does not load, which a test guards against.
     pub fn load() -> Result<Self, SegmentError> {
+        leave_out_amx();
         let (width, height) = (size(INPUT_WIDTH), size(INPUT_HEIGHT));
         // The file names its batch `batch_size` inside the graph as well as at the input; its
         // shape notes are dropped so the fixed batch of one set here holds throughout.
@@ -63,6 +64,20 @@ impl TractSegmenter {
         Ok(Self { plan })
     }
 }
+
+/// Keeps tract from Intel's AMX instructions, which only server processors have.
+///
+/// With them the app crashes (a segmentation fault in `avx512amx_mmm_i32_8x8`, tract-linalg
+/// 0.23.12) while a voice message is written out, whose model comes too late to say this when
+/// this one was first: tract looks at the processor once.
+#[cfg(target_arch = "x86_64")]
+fn leave_out_amx() {
+    // It only fails for a name tract does not know, and the test below knows of that.
+    let _ = tract_onnx::tract_core::knobs::set_app_global("TRACT_CPU_ISA", "-amx-int8");
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+const fn leave_out_amx() {}
 
 /// Clears the upper halves of the CPU's vector registers, which tract's AVX kernels leave
 /// full (tract-linalg 0.23.12 has no `vzeroupper`).
@@ -203,6 +218,15 @@ mod tests {
         let luma = vec![y; (width * height) as usize];
         let chroma = vec![128; (width.div_ceil(2) * height.div_ceil(2)) as usize];
         I420Frame::from_planes(width, height, &luma, &chroma, &chroma, 0).expect("valid frame")
+    }
+
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn tract_does_not_use_amx() {
+        assert!(TractSegmenter::load().is_ok());
+        let knobs = tract_onnx::tract_core::knobs::all();
+        let isa = knobs.iter().find(|knob| knob.name == "TRACT_CPU_ISA");
+        assert!(isa.is_some_and(|isa| (isa.current)().contains("-amx-int8")));
     }
 
     #[test]

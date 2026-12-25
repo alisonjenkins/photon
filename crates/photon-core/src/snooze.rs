@@ -224,7 +224,7 @@ impl Snoozer {
                     .action(END_ACTION, "End now")
             },
         );
-        state.settings.show_above(PAGE.id, vec![row]);
+        state.settings.show_above(PAGE.id, "snooze", vec![row]);
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

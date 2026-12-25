@@ -92,6 +92,7 @@ use crate::voice_messages::VoiceMessagesArea;
 use crate::link_previews;
 use crate::pins::PinsArea;
 use crate::read_aloud::ReadAloudArea;
+use crate::translations::TranslationsArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
 use crate::planned_calls;
@@ -348,6 +349,8 @@ pub struct TimelineArea {
     pub pins: PinsArea,
     /// What is being read aloud.
     pub aloud: ReadAloudArea,
+    /// The messages in another language.
+    pub translations: TranslationsArea,
     /// The voice message that plays, if any.
     pub voice: VoiceMessagesArea,
     /// The video that plays, if any.
@@ -1078,6 +1081,7 @@ impl TimelineArea {
             pictures,
             pins: &self.pins,
             aloud: &self.aloud,
+            translations: &self.translations,
             voice: &self.voice,
             videos: &self.videos,
             saved: &self.saved,
@@ -1103,7 +1107,7 @@ impl TimelineArea {
             .extend(self.thread.failure.map(|failure| text(failure.to_string()).boxed()));
         let look = main.look(pictures, say);
         let lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Window, look);
-        scrollable(lines)
+        scrollable(beside_bar(lines))
             .id("thread_window.rows")
             .height(iced::Length::Fill)
             .anchor_bottom()
@@ -1146,7 +1150,7 @@ impl TimelineArea {
         // leaves the rows in view where they were.
         let has_line = self.has_line();
         let was_away = self.away;
-        let rows = scrollable(lines)
+        let rows = scrollable(beside_bar(lines))
             .id(self.scroll_id())
             // The timeline takes the card's height, so the composer stays at its foot.
             .height(iced::Length::Fill)
@@ -1226,7 +1230,7 @@ impl TimelineArea {
             lines = lines.push(text(LOADING_THREAD).boxed());
         }
         lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Thread, look);
-        scrollable(lines).id(jump::thread_scroll_id()).boxed()
+        scrollable(beside_bar(lines)).id(jump::thread_scroll_id()).boxed()
     }
 
     /// Add `of_rows`, the lines of `rows`, drawn at `place`.
@@ -1360,12 +1364,15 @@ impl TimelineArea {
         // A plain row is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).map(|page| page.covered);
         let picking = place == Place::Room && self.selection.is_on();
+        let event = row.event_id.as_ref();
+        let translated = event.and_then(|event| look.translations.of(event));
         let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
+        let more = more || translated.is_some();
         let plain = picture.is_none() && !more && !long;
         if !bar && plain && !look.compact && !picking {
             return placed;
         }
-        let shown = (picture, voice, video, previewed, reminds);
+        let shown = (picture, voice, video, previewed, reminds, translated);
         placed.with((bar, shown, long, look.compact, picking))
     }
 
@@ -1540,6 +1547,14 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
         .padding([0, 16])
         .boxed()
 }
+
+/// `lines` with room at their right for the scroll bar, which is drawn over what it scrolls.
+fn beside_bar(lines: Column<Element<'_, Message>>) -> Column<Element<'_, Message>> {
+    lines.padding(iced::Padding::ZERO.right(SCROLL_BAR))
+}
+
+/// How much room the scroll bar takes, with a gap beside it.
+const SCROLL_BAR: f32 = 14.0;
 
 /// The line above the first message not yet read: [`NEW_MESSAGES`] after a rule.
 fn new_messages_line<'a>() -> Element<'a, Message> {
@@ -2016,6 +2031,7 @@ struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
     aloud: &'a ReadAloudArea,
+    translations: &'a TranslationsArea,
     voice: &'a VoiceMessagesArea,
     videos: &'a VideosArea,
     saved: &'a SavedArea,
@@ -2351,6 +2367,7 @@ impl RowParts for RowLines<'_> {
                     .selectable(true)
                     .boxed(),
             );
+            self.push_translation();
             return;
         }
         // Each mention stands out in bold, the row itself lit when it is this account; each
@@ -2451,6 +2468,7 @@ impl RowParts for RowLines<'_> {
         }
         let reminder = self.event.and_then(|event| self.look.saved.reminder(event));
         self.push(planned_calls::planned_call(call, self.event, reminder));
+        self.push_translation();
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -2458,6 +2476,7 @@ impl RowParts for RowLines<'_> {
             self.body = Some(Arc::from(body));
         }
         self.push(polls::poll(poll, self.event));
+        self.push_translation();
     }
 
     fn reactions(&mut self, chips: &[ReactionChip]) {
@@ -2611,9 +2630,16 @@ impl<'a> RowLines<'a> {
         self.lines.push(line.into());
     }
 
-    /// The card of the page the row links to, if it is known, and the button that shows a game
+    /// The message in another language, if that was asked for.
+    fn push_translation(&mut self) {
+        let look = self.look;
+        self.lines.extend(self.event.and_then(|event| look.translations.view(event)));
+    }
+
+    /// The translation, the card of the page the row links to, if it is known, and the button that shows a game
     /// in Steam.
     fn push_preview(&mut self) {
+        self.push_translation();
         if let Some(page) = self.leads.page {
             let pictures = (!page.covered).then_some(self.look.pictures);
             let card = link_previews::card(page.href, page.preview, pictures);
@@ -2733,6 +2759,13 @@ impl<'a> RowLines<'a> {
         // Not while a spoiler is closed, as reading it would give it away.
         if self.closed_spoiler.is_none()
             && let Some((label, press)) = self.look.aloud.offer(event)
+        {
+            menu = menu.push(menu_line(label, press));
+        }
+        // Nor would a translation keep it covered. A file has no words to translate.
+        if self.closed_spoiler.is_none()
+            && self.body.is_some()
+            && let Some((label, press)) = self.look.translations.offer(event)
         {
             menu = menu.push(menu_line(label, press));
         }
@@ -3011,6 +3044,20 @@ pub(crate) mod tests {
         vm.new_messages_line = None;
         area.show_timeline(&vm);
         assert!(!shows(&area, NEW_MESSAGES), "a line with nothing new");
+    }
+
+    #[test]
+    fn the_scroll_bar_covers_nothing_of_the_new_messages_line() {
+        let area = with_line(3, 2, 1);
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures, say));
+        let right = ui
+            .find(NEW_MESSAGES)
+            .map(|line| line.bounds().x + line.bounds().width);
+        assert!(
+            right.as_ref().is_ok_and(|right| *right <= 1024.0 - 10.0),
+            "the bar is over it: {right:?}"
+        );
     }
 
     #[test]
@@ -3358,6 +3405,7 @@ pub(crate) mod tests {
                 pictures,
                 pins: &area.pins,
                 aloud: &area.aloud,
+                translations: &area.translations,
                 voice: &area.voice,
                 videos: &area.videos,
                 saved: &area.saved,
@@ -3436,7 +3484,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured, own: None };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, translations: &area.translations, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured, own: None };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))

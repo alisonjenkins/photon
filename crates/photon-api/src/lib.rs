@@ -134,6 +134,7 @@ pub mod text_file;
 pub mod thread_list;
 pub mod thread_window;
 pub mod timeline;
+pub mod translations;
 pub mod unread_from;
 pub mod unreadable;
 pub mod vault;
