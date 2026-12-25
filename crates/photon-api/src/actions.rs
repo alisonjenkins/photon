@@ -111,6 +111,8 @@ user_actions! {
     MarkRoomUnread,
     /// Copy a link to a room of the list.
     CopyRoomLink,
+    /// Copy a link to the call this device is in.
+    CopyCallLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.
@@ -255,6 +257,8 @@ user_actions! {
     ToggleDeafen,
     /// Ask someone in the call to mute their microphone.
     AskToMute,
+    /// Take someone out of the call, as a moderator of its room.
+    TakeOutOfCall,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
@@ -312,6 +316,8 @@ user_actions! {
     MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Hear a message read aloud, or stop it.
+    ReadAloud,
     /// Save a message for later, or take it off the list.
     SaveMessage,
     /// Be reminded of a message later, or not any more.

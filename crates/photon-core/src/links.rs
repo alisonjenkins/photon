@@ -46,6 +46,31 @@ pub fn room_link(room_id: &str, via: &[String]) -> String {
     with_via(format!("{MATRIX_TO}{}", percent_encode(room_id)), via)
 }
 
+/// What marks a link to a room's call; its value is the room's id.
+const CALL: &str = "com.alisonjenkins.photon.call";
+
+/// `link`, to the room `room_id`, as a link to the call there. Other clients skip a part they do
+/// not know, so for them it stays a link to the room.
+#[must_use]
+pub fn call_link(link: &str, room_id: &str) -> String {
+    let joint = if link.contains('?') { '&' } else { '?' };
+    format!("{link}{joint}{CALL}={}", percent_encode(room_id))
+}
+
+/// The room whose call `href`, a link to `named`, is to. The mark says the id, as the link may
+/// name the room by an address; where both say an id, they have to agree.
+fn call_in(href: &str, named: &RoomRef) -> Option<String> {
+    let (_, query) = href.split_once('?')?;
+    let marked = query
+        .split('&')
+        .filter_map(|part| part.split_once('='))
+        .find_map(|(key, value)| (key == CALL).then(|| percent_decode(value)))?;
+    match named {
+        RoomRef::Id(id) if *id != marked => None,
+        _ => Some(marked),
+    }
+}
+
 fn with_via(mut link: String, via: &[String]) -> String {
     for (n, server) in via.iter().enumerate() {
         link.push(if n == 0 { '?' } else { '&' });
@@ -298,6 +323,11 @@ pub fn go(target: LinkTarget, href: &str, joined: impl Fn(&str) -> bool) -> Link
             );
         }
     };
+    if event.is_none()
+        && let Some(room) = call_in(href, &room).filter(|room| joined(room))
+    {
+        return LinkGo::Call(RoomId::new(room));
+    }
     match room {
         RoomRef::Id(room) if joined(&room) => LinkGo::Room {
             room: RoomId::new(room),
@@ -601,6 +631,25 @@ mod tests {
                 room: RoomId::new("!abc:b.org"),
                 event: None,
             }
+        );
+    }
+
+    #[test]
+    fn a_link_to_a_call_goes_there_from_a_room_this_account_is_in() {
+        let to = |link: &str, room: &str| {
+            let href = call_link(link, room);
+            go(classify(&href).expect("a matrix link"), &href, joined_a)
+        };
+        let by_id = room_link("!abc:b.org", &["b.org".to_owned()]);
+        let by_address = "https://matrix.to/#/#lounge:b.org";
+        let call = LinkGo::Call(RoomId::new("!abc:b.org"));
+        assert_eq!(to(&by_id, "!abc:b.org"), call);
+        assert_eq!(to(by_address, "!abc:b.org"), call);
+        assert!(matches!(to(by_address, "!other:b.org"), LinkGo::Join(_)));
+        let other = room_link("!other:b.org", &[]);
+        assert!(
+            matches!(to(&other, "!abc:b.org"), LinkGo::Join(_)),
+            "a link cannot name one room and lead to another"
         );
     }
 

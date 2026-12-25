@@ -8,6 +8,7 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk::ruma::{IdParseError, RoomId};
 
 use crate::SignedIn;
+use crate::profile::mutual_rooms;
 use crate::slow_join::wait_for_join;
 
 /// Why an invite was not answered.
@@ -40,6 +41,55 @@ fn room(signed_in: &SignedIn, room_id: &str) -> Result<Room, InviteError> {
         .ok_or_else(|| InviteError::UnknownRoom {
             room_id: room_id.to_owned(),
         })
+}
+
+/// Who sent an invite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inviter {
+    pub user_id: String,
+    /// The name they gave themselves in the invite, unchecked.
+    pub name: Option<String>,
+    /// The ids of the rooms they and the account have both joined, as far as this device knows.
+    pub shared: Vec<String>,
+}
+
+/// Who invited the account to `room_id`, read from this device's store. `None` when the invite
+/// was answered, or came without saying.
+///
+/// # Errors
+/// [`InviteError::InvalidRoomId`] or [`InviteError::UnknownRoom`]. Rooms in common that can't be
+/// read are left out, with a warning in the log.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.inviter", skip(signed_in), fields(session_id = %signed_in.session_id))]
+pub async fn inviter(signed_in: &SignedIn, room_id: &str) -> Result<Option<Inviter>, InviteError> {
+    let room = room(signed_in, room_id)?;
+    let invite = match room.invite_details().await {
+        Ok(invite) => invite,
+        Err(error) => {
+            tracing::debug!(%error, "the invite does not say who sent it");
+            return Ok(None);
+        }
+    };
+    let user_id = invite.inviter_id.to_string();
+    let shared = mutual_rooms(signed_in, &user_id)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "rooms in common with who sent the invite were not read");
+            Vec::new()
+        });
+    Ok(Some(Inviter {
+        user_id,
+        name: invite
+            .inviter
+            .and_then(|member| member.display_name().map(str::to_owned)),
+        shared,
+    }))
 }
 
 /// Accept the invite to `room_id`: join it.

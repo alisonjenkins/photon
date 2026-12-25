@@ -133,6 +133,7 @@ const fn later_text(id: MessageId) -> &'static str {
         MessageId::JoinCall => "Join call",
         MessageId::NoGpuAdapter => "No usable graphics adapter was found",
         MessageId::NoGpuAdapterHelp => NO_GPU_ADAPTER_HELP,
+        MessageId::TakenOutOfCall => "A moderator took you out of the call.",
         // `text` answers every other id itself; the pins test that none is blank.
         _ => "",
     }
@@ -143,7 +144,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 101] = [
+    const PINNED: [(MessageId, &str); 102] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -325,6 +326,10 @@ mod tests {
              Check that your graphics driver is installed and up to date.\n\
              On Linux, check that a Vulkan driver is present: run `vulkaninfo`.\n\
              The log file lists what was probed.",
+        ),
+        (
+            MessageId::TakenOutOfCall,
+            "A moderator took you out of the call.",
         ),
     ];
 

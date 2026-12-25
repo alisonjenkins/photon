@@ -30,7 +30,7 @@ impl<P: RoomsPort> LinksApi for Core<P> {
                 .iter()
                 .any(|row| row.id.as_str() == room && row.membership == Membership::Joined)
         });
-        tracing::info!(in_photon = matches!(go, LinkGo::Room { .. }), "link classified");
+        tracing::info!(in_photon = matches!(go, LinkGo::Room { .. } | LinkGo::Call(_)), "link classified");
         Some(go)
     }
 
@@ -69,5 +69,15 @@ impl<P: RoomsPort> LinksApi for Core<P> {
             }
             .in_current_span(),
         )
+    }
+
+    #[tracing::instrument(name = "links.call_link", skip_all)]
+    fn copy_call_link(
+        &self,
+        room: &RoomId,
+    ) -> photon_api::session::BoxFuture<Result<Arc<str>, PermalinkFailed>> {
+        let link = self.copy_room_link(room);
+        let room = room.clone();
+        Box::pin(async move { Ok(links::call_link(&link.await?, room.as_str()).into()) })
     }
 }
