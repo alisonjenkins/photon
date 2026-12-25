@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::call::cut_off::KeptCall;
 use crate::call_log::KeptPastCalls;
+use crate::call::heard_first::HeardFirst;
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::video_quality::{VideoQuality, VideoQualityControl};
 use crate::device_check::CallStart;
@@ -31,6 +32,7 @@ use crate::settings::sections::call_overlay;
 use crate::settings::sections::call_overlay::{KeptOverlay, OVERLAY, OVERLAY_CORNER};
 use crate::settings::transfer::Moved;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
+use crate::settings::sections::heard_first::KeptHeardFirst;
 use crate::settings::sections::lower_others::{KeptLowerOthers, LOWER_OTHERS, LowerOthers};
 use crate::settings::sections::ring_ask::{KeptRingAsk, RING_ASK};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
@@ -527,6 +529,8 @@ pub struct CallsPage {
     voice_places: Mutex<Option<VoicePlaces>>,
     /// What every call's camera and share follow.
     quality: Arc<VideoQualityControl>,
+    /// Whom every call plays over the others.
+    pub(super) heard_first: Arc<HeardFirst>,
 }
 
 impl CallsPage {
@@ -548,6 +552,7 @@ impl CallsPage {
             even_loudness: Mutex::default(),
             voice_places: Mutex::default(),
             quality: Arc::default(),
+            heard_first: Arc::default(),
         };
         page.show(false);
         page
@@ -884,6 +889,8 @@ impl CallsPage {
     /// the lock on [`Self::held`] and passes its value.
     fn show(&self, held: bool) {
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        let first = settings.value::<KeptHeardFirst>().unwrap_or_default();
+        self.heard_first.set(first.people);
         let prefs = prefs_in(&settings);
         let mut rows = rows(prefs, held, &self.speakers());
         self.add_ring_row(&mut rows);
@@ -946,6 +953,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptLoudness>();
     settings.keep::<KeptLowerOthers>();
     settings.keep::<KeptOn>();
+    settings.keep::<KeptHeardFirst>();
     settings.keep::<KeptRingSpeaker>();
     settings.keep::<KeptPastCalls>();
     settings.keep::<KeptRingAsk>();

@@ -1126,6 +1126,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.reactions"),
         ),
+        UserAction::HearFirst => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.hear_first"),
+        ),
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
         // On the line at the top of the window about a new sign-in.

@@ -1009,6 +1009,7 @@ impl GuiHarness for Iced {
             | UserAction::DrawOnShare
             | UserAction::SetParticipantVolume
             | UserAction::HideCallReactions
+            | UserAction::HearFirst
             | UserAction::CloseRoom
             | UserAction::OpenProfile
             | UserAction::EditProfile

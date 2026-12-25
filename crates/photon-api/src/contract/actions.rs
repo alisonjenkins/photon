@@ -180,6 +180,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
         | UserAction::HideCallReactions
+        | UserAction::HearFirst
         | UserAction::LockApp
         | UserAction::UnlockApp
         | UserAction::ChangePin
