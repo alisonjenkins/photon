@@ -152,6 +152,9 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str) -> Vec<Ment
             target: match span.target {
                 MentionTarget::User(user) => ClientMentionTarget::User(user.as_str().to_owned()),
                 MentionTarget::Room => ClientMentionTarget::Room,
+                MentionTarget::Group(members) => {
+                    ClientMentionTarget::Group(members.iter().map(ToString::to_string).collect())
+                }
                 MentionTarget::OtherRoom(room) => {
                     ClientMentionTarget::RoomLink(room_link(room.as_str(), &[]))
                 }

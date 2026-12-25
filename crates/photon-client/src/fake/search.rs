@@ -111,6 +111,7 @@ fn reactions(room_id: &str, event: &EventItem, query: &SearchQuery) -> Vec<Searc
 fn mentions_any(event: &EventItem, users: &[String]) -> bool {
     event.mentions.iter().any(|mention| match &mention.target {
         MentionTarget::User(user) => users.contains(user),
+        MentionTarget::Group(members) => members.iter().any(|member| users.contains(member)),
         MentionTarget::RoomLink(_) => false,
         MentionTarget::Room => true,
     })

@@ -10,11 +10,11 @@ use std::time::Instant;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{EventId, MilliSecondsSinceUnixEpoch, RoomId, UInt, event_id, room_id, user_id};
 use matrix_sdk::search_index::SearchIndexStoreKind;
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
 use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
 use photon_client::{
-    AccountSession, AuthKind, CorrelationId, Decryption, Holds, SearchQuery, SearchScope, SearchWords,
-    SessionMeta, SessionSecrets, SignedIn, clear_index, index_state, search_messages,
+    AccountSession, AuthKind, CorrelationId, Decryption, Holds, KeepBack, SearchQuery, SearchScope, SearchWords,
+    SessionMeta, SessionSecrets, SignedIn, clear_index, index_state, read_older, search_messages,
 };
 
 const BOB: &str = "@bob:example.org";
@@ -524,4 +524,72 @@ async fn a_reaction_shows_what_the_message_says_now() {
         ..words("one")
     };
     assert_eq!(account.reactions(&now, 2).await, ["🎉", "👍"]);
+}
+
+fn days_ago(days: u64) -> MilliSecondsSinceUnixEpoch {
+    let ago = std::time::SystemTime::now().checked_sub(Duration::from_hours(days.saturating_mul(24)));
+    ago.and_then(MilliSecondsSinceUnixEpoch::from_system_time).expect("a time")
+}
+
+/// Food with a message of today, and older ones 200, 400 and 600 days old a page each.
+async fn with_a_long_past() -> Account {
+    let account = Account::new().await;
+    let bob = EventFactory::new().room(food()).sender(user_id!("@bob:example.org"));
+    for (token, next, event, days) in [
+        ("p1", Some("p2"), event_id!("$200"), 200),
+        ("p2", Some("p3"), event_id!("$400"), 400),
+        ("p3", None, event_id!("$600"), 600),
+    ] {
+        let sent = bob.text_msg("cheese").event_id(event).server_ts(days_ago(days));
+        let page = RoomMessagesResponseTemplate::default().events(vec![sent]);
+        let page = match next {
+            Some(next) => page.end_token(next),
+            None => page,
+        };
+        account
+            .server
+            .mock_room_messages()
+            .match_from(token)
+            .ok(page)
+            .mount()
+            .await;
+    }
+    account
+        .receives(
+            JoinedRoomBuilder::new(food())
+                .add_timeline_event(
+                    bob.text_msg("cheese").event_id(event_id!("$0")).server_ts(days_ago(0)),
+                )
+                .set_timeline_limited()
+                .set_timeline_prev_batch("p1"),
+        )
+        .await;
+    account
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_year_is_read_back_and_no_further() {
+    let account = with_a_long_past().await;
+    read_older(&account.signed_in, account.store.path(), KeepBack::Year, |_| false).await;
+    // The page that is a year old is read, as only its messages tell how old it is.
+    assert_eq!(account.finds(&words("cheese"), 3).await, ["$0", "$200", "$400"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn everything_is_read_back_to_the_start_also_after_a_year_was() {
+    let account = with_a_long_past().await;
+    let store = account.store.path();
+    read_older(&account.signed_in, store, KeepBack::Year, |_| false).await;
+    read_older(&account.signed_in, store, KeepBack::Everything, |_| false).await;
+    let all = ["$0", "$200", "$400", "$600"];
+    assert_eq!(account.finds(&words("cheese"), 4).await, all);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_older_is_read_for_three_months_or_into_an_open_room() {
+    let account = with_a_long_past().await;
+    let store = account.store.path();
+    read_older(&account.signed_in, store, KeepBack::Quarter, |_| false).await;
+    read_older(&account.signed_in, store, KeepBack::Year, |room| room == food()).await;
+    assert_eq!(account.finds(&words("cheese"), 1).await, ["$0"]);
 }

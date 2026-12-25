@@ -28,10 +28,12 @@ use photon_native::files::ChosenFile;
 use photon_native::files::FoundFile;
 
 use crate::attach::Found;
+use crate::composer::ComposerMsg;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
 use crate::look;
 use crate::shell::Message;
+use crate::thread_window::ThreadWindowMsg;
 
 /// The hint in the caption field.
 pub const CAPTION: &str = "Add a caption";
@@ -82,6 +84,35 @@ pub enum SendFilesMsg {
     },
 }
 
+/// The window files are given to. Each has a card of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum At {
+    /// The main window, for the open room or its open thread.
+    Main,
+    /// The window of a thread, for that thread.
+    Thread,
+}
+
+impl At {
+    /// `message` about this window's files.
+    #[must_use]
+    pub const fn files(self, message: SendFilesMsg) -> Message {
+        match self {
+            Self::Main => Message::SendFiles(message),
+            Self::Thread => Message::ThreadWindow(ThreadWindowMsg::SendFiles(message)),
+        }
+    }
+
+    /// `message` about this window's field.
+    #[must_use]
+    pub const fn composer(self, message: ComposerMsg) -> Message {
+        match self {
+            Self::Main => Message::Composer(message),
+            Self::Thread => Message::ThreadWindow(ThreadWindowMsg::Composer(message)),
+        }
+    }
+}
+
 /// Where the files go: the room, and the thread open in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
@@ -102,14 +133,18 @@ pub struct SendFilesArea {
     smaller: bool,
 }
 
-/// The file dropped on a window, as a message.
+/// The file dropped on a window, and which window that is.
 // listen_with hands the event by value.
 #[allow(clippy::needless_pass_by_value)]
 #[must_use]
-pub fn dropped(event: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Message> {
+pub fn dropped(
+    event: iced::Event,
+    _: iced::event::Status,
+    window: window::Id,
+) -> Option<(window::Id, PathBuf)> {
     match event {
         iced::Event::Window(window::Event::FileDropped(path)) => {
-            Some(Message::SendFiles(SendFilesMsg::Dropped(path)))
+            Some((window, path))
         }
         _ => None,
     }

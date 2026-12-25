@@ -35,6 +35,10 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             ForumMsg::Set(on) => self.set_forum(on),
+            ForumMsg::Tag(tag) => {
+                self.gui.forum.show_tag(tag);
+                Task::none()
+            }
         }
     }
 

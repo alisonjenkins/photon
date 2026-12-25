@@ -42,6 +42,8 @@ use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::take_out::{self, TakingOut};
+use crate::call_stage;
+use photon_api::stage::StageVm;
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
@@ -102,6 +104,8 @@ pub enum StageMsg {
     AskToMute(UserId),
     /// Take this person out of the call, once pressed twice.
     TakeOut(UserId),
+    /// Let the person speak on the stage of the call, or have them listen.
+    LetSpeak(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Hear a person over the others, or like them again.
@@ -176,6 +180,8 @@ pub struct Stage {
     /// How far taking them out of the call has come since the menu opened; `None` when this
     /// user does not moderate the room.
     taking: Option<TakingOut>,
+    /// Who may speak in the call.
+    speakers: StageVm,
     /// The shared screen the pointer draws on.
     drawing: Option<FrameTarget>,
     /// What people drew on the shared screens, for the tiles.
@@ -290,6 +296,7 @@ impl Stage {
             StageMsg::HideReactions(..)
             | StageMsg::Mark(..)
             | StageMsg::TakeOut(_)
+            | StageMsg::LetSpeak(..)
             | StageMsg::RetryPaused(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
@@ -439,6 +446,17 @@ impl Stage {
     /// The hands that are up and the emoji that show now.
     pub fn show_reactions(&mut self, reactions: &CallReactionsVm) {
         self.reactions.clone_from(reactions);
+    }
+
+    /// Who may speak in the call.
+    pub fn show_speakers(&mut self, speakers: &StageVm) {
+        self.speakers.clone_from(speakers);
+    }
+
+    /// Who may speak in the call, as last shown.
+    #[must_use]
+    pub const fn speakers(&self) -> &StageVm {
+        &self.speakers
     }
 
     /// Whether this user may take people out of the call.
@@ -1164,6 +1182,7 @@ impl Stage {
         .align_y(iced::Center);
         let mut card = column![card]
             .extend(ask_to_mute(person, self.asked))
+            .extend(call_stage::button(&self.speakers, user))
             .extend(self.taking.map(|taking| take_out::button(user, taking)))
             .spacing(6);
         card = card.extend(self.trust_row(user));

@@ -30,13 +30,19 @@ impl<P: RoomsPort> PinsApi for Core<P> {
         } = self.pins.follow(room)?;
         let next = Abortable::new(self.port.pins(room.to_string(), known), stop);
         let shared = Arc::clone(&self.pins);
+        let forum = Arc::clone(&self.forum);
         Some(Box::pin(
             async move {
                 // Aborted: another room is followed.
                 let Ok(answer) = next.await else {
                     return false;
                 };
-                shared.arrived(generation, answer)
+                let goes_on = shared.arrived(generation, answer);
+                if goes_on {
+                    // A forum has its pinned posts first.
+                    forum.use_pins(shared.vm().snapshot().as_ref().clone());
+                }
+                goes_on
             }
             .instrument(tracing::info_span!("pins.follow", %room)),
         ))

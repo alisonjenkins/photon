@@ -15,11 +15,9 @@ use tracing::Instrument as _;
 
 use crate::Core;
 use crate::client_port::MessagesPort;
-use crate::clip_file;
 use crate::clip_in_hand::Asked;
 use crate::clip_in_hand::ClipInHand;
-use crate::media::off_thread;
-use crate::videos::SlottedVideo;
+use crate::videos::read_video;
 
 impl<P> Core<P> {
     /// Play videos with `player`. Without one each is a file to save.
@@ -40,26 +38,14 @@ impl<P: MessagesPort> VideosApi for Core<P> {
     fn play_video(&self, key: &MediaKey, from: Option<Duration>) -> BoxFuture<()> {
         self.media.voice.pause();
         let hand = Arc::clone(&self.media.videos.hand);
+        self.play_for_all(key, from);
         let Asked::Fetch(turn) = ClipInHand::ask(&hand, key, from) else {
             return Box::pin(std::future::ready(()));
         };
         let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
         Box::pin(
             async move {
-                let clip = match fetch.await {
-                    Ok(bytes) => match off_thread(move || clip_file::read(bytes)).await {
-                        Some(Ok(clip)) => Some(SlottedVideo::new(clip)),
-                        Some(Err(error)) => {
-                            tracing::warn!(%error, "video not readable");
-                            None
-                        }
-                        None => None,
-                    },
-                    Err(error) => {
-                        tracing::warn!(%error, "video not fetched");
-                        None
-                    }
-                };
+                let clip = read_video(fetch).await;
                 ClipInHand::fetched(&hand, turn, clip);
             }
             .instrument(tracing::info_span!("videos.play")),
@@ -68,6 +54,7 @@ impl<P: MessagesPort> VideosApi for Core<P> {
 
     fn pause_video(&self) {
         self.media.videos.hand.pause();
+        self.pause_for_all();
     }
 
     fn show_video(&self, sink: &mut impl FrameSink) {

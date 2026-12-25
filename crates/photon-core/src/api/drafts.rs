@@ -94,12 +94,18 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
             return None;
         };
         let read = self.port.room_members(room.as_str().to_owned());
+        let groups = self.port.room_groups(room.as_str().to_owned());
         let shared = Arc::clone(&self.mentions);
         let own = s.user().user_id.clone();
         Some(Box::pin(
             async move {
                 let result = read.await;
                 shared.members_read(&room, &own, result);
+                // After the people, who are offered without waiting for the homeserver.
+                match groups.await {
+                    Ok(groups) => shared.groups_read(&room, groups.groups),
+                    Err(error) => tracing::debug!(%error, "the room's groups were not read"),
+                }
             }
             .instrument(tracing::info_span!("mentions.members")),
         ))
@@ -109,7 +115,7 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
         let (query, candidate) = self.mentions.offered(id, target)?;
         let sign = match target {
-            MentionTarget::User(_) | MentionTarget::Room => '@',
+            MentionTarget::User(_) | MentionTarget::Room | MentionTarget::Group(_) => '@',
             MentionTarget::OtherRoom(_) => '#',
         };
         let typed = format!("{sign}{}", query.text);

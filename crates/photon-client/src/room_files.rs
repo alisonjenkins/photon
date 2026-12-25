@@ -4,6 +4,7 @@ use matrix_sdk::EncryptionState;
 use matrix_sdk::Room;
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::room::MessagesOptions;
+use matrix_sdk::ruma::EventId;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::api::client::filter::UrlFilter;
 use matrix_sdk::ruma::events::AnySyncMessageLikeEvent;
@@ -127,6 +128,43 @@ pub async fn room_files(
     }
     tracing::debug!(files = part.files.len(), more = part.next.is_some(), "files read");
     Ok(part)
+}
+
+/// The picture or file that came with the message `event_id` of `room_id`; `None` when it has
+/// none, was deleted, or this user ignores its sender.
+///
+/// # Errors
+/// As [`room_files`].
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.file", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn file_of(
+    signed_in: &SignedIn,
+    room_id: &str,
+    event_id: &str,
+) -> Result<Option<SentFile>, RoomFilesError> {
+    let room = RoomId::parse(room_id)
+        .ok()
+        .and_then(|id| signed_in.client.get_room(&id))
+        .ok_or_else(|| RoomFilesError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })?;
+    let Ok(event_id) = EventId::parse(event_id) else {
+        return Ok(None);
+    };
+    let event = room
+        .load_or_fetch_event(&event_id, None)
+        .await
+        .map_err(|source| RoomFilesError::Read {
+            room_id: room_id.to_owned(),
+            source: Box::new(source),
+        })?;
+    Ok(sent_file(signed_in, &room, is_encrypted(&room).await, &event).await)
 }
 
 /// The picture or file in `event`, if it is a message with one.

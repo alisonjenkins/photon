@@ -14,8 +14,10 @@
 //! Draft text is the user's message, so nothing here logs it.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use photon_client::Group;
 use photon_client::RoomMember;
 use photon_api::drafts::{
     MENTION_ROWS, MentionCandidate, MentionQuery, MentionSpan, MentionTarget, MentionsVm,
@@ -40,6 +42,8 @@ pub struct MentionsShared {
 struct State {
     /// Everyone who could be mentioned, per room, own account left out.
     members: HashMap<RoomId, Arc<[MentionCandidate]>>,
+    /// The groups with somebody to notify, per room.
+    groups: HashMap<RoomId, Arc<[MentionCandidate]>>,
     /// A read of the members is under way for this room.
     loading: Option<RoomId>,
     /// Whom the names picked into each draft mean, oldest first.
@@ -145,6 +149,16 @@ impl MentionsShared {
         self.publish(next);
     }
 
+    /// The groups of `room` have been read, after its members.
+    pub fn groups_read(&self, room: &RoomId, groups: Vec<Group>) {
+        let mut state = self.state();
+        let offered = group_candidates(groups, state.members.get(room).map(|members| &**members));
+        state.groups.insert(room.clone(), offered.into());
+        let next = settle(&state);
+        drop(state);
+        self.publish(next);
+    }
+
     /// `target`, if the open list of draft `id` offers them, and the query a pick replaces.
     pub fn offered(
         &self,
@@ -240,14 +254,18 @@ fn settle(state: &State) -> MentionsVm {
     let results = match &typed {
         Some((room, (Sign::Person, query))) => {
             let members = state.members.get(*room).map(|members| &**members);
-            let mut people = matching(members.unwrap_or_default(), &query.text);
+            // A bare `@` offers only people, so that a quick pick notifies one of them at most.
+            let groups = state.groups.get(*room).filter(|_| !query.text.is_empty());
+            let groups = groups.map(|groups| &**groups).unwrap_or_default();
+            let offered = members.unwrap_or_default().iter().chain(groups);
+            let mut people = matching(offered, &query.text);
             if state.notify_room && offers_room(&query.text) {
                 people.insert(0, room_candidate());
                 people.truncate(MENTION_ROWS);
             }
             people
         }
-        Some((_, (Sign::Room, query))) => matching(&state.rooms, &query.text),
+        Some((_, (Sign::Room, query))) => matching(state.rooms.iter(), &query.text),
         None => Vec::new(),
     };
     let query = typed.map(|(_, (_, query))| query);
@@ -256,6 +274,34 @@ fn settle(state: &State) -> MentionsVm {
         query,
         results: results.into(),
     }
+}
+
+/// `groups` as the list offers them: each with its people who are in the room, given in `members`
+/// without this account, and none that would notify nobody.
+fn group_candidates(
+    groups: Vec<Group>,
+    members: Option<&[MentionCandidate]>,
+) -> Vec<MentionCandidate> {
+    let present: HashSet<&str> = members
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|member| match &member.target {
+            MentionTarget::User(user) => Some(user.as_str()),
+            _ => None,
+        })
+        .collect();
+    groups
+        .into_iter()
+        .filter_map(|group| {
+            let people = group.members.iter().filter(|id| present.contains(id.as_str()));
+            let people: Arc<[UserId]> = people.map(|id| UserId::new(id.as_str())).collect();
+            (!people.is_empty()).then(|| MentionCandidate {
+                target: MentionTarget::Group(people),
+                name: format!("@{}", group.name).into(),
+                avatar: None,
+            })
+        })
+        .collect()
 }
 
 /// The room `id` as the list offers it.
@@ -374,10 +420,12 @@ fn mention_query(text: &str, caret: usize, sign: char) -> Option<MentionQuery> {
 /// Names that start with it come first, then names with a word that does, then user ids (their
 /// local part) that do, then names or local parts holding it. Ties go alphabetically. Case does
 /// not matter.
-fn matching(members: &[MentionCandidate], query: &str) -> Vec<MentionCandidate> {
+fn matching<'a>(
+    members: impl Iterator<Item = &'a MentionCandidate>,
+    query: &str,
+) -> Vec<MentionCandidate> {
     let query = query.to_lowercase();
     let mut ranked: Vec<(u8, String, &MentionCandidate)> = members
-        .iter()
         .filter_map(|candidate| {
             let (name, id) = match &candidate.target {
                 // The local part only: every id holds its server, which would match everyone.
@@ -393,6 +441,10 @@ fn matching(members: &[MentionCandidate], query: &str) -> Vec<MentionCandidate> 
                 // Nobody knows a room by its id.
                 MentionTarget::OtherRoom(_) => (
                     candidate.name.trim_start_matches('#').to_lowercase(),
+                    String::new(),
+                ),
+                MentionTarget::Group(_) => (
+                    candidate.name.trim_start_matches('@').to_lowercase(),
                     String::new(),
                 ),
                 MentionTarget::Room => return None,

@@ -48,6 +48,9 @@ pub enum Event {
     /// The user asked, from a page the core shows, to delete the message search's index:
     /// [`SearchApi::clear_search_index`](crate::search::SearchApi::clear_search_index).
     ClearSearchIndex,
+    /// The user chose, on a page the core shows, how far back to keep messages on this device:
+    /// [`SearchApi::index_messages`](crate::search::SearchApi::index_messages) again.
+    ReadOlderMessages,
     /// The user asked, from a page the core shows, to refuse every invite, or to take them again:
     /// [`InviteBlockApi::block_invites`](crate::invite_block::InviteBlockApi::block_invites).
     BlockInvites(bool),

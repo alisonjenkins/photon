@@ -43,8 +43,10 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill,
 };
+use photon_api::games::in_steam;
 use photon_api::link_previews::LinkPreview;
 use photon_api::link_previews::LinkPreviewsVm;
+use photon_api::link_previews::previewed_link;
 use photon_api::readers::ReadersRow;
 use photon_api::planned_calls::PlannedCallRow;
 use photon_api::polls::PollRow;
@@ -1265,6 +1267,14 @@ impl TimelineArea {
         })
     }
 
+    /// What shows under `row` for its link.
+    fn leads_of(&self, row: &TimelineRow) -> Leads<'_> {
+        Leads {
+            page: self.preview_of(row),
+            steam: previewed_link(row).and_then(|href| in_steam(href)),
+        }
+    }
+
     /// What the link in `row` leads to, once looked up.
     fn preview_of(&self, row: &TimelineRow) -> Option<Page<'_>> {
         let (href, preview) = self.previews.of(self.timeline.room.as_ref(), row)?;
@@ -1353,7 +1363,7 @@ impl TimelineArea {
             face: None,
             head: None,
             readers: None,
-            preview: self.preview_of(message),
+            leads: self.leads_of(message),
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -1878,6 +1888,8 @@ pub const VIEW_SOURCE: &str = "View source";
 pub const UNREAD_FROM: &str = "Mark unread from here";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
+/// Under a message with a link to a game: shows the game in Steam, where it can be played.
+pub const OPEN_IN_STEAM: &str = "Open in Steam";
 /// The label of the menu line that opens the message's next closed spoiler.
 pub const SHOW_SPOILER: &str = "Show spoiler";
 /// How many of a message's links its bar offers to open.
@@ -1946,6 +1958,13 @@ struct Look<'a> {
     shift: bool,
 }
 
+/// Where the link of a row leads.
+struct Leads<'a> {
+    page: Option<Page<'a>>,
+    /// The address that shows the game it links to in Steam.
+    steam: Option<String>,
+}
+
 /// One row's pieces as lines, in the order the row hands them over.
 struct RowLines<'a> {
     lines: Vec<Element<'a, Message>>,
@@ -1984,7 +2003,7 @@ struct RowLines<'a> {
     /// Who has read up to the message, at the name line's end.
     readers: Option<Element<'a, Message>>,
     /// What the row's link leads to, and its address.
-    preview: Option<Page<'a>>,
+    leads: Leads<'a>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     /// What shows the row's picture, while it is covered.
@@ -2022,7 +2041,7 @@ impl RowLines<'_> {
         }
         let videos = self.look.videos;
         if videos.can_play
-            && let Some(video) = videos.view(attachment, self.look.pictures)
+            && let Some(video) = videos.view(attachment, self.event, self.look.pictures)
         {
             self.push(video);
             return;
@@ -2511,12 +2530,22 @@ impl<'a> RowLines<'a> {
         self.lines.push(line.into());
     }
 
-    /// The card of the page the row links to, if it is known.
+    /// The card of the page the row links to, if it is known, and the button that shows a game
+    /// in Steam.
     fn push_preview(&mut self) {
-        if let Some(page) = self.preview {
+        if let Some(page) = self.leads.page {
             let pictures = (!page.covered).then_some(self.look.pictures);
             let card = link_previews::card(page.href, page.preview, pictures);
             self.push(card);
+        }
+        if let Some(href) = self.leads.steam.take() {
+            let open = Message::Timeline(TimelineMsg::OpenLink(href.into()));
+            self.push(
+                focusable_button(text(OPEN_IN_STEAM).size(look::size::SMALL), open)
+                    .padding([4, 8])
+                    .style(look::secondary)
+                    .boxed(),
+            );
         }
     }
 
