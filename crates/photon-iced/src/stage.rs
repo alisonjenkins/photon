@@ -279,13 +279,13 @@ impl Stage {
             // Whose emoji are hidden, a retry and what is drawn on a share are the core's.
             StageMsg::HideReactions(..)
             | StageMsg::Mark(..)
+            | StageMsg::RetryPaused(..)
+            | StageMsg::PopOut(_)
+            | StageMsg::PutBack(_)
             | StageMsg::Control(_)
             | StageMsg::LetControl(..)
             | StageMsg::Act(_)
             | StageMsg::LetGo
-            | StageMsg::RetryPaused(..)
-            | StageMsg::PopOut(_)
-            | StageMsg::PutBack(_)
             | StageMsg::Fullscreen(_)
             | StageMsg::CallWindow
             | StageMsg::HearFirst(..)
