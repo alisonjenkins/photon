@@ -80,6 +80,7 @@ mod pins;
 mod playing;
 pub mod picture;
 mod picture_edit;
+pub mod planned_calls;
 pub mod polls;
 mod presence;
 pub mod present;

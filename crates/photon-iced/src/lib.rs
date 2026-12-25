@@ -77,6 +77,7 @@ pub mod picture_menu;
 pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
+pub mod planned_calls;
 pub mod polls;
 pub mod playing;
 pub mod profile;

@@ -65,6 +65,7 @@ pub mod parity;
 pub mod parts;
 pub mod people;
 pub mod readers;
+pub mod planned_calls;
 pub mod polls;
 pub mod picture_edit;
 pub mod phone_sign_in;

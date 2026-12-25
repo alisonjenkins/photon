@@ -117,6 +117,7 @@ use crate::phone_sign_in::PhoneSignInMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsMsg;
+use crate::planned_calls::PlannedCallMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
@@ -204,6 +205,7 @@ mod phone_sign_in;
 mod picture_menu;
 mod pictures;
 mod pins;
+mod planned_calls;
 mod polls;
 mod pop_out;
 mod presence;
@@ -414,6 +416,8 @@ pub enum Message {
     PictureMenu(PictureMenuMsg),
     /// Something about pinned messages.
     Pins(PinsMsg),
+    /// Something about a planned call.
+    PlannedCall(PlannedCallMsg),
     /// Something about polls.
     Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
@@ -932,6 +936,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::PhoneSignIn(message) => self.phone_sign_in(message),
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
+            Message::PlannedCall(message) => self.planned_call(message),
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
@@ -1550,6 +1555,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
+        } else if self.gui.planned_calls.is_open() {
+            self.gui.planned_calls.close();
         } else if self.gui.send_later.is_open() {
             self.gui.send_later.close();
         } else if self.gui.forward.is_open() {

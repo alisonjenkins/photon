@@ -166,6 +166,10 @@ user_actions! {
     EndPoll,
     /// Start a poll.
     CreatePoll,
+    /// Plan a call for a time.
+    PlanCall,
+    /// Say whether one comes to a planned call.
+    AnswerPlannedCall,
     /// Open a message's thread.
     OpenThread,
     /// Attach a file to the draft.

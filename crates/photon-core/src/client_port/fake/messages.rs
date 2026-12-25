@@ -329,6 +329,30 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn plan_call(
+        &self,
+        room_id: String,
+        plan: photon_client::PlannedCall,
+        _words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Planning a call";
+        self.log_request("plan_call");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .plan_call(&room_id, &plan)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_own_echo(&timeline, &room_id, items.last().cloned());
+            Ok(())
+        })
+    }
+
     fn forward_message(
         &self,
         room_id: String,

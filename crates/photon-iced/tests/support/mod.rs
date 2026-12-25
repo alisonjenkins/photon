@@ -261,6 +261,20 @@ pub fn own_poll(id: &str, question: &str, answers: &[&str]) -> TimelineItem {
     item
 }
 
+/// A call that Bob planned for the year 2100, with the event id `$<id>`.
+#[must_use]
+pub fn planned_call(id: &str, title: &str) -> TimelineItem {
+    let mut item = message_from_bob(id, "");
+    if let ItemBody::Event(event) = &mut item.body {
+        event.content = ItemContent::PlannedCall(photon_client::PlannedCall {
+            title: title.to_owned(),
+            starts_ms: 4_102_477_200_000,
+            minutes: 30,
+        });
+    }
+    item
+}
+
 /// A text message from Bob, delivered.
 pub fn message_from_bob(id: &str, body: &str) -> TimelineItem {
     TimelineItem {

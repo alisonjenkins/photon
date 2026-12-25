@@ -246,6 +246,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("PinsApi", "follow_pins", Gui(LOOP)),
     ("PinsApi", "pinned", Gui(SHOWN)),
     ("PinsApi", "set_pinned", User(&[PinMessage])),
+    ("PlannedCallsApi", "answer_planned_call", User(&[AnswerPlannedCall])),
+    ("PlannedCallsApi", "plan_call", User(&[PlanCall])),
     ("PollsApi", "create_poll", User(&[CreatePoll])),
     ("PollsApi", "end_poll", User(&[EndPoll])),
     ("PollsApi", "vote", User(&[VotePoll])),
