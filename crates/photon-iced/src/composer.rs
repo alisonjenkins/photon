@@ -734,6 +734,8 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
                 Binding::Custom(Message::Composer(ComposerMsg::Paste)),
             ]))
         }
+        // The shortcut that picks a message to act on.
+        Key::Named(Named::ArrowUp) if press.modifiers == Modifiers::COMMAND => None,
         // Alt with an arrow moves between rooms, except on a Mac, where Option moves by words.
         Key::Named(Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight)
             if press.modifiers.alt()

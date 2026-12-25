@@ -1015,6 +1015,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A day heading in the timeline, then a day on the card.
         UserAction::JumpToDate => control("timeline.day"),
         // Its shortcut, or the Search button above the timeline.
+        UserAction::PickMessage => WayIn::Shortcut(KeyAction::PickMessage),
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),

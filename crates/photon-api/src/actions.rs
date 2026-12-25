@@ -200,6 +200,8 @@ user_actions! {
     LoadNewer,
     /// Go back from an older message to the newest ones.
     ShowLatest,
+    /// Pick a message with the keyboard, to act on it with single keys.
+    PickMessage,
     /// Go to a day in the open room.
     JumpToDate,
     /// Search the messages of a room or of every room.

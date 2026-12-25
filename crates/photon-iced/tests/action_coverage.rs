@@ -909,6 +909,7 @@ impl GuiHarness for Iced {
             | UserAction::RestoreRecovery
             | UserAction::OpenSettings
             | UserAction::EditSetting
+            | UserAction::PickMessage
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => {
                 return Ok(Drive::NotDriven("the iced harness does not drive it yet"));

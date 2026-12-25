@@ -190,6 +190,7 @@ mod leave;
 mod link_device;
 mod links;
 mod members;
+mod message_keys;
 mod moderation;
 mod own_picture;
 mod past_calls;
