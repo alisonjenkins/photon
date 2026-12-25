@@ -34,7 +34,7 @@ pub async fn with_poster(
         // A picture or a letter is no clip, which is nothing to report.
         let clip = clip_file::read(file).ok()?;
         let still = player.still(&clip);
-        Some((clip.length, still.and_then(|still| made(still))))
+        Some((clip.length, still.and_then(made)))
     });
     let Some((length, still)) = read.await.flatten() else {
         return details;
@@ -42,7 +42,7 @@ pub async fn with_poster(
     let (size, poster) = still.unzip();
     MediaDetails {
         size: details.size.or(size),
-        length: details.length.or(Some(length).filter(|length| !length.is_zero())),
+        length: details.length.or_else(|| Some(length).filter(|length| !length.is_zero())),
         poster,
     }
 }
@@ -72,7 +72,7 @@ fn made(still: VideoFrame) -> Option<((u32, u32), Poster)> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
+#[allow(clippy::arithmetic_side_effects, clippy::expect_used)]
 mod tests {
     use super::*;
 
