@@ -141,12 +141,16 @@ impl RoomsPort for RealPort {
         // A thread belongs to the room it was opened in.
         inner.thread_opens.cancel();
         Box::pin(async move {
-            let (signed_in, sync) = inner
+            let (signed_in, sync, kept) = inner
                 .live()
                 .as_ref()
-                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync)))
+                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync), live.kept_room()))
                 .ok_or(ClientPortError::NotSignedIn)?;
-            sync.subscribe_room(&room_id)
+            // These take the place of the rooms asked for before.
+            let followed: Vec<&str> = std::iter::once(room_id.as_str())
+                .chain(kept.as_deref())
+                .collect();
+            sync.subscribe_rooms(&followed)
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Subscribing to the room",
@@ -217,13 +221,17 @@ impl RoomsPort for RealPort {
         // The same slot as `open_room`: whichever was asked for last is the one shown.
         let ticket = inner.room_opens.begin();
         Box::pin(async move {
-            let (signed_in, sync) = inner
+            let (signed_in, sync, kept) = inner
                 .live()
                 .as_ref()
-                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync)))
+                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync), live.kept_room()))
                 .ok_or(ClientPortError::NotSignedIn)?;
+            // These take the place of the rooms asked for before.
+            let followed: Vec<&str> = std::iter::once(room_id.as_str())
+                .chain(kept.as_deref())
+                .collect();
             // Typing and read state still come by sync while an older part shows.
-            sync.subscribe_room(&room_id)
+            sync.subscribe_rooms(&followed)
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Subscribing to the room",

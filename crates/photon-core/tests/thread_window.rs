@@ -4,9 +4,15 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::leave::LeaveApi;
+use photon_api::media::MediaApi;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
+use photon_api::media::PictureState;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -16,6 +22,8 @@ use photon_api::timeline::OutgoingMessage;
 use photon_api::timeline::TimelineApi;
 use photon_api::timeline::TimelineError;
 use photon_client::ItemBody;
+use photon_client::ItemContent;
+use photon_client::Media;
 use photon_core::FakeCore;
 use photon_core::client_port::RoomsPort;
 use support::block_on;
@@ -152,4 +160,50 @@ fn leaving_its_room_ends_the_kept_thread_and_leaving_another_does_not() {
 
     leave(ROOM);
     assert_eq!(core.kept_thread().snapshot().root, None);
+}
+
+/// Fetched as the thread has it, with the sender's thumbnail and the key to an encrypted one,
+/// and not as plain media made from its address.
+#[test]
+fn a_picture_in_the_kept_thread_is_found_from_another_room() {
+    let full = "mxc://example.org/full";
+    let thumb = "mxc://example.org/thumb";
+    let client = fake_client();
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    let mut reply = message_from_other("r", "a picture");
+    if let ItemBody::Event(event) = &mut reply.body {
+        event.thread_root = Some("$root".to_owned());
+        event.content = ItemContent::Image {
+            body: "a picture".to_owned(),
+            media: Media::plain_with_thumbnail(full, thumb),
+            width: None,
+            height: None,
+            moves: false,
+        };
+    }
+    // Only the thumbnail can be fetched, and only who knows of it asks for it.
+    client.set_media(thumb, png());
+    let _ = client
+        .with_room(room_summary(ROOM), vec![message_from_other("root", "plans?"), reply])
+        .with_room(room_summary(OTHER), Vec::new());
+    show(&core, ROOM);
+    block_on(core.open_thread(&session, &EventId::new("$root"))).expect("the thread opens");
+    core.pump();
+    core.keep_thread();
+    show(&core, OTHER);
+
+    let picture = core.picture(&MediaKey::new(Arc::from(full)), PictureSize::Thumbnail);
+    block_on(picture.load.expect("a load"));
+
+    let state = picture.state.snapshot();
+    assert!(matches!(*state, PictureState::Ready { .. }), "{state:?}");
+}
+
+fn png() -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(4, 4)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("a picture");
+    bytes.into_inner()
 }
