@@ -16,6 +16,7 @@ use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
 mod account_notify;
+mod addresses;
 mod ask_for_key;
 mod attachment;
 pub mod auth;
@@ -103,6 +104,9 @@ pub mod verification;
 
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
+};
+pub use addresses::{
+    AddressChange, AddressEdit, AddressError, RoomAddresses, change_addresses, room_addresses,
 };
 pub use ask_for_key::KeyAsked;
 pub use ask_for_key::ask_for_key;

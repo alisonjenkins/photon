@@ -1108,6 +1108,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),
+        // Addresses on the room panel, then the change.
+        UserAction::ChangeAddresses => control("room_info.addresses"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
         // Let in or Refuse under the person, on the room panel.

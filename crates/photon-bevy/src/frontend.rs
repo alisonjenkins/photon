@@ -423,6 +423,7 @@ impl Frontend for BevyFrontend {
             | UserAction::AskForKey
             | UserAction::EditRoom
             | UserAction::ToggleDeafen
+            | UserAction::ChangeAddresses
             | UserAction::SetRoomNotify
             | UserAction::CreateSpace
             | UserAction::InvitePerson
