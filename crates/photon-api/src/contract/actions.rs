@@ -150,6 +150,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::SharePart
         | UserAction::ToggleDeafen
         | UserAction::SetCallTopic
+        | UserAction::CopyCallLink
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -172,9 +173,11 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PreviewShare
         | UserAction::PushToTalk
         | UserAction::AskToMute
+        | UserAction::TakeOutOfCall
         | UserAction::DismissMuteAsk
         | UserAction::CopyCode
         | UserAction::CopyMessages
+        | UserAction::ReadAloud
         | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck

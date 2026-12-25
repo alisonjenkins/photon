@@ -956,6 +956,7 @@ impl GuiHarness for Iced {
             | UserAction::HideSpaces
             | UserAction::PushToTalk
             | UserAction::SetCallTopic
+            | UserAction::CopyCallLink
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm
@@ -973,6 +974,7 @@ impl GuiHarness for Iced {
             | UserAction::Edit
             | UserAction::Delete
             | UserAction::CopyCode
+            | UserAction::ReadAloud
             | UserAction::RevealSpoiler
             | UserAction::React
             | UserAction::OpenThread
@@ -991,6 +993,7 @@ impl GuiHarness for Iced {
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
             | UserAction::AskToMute
+            | UserAction::TakeOutOfCall
             | UserAction::DismissMuteAsk
             | UserAction::ToggleCamera
             | UserAction::CheckDevices

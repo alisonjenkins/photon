@@ -76,7 +76,7 @@ impl VoicePlayer for SandboxedVoicePlayer {
                 if stopped() {
                     return;
                 }
-                let decoder = SandboxedDecoders::for_this_system().audio(None);
+                let decoder = SandboxedDecoders::for_files().audio(None);
                 feed(decoder, &clip, from, &stopped, &*tell, &mut Output::default());
             });
         if let Err(error) = spawned {

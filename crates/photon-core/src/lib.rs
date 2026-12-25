@@ -96,6 +96,7 @@ pub mod present;
 mod private_file;
 mod reacted;
 mod reactors;
+mod read_aloud;
 mod readers;
 pub mod profile;
 pub mod profile_book;
@@ -275,6 +276,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
+    read_aloud: Arc<read_aloud::ReadAloudShared>,
     source: Arc<source::SourceShared>,
     text_file: Arc<text_file::TextFileShared>,
     space_folders: space_folders::SpaceFoldersShared,
@@ -401,6 +403,7 @@ impl<P> Core<P> {
             watch: watch_calm::WatchShared::default(),
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
+            read_aloud: Arc::new(read_aloud::ReadAloudShared::new()),
             source: Arc::new(source::SourceShared::new()),
             text_file: Arc::new(text_file::TextFileShared::new()),
             space_folders: space_folders::SpaceFoldersShared::new(),

@@ -108,6 +108,15 @@ impl RemindersShared {
         next
     }
 
+    /// When the reminder of `id` is to be given, if one still waits.
+    pub fn waits(&self, id: &SavedRef) -> Option<u64> {
+        let state = self.state();
+        let waiting = state.reminders.iter().find(|one| !one.given && one.id == *id);
+        let at = waiting.map(|one| one.at);
+        drop(state);
+        at
+    }
+
     /// The reminders due at `now`.
     pub fn due(&self, now: u64) -> Vec<SavedRef> {
         let state = self.state();
