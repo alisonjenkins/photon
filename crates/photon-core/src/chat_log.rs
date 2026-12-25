@@ -40,7 +40,11 @@ fn said(row: &TimelineRow) -> String {
             let caption = caption.as_ref().map(|caption| format!(" {caption}"));
             return format!("[{name}]{}", caption.unwrap_or_default());
         }
-        Some(Attachment::Image { name, .. } | Attachment::Sticker { name, .. }) => name,
+        Some(
+            Attachment::Image { name, .. }
+            | Attachment::Sticker { name, .. }
+            | Attachment::Voice { name, .. },
+        ) => name,
         None => return row.body.to_string(),
     };
     if row.body.is_empty() || row.body == *file {

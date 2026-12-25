@@ -41,6 +41,7 @@ impl JoinParamsOwned {
             livekit_alias: &self.alias,
             intent: &self.intent,
             expires_ms: self.expires,
+            topic: None,
             music: false,
         }
     }
@@ -574,6 +575,7 @@ fn a_renewal_keeps_the_join_and_its_time_and_moves_the_expiry() {
     let join = owned.borrow();
     let renewal = JoinParams {
         expires_ms: join.expires_ms * 2,
+        topic: None,
         music: false,
         ..join
     };
@@ -621,6 +623,7 @@ fn a_device_sending_music_says_so_in_its_join_and_others_read_it() {
         livekit_alias: "!r:x",
         intent: "video",
         expires_ms: 14_400_000,
+        topic: None,
         music: true,
     };
     let music = join_content(&params);

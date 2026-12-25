@@ -40,6 +40,7 @@ fn member(user: &str, device: &str, expires_ms: u64) -> Value {
         livekit_alias: "!room:example.test",
         intent: "video",
         expires_ms,
+        topic: None,
         music: false,
     });
     json!({
@@ -68,6 +69,7 @@ fn member_sent_at(
         livekit_alias: "!room:example.test",
         intent: "video",
         expires_ms,
+        topic: None,
         music: false,
     });
     let fields = content
