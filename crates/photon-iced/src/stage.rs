@@ -33,7 +33,6 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
-use crate::popover::popover;
 use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
@@ -1078,7 +1077,7 @@ impl Stage {
         // The card hangs right under the speaker that opened it, so the pointer barely moves.
         // It floats over the window: a small tile would cut most of it off.
         let card = open.then(|| self.person_card(person, slot, frames, windows));
-        container(popover(speaker, card))
+        container(crate::popover::popover(speaker, card))
             .align_right(Length::Fill)
             .padding(CORNER)
             .boxed()
