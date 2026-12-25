@@ -103,6 +103,8 @@ pub mod space {
     pub const GAP: f32 = 10.0;
     /// Inside a card, around what it holds.
     pub const CARD_PADDING: f32 = 8.0;
+    /// Between a list and the scroll bar beside it.
+    pub const BESIDE_BAR: f32 = 4.0;
     /// A list row's height.
     pub const ROW: f32 = 30.0;
     /// An avatar in a list row.

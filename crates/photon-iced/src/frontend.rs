@@ -430,6 +430,8 @@ impl IcedFrontend {
         let placed = self
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
+        let side = self.side_page();
+        let tools_fit = self.panels.tools_fit(&placed, side.is_some());
         let base = layout::arrange(Areas {
             banner: column![
                 self.banner.view(),
@@ -468,10 +470,10 @@ impl IcedFrontend {
                     self.encryption.changed_identities(),
                     self.open_room.as_ref(),
                 ),
-                self.composer_unless_invited(),
+                self.composer_unless_invited(tools_fit),
             ]
             .boxed(),
-            side: self.side_page().map(|page| Side {
+            side: side.map(|page| Side {
                 page,
                 covers: !self.panels.side_fits(&placed),
             }),
@@ -825,7 +827,7 @@ impl IcedFrontend {
             .and_then(|room| self.room_list.row(room))
     }
 
-    fn composer_unless_invited(&self) -> Element<'_, Message> {
+    fn composer_unless_invited(&self, wide: bool) -> Element<'_, Message> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().boxed();
         }
@@ -839,7 +841,7 @@ impl IcedFrontend {
             START_A_POST.clone_into(&mut hint);
         }
         let offers = self.voice_recording.offers(draft) && !self.video_recording.is_for(draft);
-        let composer = self.composer.view(self.suggesting(), offers, hint);
+        let composer = self.composer.view(self.suggesting(), offers, hint, wide);
         // The column is there without a line too, or the field would lose the caret when one
         // comes or goes.
         let films = &self.video_recording.sources;
