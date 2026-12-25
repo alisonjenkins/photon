@@ -113,6 +113,7 @@ use crate::switcher::SwitcherArea;
 use crate::text_file::TextFileArea;
 use crate::tile_chrome::Faces;
 use crate::thread_list::ThreadListArea;
+use crate::thread_window::OwnWindow;
 use crate::thread_window::ThreadWindowArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
@@ -184,6 +185,8 @@ pub struct IcedFrontend {
     pub(crate) room_files: RoomFilesArea,
     pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
+    /// The room that has a window of its own.
+    pub(crate) room_window: ThreadWindowArea,
     /// The core's on-screen text.
     pub(crate) say: Words,
     /// The user's own share and its prompt; other people's shares come from the call.
@@ -298,7 +301,8 @@ impl IcedFrontend {
             switcher: SwitcherArea::default(),
             text_file: TextFileArea::default(),
             thread_list: ThreadListArea::default(),
-            thread_window: ThreadWindowArea::default(),
+            room_window: ThreadWindowArea::new(OwnWindow::Room),
+            thread_window: ThreadWindowArea::new(OwnWindow::Thread),
             timeline: TimelineArea::default(),
             together: None,
             viewer: ViewerArea::new(S::text),
@@ -398,27 +402,54 @@ impl IcedFrontend {
         &self.thread_window
     }
 
-    /// The room of the message `event`: the thread's window may show one of another room than
-    /// the open one.
-    pub(crate) fn room_of(&self, event: &EventId) -> Option<&RoomId> {
-        let window = &self.thread_window.timeline;
-        if window.thread_has(event) {
-            window.room()
-        } else {
-            self.open_room_id()
+    /// The room that has a window of its own, and its window.
+    #[must_use]
+    pub const fn room_window(&self) -> &ThreadWindowArea {
+        &self.room_window
+    }
+
+    pub(crate) const fn own_window(&mut self, which: OwnWindow) -> &mut ThreadWindowArea {
+        match which {
+            OwnWindow::Room => &mut self.room_window,
+            OwnWindow::Thread => &mut self.thread_window,
         }
     }
 
-    /// Close the action bar and menu that a button opened, in either window.
+    pub(crate) const fn own_window_ref(&self, which: OwnWindow) -> &ThreadWindowArea {
+        match which {
+            OwnWindow::Room => &self.room_window,
+            OwnWindow::Thread => &self.thread_window,
+        }
+    }
+
+    /// Which of the windows of their own `id` is, if it is one.
+    pub(crate) fn own_window_of(&self, id: iced::window::Id) -> Option<OwnWindow> {
+        [OwnWindow::Room, OwnWindow::Thread]
+            .into_iter()
+            .find(|&which| self.own_window_ref(which).id() == Some(id))
+    }
+
+    /// The room of the message `event`: a window of its own may show one of another room than
+    /// the open one.
+    pub(crate) fn room_of(&self, event: &EventId) -> Option<&RoomId> {
+        [OwnWindow::Room, OwnWindow::Thread]
+            .into_iter()
+            .map(|which| &self.own_window_ref(which).timeline)
+            .find(|window| window.has(event))
+            .map_or_else(|| self.open_room_id(), TimelineArea::room)
+    }
+
+    /// Close the action bar and menu that a button opened, in every window.
     pub(crate) fn close_actions(&mut self) {
         self.timeline_area().close_actions();
+        self.room_window.timeline.close_actions();
         self.thread_window.timeline.close_actions();
     }
 
-    /// What the thread's own window shows.
+    /// What the window `which` shows.
     #[must_use]
-    pub fn thread_window_view(&self) -> Element<'_, Message> {
-        self.thread_window
+    pub fn own_window_view(&self, which: OwnWindow) -> Element<'_, Message> {
+        self.own_window_ref(which)
             .view(&self.timeline, &self.pictures, self.say)
     }
 
@@ -682,6 +713,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.room_window.timeline.wanted_pictures());
         wanted.extend(self.thread_window.timeline.wanted_pictures());
         wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());

@@ -29,9 +29,9 @@ impl<P: CallsPort> RingingApi for Core<P> {
         let me = &session.user().user_id;
         self.call_log.of(me);
         while let Some(alert) = self.port.poll_call_alert() {
-            let reading = self.timeline.reading();
+            let reading = self.reading();
             let attention = Attention {
-                focused: self.timeline.focused(),
+                focused: self.has_focus(),
                 reading: reading.as_deref(),
             };
             let in_call = |room: &str| {

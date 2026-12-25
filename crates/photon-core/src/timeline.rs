@@ -358,6 +358,47 @@ impl TimelineShared {
         self.publish(&mut state);
     }
 
+    /// Hand the open room, with its messages, to `other` in place of what it shows, and show
+    /// none here. False, and nothing changed, while its messages have not come, or when an
+    /// older part of it is shown or on its way.
+    pub fn move_to(&self, other: &Self) -> bool {
+        if !self.can_move() {
+            return false;
+        }
+        let mut state = self.lock();
+        let left = State {
+            generation: state.generation.saturating_add(1),
+            outgoing: state.outgoing.clone(),
+            asked: state.asked.saturating_add(1),
+            time: state.time.clone(),
+            covers: state.covers.clone(),
+            hidden: state.hidden,
+            ..State::default()
+        };
+        let mut moved = std::mem::replace(&mut *state, left);
+        self.publish(&mut state);
+        drop(state);
+        let mut kept = other.lock();
+        moved.generation = kept.generation.saturating_add(1);
+        moved.asked = kept.asked.saturating_add(1);
+        moved.outgoing = std::mem::take(&mut kept.outgoing);
+        // What was asked for here is answered here, where it is stale by now.
+        moved.loading_older = false;
+        moved.receipt.sending = false;
+        moved.jump = None;
+        *kept = moved;
+        // The window it goes to says when it has the focus.
+        other.focused.store(false, Ordering::Relaxed);
+        other.publish(&mut kept);
+        true
+    }
+
+    /// Whether [`Self::move_to`] has a room to hand over.
+    pub fn can_move(&self) -> bool {
+        let state = self.lock();
+        state.synced && state.around.is_none() && state.next.is_none()
+    }
+
     /// Name the links to the rooms of `list`. The rows are published again when a name changes.
     pub fn name_links(&self, list: &ObservableList<RoomRow>) {
         let mut state = self.lock();
@@ -452,6 +493,25 @@ impl TimelineShared {
         if Self::drain(&mut state, port) {
             self.publish(&mut state);
         }
+    }
+
+    /// As [`Self::pump`], for the room the client keeps whichever other one is open.
+    pub fn pump_kept(&self, port: &impl MessagesPort) {
+        let mut state = self.lock();
+        if Self::drain_kept(&mut state, port) {
+            self.publish(&mut state);
+        }
+    }
+
+    fn drain_kept(state: &mut State, port: &impl MessagesPort) -> bool {
+        let mut changed = false;
+        while let Some(update) = port.poll_kept_room() {
+            changed |= Self::apply_timeline(state, update);
+        }
+        while let Some(update) = port.poll_kept_typing() {
+            changed |= Self::apply_typing(state, update);
+        }
+        changed
     }
 
     fn drain(state: &mut State, port: &(impl MessagesPort + TypingPort)) -> bool {
@@ -586,6 +646,27 @@ impl TimelineShared {
     ) {
         let mut state = self.lock();
         Self::drain(&mut state, port);
+        self.older_ended(state, showing, result);
+    }
+
+    /// As [`Self::older_done`], for the kept room.
+    pub fn kept_older_done(
+        &self,
+        showing: &Showing,
+        result: Result<bool, ClientPortError>,
+        port: &impl MessagesPort,
+    ) {
+        let mut state = self.lock();
+        Self::drain_kept(&mut state, port);
+        self.older_ended(state, showing, result);
+    }
+
+    fn older_ended(
+        &self,
+        mut state: MutexGuard<'_, State>,
+        showing: &Showing,
+        result: Result<bool, ClientPortError>,
+    ) {
         if state.generation != showing.generation {
             self.publish(&mut state);
             return;
@@ -675,15 +756,19 @@ impl TimelineShared {
 
 /// A send that has been asked for and not yet finished. Dropping it, as when the future that
 /// holds it is dropped before it runs, takes the send out of the pending count.
-struct PendingSend(Option<Arc<TimelineShared>>);
+pub struct PendingSend(Option<Arc<TimelineShared>>);
 
 impl PendingSend {
-    fn begin(shared: Arc<TimelineShared>) -> Self {
+    pub fn begin(shared: Arc<TimelineShared>) -> Self {
         shared.send_asked();
         Self(Some(shared))
     }
 
-    fn finish(
+    /// Record how the send to `room` ended.
+    ///
+    /// # Errors
+    /// [`TimelineError::Failed`] when the client refused it.
+    pub fn finish(
         mut self,
         room: &str,
         result: Result<(), ClientPortError>,
@@ -768,6 +853,12 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
             self.kept_thread
                 .set_redact_others(self.rooms.redact_others_in(&room));
             self.kept_thread.name_links(self.rooms.list());
+        }
+        if let Some(Showing { room, .. }) = self.kept_room.open() {
+            self.kept_room
+                .set_redact_others(self.rooms.redact_others_in(&room));
+            self.kept_room.set_direct(self.rooms.is_direct(&room));
+            self.kept_room.name_links(self.rooms.list());
         }
     }
 }
@@ -914,10 +1005,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         }
         self.thread.pump(&self.port);
         self.kept_thread.pump_kept(&self.port);
-        let kept = self.kept_thread.vm().version();
-        let versions = [timeline.version(), self.thread.vm().version(), kept];
+        self.kept_room.pump_kept(&self.port);
+        let lists = [&self.timeline, &self.kept_room].map(|room| room.vm().version());
+        let threads = [&self.thread, &self.kept_thread].map(|thread| thread.vm().version());
         let row_of = |event: &_| self.row_of(event).map(|(_, row)| row);
-        self.translations.follow(versions, row_of);
+        self.translations.follow([lists, threads], row_of);
     }
 
     fn parse_event_id(&self, text: &str) -> Option<EventId> {
@@ -1156,10 +1248,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     }
 
     fn notice_typing(&self, id: &DraftId, now: Millis) -> Option<BoxFuture<()>> {
-        let showing = self.timeline.open()?;
-        if crate::mentions::room_of(id).map(RoomId::as_str) != Some(showing.room.as_str()) {
-            return None;
-        }
+        let room = crate::mentions::room_of(id)?;
+        let showing = [&self.timeline, &self.kept_room]
+            .into_iter()
+            .filter_map(|shown| shown.open())
+            .find(|showing| showing.room == room.as_str())?;
         let typing = self.typing.due(id, &self.drafts.get(id).text, now)?;
         let sent = self.port.set_typing(showing.room.clone(), typing);
         Some(Box::pin(

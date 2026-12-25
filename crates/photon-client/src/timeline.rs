@@ -45,7 +45,7 @@ use crate::media::Media;
 use crate::room_marks::{forget_unread_from, unread_from};
 use crate::rooms::{TaskGuard, spawn_guarded};
 use crate::unsent::{self, SendFailure, send_failure};
-use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill, mention_names};
+use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill, mention_names, quotes};
 
 /// One entry of a room's timeline. `id` is stable for the life of the item.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1225,6 +1225,8 @@ pub struct TimelineHandle {
     _task: TaskGuard,
     /// Fetches the keys of undecryptable messages from the key backup.
     _key_backfill: TaskGuard,
+    /// Fetches the messages that replies answer, where they are not loaded.
+    _quotes: TaskGuard,
 }
 
 impl std::fmt::Debug for TimelineHandle {
@@ -1408,8 +1410,10 @@ impl TimelineHandle {
         let (items, stream) = timeline.subscribe().await;
         let (tx, rx) = mpsc::unbounded_channel();
         let (key_tx, key_rx) = mpsc::unbounded_channel();
+        let (quote_tx, quote_rx) = mpsc::unbounded_channel();
         let room = timeline.room().clone();
-        let task = spawn_guarded(forward_timeline(items, stream, room.clone(), tx, key_tx));
+        let task = spawn_guarded(forward_timeline(items, stream, room.clone(), tx, key_tx, quote_tx));
+        let quotes = spawn_guarded(quotes::fetch(quote_rx, Arc::clone(&timeline)));
         let key_backfill = spawn_guarded(key_backfill::fetch_sessions(key_rx, move |id| {
             let room = room.clone();
             async move { fetch_room_key(&room, &id).await }
@@ -1422,6 +1426,7 @@ impl TimelineHandle {
             unread_from: None,
             _task: task,
             _key_backfill: key_backfill,
+            _quotes: quotes,
         }
     }
 
@@ -2198,6 +2203,7 @@ async fn forward_timeline(
     room: Room,
     tx: mpsc::UnboundedSender<Vec<ListDiff<TimelineItem>>>,
     keys: mpsc::UnboundedSender<String>,
+    quotes: mpsc::UnboundedSender<quotes::Unfetched>,
 ) {
     use futures_util::future::{Fuse, FutureExt as _};
     use futures_util::stream::StreamExt as _;
@@ -2209,6 +2215,7 @@ async fn forward_timeline(
     let mut asked = key_backfill::AskedSessions::default();
     let mut uploads = UploadSteps::default();
     request_missing_keys(&items, &mut asked, &keys);
+    quotes::request(&items, &quotes);
     let mut diffs = vec![ListDiff::Reset {
         values: items
             .iter()
@@ -2230,6 +2237,7 @@ async fn forward_timeline(
                         return;
                     };
                     request_missing_keys(batch.iter().flat_map(inserted_items), &mut asked, &keys);
+                    quotes::request(batch.iter().flat_map(inserted_items), &quotes);
                     let news: Vec<_> = batch
                         .into_iter()
                         .map(|diff| {

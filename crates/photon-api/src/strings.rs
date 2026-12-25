@@ -105,6 +105,8 @@ pub enum MessageId {
     RestoreFromKey,
     /// "Copy key"
     CopyKey,
+    /// Why a session that is not verified is not given a recovery key.
+    VerifyBeforeSetUp,
     /// "I have written the key down"
     KeyWrittenDown,
     /// "Close"
@@ -243,7 +245,7 @@ pub enum MessageId {
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 109] = [
+    pub const ALL: [Self; 110] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -288,6 +290,7 @@ impl MessageId {
         Self::SetUpBackup,
         Self::RestoreFromKey,
         Self::CopyKey,
+        Self::VerifyBeforeSetUp,
         Self::KeyWrittenDown,
         Self::Close,
         Self::SaveNewKeyHeadline,

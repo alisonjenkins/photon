@@ -79,6 +79,7 @@ use crate::room_files::RoomFilesApi;
 use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
+use crate::room_window::RoomWindowApi;
 use crate::rooms::RoomsApi;
 use crate::scheduled::ScheduledApi;
 use crate::saved::SavedApi;
@@ -207,6 +208,7 @@ pub trait PhotonCore:
     + MarkAllReadApi
     + RoomMenuApi
     + RoomNotifyApi
+    + RoomWindowApi
     + TranslationsApi
     + UnreadableApi
     + VaultApi
@@ -327,6 +329,7 @@ impl<T> PhotonCore for T where
         + MarkAllReadApi
         + RoomMenuApi
         + RoomNotifyApi
+        + RoomWindowApi
         + TranslationsApi
         + UnreadableApi
         + VaultApi

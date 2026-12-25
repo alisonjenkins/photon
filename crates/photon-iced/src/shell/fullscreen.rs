@@ -76,8 +76,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.escape_covered();
         }
         // The other cards are the main window's.
-        if self.gui.thread_window.id() == Some(id) {
-            return self.escape_in_window();
+        if let Some(which) = self.gui.own_window_of(id) {
+            return self.escape_in_window(which);
         }
         self.gui
             .call_area()

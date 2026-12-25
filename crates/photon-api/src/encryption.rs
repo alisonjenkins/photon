@@ -351,6 +351,17 @@ pub struct EncryptionVm {
     pub identities: ChangedIdentities,
 }
 
+impl EncryptionVm {
+    /// Whether only another session can give this one the keys of the account's identity: it is
+    /// not verified, and there is no recovery key that holds them. A recovery key made now would
+    /// lack them, and ask for itself for ever.
+    #[must_use]
+    pub fn needs_another_session(&self) -> bool {
+        let recovery = self.status.as_ref().map(|status| status.recovery);
+        self.session_verified == Some(false) && recovery == Some(RecoveryStatus::Disabled)
+    }
+}
+
 /// Why a verification or recovery call failed, in a form a GUI can match on. The `Display`
 /// text is what to show the user; the cause is in the core's log.
 #[derive(Debug, Clone, PartialEq, Eq)]

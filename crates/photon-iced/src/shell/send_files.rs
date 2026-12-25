@@ -19,21 +19,28 @@ use crate::send_files::ROOM_CHANGED;
 use crate::send_files::SendFilesArea;
 use crate::send_files::SendFilesMsg;
 use crate::send_files::Shrinks;
+use crate::thread_window::OwnWindow;
 
 impl<C: PhotonCore> Shell<C> {
     const fn files_at(&mut self, at: At) -> &mut SendFilesArea {
         match at {
             At::Main => &mut self.gui.send_files,
-            At::Thread => &mut self.gui.thread_window.files,
+            At::Window(which) => &mut self.gui.own_window(which).files,
         }
     }
 
     /// Files dropped on a window go where that window shows.
     pub(super) fn dropped_files(&self) -> Subscription<Message> {
         iced::event::listen_with(send_files::dropped)
-            .with(self.gui.thread_window.id())
-            .map(|(thread, (window, path))| {
-                let at = if thread == Some(window) { At::Thread } else { At::Main };
+            .with((self.gui.thread_window.id(), self.gui.room_window.id()))
+            .map(|((thread, room), (window, path))| {
+                let at = if thread == Some(window) {
+                    At::Window(OwnWindow::Thread)
+                } else if room == Some(window) {
+                    At::Window(OwnWindow::Room)
+                } else {
+                    At::Main
+                };
                 at.files(SendFilesMsg::Dropped(path))
             })
     }
@@ -113,18 +120,27 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Where files go now: the open room or its open thread, or the thread of the other window.
+    /// Where files go now: the open room or its open thread, or what the window of its own has.
     /// `None` where nothing can be written.
     fn files_go(&mut self, at: At) -> Option<Place> {
         if !matches!(self.session, Held::SignedIn(_)) {
             return None;
         }
-        if at == At::Thread {
-            let kept = self.core.kept_thread().snapshot();
-            return Some(Place {
-                room: kept.room.clone()?,
-                thread: Some(kept.root.clone()?),
-            });
+        match at {
+            At::Main => {}
+            At::Window(OwnWindow::Thread) => {
+                let kept = self.core.kept_thread().snapshot();
+                return Some(Place {
+                    room: kept.room.clone()?,
+                    thread: Some(kept.root.clone()?),
+                });
+            }
+            At::Window(OwnWindow::Room) => {
+                return Some(Place {
+                    room: self.core.kept_room().snapshot().room.clone()?,
+                    thread: None,
+                });
+            }
         }
         self.gui.composer_area().draft()?;
         Some(Place {
@@ -145,10 +161,7 @@ impl<C: PhotonCore> Shell<C> {
             Ok(files) => files,
             Err(why) => {
                 tracing::warn!(%why, "no file attached");
-                match at {
-                    At::Main => self.gui.composer.fail(why),
-                    At::Thread => self.gui.thread_window.composer.fail(why),
-                }
+                self.composer_at(at).fail(why);
                 return Task::none();
             }
         };
@@ -189,10 +202,10 @@ impl<C: PhotonCore> Shell<C> {
         let Some((place, caption)) = self.files_at(at).next_goes() else {
             return Task::none();
         };
-        // The core sends to the open room, and to the thread the other window keeps.
+        // The core sends to the open room, and to what the other windows keep.
         let stayed = self.files_go(at).is_some_and(|now| match at {
             At::Main => now.room == place.room,
-            At::Thread => now == place,
+            At::Window(_) => now == place,
         });
         if !stayed {
             self.files_at(at).failed(ROOM_CHANGED.to_owned());
@@ -220,7 +233,8 @@ impl<C: PhotonCore> Shell<C> {
         };
         let send = match at {
             At::Main => self.core.send_file(session, file),
-            At::Thread => self.core.send_file_to_kept_thread(session, file),
+            At::Window(OwnWindow::Thread) => self.core.send_file_to_kept_thread(session, file),
+            At::Window(OwnWindow::Room) => self.core.send_file_to_kept_room(session, file),
         };
         Task::perform(send, move |sent| {
             at.files(SendFilesMsg::Sent {

@@ -67,7 +67,7 @@ struct State {
     turn: u64,
     held: HashMap<EventId, Held>,
     /// The versions of the lists of messages that [`Translations::follow`] saw last.
-    seen: [u64; 3],
+    seen: [[u64; 2]; 2],
 }
 
 struct Held {
@@ -136,7 +136,7 @@ impl Translations {
 
     /// Forget what is of a message that was deleted or says something else by now. `row_of` gives
     /// the row of a message on show, and the lists it is in have these `versions`.
-    pub fn follow(&self, versions: [u64; 3], row_of: impl Fn(&EventId) -> Option<TimelineRow>) {
+    pub fn follow(&self, versions: [[u64; 2]; 2], row_of: impl Fn(&EventId) -> Option<TimelineRow>) {
         let mut state = self.lock();
         if state.held.is_empty() || state.seen == versions {
             return;
