@@ -48,6 +48,7 @@ use crate::composer_hint;
 use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
+use crate::drag::Dragged;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::commands::CommandArea;
 use crate::emoji_suggestions::EmojiSuggester;
@@ -213,6 +214,16 @@ pub struct IcedFrontend {
 }
 
 impl IcedFrontend {
+    /// Drag this over the room list and the rail, or nothing any more.
+    pub(crate) fn set_dragged(&mut self, dragged: Option<Dragged>) {
+        self.room_list.set_dragged(dragged.clone());
+        self.rail.set_dragged(dragged);
+    }
+
+    pub(crate) const fn is_dragging(&self) -> bool {
+        self.rail.is_dragging()
+    }
+
     /// A GUI that shows the on-screen text of the core `S`.
     #[must_use]
     pub fn new<S: StringsApi>() -> Self {

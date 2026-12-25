@@ -6,7 +6,7 @@
 
 use photon_api::RoomId;
 use photon_api::navigation::{RoomSection, RoomSort};
-use photon_api::room_menu::{Place, RoomMove};
+use photon_api::room_menu::{DropAt, Place, RoomMove};
 use photon_api::rooms::{Membership, RoomRow};
 
 use crate::rail::{Inside, in_order};
@@ -30,18 +30,7 @@ impl Step {
         room: &RoomId,
         step: RoomMove,
     ) -> Option<Self> {
-        // Neither heading depends on the space that is shown.
-        let inside = Inside::default();
-        let heading = rows
-            .iter()
-            .find(|row| row.id == *room && row.membership == Membership::Joined)
-            .map(|row| inside.section(row))
-            .filter(|section| matches!(section, RoomSection::Favourites | RoomSection::Own(_)))?;
-        let mut under: Vec<&RoomRow> = rows
-            .iter()
-            .filter(|row| row.membership == Membership::Joined && inside.section(row) == heading)
-            .collect();
-        in_order(&mut under, &inside, sort);
+        let under = under_heading(rows, sort, room)?;
         let from = under.iter().position(|row| row.id == *room)?;
         let listed = |row: &&RoomRow| visible.contains(&row.id);
         let to = match step {
@@ -52,15 +41,40 @@ impl Step {
                 after.checked_add(past)?
             }
         };
+        Some(Self::to(under, from, to))
+    }
+
+    /// `room` put next to `onto`, in the order of `sort`. `None` when they are not under one
+    /// heading that is put in order by hand, or it is there already.
+    pub fn beside(
+        rows: &[RoomRow],
+        sort: RoomSort,
+        room: &RoomId,
+        onto: &RoomId,
+        at: DropAt,
+    ) -> Option<Self> {
+        let under = under_heading(rows, sort, room)?;
+        let from = under.iter().position(|row| row.id == *room)?;
+        let onto = under.iter().position(|row| row.id == *onto)?;
+        let next = match at {
+            DropAt::Above => onto,
+            DropAt::Into | DropAt::Below => onto.checked_add(1)?,
+        };
+        // The rooms below it come up by one as it is taken out.
+        let to = if from < next { next.checked_sub(1)? } else { next };
+        (from != to).then(|| Self::to(under, from, to))
+    }
+
+    fn to(mut under: Vec<&RoomRow>, from: usize, to: usize) -> Self {
         let row = under.remove(from);
         under.insert(to, row);
-        Some(Self {
+        Self {
             rooms: under
                 .into_iter()
                 .map(|row| (row.id.clone(), row.place))
                 .collect(),
             moved: to,
-        })
+        }
     }
 
     /// The places to give so that the rooms come in this order.
@@ -103,6 +117,28 @@ impl Step {
         let middle = f64::midpoint(above, below);
         (above < middle && middle < below).then(|| Place::new(middle))
     }
+}
+
+/// The rooms under the heading of `room`, in the order of `sort`. `None` when its heading is not
+/// one that is put in order by hand.
+fn under_heading<'a>(
+    rows: &'a [RoomRow],
+    sort: RoomSort,
+    room: &RoomId,
+) -> Option<Vec<&'a RoomRow>> {
+    // Neither heading depends on the space that is shown.
+    let inside = Inside::default();
+    let heading = rows
+        .iter()
+        .find(|row| row.id == *room && row.membership == Membership::Joined)
+        .map(|row| inside.section(row))
+        .filter(|section| matches!(section, RoomSection::Favourites | RoomSection::Own(_)))?;
+    let mut under: Vec<&RoomRow> = rows
+        .iter()
+        .filter(|row| row.membership == Membership::Joined && inside.section(row) == heading)
+        .collect();
+    in_order(&mut under, &inside, sort);
+    Some(under)
 }
 
 #[cfg(test)]
@@ -221,6 +257,36 @@ mod tests {
         assert!(step("b", RoomMove::Up) && !step("b", RoomMove::Down));
         for room in ["plain", "work", "nowhere"] {
             assert!(!step(room, RoomMove::Up) && !step(room, RoomMove::Down));
+        }
+    }
+
+    #[test]
+    fn a_dragged_room_goes_next_to_the_one_it_is_dropped_on() {
+        let names = ["a", "b", "c", "d"];
+        let after = |room: &str, onto: &str, at| {
+            let mut rows = favourites(&names.map(|name| (name, None)));
+            let (room, onto) = (RoomId::new(room), RoomId::new(onto));
+            let step = Step::beside(&rows, RoomSort::Newest, &room, &onto, at)?;
+            for (room, place) in step.places() {
+                for row in rows.iter_mut().filter(|row| row.id == room) {
+                    row.place = Some(place);
+                }
+            }
+            let mut listed: Vec<&RoomRow> = rows.iter().collect();
+            in_order(&mut listed, &Inside::default(), RoomSort::Newest);
+            Some(listed.iter().map(|row| &*row.name).collect::<String>())
+        };
+        assert_eq!(after("d", "a", DropAt::Above).as_deref(), Some("dabc"));
+        assert_eq!(after("d", "a", DropAt::Below).as_deref(), Some("adbc"));
+        assert_eq!(after("a", "c", DropAt::Above).as_deref(), Some("bacd"));
+        assert_eq!(after("a", "d", DropAt::Below).as_deref(), Some("bcda"));
+        for (room, onto, at) in [
+            ("b", "a", DropAt::Below),
+            ("b", "c", DropAt::Above),
+            ("b", "b", DropAt::Below),
+            ("b", "gone", DropAt::Below),
+        ] {
+            assert_eq!(after(room, onto, at), None, "{room} {onto}");
         }
     }
 }
