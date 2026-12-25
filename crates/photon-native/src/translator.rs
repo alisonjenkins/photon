@@ -7,8 +7,10 @@ use std::time::Instant;
 
 use photon_platform::captions::ModelPart;
 use photon_platform::captions::PartWriter;
+use photon_platform::translator::KeptLanguages;
 use photon_platform::translator::KnownLanguage;
 use photon_platform::translator::Translator;
+use photon_translate::ENGLISH;
 use photon_translate::Language;
 use photon_translate::ModelFile;
 use photon_translate::languages_read;
@@ -17,6 +19,7 @@ use photon_translate::languages_written;
 use photon_translate::route;
 use photon_translate::translate;
 
+use crate::model_file;
 use crate::model_file::Part;
 use crate::model_file::is_here;
 
@@ -97,6 +100,26 @@ impl Translator for ModelTranslator {
         let file = photon_translate::file(&part.name)
             .ok_or_else(|| format!("{} is no part of a model", part.name))?;
         Ok(Box::new(Part::new(&self.dir, &part.name, file.bytes, file.sha256)?))
+    }
+
+    fn kept(&self) -> KeptLanguages {
+        let here = |from: &str, into: &str| {
+            let model = files(from, into).next();
+            model.is_some_and(|file| is_here(&self.dir, &file.name(), file.bytes))
+        };
+        let mut languages = languages_read();
+        languages.extend(languages_written());
+        languages.sort_unstable_by_key(|language| language.name);
+        languages.dedup();
+        languages.retain(|it| it.code != ENGLISH && (here(it.code, ENGLISH) || here(ENGLISH, it.code)));
+        KeptLanguages {
+            names: languages.into_iter().map(|language| language.name.into()).collect(),
+            bytes: model_file::kept_bytes(&self.dir),
+        }
+    }
+
+    fn forget(&self) -> Result<(), String> {
+        model_file::forget(&self.dir)
     }
 
     fn translate(

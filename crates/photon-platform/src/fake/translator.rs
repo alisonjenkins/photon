@@ -6,6 +6,7 @@ use super::FakeCaptioner;
 use crate::captions::Captioner as _;
 use crate::captions::ModelPart;
 use crate::captions::PartWriter;
+use crate::translator::KeptLanguages;
 use crate::translator::KnownLanguage;
 use crate::translator::Translator;
 
@@ -66,6 +67,16 @@ impl Translator for FakeTranslator {
 
     fn begin(&self, part: &ModelPart) -> Result<Box<dyn PartWriter>, String> {
         self.files.begin(part)
+    }
+
+    fn kept(&self) -> KeptLanguages {
+        let bytes = self.files.kept_bytes();
+        let names = if bytes > 0 { vec!["German".into()] } else { Vec::new() };
+        KeptLanguages { names, bytes }
+    }
+
+    fn forget(&self) -> Result<(), String> {
+        self.files.forget()
     }
 
     fn translate(

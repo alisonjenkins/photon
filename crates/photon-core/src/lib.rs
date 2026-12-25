@@ -39,6 +39,7 @@ mod events;
 mod explore;
 mod export;
 pub mod export_file;
+mod fetched_models;
 pub mod file_uri;
 mod find_server;
 mod flac;
@@ -253,6 +254,8 @@ pub struct Core<P> {
     backup: Arc<settings::sections::backup::BackupPage>,
     spelling: spelling::Spelling,
     translations: Arc<translations::Translations>,
+    /// What was fetched for those and for captions.
+    fetched_models: fetched_models::FetchedModels,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
@@ -420,6 +423,7 @@ impl<P> Core<P> {
             backup: Arc::default(),
             spelling: spelling::Spelling::default(),
             translations: Arc::default(),
+            fetched_models: fetched_models::FetchedModels::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
             session: Arc::new(SessionShared::new(

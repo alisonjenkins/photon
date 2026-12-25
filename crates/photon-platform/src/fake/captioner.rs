@@ -12,7 +12,9 @@ pub struct FakeCaptioner {
 
 #[derive(Default)]
 struct State {
+    /// The model, as far as it is not here, and as far as it came or was here.
     missing: Vec<ModelPart>,
+    kept: Vec<ModelPart>,
     tell: Option<TellCaptions>,
 }
 
@@ -20,6 +22,7 @@ impl std::fmt::Debug for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("State")
             .field("missing", &self.missing)
+            .field("kept", &self.kept)
             .field("listening", &self.tell.is_some())
             .finish()
     }
@@ -69,6 +72,18 @@ impl Captioner for FakeCaptioner {
         }))
     }
 
+    fn kept_bytes(&self) -> u64 {
+        self.lock().kept.iter().map(|part| part.bytes).sum()
+    }
+
+    fn forget(&self) -> Result<(), String> {
+        let mut state = self.lock();
+        let kept = std::mem::take(&mut state.kept);
+        state.missing.extend(kept);
+        drop(state);
+        Ok(())
+    }
+
     fn listen(&self, tell: TellCaptions) {
         self.lock().tell = Some(tell);
     }
@@ -98,8 +113,11 @@ impl PartWriter for FakePart {
         if self.left > 0 {
             return Err("the file is not whole".to_owned());
         }
-        let missing = &mut self.captioner.lock().missing;
-        missing.retain(|part| part.name != self.name);
+        let mut state = self.captioner.lock();
+        let came = state.missing.extract_if(.., |part| part.name == self.name);
+        let came: Vec<_> = came.collect();
+        state.kept.extend(came);
+        drop(state);
         Ok(())
     }
 }
