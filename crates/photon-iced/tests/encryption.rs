@@ -113,6 +113,64 @@ fn setting_up_shows_the_new_key_once() {
 }
 
 #[test]
+fn a_new_key_can_be_copied_until_it_is_written_down() {
+    use photon_iced::encryption::{COPIED, NOT_COPIED};
+    const NEW: &str = "EsTj fake 0000 1111 2222 3333 4444 5555 6666 7777 8888";
+    let client = client();
+    client.set_encryption_status(status(RecoveryStatus::Disabled));
+    let mut shell = shell(client);
+    sign_in(&mut shell);
+    open_panel(&mut shell);
+    click(&mut shell, "Set up key backup");
+
+    assert!(shows(&shell, "Copy key"));
+    send(&mut shell, Message::Encryption(EncryptionMsg::KeyCopied(false)));
+    assert!(shows(&shell, NOT_COPIED));
+    send(&mut shell, Message::Encryption(EncryptionMsg::KeyCopied(true)));
+    assert!(shows(&shell, COPIED));
+    assert!(shows(&shell, NEW), "the key went before it was kept");
+
+    click(&mut shell, "I have written the key down");
+    assert!(!shows(&shell, COPIED));
+    assert!(!shows(&shell, "Copy key"));
+}
+
+#[test]
+fn copying_hands_over_the_new_key_and_only_that() {
+    use photon_iced::encryption::EncryptionRequest;
+    use photon_api::encryption::RecoveryKey;
+    let mut area = area();
+    assert!(
+        area.update(EncryptionMsg::CopyKey).is_none(),
+        "copied with no new key on screen"
+    );
+
+    let new = photon_iced::shell::Handoff::new(Some(RecoveryKey::new(KEY.to_owned())));
+    let _ = area.update(EncryptionMsg::SetUpFinished(new));
+    let Some(EncryptionRequest::Copy(key)) = area.update(EncryptionMsg::CopyKey) else {
+        panic!("nothing was copied");
+    };
+    assert_eq!(key.expose(), KEY);
+
+    // Signed out: the key goes with the account.
+    area.show_encryption(&EncryptionVm::default());
+    assert!(area.update(EncryptionMsg::CopyKey).is_none());
+}
+
+#[test]
+fn a_session_already_verified_is_not_asked_to_verify_itself() {
+    let client = client();
+    client.set_session_verified(true);
+    let mut shell = shell(client);
+    sign_in(&mut shell);
+
+    open_panel(&mut shell);
+
+    assert!(shows(&shell, photon_iced::encryption::VERIFIED));
+    assert!(shows(&shell, "Start verification"));
+}
+
+#[test]
 fn opening_the_panel_reads_the_status_again() {
     let client = client();
     let mut shell = shell(client.clone());
@@ -162,6 +220,7 @@ fn starting_verification_waits_for_the_other_session() {
 fn incoming(state: VerificationState) -> EncryptionVm {
     EncryptionVm {
         status: None,
+        session_verified: None,
         verification: VerificationVm {
             session: Some(VerificationSession {
                 other_user_id: "@bob:example.org".to_owned(),

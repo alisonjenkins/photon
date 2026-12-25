@@ -130,6 +130,22 @@ fn name_of(path: &Path) -> String {
 /// [`MAX_ATTACH_BYTES`].
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn find_file(path: PathBuf) -> Result<FoundFile, ClientPortError> {
+    let found = find_file_of_any_size(path).await?;
+    if found.bytes > MAX_ATTACH_BYTES {
+        return Err(ClientPortError::FileTooLarge {
+            filename: found.filename,
+            limit_mib: MAX_ATTACH_BYTES / (1024 * 1024),
+        });
+    }
+    Ok(found)
+}
+
+/// The name and size of the file at `path`, however large it is.
+///
+/// # Errors
+/// [`ClientPortError`] when there is no file, or it is a folder or a device.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn find_file_of_any_size(path: PathBuf) -> Result<FoundFile, ClientPortError> {
     let filename = name_of(&path);
     let about = tokio::fs::metadata(&path).await.map_err(failed)?;
     if !about.is_file() {
@@ -138,12 +154,6 @@ pub async fn find_file(path: PathBuf) -> Result<FoundFile, ClientPortError> {
             std::io::ErrorKind::InvalidInput,
             format!("{filename} is not a file"),
         )));
-    }
-    if about.len() > MAX_ATTACH_BYTES {
-        return Err(ClientPortError::FileTooLarge {
-            filename,
-            limit_mib: MAX_ATTACH_BYTES / (1024 * 1024),
-        });
     }
     Ok(FoundFile {
         path,
@@ -173,6 +183,18 @@ pub async fn read_file(path: PathBuf) -> Result<ChosenFile, ClientPortError> {
 #[cfg(target_arch = "wasm32")]
 #[allow(clippy::unused_async, reason = "same shape as on a desktop")]
 pub async fn find_file(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
+    Err(ClientPortError::Unsupported {
+        operation: "Attaching a file",
+    })
+}
+
+/// A browser has no files to look at by their path.
+///
+/// # Errors
+/// Always [`ClientPortError::Unsupported`].
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
+pub async fn find_file_of_any_size(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
     Err(ClientPortError::Unsupported {
         operation: "Attaching a file",
     })

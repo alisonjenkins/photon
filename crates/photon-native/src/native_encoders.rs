@@ -57,6 +57,23 @@ impl CallEncoders for NativeCallEncoders {
         Ok(Box::new(NativeVideoEncoder(encoder)))
     }
 
+    fn file_encoder(
+        &self,
+        config: CallVideoConfig,
+    ) -> Result<Box<dyn CallVideoEncoder>, EncoderError> {
+        if config.codec != VideoCodec::H264 {
+            return self.video_encoder(config);
+        }
+        let encoder = NegotiatedEncoder::for_file(EncoderConfig {
+            width: config.width,
+            height: config.height,
+            bitrate_kbps: config.bitrate_kbps,
+            max_framerate: config.max_framerate,
+        })
+        .map_err(init_error)?;
+        Ok(Box::new(NativeVideoEncoder(encoder)))
+    }
+
     fn opus_encoder(
         &self,
         sample_rate: u32,
@@ -189,6 +206,30 @@ mod tests {
                 codec: "vp8".to_owned()
             }
         );
+    }
+
+    /// A call's encoder leaves most of these out, as each is nothing like the one before.
+    #[test]
+    fn a_file_keeps_every_picture() {
+        let noise = |seed: u32| {
+            let mut state = seed;
+            let bytes: Vec<u8> = std::iter::repeat_with(|| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                state.to_le_bytes()[3]
+            })
+            .take(640 * 360 * 4)
+            .collect();
+            NativeCallEncoders.rgba_to_i420(640, 360, &bytes)
+        };
+        let config = CallVideoConfig {
+            width: 640,
+            height: 360,
+            ..config(VideoCodec::H264)
+        };
+        let mut encoder = NativeCallEncoders.file_encoder(config).unwrap();
+        for seed in 0..15 {
+            assert_eq!(encoder.encode(&noise(seed)).unwrap().len(), 1, "picture {seed}");
+        }
     }
 
     #[test]

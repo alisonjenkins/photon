@@ -230,6 +230,8 @@ struct Film<'a> {
     inside: Vec<Duration>,
     parameters: Option<Parameters>,
     pictures: Vec<Piece>,
+    /// How many bytes those take.
+    bytes: usize,
 }
 
 impl<'a> Film<'a> {
@@ -246,6 +248,7 @@ impl<'a> Film<'a> {
             inside: Vec::new(),
             parameters: None,
             pictures: Vec::new(),
+            bytes: 0,
         }
     }
 
@@ -286,6 +289,11 @@ impl<'a> Film<'a> {
         let times = std::mem::take(&mut self.inside).into_iter().skip(gone);
         for (at, packet) in times.zip(packets) {
             let data = packet.data.as_bytes();
+            self.bytes = self.bytes.saturating_add(data.len());
+            if self.bytes >= self.worth_it {
+                tracing::info!("a video is sent as it is: it is too lively to get smaller");
+                return None;
+            }
             let parameters = Parameters::of(data);
             let key = parameters.is_some();
             match (&self.parameters, parameters) {
@@ -335,7 +343,7 @@ impl<'a> Film<'a> {
         };
         self.encoder = self
             .encoders
-            .video_encoder(config)
+            .file_encoder(config)
             .inspect_err(|error| tracing::warn!(%error, "nothing here encodes a video"))
             .ok();
         self.encoder.is_some().then_some(())
@@ -420,8 +428,8 @@ mod tests {
         }
     }
 
-    /// Makes H.264 of a few bytes, and leaves the third picture out.
-    struct Encoder(u32);
+    /// Makes H.264 of a few bytes and some more, and leaves the third picture out.
+    struct Encoder(u32, usize);
 
     impl CallVideoEncoder for Encoder {
         fn implementation(&self) -> CodecImpl {
@@ -438,11 +446,12 @@ mod tests {
 
         fn encode(&mut self, _: &I420Frame) -> Result<Vec<CallPacket>, EncoderError> {
             self.0 = self.0.saturating_add(1);
-            let data = match self.0 {
+            let mut data = match self.0 {
                 1 => KEY.to_vec(),
                 3 => return Ok(Vec::new()),
                 _ => vec![0, 0, 1, 0x41, 6],
             };
+            data.resize(data.len().saturating_add(self.1), 7);
             Ok(vec![CallPacket {
                 data: PlaintextMedia::from_encoder(data),
                 keyframe: false,
@@ -451,7 +460,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Encoders(Mutex<Option<CallVideoConfig>>);
+    struct Encoders(Mutex<Option<CallVideoConfig>>, usize);
 
     impl CallEncoders for Encoders {
         fn video_encoder(
@@ -459,7 +468,7 @@ mod tests {
             config: CallVideoConfig,
         ) -> Result<Box<dyn CallVideoEncoder>, EncoderError> {
             *self.0.lock().unwrap() = Some(config);
-            Ok(Box::new(Encoder(0)))
+            Ok(Box::new(Encoder(0, self.1)))
         }
 
         fn opus_encoder(
@@ -541,6 +550,19 @@ mod tests {
         assert!(shrink(&padded(b"a letter"), (1_920, 1_080), 5).0.is_none());
         let song = include_bytes!("../tests/data/song.mp3");
         assert!(shrink(&padded(song), (1_920, 1_080), 5).0.is_none());
+    }
+
+    #[test]
+    fn a_video_that_takes_too_much_is_given_up_early() {
+        let encoders = Encoders(Mutex::default(), 200_000);
+        let reader = Reader { size: (1_920, 1_080), most: usize::MAX };
+        let furthest = std::cell::Cell::new(0);
+        let made = smaller(&padded(FILE), &reader, &encoders, &|percent| {
+            furthest.set(percent);
+            true
+        });
+        assert!(made.is_none());
+        assert!((1..50).contains(&furthest.get()), "{}", furthest.get());
     }
 
     #[test]

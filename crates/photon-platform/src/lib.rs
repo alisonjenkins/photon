@@ -18,6 +18,7 @@ pub mod codec;
 pub mod decoder_stats;
 pub mod devices;
 pub mod dictionaries;
+pub mod direct_link;
 pub mod do_not_disturb;
 pub mod encoded_share;
 #[cfg(feature = "fake")]

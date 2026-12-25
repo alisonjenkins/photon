@@ -34,6 +34,7 @@ use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
 
 use crate::client_port::{ClientPortError, RoomsPort};
+use crate::client_port::DirectFilesPort;
 use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
@@ -989,7 +990,7 @@ impl<P: RoomsPort> Core<P> {
     }
 }
 
-impl<P: RoomsPort> RoomsApi for Core<P> {
+impl<P: DirectFilesPort + RoomsPort> RoomsApi for Core<P> {
     fn room_list(&self) -> &ObservableList<RoomRow> {
         self.rooms.list()
     }
@@ -1040,6 +1041,7 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         }
         self.tell_reactions(reading.as_deref());
         self.tell_removals();
+        self.hear_of_direct_files();
     }
 
     fn open_room(

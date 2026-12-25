@@ -20,6 +20,7 @@ use crate::commands::CommandsApi;
 use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
+use crate::direct_files::DirectFilesApi;
 use crate::drafts::DraftsApi;
 use crate::addresses::AddressesApi;
 use crate::edit_room::EditRoomApi;
@@ -234,6 +235,7 @@ pub trait PhotonCore:
     + ConnectionApi
     + DeleteSeveralApi
     + DeviceCheckApi
+    + DirectFilesApi
     + RemovedApi
     + RingAskApi
     + RingInApi
@@ -352,6 +354,7 @@ impl<T> PhotonCore for T where
         + ConnectionApi
         + DeleteSeveralApi
         + DeviceCheckApi
+        + DirectFilesApi
         + RemovedApi
         + RingAskApi
         + RingInApi

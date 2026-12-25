@@ -117,7 +117,7 @@ pub fn parse_stun_url(url: &str) -> Option<SocketAddr> {
 // a dangerous `as`/raw-pointer cast).
 static TXID_COUNTER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-fn generate_transaction_id() -> [u8; 12] {
+pub(crate) fn generate_transaction_id() -> [u8; 12] {
     use std::sync::atomic::Ordering;
     use std::time::{SystemTime, UNIX_EPOCH};
     let mut id = [0u8; 12];
@@ -133,7 +133,7 @@ fn generate_transaction_id() -> [u8; 12] {
     id
 }
 
-fn build_binding_request(transaction_id: &[u8; 12]) -> [u8; 20] {
+pub(crate) fn build_binding_request(transaction_id: &[u8; 12]) -> [u8; 20] {
     let mut buf = [0u8; 20];
     // Message type: Binding Request
     buf[0..2].copy_from_slice(&BINDING_REQUEST.to_be_bytes());
@@ -146,7 +146,7 @@ fn build_binding_request(transaction_id: &[u8; 12]) -> [u8; 20] {
     buf
 }
 
-fn parse_binding_response(data: &[u8], transaction_id: &[u8; 12]) -> Option<SocketAddr> {
+pub(crate) fn parse_binding_response(data: &[u8], transaction_id: &[u8; 12]) -> Option<SocketAddr> {
     if data.len() < 20 {
         return None;
     }
