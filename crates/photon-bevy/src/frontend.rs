@@ -405,6 +405,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RingPerson
             | UserAction::RecordCall
             | UserAction::RaiseHand
+            | UserAction::RetryPausedMedia
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
             | UserAction::PushToTalk
@@ -421,6 +422,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::PlayVoice
+            | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom
@@ -428,6 +430,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ToggleDeafen
             | UserAction::ChangeAddresses
             | UserAction::SetRoomNotify
+            | UserAction::ArrangeSpace
             | UserAction::SetCallTopic
             | UserAction::CreateSpace
             | UserAction::InvitePerson

@@ -938,6 +938,7 @@ pub struct LiveKitCallMedia {
     even_loudness: EvenLoudness,
     voice_places: VoicePlaces,
     decoders: Arc<dyn RemoteDecoders>,
+    trust: crate::livekit::SfuTrust,
 }
 
 impl LiveKitCallMedia {
@@ -950,7 +951,15 @@ impl LiveKitCallMedia {
             even_loudness: EvenLoudness::default(),
             voice_places: VoicePlaces::default(),
             decoders,
+            trust: crate::livekit::SfuTrust::default(),
         }
+    }
+
+    /// Connect to an SFU whose certificate comes from any of `trust`'s authorities.
+    #[must_use]
+    pub fn trusting(mut self, trust: crate::livekit::SfuTrust) -> Self {
+        self.trust = trust;
+        self
     }
 
     /// Give up on an SFU that has not answered in `timeout`.
@@ -1050,7 +1059,8 @@ impl platform::CallMediaBackend for LiveKitCallMedia {
     ) -> BoxFuture<'_, Result<Box<dyn platform::MediaSession>, platform::ConnectError>> {
         Box::pin(async move {
             let ctx = E2eeContext::new(self.e2ee.clone());
-            let attempt = LiveKitRoom::connect(
+            let attempt = LiveKitRoom::connect_trusting(
+                &self.trust,
                 &sfu.url,
                 &sfu.token,
                 photon_types::CorrelationId::new(),
