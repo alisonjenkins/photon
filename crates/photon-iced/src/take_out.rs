@@ -39,7 +39,7 @@ pub(crate) fn button<'a>(user: &UserId, taking: TakingOut) -> Element<'a, StageM
         TakingOut::Asked => {
             return text("Asked. They leave if they use Photon and you may remove them.")
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed();
         }
     };
