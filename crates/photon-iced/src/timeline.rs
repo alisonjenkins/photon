@@ -376,6 +376,8 @@ pub struct TimelineArea {
     /// Messages take as little room as they can.
     compact: bool,
     names: Names,
+    /// Whose messages stand out: this account's, if the person wants that.
+    own: Option<UserId>,
     /// The shortcuts in force, for the tips of the buttons that have one.
     keys: KeymapVm,
     /// Counts the timelines shown, so each one still near its top asks for older history.
@@ -622,6 +624,17 @@ impl TimelineArea {
     /// Draw each name in its person's colour from now on, or all in the colour of the words.
     pub const fn show_name_colours(&mut self, on: bool) {
         self.names = if on { Names::Coloured } else { Names::Plain };
+    }
+
+    /// Make the messages of `own`, this account, stand out from now on, or nobody's.
+    pub fn show_own(&mut self, own: Option<UserId>) {
+        self.own = own;
+    }
+
+    /// Whose messages stand out.
+    #[must_use]
+    pub const fn own(&self) -> Option<&UserId> {
+        self.own.as_ref()
     }
 
     /// Draw messages compactly from now on, or with their pictures and name lines.
@@ -1071,6 +1084,7 @@ impl TimelineArea {
             say,
             compact: self.compact,
             names: self.names,
+            own: self.own.as_ref(),
             shift: self.shift,
         }
     }
@@ -1361,22 +1375,26 @@ impl TimelineArea {
         message: &TimelineRow,
         drawn: Element<'a, Message>,
         place: Place,
-        compact: bool,
+        look: Look<'a>,
     ) -> container::Container<'a, Element<'a, Message>> {
         let id = &message.id;
         let lit = container(drawn)
             .width(iced::Length::Fill)
-            .padding([if compact { 1 } else { 2 }, 4]);
+            .padding([if look.compact { 1 } else { 2 }, 4]);
         if place == Place::Room && self.keyed.as_ref() == Some(id)
             || jump::is_target(&self.timeline, message.event_id.as_ref())
         {
             lit.style(jump::target_style)
         } else if message.mentions_me {
             lit.style(mention_style).padding([2, 6])
-        } else if self.bar_open(id) || self.hovered.as_ref() == Some(id) {
-            lit.style(hovered_style)
         } else {
-            lit
+            let hovered = self.bar_open(id) || self.hovered.as_ref() == Some(id);
+            let own = message.kind == RowKind::Message && look.own == Some(&message.sender_id);
+            match (own, hovered) {
+                (true, _) => lit.style(move |theme| own_style(theme, hovered)),
+                (false, true) => lit.style(hovered_style),
+                (false, false) => lit,
+            }
         }
     }
 
@@ -1476,7 +1494,7 @@ impl TimelineArea {
             .extend(day_line)
             .push(drawn)
             .spacing(6);
-        let lit = self.lit(message, drawn.boxed(), place, look.compact);
+        let lit = self.lit(message, drawn.boxed(), place, look);
         mouse_area(lit)
             .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
@@ -1759,6 +1777,15 @@ fn menu_line<'a>(label: impl text::IntoFragment<'a>, press: Message) -> Element<
         .boxed()
 }
 
+/// The tint behind a message of this account, stronger while the pointer is over it.
+fn own_style(theme: &Theme, hovered: bool) -> container::Style {
+    let tint = if hovered { 0.16 } else { 0.10 };
+    container::Style {
+        background: Some(look::accent(theme).scale_alpha(tint).into()),
+        ..hovered_style(theme)
+    }
+}
+
 /// The faint frost behind the row under the pointer or with its bar open.
 fn hovered_style(theme: &Theme) -> container::Style {
     container::Style {
@@ -1995,6 +2022,8 @@ struct Look<'a> {
     say: Words,
     compact: bool,
     names: Names,
+    /// Whose messages stand out.
+    own: Option<&'a UserId>,
     /// Shift is held, so Delete does not ask first.
     shift: bool,
 }
@@ -3317,6 +3346,7 @@ pub(crate) mod tests {
             let look = Look {
                 compact: false,
                 names: Names::Coloured,
+                own: None,
                 shift: false,
                 pictures,
                 pins: &area.pins,
@@ -3399,7 +3429,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured, own: None };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))
