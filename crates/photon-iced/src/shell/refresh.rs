@@ -38,6 +38,8 @@ use super::Shell;
 #[derive(Debug, Default)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub(super) struct Shown {
+    accounts: Seen,
+    app_lock: Seen,
     /// How large everything is drawn, to tell what a change makes of the window.
     appearance: Seen<Appearance>,
     background: Seen,
@@ -144,6 +146,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Copy each view-model the core changed into the GUI.
     #[tracing::instrument(name = "iced.refresh", level = "trace", skip_all)]
     pub(super) fn refresh(&mut self) {
+        self.show_app_lock();
         self.show_appearance();
         self.show_background();
         self.show_call();
@@ -195,6 +198,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_saved();
         self.show_search();
         self.show_session();
+        self.show_accounts();
         self.show_sessions();
         self.show_settings();
         self.show_sign_out();
@@ -228,6 +232,21 @@ impl<C: PhotonCore> Shell<C> {
         let chosen = *self.core.appearance().snapshot();
         let look = chosen.look.on(self.light_computer);
         self.theme = crate::look::theme_with(look, chosen.accent);
+    }
+
+    fn show_app_lock(&mut self) {
+        let lock = self.core.app_lock();
+        let version = lock.version();
+        if !self.shown.app_lock.moved(version) {
+            return;
+        }
+        let was = self.gui.app_lock.is_locked();
+        self.gui.app_lock.show(lock.snapshot());
+        if self.gui.app_lock.is_locked() != was {
+            // Nobody reads a room behind the lock: its messages notify, and stay unread.
+            self.tell_focus();
+        }
+        tracing::debug!(version, "showed the lock");
     }
 
     /// Larger text leaves room for less in the same window: the panels are placed again.
@@ -777,7 +796,18 @@ impl<C: PhotonCore> Shell<C> {
             if form && let Some(server) = self.core.last_server() {
                 self.gui.sign_in_area().offer_server(&server);
             }
+            // Between a sign-out and the next sign-in there is nothing to read yet.
+            if !matches!(session.state, SessionState::SigningIn | SessionState::SigningOut) {
+                self.core.read_accounts();
+            }
             tracing::debug!(version, "showed session");
+        }
+    }
+
+    fn show_accounts(&mut self) {
+        let accounts = self.core.accounts();
+        if self.shown.accounts.moved(accounts.version()) {
+            self.gui.accounts.show(&accounts.snapshot());
         }
     }
 

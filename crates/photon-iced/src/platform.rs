@@ -160,12 +160,16 @@ fn assemble(
     core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
     core.network_page()
-        .start(proxy, secrets, executor.spawner());
+        .start(proxy, Arc::clone(&secrets), executor.spawner());
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    core.use_lock_store(secrets);
+    if let Some(watch) = photon_native::idle::os_idle_watch() {
+        core.use_idle_watch(Arc::from(watch));
+    }
     core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
         photon_native::files::downloads_dir(),
     )));

@@ -76,13 +76,13 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
-| A1 | See, rename, verify and sign out your sessions | None | M | 2 | 015 US9 | – |
-| A2 | Change your profile picture | Name, status, pronouns, about and time zone can be changed | S | 2 | 015 US9 | – |
-| A3 | Reset your identity, change the recovery key, export keys | Set up and restore recovery only | M | 2 | S12 | – |
-| A4 | Warn when someone’s identity changes | None | S | 2 | S6 | – |
-| A5 | Find the server from a user ID; show only its sign-in methods; sign-up link | Asks for the server and shows both methods | M | 2 | 015 US15 | – |
-| A6 | Sign in or link a device by QR code | None | M | 3 | 015 US15 | – |
-| A7 | Links to the server’s page for password, email and closing the account | None | S | 3 | S12 | – |
+| A1 | See, rename, verify and sign out your sessions | None | M | 2 | 015 US9 | done (#1112, #1277, #1284) |
+| A2 | Change your profile picture | Name, status, pronouns, about and time zone can be changed | S | 2 | 015 US9 | done (#1165) |
+| A3 | Reset your identity, change the recovery key, export keys | Set up and restore recovery only | M | 2 | S12 | done (#1150, #1160, #1299, #1300, #1306) |
+| A4 | Warn when someone’s identity changes | None | S | 2 | S6 | done (#1140) |
+| A5 | Find the server from a user ID; show only its sign-in methods; sign-up link | Asks for the server and shows both methods | M | 2 | 015 US15 | done (#1166, #1326, #1348) |
+| A6 | Sign in or link a device by QR code | None | M | 3 | 015 US15 | done (#1288, #1422) |
+| A7 | Links to the server’s page for password, email and closing the account | None | S | 3 | S12 | done (#1253) |
 
 ## The app
 

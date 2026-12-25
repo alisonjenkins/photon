@@ -160,8 +160,10 @@ impl SignInArea {
 
     /// The sign-in form, or what it is waiting on; nothing once signed in, so the window
     /// gives no line to it then. Who is signed in shows on Settings › Account.
+    ///
+    /// `instead` is shown below the form: what one can do instead of signing in.
     #[must_use]
-    pub fn view(&self) -> Option<Element<'_, Message>> {
+    pub fn view<'a>(&'a self, instead: Option<Element<'a, Message>>) -> Option<Element<'a, Message>> {
         if let Some(card) = self.phone.card() {
             return Some(card);
         }
@@ -179,13 +181,17 @@ impl SignInArea {
             SessionState::SignedIn => return None,
             SessionState::SigningIn => text("Signing in…").boxed(),
             SessionState::SigningOut => text("Signing out…").boxed(),
-            SessionState::SignedOut => self.form(None),
-            SessionState::Failed(failure) => self.form(Some(failure.to_string())),
+            SessionState::SignedOut => self.form(None, instead),
+            SessionState::Failed(failure) => self.form(Some(failure.to_string()), instead),
         })
     }
 
     /// The form: which server first, then the ways it offers to sign in.
-    fn form(&self, failure: Option<String>) -> Element<'_, Message> {
+    fn form<'a>(
+        &'a self,
+        failure: Option<String>,
+        instead: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let lines = self
             .server
             .found()
@@ -195,6 +201,9 @@ impl SignInArea {
             .width(Fit.max(360));
         if let Some(failure) = failure {
             form = form.push(text(failure).style(look::alarm_text).boxed());
+        }
+        if let Some(instead) = instead {
+            form = form.push(instead);
         }
         container(container(form).padding(24).style(look::raised))
             .center_x(iced::Fill)

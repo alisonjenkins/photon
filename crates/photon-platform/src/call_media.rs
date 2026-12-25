@@ -9,6 +9,7 @@ pub use photon_types::LinkQuality;
 use photon_types::{PlaintextMedia, VideoPicture};
 
 use crate::codec::{CodecImpl, VideoCodec};
+use crate::decoder_stats::DecoderStats;
 use crate::share_audio::AudioScope;
 use crate::{BoxError, BoxFuture, MaybeSend, MaybeSync};
 
@@ -283,6 +284,8 @@ pub struct TransportStats {
     pub outbound_links: Vec<OutboundLink>,
     pub inbound: Vec<InboundTrackStats>,
     pub call: CallStats,
+    /// The confined decoders, one entry for each kind of media; empty where there are none.
+    pub decoders: Vec<DecoderStats>,
 }
 
 /// A decoded frame waiting in a [`FrameSlot`].
@@ -734,6 +737,12 @@ pub trait MediaSession: MaybeSend + MaybeSync {
         Vec::new()
     }
 
+    /// The other devices publishing a share's audio now, with or without its picture, in no set
+    /// order. Empty when the transport does not report shares.
+    fn sound_sharers(&self) -> Vec<ParticipantId> {
+        Vec::new()
+    }
+
     /// The other devices sending camera video now, in no set order: a camera turned off,
     /// muted or unpublished, is left out. `None` when the transport cannot tell, so every
     /// camera track is taken as live.
@@ -867,6 +876,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {
         (**self).screen_sharers()
+    }
+
+    fn sound_sharers(&self) -> Vec<ParticipantId> {
+        (**self).sound_sharers()
     }
 
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {

@@ -38,6 +38,7 @@ use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 
 use crate::alerts::NoticesArea;
+use crate::app_lock::AppLockArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::call_bar;
@@ -64,6 +65,7 @@ use crate::jump_date::JumpDateArea;
 use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::accounts::AccountsArea;
 use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
 use crate::past_calls::PastCallsArea;
@@ -117,6 +119,8 @@ use crate::watch::WatchArea;
 #[derive(Debug)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
+    pub(crate) accounts: AccountsArea,
+    pub(crate) app_lock: AppLockArea,
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
@@ -203,6 +207,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn new<S: StringsApi>() -> Self {
         Self {
+            app_lock: AppLockArea::default(),
             banner: BannerArea::default(),
             call: CallArea::default(),
             camera_effects: CameraEffectsArea::default(),
@@ -226,6 +231,7 @@ impl IcedFrontend {
             key_check: KeyCheckArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            accounts: AccountsArea::default(),
             link_device: LinkDeviceArea::default(),
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
@@ -368,7 +374,7 @@ impl IcedFrontend {
                 self.key_check.line(),
             ]
             .boxed(),
-            sign_in: self.sign_in.view(),
+            sign_in: self.sign_in.view(self.accounts.instead()),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
@@ -506,13 +512,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card().or_else(|| self.ring_ask.card()) {
             return Some(card);
         }
-        if let Some(card) = self.link_warning.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.report.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.polls.card() {
+        let next = self.link_warning.card();
+        let next = next.or_else(|| self.report.card());
+        if let Some(card) = next.or_else(|| self.polls.card()) {
             return Some(card);
         }
         if let Some(card) = self.send_later.card(&self.room_list) {
@@ -521,13 +523,9 @@ impl IcedFrontend {
         if let Some(card) = self.forward.card(&self.pictures) {
             return Some(card);
         }
-        if let Some(card) = self.edits.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.source.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.text_file.card() {
+        let next = self.edits.card();
+        let next = next.or_else(|| self.source.card());
+        if let Some(card) = next.or_else(|| self.text_file.card()) {
             return Some(card);
         }
         if let Some(card) = self.space_folders.card(self.rail.items(), self.rail.folders()) {
@@ -569,7 +567,9 @@ impl IcedFrontend {
             .card(&self.pictures, &self.space_rooms)
             .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
+            .or_else(|| self.accounts.card())
             .or_else(|| self.profile.ignore.card())
+            .or_else(|| self.app_lock.card())
             .or_else(|| self.profile.view(&self.pictures))
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
@@ -1067,6 +1067,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        // A person's Volume button on their tile, then the button under its slider.
+        UserAction::AskToMute => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.ask_to_mute"),
+        ),
+        UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
@@ -1077,6 +1083,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
+        UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
@@ -1098,6 +1105,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         // Show code… beside Link another device on the settings' account page.
+        UserAction::SwitchAccount => control("accounts.use"),
+        UserAction::AddAccount => control("accounts.add"),
         UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
@@ -1159,6 +1168,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),
+        // Its shortcut, or Lock on the settings' privacy page.
+        UserAction::LockApp => WayIn::Shortcut(KeyAction::LockApp),
+        UserAction::UnlockApp => control("lock.unlock"),
+        // The buttons beside the PIN on the settings' privacy page.
+        UserAction::ChangePin => control("settings.pin"),
         // Its shortcut, or Save on the settings' telemetry page.
         UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
         UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
@@ -1225,6 +1239,7 @@ mod tests {
             participants: ["ana", "cy"]
                 .iter()
                 .map(|name| ParticipantRow {
+                    me: false,
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,

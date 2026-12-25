@@ -1,5 +1,5 @@
 //! Commands typed in the composer (spec 021 M15): the list a `/` opens above the field, and the
-//! line that says why a command was not done.
+//! line that says why a command was not done. A `!` opens it with the commands bots have named.
 //!
 //! The core knows the commands and which can be used here
 //! ([`CommandsApi`](photon_api::commands::CommandsApi)). The list works as the emoji one does.
@@ -11,9 +11,9 @@ use iced::widget::column;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::DraftId;
-use photon_api::commands::Command;
 use photon_api::commands::CommandRead;
 use photon_api::commands::CommandSuggestions;
+use photon_api::commands::Offer;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -123,12 +123,12 @@ impl CommandArea {
     }
 
     /// Each command offered, and whether it is the highlighted row.
-    pub fn rows(&self) -> impl Iterator<Item = (Command, bool)> {
+    pub fn rows(&self) -> impl Iterator<Item = (&Offer, bool)> {
         self.list
             .iter()
             .flat_map(|(_, list)| list.results.iter())
             .enumerate()
-            .map(|(index, command)| (*command, index == self.selected))
+            .map(|(index, command)| (command, index == self.selected))
     }
 
     /// The open list, or why the last command was not done. Nothing while there is neither.
