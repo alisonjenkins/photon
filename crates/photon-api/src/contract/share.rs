@@ -5,7 +5,7 @@ use super::calls::CallSubject;
 use super::{Contract, Failures, expect_eq};
 use crate::calls::{Call, Joined};
 use crate::ringing::CallKind;
-use crate::share::{ShareApi, ShareFlow, SharePromptVm, ShareVm};
+use crate::share::{ShareApi, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use crate::share_cut::{ShareCut, SharePart, ShareSends};
 
 /// A call core that can share, plus what a suite needs that the contract cannot say.
@@ -27,6 +27,7 @@ fn suite<S: ShareSubject>() -> Contract<S> {
     Contract::new("share")
         .check("a_new_call_shares_nothing", shares_nothing)
         .check("a_screen_share_shows_until_stopped", screen_share_shows)
+        .check("a_sound_is_shared_without_a_picture", sound_alone)
         .check("a_part_share_sends_nothing_until_it_is_marked", part_waits)
         .check("the_next_audio_changes_what_the_share_carries", next_audio)
         .check("follow_active_tab_shows_on_the_share", follow_tab_shows)
@@ -65,6 +66,31 @@ fn screen_share_shows<S: ShareSubject>(subject: &S) -> Result<(), String> {
     subject.start_screen_share(&call);
     subject.settle();
     live_share(subject)?;
+    subject.stop_share(&call);
+    subject.settle();
+    expect_eq(
+        "local share after stopping",
+        &subject.call().snapshot().local_share,
+        &None,
+    )
+}
+
+fn sound_alone<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    subject.list_share_sounds(&call);
+    subject.settle();
+    let sounds = subject.call().snapshot().share_sounds.clone();
+    let sound = sounds
+        .as_deref()
+        .and_then(<[_]>::first)
+        .ok_or("no sound to share is listed")?;
+    subject.share_sound(&call, sound);
+    subject.settle();
+    let share = live_share(subject)?;
+    expect_eq("shared picture", &share.video, &SharedVideo::SoundOnly)?;
+    if share.audio == SharedAudio::None {
+        return Err("a share of sound carries no audio".to_owned());
+    }
     subject.stop_share(&call);
     subject.settle();
     expect_eq(
