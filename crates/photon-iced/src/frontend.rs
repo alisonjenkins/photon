@@ -557,7 +557,8 @@ impl IcedFrontend {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
-        if let Some(viewer) = self.viewer.card(&self.pictures) {
+        let video = self.timeline.videos.card(&self.pictures);
+        if let Some(viewer) = video.or_else(|| self.viewer.card(&self.pictures)) {
             return Some(viewer);
         }
         // Over the encryption panel, which opens it.
