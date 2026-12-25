@@ -5,6 +5,7 @@ pub mod account;
 pub mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
 mod authorities;
+mod all_sound;
 pub mod backup;
 pub mod calls;
 pub mod camera;
