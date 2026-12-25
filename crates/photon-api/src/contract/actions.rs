@@ -169,6 +169,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
         | UserAction::HideCallReactions
+        | UserAction::LockApp
+        | UserAction::UnlockApp
+        | UserAction::ChangePin
         | UserAction::RoomBack
         | UserAction::RoomForward
         | UserAction::NextMention
