@@ -50,3 +50,20 @@ fn a_look_that_follows_the_computer_changes_with_it_and_another_does_not() {
     send(&mut shell, Message::SystemTheme(Mode::Dark));
     assert_eq!(text(&shell), of(Look::Dark));
 }
+
+#[test]
+fn own_messages_stand_out_once_asked() {
+    let mut shell = shell(client());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    let own = |shell: &mut Shell<_>| shell.gui().timeline_area().own().map(ToString::to_string);
+    assert_eq!(own(&mut shell), None);
+
+    shell
+        .core()
+        .edit_setting("appearance", "own-messages", Edit::Toggle(true))
+        .expect("it is taken");
+    send(&mut shell, Message::CoreChanged);
+
+    assert_eq!(own(&mut shell).as_deref(), Some(support::USER));
+}

@@ -19,6 +19,7 @@ use photon_iced::voice_messages::NO_WORDS;
 use photon_iced::voice_messages::VoiceMessageMsg;
 use photon_iced::voice_messages::WRITING;
 use photon_platform::fake::FakeCaptioner;
+use photon_platform::voice_player::HowToPlay;
 use photon_platform::voice_player::TellVoice;
 use photon_platform::voice_player::VoiceClip;
 use photon_platform::voice_player::VoicePlayer;
@@ -42,7 +43,7 @@ const NAME: &str = "Voice message.ogg";
 struct Recorder(Mutex<Option<TellVoice>>);
 
 impl VoicePlayer for Recorder {
-    fn play(&self, _: VoiceClip, _: Duration, tell: TellVoice) -> VoiceRun {
+    fn play(&self, _: VoiceClip, _: HowToPlay, tell: TellVoice) -> VoiceRun {
         *self.0.lock().expect("not poisoned") = Some(tell);
         VoiceRun::default()
     }
@@ -118,6 +119,16 @@ fn a_voice_message_shows_its_time_and_how_far_it_is() {
     assert!(shows(&shell, "0:02 / 0:03"));
     play(&mut shell, Some(Duration::from_secs(1)));
     assert!(shows(&shell, "0:01 / 0:03"));
+}
+
+#[test]
+fn a_press_changes_the_speed_of_all_voice_messages() {
+    let mut shell = opened(Some(Arc::default()));
+    click(&mut shell, "1×");
+    click(&mut shell, "1.5×");
+    assert!(shows(&shell, "2×"));
+    click(&mut shell, "2×");
+    assert!(shows(&shell, "1×"));
 }
 
 #[test]

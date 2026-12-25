@@ -105,6 +105,12 @@ impl SignInArea {
         }
     }
 
+    /// Empty the form for another account. The server stays, as it may well be the same.
+    pub fn ask_for_another(&mut self) {
+        self.username.clear();
+        self.password = Password::new(String::new());
+    }
+
     /// What was typed to find the homeserver from.
     #[must_use]
     pub fn typed_server(&self) -> String {

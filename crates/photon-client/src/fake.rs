@@ -298,6 +298,14 @@ struct Failure {
     remaining: Option<u32>,
 }
 
+/// The rooms' addresses.
+#[derive(Default)]
+struct Addresses {
+    rooms: HashMap<String, RoomAddresses>,
+    /// The homeserver refuses to list any room.
+    lists_none: bool,
+}
+
 #[allow(clippy::struct_excessive_bools, reason = "switches a test sets, each on its own")]
 struct State {
     password: Option<(String, String)>,
@@ -404,7 +412,7 @@ struct State {
     /// The power levels of a room that is not as [`new_levels`].
     levels: HashMap<String, RoomLevels>,
     /// The addresses of each room that has any, or is listed.
-    addresses: HashMap<String, RoomAddresses>,
+    addresses: Addresses,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     new_devices: devices::NewDevices,
@@ -581,7 +589,7 @@ impl FakeClient {
                 access: HashMap::new(),
                 let_in: HashMap::new(),
                 levels: HashMap::new(),
-                addresses: HashMap::new(),
+                addresses: Addresses::default(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -1873,9 +1881,15 @@ impl FakeClient {
         }
         Ok(state
             .addresses
+            .rooms
             .get(room_id)
             .cloned()
             .unwrap_or_else(no_addresses))
+    }
+
+    /// The homeserver refuses to list rooms in its directory from now on.
+    pub fn list_no_rooms(&self) {
+        self.state().addresses.lists_none = true;
     }
 
     /// Make `edit` to the addresses of `room_id`. An address any room has is taken.
@@ -1900,14 +1914,19 @@ impl FakeClient {
         let taken = |address: &String| {
             state
                 .addresses
+                .rooms
                 .values()
                 .any(|room| room.main.as_ref() == Some(address) || room.others.contains(address))
         };
         if matches!(&edit, AddressEdit::Add(address) if taken(address)) {
             return Ok(AddressChange::Taken);
         }
+        if matches!(edit, AddressEdit::List(true)) && state.addresses.lists_none {
+            return Ok(AddressChange::Refused);
+        }
         let now = state
             .addresses
+            .rooms
             .entry(room_id.to_owned())
             .or_insert_with(no_addresses);
         match edit {

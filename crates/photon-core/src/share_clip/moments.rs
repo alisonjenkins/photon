@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use photon_platform::codec::VideoCodec;
+use photon_platform::video_player::SoundCodec;
 use web_time::Instant;
 
 use super::h264;
@@ -55,14 +56,22 @@ pub struct Piece {
     pub data: Arc<[u8]>,
 }
 
+/// What the numbers of a call's pictures mean: the colours of a screen (sRGB), turned as BT.601
+/// says, over the range of television (16 to 235).
+pub const OF_A_CALL: [u8; 7] = [0, 1, 0, 13, 0, 6, 0];
+
 /// The moments that were kept when the user asked for them.
 #[derive(Debug, Clone)]
 pub struct Clip {
     pub packing: Packing,
     pub size: (u32, u32),
+    /// What the numbers of the pictures mean, as an MP4 file says it: the primaries, the
+    /// transfer and the matrix in two bytes each (ITU-T H.273), and whether the range is full.
+    pub colours: [u8; 7],
     /// Never empty, and the first is a key picture at the clip's start.
     pub pictures: Vec<Piece>,
     pub sound: Vec<Piece>,
+    pub sound_codec: SoundCodec,
     pub length: Duration,
 }
 
@@ -172,8 +181,10 @@ impl Moments {
         Some(Clip {
             packing,
             size,
+            colours: OF_A_CALL,
             pictures,
             sound,
+            sound_codec: SoundCodec::Opus,
             length: since(now),
         })
     }

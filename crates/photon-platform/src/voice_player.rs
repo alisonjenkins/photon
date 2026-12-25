@@ -96,10 +96,19 @@ impl Drop for VoiceRun {
     }
 }
 
+/// How a voice message is played.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HowToPlay {
+    /// It begins this far into the message.
+    pub from: Duration,
+    /// It goes this many times as fast as it was spoken, at the same pitch.
+    pub speed: f32,
+}
+
 /// Plays voice messages.
 pub trait VoicePlayer: Send + Sync {
-    /// Play `clip` starting `from` that far into it, and `tell` how it goes. Returns at once.
-    fn play(&self, clip: VoiceClip, from: Duration, tell: TellVoice) -> VoiceRun;
+    /// Play `clip` as `how` says, and `tell` how it goes. Returns at once.
+    fn play(&self, clip: VoiceClip, how: HowToPlay, tell: TellVoice) -> VoiceRun;
 }
 
 #[cfg(test)]

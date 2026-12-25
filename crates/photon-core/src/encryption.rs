@@ -64,7 +64,7 @@ impl EncryptionShared {
         });
     }
 
-    fn reset(&self) {
+    pub(crate) fn reset(&self) {
         self.update(|vm| *vm = EncryptionVm::default());
     }
 

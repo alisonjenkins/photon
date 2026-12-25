@@ -204,7 +204,7 @@ user_actions! {
     SaveFile,
     /// Play a video or a song, pause it, or move to another place in it.
     PlayVideo,
-    /// Play a voice message, pause it, or move to another place in it.
+    /// Play a voice message, pause it, move to another place in it, or change its speed.
     PlayVoice,
     /// Write out a voice message as text, or hide that text.
     WriteOutVoice,
@@ -281,6 +281,12 @@ user_actions! {
     SetStage,
     /// Let someone speak on the stage of the call, or have them listen again.
     LetSpeak,
+    /// Split the call into breakout rooms.
+    SplitCall,
+    /// Put someone in a breakout room, or back in the main room.
+    MoveToGroup,
+    /// Bring everybody back from the breakout rooms.
+    EndGroups,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Show what people in the call say, written down.

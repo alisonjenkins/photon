@@ -51,6 +51,7 @@ pub(super) struct Shown {
     appearance: Seen<Appearance>,
     background: Seen,
     call: Seen,
+    call_groups: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
     call_stage: Seen,
@@ -90,6 +91,8 @@ pub(super) struct Shown {
     nav: Seen,
     new_sessions: Seen,
     outgoing: Seen,
+    /// Whether own messages stand out, and the session's version.
+    own_messages: Seen<(bool, u64)>,
     people: Seen,
     phone_sign_in: Seen,
     pins: Seen,
@@ -171,6 +174,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn refresh(&mut self) {
         self.show_app_lock();
         self.show_appearance();
+        self.show_own_messages();
         self.show_background();
         self.show_call();
         self.show_call_frames();
@@ -232,6 +236,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_accounts();
         self.show_sessions();
         self.show_settings();
+        self.show_shrinking();
         self.show_sign_out();
         self.show_edits();
         self.show_source();
@@ -305,6 +310,17 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    /// Whose messages stand out: the account's that is signed in, if it is to.
+    fn show_own_messages(&mut self) {
+        let wanted = self.core.appearance().snapshot().own_messages;
+        let session = self.core.session();
+        if self.shown.own_messages.moved((wanted, session.version())) {
+            let session = session.snapshot();
+            let user = session.user.as_ref().filter(|_| wanted);
+            self.gui.timeline_area().show_own(user.map(|user| user.user_id.clone()));
         }
     }
 
@@ -729,6 +745,10 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.call_stage.moved(stage.version()) {
             self.gui.call_area().show_call_stage(&stage.snapshot());
         }
+        let groups = self.core.breakout();
+        if self.shown.call_groups.moved(groups.version()) {
+            self.gui.call_area().show_breakout(&groups.snapshot());
+        }
     }
 
     fn show_call_reactions(&mut self) {
@@ -1116,6 +1136,17 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_shrinking(&mut self) {
+        let can = self.core.shrinks_videos();
+        let done = *self.core.shrinking().snapshot();
+        for files in [&mut self.gui.send_files, &mut self.gui.thread_window.files] {
+            files.shrinks_videos = can;
+            if files.shrinking.is_some() && done.is_some() {
+                files.shrinking = done;
+            }
+        }
+    }
+
     fn show_videos(&mut self) {
         let playing = self.core.video_playing();
         let area = &mut self.gui.timeline_area().videos;
@@ -1134,6 +1165,7 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.voice_texts.moved(texts.version()) {
             area.show_texts(&texts.snapshot());
         }
+        area.speed = *self.core.voice_speed().snapshot();
         if self.shown.voice_messages.moved(playing.version()) {
             area.show(playing.snapshot().as_ref().as_ref());
         }

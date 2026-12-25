@@ -129,6 +129,20 @@ fn use_what_the_desktop_has(core: &RealCore) {
     }
 }
 
+/// Recordings and clips go to Downloads, and speech is written down on this computer.
+fn use_recordings(core: &RealCore) {
+    core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
+        photon_native::files::downloads_dir(),
+    )));
+    if let Some(folder) = photon_native::files::downloads_dir() {
+        core.offer_clips(folder);
+    }
+    if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
+        let writer = Arc::new(captioner.writer());
+        core.use_speech_model(Arc::new(captioner), Some(writer));
+    }
+}
+
 fn assemble(
     wired: Wired,
     alerts: Alerts,
@@ -184,16 +198,7 @@ fn assemble(
         core.use_idle_watch(Arc::from(watch));
     }
     core.offer_all_sound_echo();
-    core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
-        photon_native::files::downloads_dir(),
-    )));
-    if let Some(folder) = photon_native::files::downloads_dir() {
-        core.offer_clips(folder);
-    }
-    if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
-        let writer = Arc::new(captioner.writer());
-        core.use_speech_model(Arc::new(captioner), Some(writer));
-    }
+    use_recordings(&core);
     if let Some(apps) = photon_native::other_apps::os_other_apps() {
         core.use_other_apps(apps);
     }

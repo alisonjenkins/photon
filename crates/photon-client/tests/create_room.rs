@@ -60,6 +60,48 @@ async fn a_private_room_is_created_encrypted_and_its_id_returned() {
 }
 
 #[tokio::test]
+async fn everyone_may_join_calls_in_the_new_room() {
+    let server = homeserver::password_homeserver("syt_room_access", "ROOMDEV").await;
+    Mock::given(method("GET"))
+        .and(path("/_matrix/client/v3/capabilities"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "capabilities": {
+                "m.room_versions": { "default": "12", "available": { "12": "stable" } },
+            },
+        })))
+        .mount(server.server())
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/_matrix/client/v3/createRoom"))
+        .and(body_partial_json(json!({
+            "room_version": "12",
+            "power_level_content_override": {
+                "events": {
+                    "org.matrix.msc3401.call.member": 0,
+                    "m.room.power_levels": 100,
+                    "m.room.tombstone": 150,
+                },
+            },
+        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "room_id": "!team:example.org" })),
+        )
+        .expect(1)
+        .mount(server.server())
+        .await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let session = signed_in(&server, &dir.path().join("store")).await;
+
+    let room = NewRoom {
+        name: "Team".into(),
+        ..NewRoom::default()
+    };
+    let room_id = create_room(&session, &room).await.expect("created");
+
+    assert_eq!(room_id, "!team:example.org");
+}
+
+#[tokio::test]
 async fn a_refused_request_is_reported() {
     let server = homeserver::password_homeserver("syt_room_access", "ROOMDEV").await;
     Mock::given(method("POST"))

@@ -32,6 +32,7 @@
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_LOOK=1` draws in the second look on the appearance page, and so on.
+//! `PREVIEW_OWN_MESSAGES=1` makes this account's own messages stand out, and has one of them.
 //! `PREVIEW_CALL_LOCK=1` joins a locked call where people wait to be let in, and `=out` waits.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -383,6 +384,9 @@ fn conversation() -> Vec<TimelineItem> {
                 event.reactions = reactions();
             }
             event.edited = index == EDITED;
+            if index == EDITED && std::env::var_os("PREVIEW_OWN_MESSAGES").is_some() {
+                USER.clone_into(&mut event.sender.user_id);
+            }
             if index == REPLY {
                 event.readers = ["Ada", "Linus"].map(reader).to_vec();
             }
@@ -929,6 +933,11 @@ fn run() -> iced::Result {
         eprintln!("the preview camera did not start: {error}");
     }
     // The place of a look in the list on the appearance page.
+    if std::env::var_os("PREVIEW_OWN_MESSAGES").is_some()
+        && let Err(error) = core.edit_setting("appearance", "own-messages", Edit::Toggle(true))
+    {
+        eprintln!("own messages do not stand out: {error}");
+    }
     if let Some(look) = std::env::var("PREVIEW_LOOK").ok().and_then(|look| look.parse().ok())
         && let Err(error) = core.edit_setting("appearance", "look", Edit::Choose(look))
     {

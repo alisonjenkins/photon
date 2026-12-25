@@ -27,6 +27,7 @@ use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedRoomId, RoomId, UserId};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use tokio::sync::Mutex;
 
 use crate::call_lock::CallLockError;
@@ -53,8 +54,10 @@ pub struct CallMemberWatch {
     room_id: Result<OwnedRoomId, CallMemberReadError>,
     wakes: Mutex<UnboundedReceiver<()>>,
     sticky: StickyWatch,
-    /// The room's lock on its call, for the watch of a call this device is in.
-    lock: Option<LockWatch>,
+    /// Follows the room's lock on its call: the watch of a call this device is in does.
+    follows_lock: bool,
+    /// That lock, from when the client knows the room.
+    lock: OnceLock<LockWatch>,
     _handler: Option<EventHandlerDropGuard>,
 }
 
@@ -92,7 +95,8 @@ impl CallMemberWatch {
             room_id,
             wakes: Mutex::new(wakes),
             sticky: StickyWatch::default(),
-            lock: None,
+            follows_lock: false,
+            lock: OnceLock::new(),
             _handler: handler,
         };
         watch.follow_sticky();
@@ -103,10 +107,20 @@ impl CallMemberWatch {
     /// the first [`Self::events`], unless the homeserver takes too long to say.
     #[must_use]
     pub fn with_lock(mut self) -> Self {
-        let room = self.room_id.as_ref().ok();
-        let room = room.and_then(|room_id| self.client.get_room(room_id));
-        self.lock = room.as_ref().map(LockWatch::start);
+        self.follows_lock = true;
+        self.follow_lock();
         self
+    }
+
+    /// The room's lock, followed from now on if it was not yet. `None` while the client does not
+    /// know the room, as when the call is joined before the first sync.
+    fn follow_lock(&self) -> Option<&LockWatch> {
+        if !self.follows_lock {
+            return None;
+        }
+        let room = self.room_id.as_ref().ok();
+        let room = room.and_then(|room_id| self.client.get_room(room_id))?;
+        Some(self.lock.get_or_init(|| LockWatch::start(&room)))
     }
 
     /// Writes the lock on the room's call.
@@ -120,7 +134,7 @@ impl CallMemberWatch {
         let room = room.ok_or(CallLockError::UnknownRoom)?;
         room.send_state_event_raw(&call_lock::event_type(), "", content.clone())
             .await?;
-        if let Some(lock) = &self.lock {
+        if let Some(lock) = self.follow_lock() {
             lock.wrote(content);
         }
         Ok(())
@@ -145,11 +159,12 @@ impl CallMemberWatch {
         let room_id = self.room_id.as_ref().map_err(Clone::clone)?;
         // Before the reading, so that nothing comes between the two unheard.
         self.follow_sticky();
+        let lock = self.follow_lock();
         let Some(room) = self.client.get_room(room_id) else {
             return Ok(Vec::new());
         };
         let mut events = room_memberships(&room).await?;
-        if let Some(lock) = &self.lock {
+        if let Some(lock) = lock {
             events.extend(lock.event().await);
         }
         Ok(events)
@@ -164,7 +179,7 @@ impl CallMemberWatch {
             let state = std::pin::pin!(wakes.next());
             let sticky = std::pin::pin!(self.sticky.changed());
             let lock = std::pin::pin!(async {
-                match &self.lock {
+                match self.lock.get() {
                     Some(lock) => lock.changed().await,
                     None => std::future::pending().await,
                 }
