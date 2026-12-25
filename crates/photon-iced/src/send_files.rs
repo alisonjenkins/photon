@@ -369,7 +369,7 @@ mod tests {
         area.shrunk_so_far(9);
         assert_eq!(area.doing(), "Sending…");
         let (_task, ends) = iced::Task::<()>::none().abortable();
-        area.shrinking(ends.clone());
+        area.shrinking(ends);
         area.shrunk_so_far(42);
         assert_eq!(area.doing(), "Making it smaller… 42%");
         area.shrunk();
