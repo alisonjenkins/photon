@@ -106,6 +106,7 @@ pub(super) struct Shown {
     vault: Seen,
     voice: Seen,
     voice_messages: Seen,
+    voice_recording: Seen,
     /// The timeline's version, for the watch party's message cards.
     watch: Seen,
 }
@@ -208,6 +209,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_vault();
         self.show_voice();
         self.show_voice_messages();
+        self.show_voice_recording();
         self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
@@ -858,6 +860,20 @@ impl<C: PhotonCore> Shell<C> {
         area.can_play = self.core.plays_voice_messages();
         if self.shown.voice_messages.moved(playing.version()) {
             area.show(playing.snapshot().as_ref().as_ref());
+        }
+    }
+
+    fn show_voice_recording(&mut self) {
+        let recording = self.core.voice_recording();
+        let area = &mut self.gui.voice_recording;
+        area.can_record = self.core.records_voice();
+        if self.shown.voice_recording.moved(recording.version()) {
+            area.show(recording.snapshot().as_ref().as_ref());
+        }
+        // The microphone never hears for a chat that is not on screen.
+        if area.hears_for_another(self.gui.composer.draft()) {
+            tracing::info!("another chat is on screen; the recording stops");
+            self.core.stop_voice();
         }
     }
 

@@ -152,6 +152,7 @@ pub mod verify_user;
 mod visits;
 pub mod voice;
 mod voice_messages;
+mod voice_recording;
 pub mod watch_calm;
 
 use std::sync::Arc;

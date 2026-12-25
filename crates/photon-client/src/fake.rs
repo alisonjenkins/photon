@@ -2753,6 +2753,32 @@ impl FakeClient {
         Ok(())
     }
 
+    /// Append a voice message from the signed-in user, already `Sent`, to the room or to the
+    /// thread at `root`; like [`Self::send_file`] otherwise.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    pub fn send_voice(
+        &self,
+        room_id: &str,
+        root: Option<&str>,
+        filename: &str,
+        bytes: &[u8],
+        note: crate::VoiceNote,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), FakeError> {
+        let mxc = format!("mxc://fake.local/sent-{filename}");
+        let content = ItemContent::Voice {
+            name: filename.to_owned(),
+            size: u64::try_from(bytes.len()).ok(),
+            media: Media::plain(&mxc),
+            length: Some(note.length),
+            loudness: note.loudness,
+        };
+        self.set_media(&mxc, bytes.to_vec());
+        self.append_own(room_id, Operation::SendFile, content, root, in_reply_to)
+    }
+
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
     fn file_content(filename: &str, bytes: &[u8], caption: Option<&str>) -> ItemContent {

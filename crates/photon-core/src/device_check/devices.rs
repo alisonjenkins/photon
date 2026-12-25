@@ -166,7 +166,7 @@ async fn open_microphone(
 }
 
 /// What to tell the person about a microphone that did not start.
-const fn microphone_error_message(error: &AudioDeviceError) -> MessageId {
+pub const fn microphone_error_message(error: &AudioDeviceError) -> MessageId {
     match error {
         AudioDeviceError::PermissionDenied => MessageId::MicrophoneNotAllowed,
         AudioDeviceError::NotFound { .. } => MessageId::MicrophoneNotFound,
@@ -282,14 +282,14 @@ const STEP: u8 = 4;
 
 /// The loudest sample of each fifteenth of a second, on a decibel scale from 0 to 100.
 #[derive(Debug, Default)]
-struct Meter {
+pub struct Meter {
     peak: f32,
     heard: usize,
 }
 
 impl Meter {
     /// Take `frame` in; the level when it is due.
-    fn hear(&mut self, frame: &AudioFrame) -> Option<u8> {
+    pub fn hear(&mut self, frame: &AudioFrame) -> Option<u8> {
         self.peak = frame
             .data
             .iter()

@@ -144,6 +144,85 @@ pub fn read(file: &[u8]) -> Result<VoiceClip, Unreadable> {
     })
 }
 
+/// The samples an Opus encoder looks ahead, which a player leaves out at the start.
+#[cfg(not(target_arch = "wasm32"))]
+const PRE_SKIP: [u8; 2] = 312_u16.to_le_bytes();
+/// The packets put on one page: a second of the usual 20 ms ones.
+#[cfg(not(target_arch = "wasm32"))]
+const PACKETS_ON_PAGE: usize = 50;
+
+/// An Ogg file of the mono Opus sound of `clip`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write(clip: &VoiceClip) -> Vec<u8> {
+    /// The first page of the stream, and its last.
+    const FIRST: u8 = 2;
+    const LAST: u8 = 4;
+    let head = [
+        b"OpusHead\x01\x01",
+        PRE_SKIP.as_slice(),
+        &48_000_u32.to_le_bytes(),
+        &[0; 3],
+    ]
+    .concat();
+    // The name of what wrote it, and no comments.
+    let tags = [b"OpusTags", 6_u32.to_le_bytes().as_slice(), b"Photon", &[0; 4]].concat();
+    let mut file = page_of(0, FIRST, 0, &[&head]);
+    file.extend(page_of(1, 0, 0, &[&tags]));
+    let mut samples: u64 = 0;
+    let mut pages = clip.packets.chunks(PACKETS_ON_PAGE).peekable();
+    let mut number: u32 = 2;
+    while let Some(packets) = pages.next() {
+        for packet in packets {
+            samples = samples.saturating_add(u64::from(packet.samples));
+        }
+        let packets: Vec<&[u8]> = packets.iter().map(|packet| &*packet.bytes).collect();
+        let kind = if pages.peek().is_none() { LAST } else { 0 };
+        file.extend(page_of(number, kind, samples, &packets));
+        number = number.saturating_add(1);
+    }
+    file
+}
+
+/// Page `number` holding `packets`, up to `heard` samples into the sound. They must fit: a
+/// page takes 255 pieces of 255 bytes, and speech needs one piece for each packet.
+#[cfg(not(target_arch = "wasm32"))]
+fn page_of(number: u32, kind: u8, heard: u64, packets: &[&[u8]]) -> Vec<u8> {
+    let mut lengths = Vec::new();
+    for packet in packets {
+        let full = packet.len() / 255;
+        lengths.extend(std::iter::repeat_n(u8::MAX, full));
+        lengths.push(u8::try_from(packet.len() % 255).unwrap_or_default());
+    }
+    let mut page = [b"OggS\0".as_slice(), &[kind], &heard.to_le_bytes()].concat();
+    // The stream's number, which sets it apart from others in the same file: there are none.
+    page.extend(1_u32.to_le_bytes());
+    page.extend(number.to_le_bytes());
+    page.extend([0; 4]);
+    page.push(u8::try_from(lengths.len()).unwrap_or(u8::MAX));
+    page.extend(&lengths);
+    page.extend(packets.iter().copied().flatten());
+    let sum = checksum(&page).to_le_bytes();
+    for (at, byte) in page.iter_mut().skip(22).zip(sum) {
+        *at = byte;
+    }
+    page
+}
+
+/// Ogg's own CRC-32.
+#[cfg(not(target_arch = "wasm32"))]
+fn checksum(page: &[u8]) -> u32 {
+    page.iter().fold(0, |sum: u32, &byte| {
+        (0..8).fold(sum ^ (u32::from(byte) << 24), |sum, _| {
+            let shifted = sum << 1;
+            if sum >> 31 == 1 {
+                shifted ^ 0x04c1_1db7
+            } else {
+                shifted
+            }
+        })
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
@@ -235,6 +314,32 @@ mod tests {
             read(&[headers(), start, endless].concat()),
             Err(Unreadable::Damaged)
         );
+    }
+
+    #[test]
+    fn what_is_written_reads_back_as_it_was() {
+        let packet = |size: usize| VoicePacket {
+            bytes: [&[SPEECH][..], &vec![7; size]].concat(),
+            samples: 960,
+        };
+        let clip = VoiceClip {
+            packets: [3, 254, 255, 600].into_iter().cycle().take(120).map(packet).collect(),
+        };
+        assert_eq!(read(&write(&clip)), Ok(clip));
+    }
+
+    #[test]
+    fn the_checksum_is_oggs() {
+        // The first page of a file that ffmpeg wrote, and the sum it put there.
+        let mut page = [
+            b"OggS\0\x02\0\0\0\0\0\0\0\0".as_slice(),
+            &[0x37, 0xba, 0xae, 0xeb, 0, 0, 0, 0, 0x40, 0x99, 0xbf, 0xfd, 1, 19],
+            b"OpusHead\x01\x01\x38\x01\x80\xbb\0\0\0\0\0",
+        ]
+        .concat();
+        let sum = u32::from_le_bytes([page[22], page[23], page[24], page[25]]);
+        page[22..26].fill(0);
+        assert_eq!(checksum(&page), sum);
     }
 
     #[test]

@@ -62,6 +62,7 @@ use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
 use photon_iced::voice_messages::VoiceMessageMsg;
+use photon_iced::voice_recording::VoiceRecordingMsg;
 
 const USER: &str = "@alice:example.org";
 const PASSWORD: &str = "test password";
@@ -462,6 +463,7 @@ impl GuiHarness for Iced {
             UserAction::ListThreads
             | UserAction::PinMessage
             | UserAction::PlayVoice
+            | UserAction::RecordVoice
             | UserAction::ToggleRoomFiles
             | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
@@ -762,6 +764,9 @@ impl GuiHarness for Iced {
             UserAction::PlayVoice => {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
                 self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
+            }
+            UserAction::RecordVoice => {
+                self.send(Message::VoiceRecording(VoiceRecordingMsg::Record))?;
             }
             UserAction::AskForKey => {
                 let ask = photon_iced::unreadable::UnreadableMsg::Ask(photon_api::EventId::new("$locked"));

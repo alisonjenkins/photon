@@ -250,7 +250,7 @@ pub use timeline::Reader;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
-    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason,
+    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason, VoiceNote,
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
     map_sent_in_clear, map_timeline_item, map_trust, map_utd_reason,
 };

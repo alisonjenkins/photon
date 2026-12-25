@@ -422,6 +422,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::PlayVoice
+            | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom

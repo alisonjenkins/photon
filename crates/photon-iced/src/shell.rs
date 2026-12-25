@@ -86,6 +86,7 @@ use crate::explore::ExploreMsg;
 use crate::export::ExportMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::voice_messages::VoiceMessageMsg;
+use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
 use crate::identity_reset::IdentityResetMsg;
@@ -248,6 +249,7 @@ mod visibility;
 mod visits;
 mod voice;
 mod voice_messages;
+mod voice_recording;
 mod watch;
 mod woken;
 mod zoom;
@@ -530,6 +532,7 @@ pub enum Message {
     /// Go back or forward through the rooms opened before.
     VisitRoom(Visit),
     VoiceMessage(VoiceMessageMsg),
+    VoiceRecording(VoiceRecordingMsg),
     /// Something in the watch party around a watched screen.
     Watch(WatchMsg),
     /// A window is gone, closed by us or by the window system.
@@ -983,6 +986,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),
             Message::VoiceMessage(message) => self.voice_message(message),
+            Message::VoiceRecording(message) => self.voice_recording(message),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
