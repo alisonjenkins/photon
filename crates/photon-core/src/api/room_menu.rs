@@ -77,6 +77,7 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Moving the room in the list",
             |port, room| port.set_room_tag(room, tag),
             move |marks| marks.tag = tag,
+            false,
         )
     }
 
@@ -85,6 +86,7 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Archiving the room",
             |port, room| port.set_room_archived(room, archived),
             move |marks| marks.archived = archived,
+            false,
         )
     }
 
@@ -95,6 +97,7 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             |port, room| port.set_room_notify(room, choice),
             // The list does not say which rooms are muted.
             |_| {},
+            false,
         )
     }
 
@@ -115,11 +118,15 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         let private = !self.read_receipts_shown();
         let asked = self.port.mark_room_read(room.to_string(), private);
         let rooms = Arc::clone(&self.rooms);
+        let timeline = Arc::clone(&self.timeline);
         let room = room.clone();
         Some(Box::pin(
             async move {
                 match asked.await {
-                    Ok(()) => rooms.mark(&room, |marks| marks.unread = false),
+                    Ok(()) => {
+                        rooms.mark(&room, |marks| marks.unread = false);
+                        timeline.let_read(&room);
+                    }
                     Err(error) => tracing::warn!(%error, "the room is still unread"),
                 }
             }
@@ -133,6 +140,7 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Marking the room read",
             |port, room| port.mark_room_read(room, private),
             |marks| marks.unread = false,
+            true,
         )
     }
 
@@ -141,29 +149,36 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Marking the room unread",
             RoomsPort::mark_room_unread,
             |marks| marks.unread = true,
+            false,
         )
     }
 }
 
 impl<P: RoomsPort> Core<P> {
     /// Ask `request` of the port for the menu's room. Once it is done `mark` shows in the list,
-    /// which the homeserver reports only with a later sync.
+    /// which the homeserver reports only with a later sync. The request `reads` the room when
+    /// it takes away whatever kept it unread.
     fn mark_room(
         &self,
         operation: &'static str,
         request: impl FnOnce(&P, String) -> BoxFuture<Result<(), ClientPortError>>,
         mark: impl FnOnce(&mut RoomMarks) + Send + 'static,
+        reads: bool,
     ) -> Option<BoxFuture<()>> {
         let (generation, room) = self.room_menu.begin()?;
         let span = tracing::info_span!("room_menu.mark", %room, operation);
         let asked = request(&self.port, room.to_string());
         let menu = Arc::clone(&self.room_menu);
         let rooms = Arc::clone(&self.rooms);
+        let timeline = Arc::clone(&self.timeline);
         Some(Box::pin(
             async move {
                 match asked.await {
                     Ok(()) => {
                         rooms.mark(&room, mark);
+                        if reads {
+                            timeline.let_read(&room);
+                        }
                         menu.ended(generation, None);
                     }
                     Err(error) => menu.ended(generation, Some(failure_of(&error, operation))),

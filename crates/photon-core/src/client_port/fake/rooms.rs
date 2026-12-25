@@ -7,6 +7,8 @@
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::ChatPart;
@@ -15,6 +17,7 @@ use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomFilesPart;
@@ -60,6 +63,34 @@ impl RoomsPort for FakePort {
                 .members(&room_id)
                 .await
                 .map_err(|error| map_error("Reading the room's members", error))
+        })
+    }
+
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .room_addresses(&room_id)
+                .await
+                .map_err(|error| map_error("Reading the room's addresses", error))
+        })
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        self.log_request("change_addresses");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .change_addresses(&room_id, edit)
+                .await
+                .map_err(|error| map_error("Changing the room's addresses", error))
         })
     }
 
@@ -338,6 +369,7 @@ impl RoomsPort for FakePort {
                 .map_err(|error| map_error("Opening the room", error))?;
             *timeline.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline {
                 room_id: Some(room_id.clone()),
+                unread_from: client.unread_from(&room_id),
                 diffs: VecDeque::from([vec![ListDiff::Reset { values: items }]]),
                 ..OpenTimeline::default()
             };
@@ -403,6 +435,7 @@ impl RoomsPort for FakePort {
             *timeline.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline {
                 room_id: Some(room_id.clone()),
                 around: Some(event_id),
+                unread_from: None,
                 window,
                 diffs: VecDeque::from([vec![ListDiff::Reset { values }]]),
             };
@@ -719,6 +752,24 @@ impl RoomsPort for FakePort {
         Box::pin(async move {
             client
                 .mark_unread(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Marking the room unread";
+        self.log_request("mark_unread_from");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .mark_unread_from(&room_id, &event_id)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await

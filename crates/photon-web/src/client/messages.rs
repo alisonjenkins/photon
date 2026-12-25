@@ -5,6 +5,8 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::LinkedPage;
+
 use super::*;
 use photon_client::FetchWatch;
 use photon_client::KeyAsked;
@@ -153,6 +155,17 @@ impl MessagesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Deleting a message", move |port| {
             port.delete_message(room_id, event_id, reason)
+        })
+    }
+
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        self.forward("Looking up a link", move |port| {
+            port.link_preview(room_id, url, even_encrypted)
         })
     }
 

@@ -7,10 +7,12 @@
 
 use std::sync::Arc;
 
+use crate::addresses::AddressesVm;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
 use crate::join_requests::JoinRequestsVm;
 use crate::room_access::{AccessSpace, RoomAccess, WhoReads};
+use crate::room_notify::RoomAlerts;
 use crate::room_notify::RoomNotify;
 use crate::room_rules::RoomRule;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -38,6 +40,8 @@ pub struct RoomInfoVm {
     pub spaces: Arc<[AccessSpace]>,
     /// Which role each action needs; empty until the room is read.
     pub rules: Arc<[RoomRule]>,
+    /// The room's addresses, once the user asks for them.
+    pub addresses: AddressesVm,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
     /// How many bots that keep the room going have joined, such as a bridge's; `people` leaves
@@ -68,6 +72,8 @@ pub struct RoomInfoVm {
     pub notify_saving: bool,
     /// The last choice could not be saved.
     pub notify_failed: bool,
+    /// How this device tells about its messages.
+    pub alerts: RoomAlerts,
 }
 
 impl RoomInfoVm {
@@ -153,6 +159,7 @@ mod tests {
             access: None,
             spaces: Arc::default(),
             rules: Arc::default(),
+            addresses: AddressesVm::default(),
             people: None,
             bots: 0,
             direct: false,
@@ -167,6 +174,7 @@ mod tests {
             notify: None,
             notify_saving: false,
             notify_failed: false,
+            alerts: RoomAlerts::default(),
         }
     }
 
