@@ -870,6 +870,24 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Moving the space";
+        self.log_request("order_space");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .order_space(&room_id, order)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.log_request("leave_room");
         let client = self.client.clone();

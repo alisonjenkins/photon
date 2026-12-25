@@ -1,5 +1,6 @@
 //! Folders of spaces (backlog B98), over the fake client.
 #![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::indexing_slicing)]
 
 mod support;
 
@@ -8,12 +9,18 @@ use std::sync::Arc;
 use photon_api::RoomId;
 use photon_api::navigation::NavigationApi;
 use photon_api::navigation::RailEntry;
+use photon_api::room_menu::RoomMove;
 use photon_api::rooms::RoomsApi;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
 use photon_api::space_folders::FolderChange;
 use photon_api::space_folders::FolderId;
+use photon_api::space_folders::RailPart;
 use photon_api::space_folders::SpaceFoldersApi;
 use photon_client::RoomKind;
 use photon_client::RoomSummary;
+use photon_client::fake::FakeClient;
+use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_core::settings::MemoryStorage;
 use photon_core::settings::SettingsService;
@@ -109,8 +116,8 @@ fn the_folders_are_kept_for_the_next_launch() {
     assert_eq!(told(&core), ["2 Games !a", "3 Folder "]);
 }
 
-#[test]
-fn moving_along_the_rail_follows_its_folders() {
+/// Signed in, with the spaces A, B and C.
+fn with_spaces() -> (FakeClient, FakeCore, Session<SignedIn>) {
     let client = ["!a", "!b", "!c"].into_iter().fold(fake_client(), |client, id| {
         let children = Vec::new();
         let space = RoomSummary {
@@ -122,6 +129,12 @@ fn moving_along_the_rail_follows_its_folders() {
     let (core, session) = signed_in_core(&client);
     assert!(block_on(core.start_room_list(&session)).is_ok());
     core.poll_room_list(&session);
+    (client, core, session)
+}
+
+#[test]
+fn moving_along_the_rail_follows_its_folders() {
+    let (_, core, _) = with_spaces();
     core.change_space_folders(FolderChange::Add);
     put(&core, "!a", Some(ONE));
     put(&core, "!c", Some(ONE));
@@ -134,4 +147,59 @@ fn moving_along_the_rail_follows_its_folders() {
     }
     core.move_rail(false);
     assert_eq!(shown(), RailEntry::Space(RoomId::new("!c")));
+}
+
+/// The spaces on the rail, from the top.
+fn on_rail(core: &FakeCore) -> String {
+    let nav = core.navigation().snapshot();
+    let spaces = nav.rail.iter().filter_map(|item| match &item.entry {
+        RailEntry::Space(space) => Some(space.to_string()),
+        _ => None,
+    });
+    spaces.collect()
+}
+
+/// Each space's order, from A to C.
+fn orders(client: &FakeClient) -> Vec<Option<String>> {
+    let mut rooms = client.rooms();
+    rooms.sort_by(|a, b| a.room_id.cmp(&b.room_id));
+    rooms.into_iter().map(|room| room.marks.space_order).collect()
+}
+
+#[test]
+fn a_space_is_moved_and_a_second_move_changes_only_the_two() {
+    let (client, core, session) = with_spaces();
+    let part = |space: &str| RailPart::Space(RoomId::new(space));
+    let to = |space: &str, step| core.move_on_rail(&session, &part(space), step);
+    let before = on_rail(&core);
+    assert_eq!(before, "!a!b!c");
+
+    let down = to("!a", RoomMove::Down).expect("there is room");
+    assert!(to("!c", RoomMove::Up).is_none(), "two moves at once");
+    assert_eq!(block_on(down), Ok(()));
+    core.poll_room_list(&session);
+    assert_eq!(on_rail(&core), "!b!a!c");
+    let first = orders(&client);
+    assert!(first.iter().all(Option::is_some));
+
+    let up = to("!c", RoomMove::Up).expect("there is room");
+    assert_eq!(block_on(up), Ok(()));
+    core.poll_room_list(&session);
+    assert_eq!(on_rail(&core), "!b!c!a");
+    let second = orders(&client);
+    assert_eq!(second[1], first[1], "the space that stayed was written again");
+    assert_eq!((&second[0], &second[2]), (&first[2], &first[0]));
+}
+
+#[test]
+fn a_move_that_is_refused_says_so_and_can_be_tried_again() {
+    let (client, core, session) = with_spaces();
+    let part = RailPart::Space(RoomId::new("!b"));
+    client.fail_next(Operation::TagRoom, "secret-internal-detail");
+    let up = core.move_on_rail(&session, &part, RoomMove::Up);
+    assert!(block_on(up.expect("there is room")).is_err());
+    let up = core.move_on_rail(&session, &part, RoomMove::Up);
+    assert_eq!(block_on(up.expect("the first ended")), Ok(()));
+    core.poll_room_list(&session);
+    assert_eq!(on_rail(&core), "!b!a!c");
 }

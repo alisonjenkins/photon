@@ -92,6 +92,8 @@ pub struct RoomRow {
     pub own_section: Option<Arc<str>>,
     /// Where the user put the room by hand under its heading, if they did.
     pub place: Option<Place>,
+    /// What the user's order sorts this space by among the others.
+    pub space_order: Option<Arc<str>>,
     /// The room's picture's `mxc://` URI, if it has one.
     pub avatar: Option<Arc<str>>,
     /// The people in the room's call, each once, this account included. Empty when no call is
@@ -132,6 +134,7 @@ impl RoomRow {
             archived: false,
             own_section: None,
             place: None,
+            space_order: None,
             avatar: None,
             call: Arc::from([]),
             call_kind: None,

@@ -165,8 +165,8 @@ impl RailArea {
     }
 }
 
-/// The button at the rail's foot that opens the card of folders.
-pub const FOLDERS: &str = "Folders";
+/// The button at the rail's foot that opens the card of folders and the spaces' order.
+pub const FOLDERS: &str = "Arrange";
 
 /// The button under the spaces that makes another.
 fn new_space() -> Element<'static, Message> {
