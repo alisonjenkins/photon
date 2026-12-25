@@ -13,6 +13,9 @@ mod read;
 mod samples;
 mod webp;
 
+use std::io::Read;
+use std::io::Seek;
+
 /// A picture or video whose details could not be found, so they may still be there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the file is damaged or of an unknown make, so its details could not be removed")]
@@ -39,6 +42,37 @@ pub fn without_details(mut bytes: Vec<u8>) -> Result<Vec<u8>, Unreadable> {
         Ok(bytes)
     } else {
         Ok(bytes)
+    }
+}
+
+/// What to blank in a file too large to hold, so that it goes without the place, time and
+/// device it was made with.
+#[derive(Debug, Default)]
+pub struct Blanks(boxes::Blanks);
+
+impl Blanks {
+    /// Look for the details of `file`. Another file than a picture or a video has none.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`] as for [`without_details`], and for a JPEG, PNG or WebP picture, which
+    /// would get shorter.
+    pub fn find(file: &mut (impl Read + Seek)) -> Result<Self, Unreadable> {
+        let mut start = Vec::new();
+        file.rewind().map_err(|_| Unreadable)?;
+        file.take(16).read_to_end(&mut start).map_err(|_| Unreadable)?;
+        if start.starts_with(jpeg::START) || start.starts_with(png::START) || webp::is(&start) {
+            Err(Unreadable)
+        } else if boxes::is_picture_or_video(&start) {
+            boxes::Blanks::find(file).map(Self)
+        } else {
+            Ok(Self::default())
+        }
+    }
+
+    /// Blank what of it is in `bytes`, which stand at `at` in the file.
+    pub fn lay(&self, at: usize, bytes: &mut [u8]) {
+        self.0.lay(at, bytes);
     }
 }
 

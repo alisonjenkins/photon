@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::Read as _;
+use std::io::Seek as _;
 use std::io::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use photon_platform::direct_link::Piece;
 use photon_platform::maybe_send::MaybeSend;
 
 use crate::media::off_thread;
+use crate::photo_details::Blanks;
 use crate::saved_file::create_new;
 use crate::saved_file::create_private;
 
@@ -23,19 +25,52 @@ const AT_ONCE: usize = 1024 * 1024;
 /// How much may be on its way: what the one who gets it has not said to have.
 const AHEAD: u64 = 8 * 1024 * 1024;
 
-/// Reads up to [`AT_ONCE`] bytes of `file`, and gives it back with them.
-async fn read_some(mut file: File) -> Option<(File, Vec<u8>)> {
+/// A file to send, and what of it is left out.
+pub struct Source {
+    file: File,
+    blanks: Blanks,
+}
+
+/// Opens the file at `path`. It goes without the place, time and device it was made with if
+/// `strip`.
+///
+/// # Errors
+/// The file cannot be read, or its details cannot be removed.
+pub async fn open(path: PathBuf, strip: bool) -> Result<Source, DirectFileFailed> {
+    let opened = off_thread(move || {
+        let mut file = File::open(path).map_err(|error| {
+            tracing::warn!(%error, "a file to send could not be opened");
+            DirectFileFailed::NotRead
+        })?;
+        let blanks = if strip {
+            Blanks::find(&mut file).map_err(|error| {
+                tracing::warn!(%error, "a file is not offered");
+                DirectFileFailed::DetailsNotRemoved
+            })?
+        } else {
+            Blanks::default()
+        };
+        file.rewind().map_err(|_| DirectFileFailed::NotRead)?;
+        Ok(Source { file, blanks })
+    });
+    opened.await.unwrap_or(Err(DirectFileFailed::NotRead))
+}
+
+/// Reads up to [`AT_ONCE`] bytes of `from`, and gives it back with them.
+async fn read_some(mut from: Source) -> Option<(Source, Vec<u8>)> {
     off_thread(move || {
+        let at = usize::try_from(from.file.stream_position().ok()?).ok()?;
         let mut bytes = vec![0; AT_ONCE];
         let mut len = 0;
         while let Some(room) = bytes.get_mut(len..).filter(|room| !room.is_empty()) {
-            match file.read(room).ok()? {
+            match from.file.read(room).ok()? {
                 0 => break,
                 read => len = len.saturating_add(read),
             }
         }
         bytes.truncate(len);
-        Some((file, bytes))
+        from.blanks.lay(at, &mut bytes);
+        Some((from, bytes))
     })
     .await
     .flatten()
@@ -56,20 +91,16 @@ async fn has(link: &dyn DirectLink) -> Result<u64, DirectFileFailed> {
     }
 }
 
-/// Sends the file at `path`, of `bytes` bytes, over `link`, and says how much is there.
+/// Sends `file`, of `bytes` bytes, over `link`, and says how much is there.
 ///
 /// # Errors
 /// The file cannot be read or has another size now, or the connection is lost.
 pub async fn give(
     link: &dyn DirectLink,
-    path: PathBuf,
+    mut file: Source,
     bytes: u64,
     mut told: impl FnMut(u64) + MaybeSend,
 ) -> Result<(), DirectFileFailed> {
-    let opened = off_thread(move || File::open(path)).await;
-    let mut file = opened
-        .and_then(Result::ok)
-        .ok_or(DirectFileFailed::NotRead)?;
     let mut sent = 0_u64;
     let mut there = 0_u64;
     while there < bytes {

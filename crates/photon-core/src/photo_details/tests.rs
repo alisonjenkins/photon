@@ -13,6 +13,7 @@ use image::ImageReader;
 use image::RgbImage;
 use image::metadata::Orientation;
 
+use super::Blanks;
 use super::Unreadable;
 use super::exif;
 use super::without_details;
@@ -335,4 +336,25 @@ fn other_files_and_music_are_sent_as_they_are() {
     for file in [song, b"just notes".to_vec(), Vec::new()] {
         assert_eq!(without_details(file.clone()), Ok(file));
     }
+}
+
+#[test]
+fn a_file_read_piece_by_piece_loses_the_same() {
+    for whole in [heic(), video(b"meta"), video(b"soun"), b"just notes".to_vec()] {
+        let sent = without_details(whole.clone()).expect("a sound file");
+        let blanks = Blanks::find(&mut std::io::Cursor::new(&whole)).expect("a sound file");
+        for size in [1, 3, 7, 64, whole.len()] {
+            let mut at = 0;
+            let mut pieces = Vec::new();
+            for piece in whole.chunks(size) {
+                let mut piece = piece.to_vec();
+                blanks.lay(at, &mut piece);
+                at += piece.len();
+                pieces.extend(piece);
+            }
+            assert!(pieces == sent, "in pieces of {size}");
+        }
+    }
+    let jpeg = picture(ImageFormat::Jpeg);
+    assert!(Blanks::find(&mut std::io::Cursor::new(jpeg)).is_err());
 }

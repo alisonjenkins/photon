@@ -2,6 +2,10 @@
 //!
 //! Taking bytes out would move those parts, so details are blanked where they stand.
 
+use std::io::Cursor;
+use std::io::Read;
+use std::io::Seek;
+use std::io::SeekFrom;
 use std::ops::Range;
 
 use super::Unreadable;
@@ -28,70 +32,186 @@ pub fn is_picture_or_video(bytes: &[u8]) -> bool {
     }
 }
 
+/// Blank the details in the picture or video `bytes`.
 pub fn strip(bytes: &mut [u8]) -> Result<(), Unreadable> {
-    let mut found = Found::default();
-    let top = parts(bytes, 0..bytes.len())?;
-    let in_pieces = top.iter().any(|part| part.kind == *b"moof");
-    for part in top {
-        match &part.kind {
-            b"moov" => movie(bytes, part.body, in_pieces, &mut found)?,
-            b"meta" => found.items.extend(details_of(bytes, part.body)?),
-            b"ftyp" | b"styp" | b"mdat" | b"moof" | b"mfra" | b"sidx" | b"ssix" | b"wide"
-            | b"pnot" | b"PICT" => {}
-            // Among these a phone's short clip, inside its picture.
-            _ => found.boxes.push(part),
-        }
-    }
-    for part in found.boxes {
-        let kind = plus(part.kind_at, 4)?;
-        bytes
-            .get_mut(part.kind_at..kind)
-            .ok_or(Unreadable)?
-            .copy_from_slice(b"free");
-        bytes.get_mut(part.body).ok_or(Unreadable)?.fill(0);
-    }
-    for run in found.runs {
-        bytes.get_mut(run).ok_or(Unreadable)?.fill(0);
-    }
-    for item in found.items {
-        let item = bytes.get_mut(item).ok_or(Unreadable)?;
-        item.fill(0);
-        // Four zeros, then EXIF that says nothing, so that a strict reader still finds some.
-        if let Some(start) = item.get_mut(4..)
-            && let Some(start) = start.get_mut(..exif::EMPTY.len())
-        {
-            start.copy_from_slice(exif::EMPTY);
-        }
-    }
+    let blanks = Blanks::find(&mut Cursor::new(&*bytes))?;
+    blanks.lay(0, bytes);
     Ok(())
+}
+
+/// The most of a file that is held at once to look for its details. The lists of a video of many
+/// hours are far smaller.
+const MOST_HELD: usize = 512 * 1024 * 1024;
+/// The most parts a file is followed through.
+const MOST_PARTS: usize = 1_000_000;
+
+/// Where the details of a file are, and what goes there instead.
+#[derive(Debug, Default)]
+pub struct Blanks(Vec<Blank>);
+
+/// Bytes to make zeros of, but for `says` that many bytes in.
+#[derive(Debug)]
+struct Blank {
+    place: Range<usize>,
+    skip: usize,
+    says: &'static [u8],
+}
+
+impl Blanks {
+    /// Look for the details of the picture or video `file`. Only the parts that can tell of them
+    /// are read.
+    pub fn find(file: &mut (impl Read + Seek)) -> Result<Self, Unreadable> {
+        let end = file.seek(SeekFrom::End(0)).map_err(|_| Unreadable)?;
+        let end = usize::try_from(end).map_err(|_| Unreadable)?;
+        let top = top_parts(file, end)?;
+        let in_pieces = top.iter().any(|part| part.kind == *b"moof");
+        let mut found = Found {
+            end,
+            ..Found::default()
+        };
+        for part in top {
+            match &part.kind {
+                b"moov" => {
+                    let bytes = held(file, &part.body)?;
+                    found.from = part.body.start;
+                    movie(&bytes, in_pieces, &mut found)?;
+                    found.from = 0;
+                }
+                b"meta" => {
+                    let bytes = held(file, &part.body)?;
+                    found.items.extend(details_of(&bytes, part.body.start, end)?);
+                }
+                b"ftyp" | b"styp" | b"mdat" | b"moof" | b"mfra" | b"sidx" | b"ssix" | b"wide"
+                | b"pnot" | b"PICT" => {}
+                // Among these a phone's short clip, inside its picture.
+                _ => found.hide(&part)?,
+            }
+        }
+        Ok(found.blanks())
+    }
+
+    /// Blank what is in `bytes`, which stand at `at` in the file.
+    pub fn lay(&self, at: usize, bytes: &mut [u8]) {
+        for blank in &self.0 {
+            let place = blank.place.clone();
+            if let Some((part, _)) = shared(at, bytes, place.start, place.len()) {
+                part.fill(0);
+            }
+            let says = place.start.saturating_add(blank.skip);
+            if let Some((part, from)) = shared(at, bytes, says, blank.says.len())
+                && let Some(says) = blank.says.get(from..)
+            {
+                for (to, says) in part.iter_mut().zip(says) {
+                    *to = *says;
+                }
+            }
+        }
+    }
+}
+
+/// What of the `len` bytes at `start` of a file is in `bytes`, which stand at `at`, and how many
+/// of the `len` come before that.
+fn shared(at: usize, bytes: &mut [u8], start: usize, len: usize) -> Option<(&mut [u8], usize)> {
+    let end = start.saturating_add(len).saturating_sub(at).min(bytes.len());
+    let first = start.saturating_sub(at);
+    let part = bytes.get_mut(first..end)?;
+    Some((part, at.saturating_sub(start)))
+}
+
+/// The part `place` of `file`.
+fn held(file: &mut (impl Read + Seek), place: &Range<usize>) -> Result<Vec<u8>, Unreadable> {
+    if place.len() > MOST_HELD {
+        return Err(Unreadable);
+    }
+    let start = u64::try_from(place.start).map_err(|_| Unreadable)?;
+    file.seek(SeekFrom::Start(start)).map_err(|_| Unreadable)?;
+    let mut bytes = vec![0; place.len()];
+    file.read_exact(&mut bytes).map_err(|_| Unreadable)?;
+    Ok(bytes)
+}
+
+/// The boxes of `file`, which is `end` bytes long, without what is in them.
+fn top_parts(file: &mut (impl Read + Seek), end: usize) -> Result<Vec<Part>, Unreadable> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while plus(at, 8)? <= end {
+        if found.len() >= MOST_PARTS {
+            return Err(Unreadable);
+        }
+        let head = held(file, &(at..plus(at, 16)?.min(end)))?;
+        let part = part_at(&head, at, end)?;
+        at = part.body.end;
+        found.push(part);
+    }
+    Ok(found)
 }
 
 /// What is to be blanked.
 #[derive(Default)]
 struct Found {
-    boxes: Vec<Part>,
+    /// How long the file is.
+    end: usize,
+    /// Where in the file the bytes looked through now start.
+    from: usize,
+    boxes: Vec<Blank>,
     /// The EXIF and XMP of a picture.
     items: Vec<Range<usize>>,
     /// Times, and what a blanked track says while the video plays.
     runs: Vec<Range<usize>>,
 }
 
-/// Look through the `moov` box whose content is `body`. `in_pieces` is whether the video is
+impl Found {
+    /// Make free space of `part` of the bytes looked through.
+    fn hide(&mut self, part: &Part) -> Result<(), Unreadable> {
+        let kind_at = plus(self.from, part.kind_at)?;
+        let place = |place: Range<usize>, says| Blank {
+            place,
+            skip: 0,
+            says,
+        };
+        self.boxes.push(place(kind_at..plus(kind_at, 4)?, b"free"));
+        let body = plus(self.from, part.body.start)?..plus(self.from, part.body.end)?;
+        self.boxes.push(place(body, b""));
+        Ok(())
+    }
+
+    /// Blank `run` of the bytes looked through.
+    fn clear(&mut self, run: &Range<usize>) -> Result<(), Unreadable> {
+        let run = plus(self.from, run.start)?..plus(self.from, run.end)?;
+        self.runs.push(run);
+        Ok(())
+    }
+
+    fn blanks(self) -> Blanks {
+        let runs = self.runs.into_iter().map(|place| Blank {
+            place,
+            skip: 0,
+            says: b"",
+        });
+        // Four zeros, then EXIF that says nothing, so that a strict reader still finds some.
+        let items = self.items.into_iter().map(|place| {
+            let fits = place.len() >= exif::EMPTY.len().saturating_add(4);
+            Blank {
+                place,
+                skip: 4,
+                says: if fits { exif::EMPTY } else { b"" },
+            }
+        });
+        Blanks(self.boxes.into_iter().chain(runs).chain(items).collect())
+    }
+}
+
+/// Look through `bytes`, the content of the `moov` box. `in_pieces` is whether the video is
 /// split into parts that each say where their own samples are.
-fn movie(
-    bytes: &[u8],
-    body: Range<usize>,
-    in_pieces: bool,
-    found: &mut Found,
-) -> Result<(), Unreadable> {
-    for part in parts(bytes, body)? {
+fn movie(bytes: &[u8], in_pieces: bool, found: &mut Found) -> Result<(), Unreadable> {
+    for part in parts(bytes, 0..bytes.len())? {
         match &part.kind {
-            b"mvhd" => found.runs.push(times(bytes, &part)?),
-            b"trak" => track(bytes, part, in_pieces, found)?,
+            b"mvhd" => found.clear(&times(bytes, &part)?)?,
+            b"trak" => track(bytes, &part, in_pieces, found)?,
             b"iods" | b"mvex" => {}
             // The place is spread through the video, or everything here is compressed.
             b"gps " | b"cmov" => return Err(Unreadable),
-            _ => found.boxes.push(part),
+            _ => found.hide(&part)?,
         }
     }
     Ok(())
@@ -101,7 +221,7 @@ fn movie(
 /// data, and some into subtitles.
 fn track(
     bytes: &[u8],
-    track: Part,
+    track: &Part,
     in_pieces: bool,
     found: &mut Found,
 ) -> Result<(), Unreadable> {
@@ -114,16 +234,15 @@ fn track(
         if in_pieces {
             return Err(Unreadable);
         }
-        found.runs.extend(samples::of(bytes, &media)?);
-        found.boxes.push(track);
-        return Ok(());
+        found.runs.extend(samples::of(bytes, &media, found.end)?);
+        return found.hide(track);
     }
     for part in inside.into_iter().chain(media) {
         match &part.kind {
-            b"tkhd" | b"mdhd" => found.runs.push(times(bytes, &part)?),
+            b"tkhd" | b"mdhd" => found.clear(&times(bytes, &part)?)?,
             b"mdia" | b"hdlr" | b"minf" | b"elng" | b"edts" | b"tref" | b"trgr" | b"tapt"
             | b"clip" | b"matt" | b"load" => {}
-            _ => found.boxes.push(part),
+            _ => found.hide(&part)?,
         }
     }
     Ok(())
@@ -146,33 +265,37 @@ pub fn parts(bytes: &[u8], within: Range<usize>) -> Result<Vec<Part>, Unreadable
     let mut at = within.start;
     // MOV may end a list of boxes with four zeros.
     while plus(at, 8)? <= within.end {
-        let kind_at = plus(at, 4)?;
-        let kind = take(bytes, kind_at, 4)?
-            .try_into()
-            .map_err(|_| Unreadable)?;
-        let (head, end) = match number(bytes, at, 4)? {
-            0 => (8, within.end),
-            1 => (16, plus(at, number(bytes, plus(at, 8)?, 8)?)?),
-            len => (8, plus(at, len)?),
-        };
-        let start = plus(at, head)?;
-        if end < start || end > within.end {
-            return Err(Unreadable);
-        }
-        found.push(Part {
-            kind,
-            kind_at,
-            body: start..end,
-        });
-        at = end;
+        let part = part_at(bytes.get(at..).ok_or(Unreadable)?, at, within.end)?;
+        at = part.body.end;
+        found.push(part);
     }
     Ok(found)
 }
 
-/// Where the EXIF and XMP of the picture file whose `meta` box is `body` are.
-fn details_of(bytes: &[u8], body: Range<usize>) -> Result<Vec<Range<usize>>, Unreadable> {
+/// The box at `at`, whose first bytes are `head`, in a list that ends at `end`.
+fn part_at(head: &[u8], at: usize, end: usize) -> Result<Part, Unreadable> {
+    let kind = take(head, 4, 4)?.try_into().map_err(|_| Unreadable)?;
+    let (before, stop) = match number(head, 0, 4)? {
+        0 => (8, end),
+        1 => (16, plus(at, number(head, 8, 8)?)?),
+        len => (8, plus(at, len)?),
+    };
+    let start = plus(at, before)?;
+    if stop < start || stop > end {
+        return Err(Unreadable);
+    }
+    Ok(Part {
+        kind,
+        kind_at: plus(at, 4)?,
+        body: start..stop,
+    })
+}
+
+/// Where the EXIF and XMP of the picture file are whose `meta` box holds `bytes`, `from` bytes
+/// into the file. The file ends at `end`.
+fn details_of(bytes: &[u8], from: usize, end: usize) -> Result<Vec<Range<usize>>, Unreadable> {
     // A version and flags come first.
-    let inside = parts(bytes, plus(body.start, 4)?..body.end)?;
+    let inside = parts(bytes, 4..bytes.len())?;
     let find = |kind: &[u8; 4]| {
         inside
             .iter()
@@ -187,9 +310,9 @@ fn details_of(bytes: &[u8], body: Range<usize>) -> Result<Vec<Range<usize>>, Unr
         return Ok(Vec::new());
     }
     let places = find(b"iloc").ok_or(Unreadable)?;
-    let data = find(b"idat").map(|data| data.start);
+    let data = find(b"idat").map(|data| plus(from, data.start)).transpose()?;
     let found = places_of(take(bytes, places.start, places.len())?, &wanted, data)?;
-    if found.iter().any(|place| place.end > bytes.len()) {
+    if found.iter().any(|place| place.end > end) {
         return Err(Unreadable);
     }
     Ok(found)

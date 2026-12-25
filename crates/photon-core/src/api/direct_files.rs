@@ -35,6 +35,7 @@ use crate::direct_files::Accepted;
 use crate::direct_files::DirectFilesShared;
 use crate::direct_files::Heard;
 use crate::direct_files::moving;
+use crate::direct_files::moving::Source;
 use crate::direct_files::over;
 use crate::runtime::sleep;
 
@@ -77,8 +78,12 @@ impl<P: DirectFilesPort + Clone + Send + Sync + 'static> DirectFilesApi for Core
             id: id.clone(),
             room: room.clone(),
         };
+        let strip = self.strips_photo_details();
         let work = async move {
-            let end = talk.give(&*links, &mut heard, path, file, bytes).await;
+            let end = match moving::open(path, strip).await {
+                Ok(source) => talk.give(&*links, &mut heard, source, file, bytes).await,
+                Err(why) => Err(why),
+            };
             over(&shared, &id, end.map(|()| DirectFileState::Done(None)));
         }
         .instrument(tracing::info_span!("direct_files.send", bytes));
@@ -240,7 +245,7 @@ impl<P: DirectFilesPort + MaybeSync> Talk<P> {
         &self,
         links: &dyn DirectLinks,
         heard: &mut UnboundedReceiver<Heard>,
-        path: PathBuf,
+        source: Source,
         file: String,
         bytes: u64,
     ) -> Result<(), DirectFileFailed> {
@@ -281,7 +286,7 @@ impl<P: DirectFilesPort + MaybeSync> Talk<P> {
             if !self.tell(&peer, devices.clone(), answer).await {
                 return Err(DirectFileFailed::Away);
             }
-            moving::give(&*link, path, bytes, self.meter(bytes)).await
+            moving::give(&*link, source, bytes, self.meter(bytes)).await
         };
         let sent = unless_ended(sending, heard).await;
         if sent.is_err() {
