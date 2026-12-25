@@ -1,6 +1,7 @@
 //! What a running call reports to a front end, beyond the contract's `CallVm`.
 
 use photon_platform::call_media::MissingSfu;
+use photon_platform::call_media::PausedMedia;
 
 use super::controls::ControlsStatus;
 use super::members::{CallMembers, Speaking};
@@ -64,6 +65,8 @@ pub struct CallDetail {
     pub deafened: Vec<String>,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
+    /// The others' tracks not received for now, because they kept crashing the decoder.
+    pub paused: Vec<PausedMedia>,
     /// The other homeservers' media servers the call should be on and is not.
     pub missing_sfus: Vec<MissingSfu>,
     /// Whole minutes the call has run; `None` until it is up.
