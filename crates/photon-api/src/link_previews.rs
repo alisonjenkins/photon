@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::Observable;
 use crate::RoomId;
+use crate::formatted::RunLink;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
@@ -21,6 +22,9 @@ use crate::timeline::TimelineRow;
 #[derive(Clone, PartialEq, Eq)]
 pub struct LinkPreview {
     pub title: Arc<str>,
+    /// The site the link opens, such as `en.wikipedia.org`, read from its address. The rest is
+    /// what the page says of itself.
+    pub opens: Arc<str>,
     /// Such as "Wikipedia".
     pub site: Option<Arc<str>>,
     pub description: Option<Arc<str>>,
@@ -60,19 +64,38 @@ impl LinkPreviewsVm {
     }
 }
 
-/// The link of `row` that gets a preview: the first to a web page. Links to rooms, people and
-/// messages get none.
+/// The link of `row` that gets a preview: the first to a web page among those the message shows.
+///
+/// Links to rooms, people and messages get none. Neither does one in a spoiler, nor one whose
+/// words name another site: the user is asked before that one opens, and a card would open it
+/// unasked.
 #[must_use]
 pub fn previewed_link(row: &TimelineRow) -> Option<&Arc<str>> {
     if row.kind != RowKind::Message {
         return None;
     }
-    row.links.iter().map(|link| &link.href).find(|href| {
-        let page = href
-            .strip_prefix("https://")
-            .or_else(|| href.strip_prefix("http://"));
-        page.is_some_and(|page| !page.starts_with("matrix.to/"))
-    })
+    // The plain body is not what a formatted message shows, and may hold other links.
+    let Some(formatted) = &row.formatted else {
+        return row.links.iter().map(|link| &link.href).find(|href| is_page(href));
+    };
+    let mut first = None;
+    formatted.for_each_run(&mut |run| {
+        if let Some(RunLink::Address(href)) = &run.link
+            && first.is_none()
+            && run.spoiler.is_none()
+            && is_page(href)
+        {
+            first = Some(href);
+        }
+    });
+    first
+}
+
+/// Whether `href` is a web page, and not a room, person or message.
+fn is_page(href: &str) -> bool {
+    href.strip_prefix("https://")
+        .or_else(|| href.strip_prefix("http://"))
+        .is_some_and(|page| !page.starts_with("matrix.to/"))
 }
 
 /// The previews of links in the open room.

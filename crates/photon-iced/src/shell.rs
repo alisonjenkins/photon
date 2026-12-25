@@ -62,6 +62,7 @@ use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
+use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
 use crate::call_topic::CallTopicMsg;
@@ -86,6 +87,7 @@ use crate::explore::ExploreMsg;
 use crate::export::ExportMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::voice_messages::VoiceMessageMsg;
+use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
 use crate::identity_reset::IdentityResetMsg;
@@ -143,6 +145,7 @@ use crate::sign_out::SignOutMsg;
 use crate::edits::EditsMsg;
 use crate::source::SourceMsg;
 use crate::space_folders::SpaceFoldersMsg;
+use crate::space_rooms::SpaceRoomsMsg;
 use crate::spelling::SpellingMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
@@ -162,6 +165,7 @@ use photon_native::links::OpenExternal;
 
 mod account_notify;
 mod addresses;
+mod app_lock;
 mod asked;
 mod attach;
 mod camera_effects;
@@ -234,6 +238,7 @@ mod side;
 mod sign_out;
 mod source;
 mod space_folders;
+mod space_rooms;
 mod spelling;
 mod status_end;
 mod suggestions;
@@ -248,6 +253,7 @@ mod visibility;
 mod visits;
 mod voice;
 mod voice_messages;
+mod voice_recording;
 mod watch;
 mod woken;
 mod zoom;
@@ -277,6 +283,8 @@ pub enum Message {
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
+    /// Something on the lock, or on the card that changes its PIN.
+    AppLock(AppLockMsg),
     /// The chat's last call did not take place; call the other person now, for the same.
     CallBack(CallKind),
     /// Something in the call bar.
@@ -485,6 +493,8 @@ pub enum Message {
     Source(SourceMsg),
     /// Something about the folders of spaces.
     SpaceFolders(SpaceFoldersMsg),
+    /// The rooms of the space whose settings are open.
+    SpaceRooms(SpaceRoomsMsg),
     /// Something about a misspelled word.
     Spelling(SpellingMsg),
     /// Something on the call stage: a tile or a person's volume menu.
@@ -530,6 +540,7 @@ pub enum Message {
     /// Go back or forward through the rooms opened before.
     VisitRoom(Visit),
     VoiceMessage(VoiceMessageMsg),
+    VoiceRecording(VoiceRecordingMsg),
     /// Something in the watch party around a watched screen.
     Watch(WatchMsg),
     /// A window is gone, closed by us or by the window system.
@@ -861,6 +872,7 @@ impl<C: PhotonCore> Shell<C> {
         let done = match message {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
+            Message::AppLock(message) => self.app_lock(message),
             Message::CallBack(kind) => self.call_back(kind),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -965,6 +977,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Source(message) => self.source(message),
             Message::SpaceFolders(message) => self.space_folders(message),
+            Message::SpaceRooms(message) => self.space_rooms(message),
             Message::Spelling(message) => self.spelling(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
@@ -986,6 +999,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),
             Message::VoiceMessage(message) => self.voice_message(message),
+            Message::VoiceRecording(message) => self.voice_recording(message),
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
@@ -1176,6 +1190,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(trust);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
+        tasks.push(self.follow_app_lock());
         tasks.push(self.go_on_copying());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
@@ -1475,6 +1490,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the card that links a device");
                     tasks.push(self.link_device(LinkMsg::Start));
                 }
+                Event::Open(Surface::Pin(change)) => {
+                    tracing::info!(?change, "opening the card for the PIN");
+                    tasks.push(self.app_lock(AppLockMsg::Ask(change)));
+                }
                 Event::Open(Surface::Sessions) => {
                     tracing::info!("opening the list of sessions");
                     tasks.push(self.sessions(SessionsMsg::Open));
@@ -1561,6 +1580,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
+        } else if self.gui.app_lock.is_open() {
+            return self.app_lock(AppLockMsg::Close);
         } else if self.gui.identity_reset.is_open() {
             return self.identity_reset(IdentityResetMsg::Cancel);
         } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
@@ -1978,6 +1999,14 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::RetryPaused(user, track) => {
+                if let Some(call) = &self.joined {
+                    self.core.retry_paused(call, &user, track);
+                } else {
+                    tracing::debug!(%user, "retry ignored: not in a call");
+                }
+                return Task::none();
+            }
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
@@ -2356,6 +2385,10 @@ impl<C: PhotonCore> Shell<C> {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
+        if self.is_covered() {
+            // Over the sky, not the user's own picture, which may be nobody else's business.
+            return iced::widget::stack![crate::backdrop::sky(), self.cover()].boxed();
+        }
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
             .spacing(GAP)
             .padding(GAP);
@@ -2394,6 +2427,9 @@ impl<C: PhotonCore> Shell<C> {
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
     /// timer: draining them leaves a waker that wakes the UI when the next batch arrives.
     pub fn subscription(&self) -> Subscription<Message> {
+        if self.is_covered() {
+            return self.covered_subscription();
+        }
         // A focused text field keeps the keys it uses; Tab reaches the shell only when
         // no widget took it, which is when focus should move.
         let drag = if self.gui.panels().dragging() {

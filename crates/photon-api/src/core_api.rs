@@ -6,6 +6,7 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::app_lock::AppLockApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::call_trust::CallTrustApi;
@@ -79,6 +80,7 @@ use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
 use crate::space_folders::SpaceFoldersApi;
+use crate::space_rooms::SpaceRoomsApi;
 use crate::spaces::SpacesApi;
 use crate::spelling::SpellingApi;
 use crate::status_end::StatusEndApi;
@@ -93,6 +95,7 @@ use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
 use crate::voice_messages::VoiceMessagesApi;
+use crate::voice_recording::VoiceRecordingApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -129,6 +132,7 @@ pub trait PhotonCore:
     + EditsApi
     + SourceApi
     + SpaceFoldersApi
+    + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
     + StatusEndApi
@@ -169,6 +173,7 @@ pub trait PhotonCore:
     + VaultApi
     + VoiceApi
     + VoiceMessagesApi
+    + VoiceRecordingApi
     + JumpApi
     + KeptDraftsApi
     + JumpDateApi
@@ -193,6 +198,7 @@ pub trait PhotonCore:
     + RecordingApi
     + RingingApi
     + AccountNotifyApi
+    + AppLockApi
     + CallLogApi
     + CallReactionsApi
     + CallTrustApi
@@ -222,6 +228,7 @@ impl<T> PhotonCore for T where
         + EditsApi
         + SourceApi
         + SpaceFoldersApi
+        + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
         + StatusEndApi
@@ -262,6 +269,7 @@ impl<T> PhotonCore for T where
         + VaultApi
     + VoiceApi
     + VoiceMessagesApi
+    + VoiceRecordingApi
         + JumpApi
         + KeptDraftsApi
         + JumpDateApi
@@ -286,6 +294,7 @@ impl<T> PhotonCore for T where
         + RecordingApi
         + RingingApi
         + AccountNotifyApi
+        + AppLockApi
         + CallLogApi
         + CallReactionsApi
         + CallTrustApi

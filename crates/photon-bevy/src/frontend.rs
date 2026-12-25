@@ -405,6 +405,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RingPerson
             | UserAction::RecordCall
             | UserAction::RaiseHand
+            | UserAction::RetryPausedMedia
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
             | UserAction::PushToTalk
@@ -422,6 +423,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::PlayVoice
+            | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom
@@ -429,6 +431,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ToggleDeafen
             | UserAction::ChangeAddresses
             | UserAction::SetRoomNotify
+            | UserAction::ArrangeSpace
             | UserAction::SetCallTopic
             | UserAction::CreateSpace
             | UserAction::InvitePerson
@@ -444,6 +447,9 @@ impl Frontend for BevyFrontend {
             | UserAction::EndSession
             | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
+            | UserAction::LockApp
+            | UserAction::UnlockApp
+            | UserAction::ChangePin
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
             | UserAction::CheckRecoveryKey
@@ -533,7 +539,8 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 6] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 7] = [
+        (Chord::LockApp, UserAction::LockApp),
         (Chord::NextMention, UserAction::NextMention),
         (Chord::PickMessage, UserAction::PickMessage),
         (Chord::RoomBack, UserAction::RoomBack),
