@@ -160,6 +160,7 @@ mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
+mod timeouts;
 mod tray;
 mod typing;
 mod unread;
@@ -268,6 +269,7 @@ pub struct Core<P> {
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     reminders: Arc<reminders::RemindersShared>,
+    timeouts: Arc<timeouts::TimeoutsShared>,
     scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -445,6 +447,7 @@ impl<P> Core<P> {
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             reminders: Arc::new(reminders::RemindersShared::new()),
+            timeouts: Arc::new(timeouts::TimeoutsShared::new()),
             scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
