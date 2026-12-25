@@ -16,7 +16,7 @@ use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
-use photon_api::sounds::{BoardSound, SoundId};
+use photon_api::sounds::{BoardSound, OwnSlot, SoundId};
 use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
@@ -44,6 +44,7 @@ use crate::runtime::KeyClock;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
+use crate::sounds::board::{OwnBoard, OwnSound};
 use crate::sounds::call::sound_of;
 use crate::sounds::synth;
 use crate::voice::VoiceControl;
@@ -104,6 +105,8 @@ pub struct CallShared {
     obs: Mutex<Option<ObsEndpointVm>>,
     /// The speakers and the picked one, as last shown. Written under [`Self::publishing`].
     speakers: Mutex<SpeakerChoice>,
+    /// The user's own sounds, as last shown. Written under [`Self::publishing`].
+    own_board: Mutex<OwnBoard>,
     /// What the next call starts with.
     start: Mutex<CallStart>,
     left_alone: Arc<LeftAlone>,
@@ -149,9 +152,6 @@ impl Default for CallShared {
     }
 }
 
-/// How loud a sound from the board goes out, against its samples: about as loud as a voice.
-const BOARD_GAIN: f32 = 0.6;
-
 impl CallShared {
     /// A service whose sounds go nowhere, for a frontend with no core of its own.
     #[must_use]
@@ -180,6 +180,7 @@ impl CallShared {
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
             speakers: Mutex::default(),
+            own_board: Mutex::default(),
             start: Mutex::default(),
             left_alone: Arc::default(),
             pump: Mutex::default(),
@@ -327,6 +328,7 @@ impl CallShared {
         vm.presence = self.presence_vm();
         vm.obs_endpoint.clone_from(&obs);
         self.add_speakers(&mut vm);
+        vm.own_sounds = lock(&self.own_board).vm();
         self.vm.publish(vm);
         drop(obs);
         drop(publishing);
@@ -351,6 +353,19 @@ impl CallShared {
         let speakers = lock(&self.speakers);
         vm.devices.speakers = Arc::clone(&speakers.listed);
         vm.devices.speaker.clone_from(&speakers.chosen);
+    }
+
+    /// Put the user's `own` sound in its place on the soundboard, or clear the place.
+    pub(crate) fn show_own_sound(&self, slot: OwnSlot, own: Option<OwnSound>) {
+        let publishing = lock(&self.publishing);
+        let mut board = lock(&self.own_board);
+        board.put(slot, own);
+        let own_sounds = board.vm();
+        drop(board);
+        let mut vm = CallVm::clone(&self.vm.snapshot());
+        vm.own_sounds = own_sounds;
+        self.vm.publish(vm);
+        drop(publishing);
     }
 
     /// Tell the call's view model where OBS is pointed, or that sharing from OBS is off.
@@ -411,6 +426,7 @@ impl CallShared {
         let obs = lock(&self.obs);
         vm.obs_endpoint.clone_from(&obs);
         self.add_speakers(&mut vm);
+        vm.own_sounds = lock(&self.own_board).vm();
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = sound_of(&slot.detail, &detail);
@@ -661,9 +677,16 @@ impl CallShared {
             tracing::debug!("sound not played: no microphone is on in a call");
             return;
         }
-        let sound = SoundId::Board(sound);
-        if self.voice.sounds().play(&synth::clip(sound), BOARD_GAIN) {
-            self.events.play_own(sound);
+        let clip = match sound {
+            BoardSound::Own(slot) => lock(&self.own_board).clip(slot),
+            _ => Some(synth::clip(SoundId::Board(sound))),
+        };
+        let Some(clip) = clip else {
+            tracing::debug!(?sound, "sound not played: no file is chosen");
+            return;
+        };
+        if self.voice.sounds().play(&clip, self.events.board_gain()) {
+            self.events.play_own(SoundId::Board(sound));
         }
     }
 
@@ -740,6 +763,8 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         own_camera: own_tile_of(&detail.tiles, TrackKind::Camera),
         own_screen: own_tile_of(&detail.tiles, TrackKind::Screen),
         volumes: volumes_of(&detail.remote),
+        // Chosen for the whole app; the service adds them.
+        own_sounds: Arc::default(),
         minutes: detail.minutes,
         topic: detail.topic.as_deref().map(Arc::from),
     }

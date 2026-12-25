@@ -118,6 +118,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::ChangeAddresses => Ok("change_addresses"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
+        UserAction::ArrangeSpace => Ok("edit_space_child"),
         UserAction::CreateSpace => Ok("create_space"),
         UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
@@ -163,10 +164,14 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::CopyMessages
+        | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
         | UserAction::HideCallReactions
+        | UserAction::LockApp
+        | UserAction::UnlockApp
+        | UserAction::ChangePin
         | UserAction::RoomBack
         | UserAction::RoomForward
         | UserAction::NextMention
@@ -447,6 +452,7 @@ mod tests {
                 UserAction::EditRoom,
                 UserAction::ChangeAddresses,
                 UserAction::SetRoomNotify,
+                UserAction::ArrangeSpace,
                 UserAction::CreateSpace,
                 UserAction::InvitePerson,
                 UserAction::AnswerJoinRequest,

@@ -58,7 +58,7 @@ pub fn card<'a>(
         .push(
             text(preview.title.to_string())
                 .size(look::size::BODY)
-                .color(look::ACCENT)
+                .style(look::accent_text)
                 .wrapping(text::Wrapping::WordOrGlyph)
                 .boxed(),
         )
