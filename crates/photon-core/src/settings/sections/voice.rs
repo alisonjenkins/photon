@@ -12,10 +12,10 @@ use photon_api::ids::{Millis, Volume};
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_api::voice::{
     Decibels, Encoding, InputProfile, NoiseSuppression, PushToTalk, RELEASE_DELAY_MAX, Sensitivity,
-use photon_text::tr;
     THRESHOLD_MAX, THRESHOLD_MIN, TalkKey, VoiceEdit, VoiceEditError, VoicePrefs, VoiceStages,
     VoiceVm,
 };
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use super::all_sound::{self, ALL_SOUND, KeptAllSound};

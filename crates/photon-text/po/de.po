@@ -284,6 +284,24 @@ msgstr "Nachrichten mit einem dieser Wörter melden sich wie eine Erwähnung. Tr
 msgid "Your homeserver did not save the last change. Try it again."
 msgstr "Dein Homeserver hat die letzte Änderung nicht gespeichert. Versuche es noch einmal."
 
+msgid "All messages"
+msgstr "Alle Nachrichten"
+
+msgid "Mentions and keywords"
+msgstr "Erwähnungen und Schlüsselwörter"
+
+msgid "Mute"
+msgstr "Stumm"
+
+msgid "Default (all messages)"
+msgstr "Standard (alle Nachrichten)"
+
+msgid "Default (mentions and keywords)"
+msgstr "Standard (Erwähnungen und Schlüsselwörter)"
+
+msgid "Default (mute)"
+msgstr "Standard (stumm)"
+
 # ---- Settings, Privacy: the PIN lock ----
 
 msgid "1 minute"
@@ -547,6 +565,15 @@ msgstr "Sie ersetzen beim nächsten Start von Photon die Einstellungen hier."
 
 msgid "Choose a file"
 msgstr "Datei auswählen"
+
+msgid "This is not a Photon settings file. Nothing was changed."
+msgstr "Das ist keine Einstellungsdatei von Photon. Nichts wurde geändert."
+
+msgid "This file is from a newer version of Photon. Update Photon first."
+msgstr "Diese Datei ist von einer neueren Version von Photon. Aktualisiere zuerst Photon."
+
+msgid "The settings could not be read or saved on this computer."
+msgstr "Die Einstellungen konnten auf diesem Computer nicht gelesen oder gespeichert werden."
 
 # ---- Settings, Calls: the list over other windows ----
 
