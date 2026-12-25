@@ -168,6 +168,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Draw on, crop or turn an attached picture before it is sent.
+    EditPicture,
     /// Take a picture of the screen, or a part of it, into the draft.
     TakeScreenshot,
     /// Save a file or picture from the timeline.

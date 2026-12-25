@@ -230,6 +230,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("PhoneSignInApi", "phone_sign_in", Gui(SHOWN)),
     ("PhoneSignInApi", "send_phone_digits", User(&[SignInWithPhone])),
     ("PhoneSignInApi", "sign_in_with_phone", User(&[SignInWithPhone])),
+    ("PictureEditApi", "edited_attachment", User(&[EditPicture])),
+    ("PictureEditApi", "edited_picture", User(&[EditPicture])),
     ("PinsApi", "follow_pins", Gui(LOOP)),
     ("PinsApi", "pinned", Gui(SHOWN)),
     ("PinsApi", "set_pinned", User(&[PinMessage])),

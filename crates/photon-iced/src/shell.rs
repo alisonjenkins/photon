@@ -107,6 +107,7 @@ use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::past_calls::PastCallsMsg;
 use crate::own_picture::OwnPictureMsg;
+use crate::picture_edit::PictureEditMsg;
 use crate::phone_sign_in::PhoneSignInMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
@@ -187,6 +188,7 @@ mod moderation;
 mod own_picture;
 mod past_calls;
 mod people;
+mod picture_edit;
 mod phone_sign_in;
 mod picture_menu;
 mod pictures;
@@ -1471,6 +1473,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.device_check(DeviceCheckMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
+        } else if self.gui.picture_edit.is_open() {
+            return self.edit_picture(PictureEditMsg::Cancel);
         } else if self.gui.send_files.is_open() {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
@@ -1630,6 +1634,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::EditPicture(message) => self.edit_picture(message),
             ComposerMsg::Screenshot => self.take_screenshot(),
             ComposerMsg::ScreenshotTaken { draft, taken } => self.screenshot_taken(&draft, taken),
             ComposerMsg::Quote { event, selected } => self.quote(&event, &selected),

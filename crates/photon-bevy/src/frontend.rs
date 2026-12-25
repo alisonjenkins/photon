@@ -408,6 +408,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ListThreads
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::EditPicture
             | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
             | UserAction::MarkUnreadFrom

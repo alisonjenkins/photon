@@ -63,6 +63,7 @@ pub mod parts;
 pub mod people;
 pub mod readers;
 pub mod polls;
+pub mod picture_edit;
 pub mod phone_sign_in;
 pub mod pins;
 pub mod profiles;
