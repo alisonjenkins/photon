@@ -14,6 +14,7 @@ use photon_client::AddressChange;
 use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
@@ -546,6 +547,16 @@ pub trait RoomsPort {
         })
     }
 
+    /// Who invited the account to `room_id`, from what this device knows, never asking the
+    /// server. Ports that cannot tell return none.
+    fn inviter(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Option<Inviter>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async { Ok(None) })
+    }
+
     /// Join the room `room_id` the account is invited to. The room list reports the new
     /// membership through [`Self::poll_room_list`].
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -809,6 +820,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).take_back_request(room_id)
+    }
+
+    fn inviter(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Option<Inviter>, ClientPortError>> {
+        (**self).inviter(room_id)
     }
 
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
