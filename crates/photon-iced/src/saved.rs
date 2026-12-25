@@ -144,12 +144,11 @@ fn saved_row<'a>(saved: &'a SavedRow, reminder: Option<&'a ReminderRow>) -> Elem
     let from = row![from.boxed()]
         .spacing(8)
         .extend(saved.trust.map(trust::mark));
-    let words = column![from, text(&*saved.text).size(look::size::BODY)].spacing(2);
-    let words = words.push(reminder.map(|reminder| {
-        text(&*reminder.line)
-            .size(look::size::SMALL)
-            .color(look::TEXT_2)
-    }));
+    let mut words = column![from, text(&*saved.text).size(look::size::BODY)].spacing(2);
+    if let Some(reminder) = reminder {
+        let line = text(&*reminder.line).size(look::size::SMALL);
+        words = words.push(line.color(look::TEXT_2).boxed());
+    }
     let go = focusable_button(
         words,
         send(SavedMsg::Show {

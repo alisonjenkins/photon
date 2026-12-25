@@ -32,10 +32,13 @@ impl<P: RemindersPort + Clone + Send + Sync + 'static> RemindersApi for Core<P> 
     fn read_reminders(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
         let shared = Arc::clone(&self.reminders);
         let session = shared.session();
-        let reading = self.port.reminders();
+        let port = self.port.clone();
+        let saved = Arc::clone(&self.saved);
         Box::pin(
             async move {
-                match reading.await {
+                // Not while one is set, or the older list would replace the new one.
+                let _turn = saved.turn.lock().await;
+                match port.reminders().await {
                     Ok(reminders) => shared.known(session, reminders),
                     Err(error) => tracing::warn!(%error, "reminders not read"),
                 }

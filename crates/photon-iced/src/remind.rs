@@ -32,8 +32,8 @@ pub const FORGET: &str = "No reminder";
 pub const TIME_FIELD: &str = "remind-time";
 
 /// What the card says of how it is done.
-pub const HOW: &str = "The message is saved, and a notification comes from each of your devices \
-where Photon runs then. One that was closed reminds you when it starts.";
+pub const HOW: &str = "The message is saved, and Photon notifies you then. If it is closed at that \
+time, it does when it next starts.";
 
 /// What reminders react to.
 #[derive(Debug, Clone, PartialEq, Eq)]
