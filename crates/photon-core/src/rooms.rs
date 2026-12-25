@@ -601,6 +601,14 @@ impl RoomsShared {
         });
     }
 
+    /// Turning down every invite from one person ended.
+    pub fn end_refusal(&self, failure: Option<RoomsFailure>) {
+        self.edit_vm(|vm| {
+            vm.invite.busy = false;
+            vm.invite.failure = failure;
+        });
+    }
+
     pub fn begin_invite(&self, accepting: bool) -> bool {
         let mut state = self.lock();
         if state.vm.invite.busy {
@@ -639,14 +647,6 @@ impl RoomsShared {
             {
                 vm.open = RoomOpenState::Idle;
             }
-        });
-    }
-
-    /// Turning down every invite from one person ended.
-    pub fn end_refusal(&self, failure: Option<RoomsFailure>) {
-        self.edit_vm(|vm| {
-            vm.invite.busy = false;
-            vm.invite.failure = failure;
         });
     }
 
