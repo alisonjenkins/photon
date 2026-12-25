@@ -158,6 +158,7 @@ use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::text_file::TextFileMsg;
 use crate::thread_list::ThreadListMsg;
+use crate::thread_window::ThreadWindowMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
@@ -235,6 +236,7 @@ mod room_filter;
 mod room_info;
 mod room_menu;
 mod saved;
+mod screen_control;
 mod search;
 mod selection;
 mod send_files;
@@ -258,6 +260,7 @@ mod switcher;
 mod sync;
 mod text_file;
 mod thread_list;
+mod thread_window;
 mod typed;
 mod unread_from;
 mod unreadable;
@@ -538,6 +541,8 @@ pub enum Message {
     Suggestion(SuggestionKey),
     /// The room switcher card.
     Switcher(SwitcherMsg),
+    /// Whether the computer is set to light or dark windows.
+    SystemTheme(iced::theme::Mode),
     /// A key that can be the push-to-talk key went down or up.
     TalkKey(TalkKeyMsg),
     /// Wait for a person to come online and be told, or stop waiting.
@@ -546,6 +551,8 @@ pub enum Message {
     TextFile(TextFileMsg),
     /// Something about the list of the open room's threads.
     ThreadList(ThreadListMsg),
+    /// Something about the thread that has a window of its own.
+    ThreadWindow(ThreadWindowMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -667,6 +674,8 @@ pub struct Shell<C> {
     shown: Shown,
     /// The look, in the accent the user chose.
     theme: iced::Theme,
+    /// The computer is set to light windows, for a look that follows it.
+    light_computer: bool,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
     /// The gate's token between steps.
@@ -685,6 +694,8 @@ pub struct Shell<C> {
     send_check: Option<std::time::Duration>,
     /// How long until a reminder may be due; `None` while none waits.
     remind_check: Option<std::time::Duration>,
+    /// How long until a timeout the user gave someone may be over.
+    timeout_check: Option<std::time::Duration>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// The message of a clicked notice, to go to once its room is open.
@@ -816,6 +827,7 @@ impl<C: PhotonCore> Shell<C> {
             background: None,
             shown: Shown::default(),
             theme: crate::look::theme(),
+            light_computer: false,
             sign_out: SignOutWait::default(),
             gate: GateArea::default(),
             vault: None,
@@ -826,6 +838,7 @@ impl<C: PhotonCore> Shell<C> {
             drafts_changed: false,
             send_check: None,
             remind_check: None,
+            timeout_check: None,
             alerts: Alerts::default(),
             going_to: None,
             desktop_idle: None,
@@ -1021,10 +1034,12 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(false),
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
+            Message::SystemTheme(mode) => self.system_theme(mode),
             Message::TalkKey(message) => self.talk_key(message),
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
             Message::TextFile(message) => self.text_file(message),
             Message::ThreadList(message) => self.thread_list(message),
+            Message::ThreadWindow(message) => self.thread_window(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -1256,6 +1271,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_link());
         tasks.push(self.follow_phone_sign_in());
         tasks.push(self.gui.call_area().close_dead_windows());
+        tasks.push(self.close_dead_thread_window());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
         tasks.push(self.load_link_previews());
@@ -1361,6 +1377,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::DismissMuteAsk
+            | CallBarMsg::TakeBackControl
             | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
             | CallBarMsg::NextShareAudio
@@ -1385,6 +1402,7 @@ impl<C: PhotonCore> Shell<C> {
                     .set_microphone_muted(call, !vm.mute.microphone_muted);
             }
             CallBarMsg::DismissMuteAsk => self.core.dismiss_mute_asks(call),
+            CallBarMsg::TakeBackControl => self.core.take_back_control(call),
             CallBarMsg::ToggleDeafen => self.core.set_deafened(call, !vm.mute.deafened),
             CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
             CallBarMsg::ToggleShare => {
@@ -1860,6 +1878,7 @@ impl<C: PhotonCore> Shell<C> {
                 break;
             }
         }
+        self.gui.thread_window.composer.follow(&draft, || self.core.draft(&draft));
     }
 
     /// Put `event`'s text, `body`, in the composer, whose next send replaces it.
@@ -1997,14 +2016,20 @@ impl<C: PhotonCore> Shell<C> {
     /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
         let played = self.gui.timeline_area().playing();
-        let request = self.gui.timeline_area().update(message);
-        let (event, key) = match request {
+        match self.gui.timeline_area().update(message) {
+            Some(request) => self.timeline_request(request),
             // The pointer came to an animated picture, or left it: nothing else asks for its
             // frames or drops them.
-            None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
-            None => return Task::none(),
-            Some(TimelineRequest::Pictures) => return self.picture_covered(),
-            Some(TimelineRequest::Reply { event, .. }) => {
+            None if self.gui.timeline_area().playing() != played => self.load_pictures(),
+            None => Task::none(),
+        }
+    }
+
+    /// Do what a message or its actions ask for.
+    fn timeline_request(&mut self, request: TimelineRequest) -> Task<Message> {
+        let (event, key) = match request {
+            TimelineRequest::Pictures => return self.picture_covered(),
+            TimelineRequest::Reply { event, .. } => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
                     return Task::none();
                 };
@@ -2017,10 +2042,10 @@ impl<C: PhotonCore> Shell<C> {
                     quote::selected(event),
                 ]);
             }
-            Some(TimelineRequest::Edit { event, body, cap }) => {
+            TimelineRequest::Edit { event, body, cap } => {
                 return self.start_edit(event, &body, cap);
             }
-            Some(TimelineRequest::Delete { event, cap, reason }) => {
+            TimelineRequest::Delete { event, cap, reason } => {
                 let Held::SignedIn(session) = &self.session else {
                     tracing::debug!("delete ignored: nobody is signed in");
                     return Task::none();
@@ -2037,45 +2062,48 @@ impl<C: PhotonCore> Shell<C> {
                     result,
                 });
             }
-            Some(TimelineRequest::OpenThread { root }) => {
+            TimelineRequest::OpenThread { root } => {
                 let Held::SignedIn(session) = &self.session else {
                     tracing::debug!("thread ignored: nobody is signed in");
                     return Task::none();
                 };
+                if let Some(raised) = self.raise_thread(&root) {
+                    return raised;
+                }
                 tracing::info!("opening a thread");
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
             }
-            Some(TimelineRequest::ShowPicture { key }) => {
+            TimelineRequest::ShowPicture { key } => {
                 self.core.show_picture(key);
                 return self.picture_covered();
             }
-            Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
-            Some(TimelineRequest::CopyPermalink { room, event }) => {
+            TimelineRequest::OpenLink { href } => return self.open_link(&href),
+            TimelineRequest::CopyPermalink { room, event } => {
                 return self.copy_permalink(&room, &event);
             }
-            Some(TimelineRequest::CopyText { text }) => {
+            TimelineRequest::CopyText { text } => {
                 return iced::clipboard::write(text.to_string()).discard();
             }
-            Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
-            Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
-            Some(TimelineRequest::CancelSend { message }) => return self.cancel_send(&message),
-            Some(TimelineRequest::DeleteUnsent { message }) => {
+            TimelineRequest::PickEmoji { event } => return self.open_emoji_picker(event),
+            TimelineRequest::RetrySend { message } => return self.retry_send(&message),
+            TimelineRequest::CancelSend { message } => return self.cancel_send(&message),
+            TimelineRequest::DeleteUnsent { message } => {
                 return self.delete_unsent(&message);
             }
-            Some(TimelineRequest::LoadOlder) => return self.load_older(),
-            Some(TimelineRequest::Land) => return self.land(),
-            Some(TimelineRequest::PlaceLine) => return self.place_line(),
-            Some(TimelineRequest::JumpToLine) => {
+            TimelineRequest::LoadOlder => return self.load_older(),
+            TimelineRequest::Land => return self.land(),
+            TimelineRequest::PlaceLine => return self.place_line(),
+            TimelineRequest::JumpToLine => {
                 return receipts::jump_to_line(self.gui.timeline_area().scroll_id());
             }
-            Some(TimelineRequest::CloseThread) => {
+            TimelineRequest::CloseThread => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
                 self.refresh();
                 return Task::none();
             }
-            Some(TimelineRequest::React { event, key }) => (event, key),
+            TimelineRequest::React { event, key } => (event, key),
         };
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("reaction ignored: nobody is signed in");
@@ -2111,6 +2139,13 @@ impl<C: PhotonCore> Shell<C> {
                 if let Some(call) = &self.joined {
                     self.core.mark_share(call, &target, &line);
                 }
+                return Task::none();
+            }
+            StageMsg::Control(_)
+            | StageMsg::LetControl(..)
+            | StageMsg::Act(_)
+            | StageMsg::LetGo => {
+                self.control_screen(message);
                 return Task::none();
             }
             StageMsg::RetryPaused(user, track) => {
@@ -2229,6 +2264,7 @@ impl<C: PhotonCore> Shell<C> {
             self.read_scheduled(),
             self.read_ignored(),
             self.read_reminders(),
+            self.read_timeouts(),
             self.read_saved(),
             self.read_invite_block(),
             self.wait_status_end(),
@@ -2520,7 +2556,7 @@ impl<C: PhotonCore> Shell<C> {
         self.core.appearance().snapshot().scale()
     }
 
-    /// Photon's look, in the accent the user chose.
+    /// The look and the accent the user chose.
     #[must_use]
     pub fn theme(&self) -> iced::Theme {
         self.theme.clone()
@@ -2529,8 +2565,9 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if self.is_covered() {
-            // Over the sky, not the user's own picture, which may be nobody else's business.
-            return iced::widget::stack![crate::backdrop::sky(), self.cover()].boxed();
+            // Not over the user's own picture, which may be nobody else's business.
+            let behind = crate::backdrop::behind(None, look::has_sky(&self.theme));
+            return iced::widget::stack![behind, self.cover()].boxed();
         }
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
             .spacing(GAP)
@@ -2563,7 +2600,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// `content` over the night sky, or the user's own picture.
     fn over_background<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
-        let behind = crate::backdrop::behind(self.background.as_ref());
+        let behind = crate::backdrop::behind(self.background.as_ref(), look::has_sky(&self.theme));
         iced::widget::stack![behind, content].boxed()
     }
 
@@ -2590,6 +2627,7 @@ impl<C: PhotonCore> Shell<C> {
         let watch = self.watch_subscription();
         Subscription::batch([
             Subscription::run(core_wakes),
+            iced::system::theme_changes().map(Message::SystemTheme),
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
             iced::event::listen_with(visits::mouse_button),
@@ -2612,12 +2650,13 @@ impl<C: PhotonCore> Shell<C> {
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
             self.held_call_window(),
-            iced::event::listen_with(receipts::window_focus),
+            self.focus_changes(),
             iced::event::listen_with(crate::send_files::dropped),
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.drafts_due(),
             self.reminders_due(),
+            self.timeouts_due(),
             self.scheduled_due(),
             self.talk_subscription(),
         ])

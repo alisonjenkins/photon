@@ -61,7 +61,8 @@ fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBack
                 WaylandScreenBackend::with_max_useful_size(move || {
                     quality.limits(TrackKind::Screen).max_size
                 })
-                .at_rate(move || rate.share_starts()),
+                .at_rate(move || rate.share_starts())
+                .controlled_by(crate::screen_input::of_monitor),
                 id.clone(),
             ))
         } else {

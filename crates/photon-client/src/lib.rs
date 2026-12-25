@@ -63,6 +63,7 @@ mod media_previews;
 mod mention_names;
 mod join;
 mod join_requests;
+mod keeping;
 mod kept_drafts;
 mod mentions;
 mod moderation;
@@ -105,6 +106,7 @@ mod space_children;
 mod space_rooms;
 mod threads;
 mod timeline;
+mod timeouts;
 mod to_device;
 mod typing;
 mod unsent;
@@ -191,7 +193,7 @@ pub use moderation::{
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
-pub use people::{FindPeopleError, FoundUser, find_people};
+pub use people::{FindPeopleError, FoundUser, chat_partners, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use reacted::{Reacted, ReactedWatch};
 pub use removed::Removed;
@@ -258,6 +260,8 @@ pub use space_children::{
     space_children,
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::MediaDetails;
+pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;
 pub use timeline::{

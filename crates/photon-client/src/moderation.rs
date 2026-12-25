@@ -5,6 +5,7 @@ use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, UserPowerLev
 use matrix_sdk::ruma::{Int, RoomId, UserId};
 use matrix_sdk::{Room, RoomMemberships};
 
+use crate::timeouts;
 use crate::{RoomMember, SignedIn};
 
 /// Where someone stands in a room.
@@ -51,6 +52,10 @@ pub enum Moderation {
     Unban,
     /// Give them this power level; the room's default level takes theirs away.
     SetLevel(i64),
+    /// Let them only read until this time, in milliseconds since the Unix epoch.
+    TimeOut { until: u64 },
+    /// End that now.
+    EndTimeout,
 }
 
 /// Why someone was not moderated, or their place in the room not read.
@@ -64,6 +69,8 @@ pub enum ModerationError {
     InvalidLevel { level: i64 },
     #[error("the homeserver did not take it")]
     Request(#[source] matrix_sdk::Error),
+    #[error("what the homeserver keeps does not read")]
+    Unreadable(#[source] serde_json::Error),
 }
 
 fn room_of(signed_in: &SignedIn, room_id: &str) -> Result<Room, ModerationError> {
@@ -248,6 +255,10 @@ pub async fn moderate(
                 .await
                 .map(|_| ())
         }
+        Moderation::TimeOut { until } => {
+            return timeouts::time_out(signed_in, &room, &user, until).await;
+        }
+        Moderation::EndTimeout => return timeouts::end_timeout(signed_in, &room, &user).await,
     }
     .map_err(ModerationError::Request)?;
     tracing::info!("moderated");

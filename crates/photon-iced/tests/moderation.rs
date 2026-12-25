@@ -1,9 +1,10 @@
 //! Moderating people from their profile card in the iced window (spec 015 US13), over the real
 //! core and its in-memory back-end.
-#![allow(clippy::panic)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 mod support;
 
+use iced::futures::executor::block_on;
 use photon_client::fake::{FakeClient, Operation};
 use photon_client::{Moderation, RoomMember, RoomPowers, RoomSummary};
 use photon_core::FakeCore;
@@ -125,4 +126,23 @@ fn an_invited_person_is_listed_and_the_invite_taken_back_from_their_card() {
     let done = (GENERAL.to_owned(), ZOE.to_owned(), removed);
     assert_eq!(server.moderated(), [done]);
     assert!(!shows(&shell, "Invited — 1"));
+}
+
+#[test]
+fn someone_is_timed_out_for_a_day_and_let_back_early() {
+    let (mut shell, server) = in_general(100);
+    click(&mut shell, "Bob");
+    click(&mut shell, "Time out…");
+    assert!(shows(&shell, "Time Bob out of General for 1 hour?"));
+    click(&mut shell, "1 day");
+    assert!(shows(&shell, "Time Bob out of General for 1 day?"));
+    click(&mut shell, "Time out");
+    let timeouts = block_on(server.timeouts()).expect("read");
+    assert_eq!(timeouts.len(), 1);
+    assert!(!shows(&shell, "Make moderator"));
+
+    click(&mut shell, "End timeout");
+    click(&mut shell, "End timeout");
+    assert!(block_on(server.timeouts()).expect("read").is_empty());
+    assert!(shows(&shell, "Make moderator"));
 }

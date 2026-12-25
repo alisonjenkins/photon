@@ -18,6 +18,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::NewRoom;
 use photon_client::RoomAddresses;
@@ -108,6 +109,17 @@ impl RoomsPort for WebClientPort {
         self.forward("Reading who is invited", move |port| {
             port.invited_members(room_id)
         })
+    }
+
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.forward("Reading who is timed out", move |port| port.timeouts())
+    }
+
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.forward("Ending a timeout", move |port| port.end_due_timeouts(now))
     }
 
     fn moderate(
@@ -532,6 +544,12 @@ impl ProfilesPort for WebClientPort {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         self.forward("Finding people", move |port| port.find_people(term, limit))
+    }
+
+    fn chat_partners(
+        &self,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        self.forward("Reading who you chat with", |port| port.chat_partners())
     }
 
     fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {

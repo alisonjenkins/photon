@@ -6,6 +6,7 @@ mod support;
 
 use photon_api::RoomId;
 use photon_api::edit_room::{EditRoomApi, RoomEdit, RoomEditFailure};
+use photon_api::keeping::KeepFor;
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::moderation::RoomRole;
 use photon_api::room_info::{RoomInfoApi, RoomInfoVm};
@@ -177,6 +178,7 @@ fn a_room_open_to_spaces_can_be_made_invite_only() {
             reads: None,
             takes_requests: true,
             takes_spaces: true,
+            keeps: None,
         },
     );
     assert!(block_on(core.follow_room_info().expect("it is followed")));
@@ -194,6 +196,7 @@ fn who_gets_in_is_not_changed_without_the_power() {
     for edit in [
         RoomEdit::Joins(JoinChoice::Anyone),
         RoomEdit::Reads(WhoReads::Anyone),
+        RoomEdit::Keeps(KeepFor::Day),
     ] {
         assert!(core.edit_room(&session, vec![edit]).is_none());
         assert_eq!(panel(&core).save_failure, Some(RoomEditFailure::NotAllowed));
@@ -305,4 +308,23 @@ fn a_role_that_is_not_offered_is_refused_unsent() {
         assert_eq!(panel(&core).save_failure, Some(RoomEditFailure::NotAllowed));
     }
     assert!(port.take_requests().is_empty());
+}
+
+#[test]
+fn how_long_messages_last_is_shown_and_changed_where_the_homeserver_does_it() {
+    let (core, session, client, port) = opened(true);
+    let keeps = |core: &FakeCore| panel(core).access.and_then(|access| access.keeps);
+    assert_eq!(keeps(&core).expect("known").asked, None);
+    let edits = vec![RoomEdit::Keeps(KeepFor::Always), RoomEdit::Keeps(KeepFor::Week)];
+    assert!(block_on(core.edit_room(&session, edits).expect("it ends")));
+    assert_eq!(port.take_requests(), ["edit_room"], "they were kept already");
+    assert!(block_on(core.follow_room_info().expect("it is followed")));
+    assert_eq!(keeps(&core).expect("known").real, KeepFor::Week.age());
+
+    client.set_access(GAMES, RoomAccess::default());
+    assert!(block_on(core.follow_room_info().expect("it is followed")));
+    port.take_requests();
+    let edits = vec![RoomEdit::Keeps(KeepFor::Day)];
+    assert!(block_on(core.edit_room(&session, edits).expect("it ends")));
+    assert!(port.take_requests().is_empty(), "nothing would do it");
 }

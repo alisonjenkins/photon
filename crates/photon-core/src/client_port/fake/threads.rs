@@ -82,19 +82,28 @@ impl ThreadsPort for FakePort {
     }
 
     fn poll_thread(&self) -> Option<ThreadUpdate> {
-        let mut thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner);
-        let diffs = thread.diffs.pop_front()?;
-        let (room_id, root) = thread.open.clone()?;
-        drop(thread);
-        Some(ThreadUpdate {
-            room_id,
-            root,
-            diffs,
-        })
+        self.thread.lock().unwrap_or_else(PoisonError::into_inner).next()
     }
 
     fn close_thread(&self) {
         *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = OpenThread::default();
+    }
+
+    fn keep_thread(&self) -> bool {
+        let open = std::mem::take(&mut *self.thread.lock().unwrap_or_else(PoisonError::into_inner));
+        let keeps = open.open.is_some();
+        if keeps {
+            *self.kept_thread.lock().unwrap_or_else(PoisonError::into_inner) = open;
+        }
+        keeps
+    }
+
+    fn poll_kept_thread(&self) -> Option<ThreadUpdate> {
+        self.kept_thread.lock().unwrap_or_else(PoisonError::into_inner).next()
+    }
+
+    fn let_go_of_thread(&self) {
+        *self.kept_thread.lock().unwrap_or_else(PoisonError::into_inner) = OpenThread::default();
     }
 
     fn send_thread_text(
@@ -123,6 +132,18 @@ impl ThreadsPort for FakePort {
             port.push_thread_reply(&room_id, &root, replies.last().cloned());
             port.push_root_change(&room_id, &root, &items);
             Ok(())
+        })
+    }
+}
+
+impl OpenThread {
+    fn next(&mut self) -> Option<ThreadUpdate> {
+        let diffs = self.diffs.pop_front()?;
+        let (room_id, root) = self.open.clone()?;
+        Some(ThreadUpdate {
+            room_id,
+            root,
+            diffs,
         })
     }
 }
