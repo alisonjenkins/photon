@@ -66,10 +66,14 @@ struct State {
     /// Counts what was asked for, so that a late answer to an old asking is not taken for new.
     turn: u64,
     held: HashMap<EventId, Held>,
+    /// The versions of the lists of messages that [`Translations::follow`] saw last.
+    seen: [[u64; 2]; 2],
 }
 
 struct Held {
     turn: u64,
+    /// The words it is of.
+    of: String,
     shown: Translation,
 }
 
@@ -130,6 +134,23 @@ impl Translations {
         drop(state);
     }
 
+    /// Forget what is of a message that was deleted or says something else by now. `row_of` gives
+    /// the row of a message on show, and the lists it is in have these `versions`.
+    pub fn follow(&self, versions: [[u64; 2]; 2], row_of: impl Fn(&EventId) -> Option<TimelineRow>) {
+        let mut state = self.lock();
+        if state.held.is_empty() || state.seen == versions {
+            return;
+        }
+        state.seen = versions;
+        let before = state.held.len();
+        // One that is not on show is looked at when it is again.
+        state.held.retain(|event, held| row_of(event).is_none_or(|row| words(&row) == held.of));
+        if state.held.len() != before {
+            self.publish(&state);
+        }
+        drop(state);
+    }
+
     pub fn hide(&self, event: &EventId) {
         let mut state = self.lock();
         state.held.remove(event);
@@ -148,8 +169,9 @@ impl Translations {
     ) -> Option<Work> {
         let mut state = self.lock();
         let (translator, settings) = state.wired.clone()?;
+        let of = words(row);
         let into = self.into(&*translator, &settings, ask.into.as_deref());
-        let text = words(row);
+        let text = of.clone();
         let before = state.held.get(event).and_then(|held| held.shown.from.clone());
         let from = ask.from.or(before).or_else(|| {
             let told = translator.guess(&text, more);
@@ -190,7 +212,7 @@ impl Translations {
             into,
             state: shown,
         };
-        state.held.insert(event.clone(), Held { turn, shown });
+        state.held.insert(event.clone(), Held { turn, of, shown });
         self.publish(&state);
         drop(state);
         work

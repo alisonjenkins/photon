@@ -1006,6 +1006,10 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         self.thread.pump(&self.port);
         self.kept_thread.pump_kept(&self.port);
         self.kept_room.pump_kept(&self.port);
+        let lists = [&self.timeline, &self.kept_room].map(|room| room.vm().version());
+        let threads = [&self.thread, &self.kept_thread].map(|thread| thread.vm().version());
+        let row_of = |event: &_| self.row_of(event).map(|(_, row)| row);
+        self.translations.follow([lists, threads], row_of);
     }
 
     fn parse_event_id(&self, text: &str) -> Option<EventId> {
