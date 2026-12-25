@@ -184,7 +184,7 @@ impl fmt::Debug for RunLink {
 
 impl fmt::Debug for Spoiler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct(tr!("Spoiler"))
+        f.debug_struct("Spoiler")
             .field("index", &self.index)
             .finish_non_exhaustive()
     }

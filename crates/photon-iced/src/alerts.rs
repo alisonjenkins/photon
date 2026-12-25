@@ -59,7 +59,7 @@ pub struct Alerts {
 
 impl std::fmt::Debug for Alerts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct(tr!("Alerts"))
+        f.debug_struct("Alerts")
             .field("notifier", &self.notifier.is_some())
             .field("sounds", &self.sounds.is_some())
             .finish_non_exhaustive()

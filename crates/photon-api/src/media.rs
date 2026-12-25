@@ -72,7 +72,7 @@ pub struct Picture {
 // The pixels stay out of logs.
 impl fmt::Debug for Picture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct(tr!("Picture"))
+        f.debug_struct("Picture")
             .field("width", &self.width)
             .field("height", &self.height)
             .finish_non_exhaustive()
