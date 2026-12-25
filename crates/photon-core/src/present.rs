@@ -813,7 +813,12 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
     // Notices are the core's own sentences; only what people wrote can hold links, and the one
     // the core adds itself.
     let links = if kind == RowKind::Message {
-        crate::links::link_spans(&body).into()
+        let links = crate::links::link_spans(&body);
+        if matches!(event.content, ItemContent::Notice { .. }) {
+            crate::bot_commands::add_links(&body, links).into()
+        } else {
+            links.into()
+        }
     } else {
         other_room_link(event, &body).into_iter().collect()
     };
@@ -934,7 +939,11 @@ fn formatted_body(event: &EventItem, sender: &str) -> Option<FormattedBody> {
         .mentions
         .iter()
         .any(|mention| mention.target == MentionTarget::Room);
-    crate::formatted::parse(event.formatted.as_deref()?, room, &prefix)
+    let mut body = crate::formatted::parse(event.formatted.as_deref()?, room, &prefix)?;
+    if matches!(event.content, ItemContent::Notice { .. }) {
+        crate::bot_commands::mark(&mut body);
+    }
+    Some(body)
 }
 
 /// The mentions of `event` as spans of its row's body: an emote's body starts with its sender.

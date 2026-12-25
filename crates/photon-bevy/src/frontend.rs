@@ -365,6 +365,8 @@ impl Frontend for BevyFrontend {
             | UserAction::CloseRoom
             | UserAction::FindServer
             | UserAction::SignInWithPhone
+            | UserAction::SwitchAccount
+            | UserAction::AddAccount
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
             | UserAction::ArrangeSpaces
@@ -410,6 +412,8 @@ impl Frontend for BevyFrontend {
             | UserAction::HideCallReactions
             | UserAction::PushToTalk
             | UserAction::ListThreads
+            | UserAction::AskToMute
+            | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::EditPicture
@@ -540,8 +544,9 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 7] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 8] = [
         (Chord::LockApp, UserAction::LockApp),
+        (Chord::MarkRoomRead, UserAction::MarkRoomRead),
         (Chord::NextMention, UserAction::NextMention),
         (Chord::PickMessage, UserAction::PickMessage),
         (Chord::RoomBack, UserAction::RoomBack),
