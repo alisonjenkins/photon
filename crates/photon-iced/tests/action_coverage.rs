@@ -962,6 +962,10 @@ impl GuiHarness for Iced {
             | UserAction::RestoreRecovery
             | UserAction::OpenSettings
             | UserAction::EditSetting
+            // tests/app_lock.rs drives these: they ask nothing of the client.
+            | UserAction::LockApp
+            | UserAction::UnlockApp
+            | UserAction::ChangePin
             | UserAction::PickMessage
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => {
