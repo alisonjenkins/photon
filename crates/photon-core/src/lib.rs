@@ -483,6 +483,7 @@ impl<P> Core<P> {
             obs_page,
         };
         core.hide_details_while_streaming();
+        core.go_quiet_while_locked();
         (core, Session::signed_out())
     }
 
@@ -494,6 +495,19 @@ impl<P> Core<P> {
             account.hide(hidden);
             accounts.hide(hidden);
             sessions.hide(hidden);
+        }));
+    }
+
+    /// What goes on outside the windows the lock covers stops with it: a message read aloud,
+    /// and the list of the people in the call.
+    fn go_quiet_while_locked(&self) {
+        let read_aloud = Arc::clone(&self.read_aloud);
+        let calls = Arc::clone(&self.calls_page);
+        self.events.lock().tell(Box::new(move |locked| {
+            calls.locked(locked);
+            if locked {
+                read_aloud.stop();
+            }
         }));
     }
 
