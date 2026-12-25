@@ -436,14 +436,7 @@ pub fn view<'a>(
             keys,
             Action::JoinOrLeaveCall,
         ));
-    if let Some(failure) = reactions.failure {
-        bar = bar.push(
-            text(failure.to_string())
-                .size(look::size::SMALL)
-                .color(look::DANGER)
-                .boxed(),
-        );
-    }
+    bar = bar.extend(reactions.failure.as_ref().map(why_not));
     // The controls float as one card, centred at the foot of the stage. Where the stage is too
     // narrow for them they go on in a second line, so that none, Leave above all, is cut off.
     bar.push(
@@ -457,6 +450,14 @@ pub fn view<'a>(
         .boxed(),
     )
     .boxed()
+}
+
+/// Why a hand or an emoji did not reach the others.
+fn why_not<'a>(failure: &impl ToString) -> Element<'a, Message> {
+    text(failure.to_string())
+        .size(look::size::SMALL)
+        .color(look::DANGER)
+        .boxed()
 }
 
 /// The controls the small call window keeps: the microphone, the camera and Leave.
