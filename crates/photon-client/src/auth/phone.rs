@@ -27,7 +27,8 @@ use crate::auth::{log_out_best_effort, new_store_passphrase};
 use crate::error::{ClientError, SessionSaveError};
 use crate::session::passphrase_text;
 use crate::{
-    AccountSession, AuthKind, CorrelationId, SessionMeta, SessionSecrets, SignedIn, StoreLocation,
+    AccountSession, AuthKind, CorrelationId, ProxyChoice, SessionMeta, SessionSecrets, SignedIn,
+    StoreLocation,
 };
 
 /// What the app tells the sign-in about itself.
@@ -166,10 +167,33 @@ pub async fn sign_in_with_phone(
     secrets: &dyn SecretStore,
     store: &StoreLocation,
 ) -> Result<SignedIn, PhoneSignInError> {
+    sign_in_with_phone_through(&ProxyChoice::System, request, steps, digits, secrets, store).await
+}
+
+/// [`sign_in_with_phone`] with every request of this device going through `proxy`, those to a
+/// homeserver that the phone names too.
+///
+/// # Errors
+/// As [`sign_in_with_phone`].
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn sign_in_with_phone_through(
+    proxy: &ProxyChoice,
+    request: &PhoneSignInRequest<'_>,
+    steps: UnboundedSender<PhoneStep>,
+    digits: UnboundedReceiver<u8>,
+    secrets: &dyn SecretStore,
+    store: &StoreLocation,
+) -> Result<SignedIn, PhoneSignInError> {
     let set_aside = crate::auth::SetAside::existing(store);
     let created_store = crate::auth::store_is_new(store);
     let session_id = CorrelationId::new();
-    let result = attempt(request, steps, digits, secrets, store, session_id.clone())
+    let result = attempt(proxy, request, steps, digits, secrets, store, session_id.clone())
         .instrument(tracing::info_span!(
             "sign_in_phone",
             homeserver = request.homeserver,
@@ -195,6 +219,7 @@ pub async fn sign_in_with_phone(
     )
 )]
 async fn attempt(
+    proxy: &ProxyChoice,
     request: &PhoneSignInRequest<'_>,
     steps: UnboundedSender<PhoneStep>,
     digits: UnboundedReceiver<u8>,
@@ -208,6 +233,7 @@ async fn attempt(
         request.homeserver,
         store,
         Some(&passphrase_text(&store_passphrase)),
+        proxy,
     )
     .await
     .map_err(|source| PhoneSignInError::Client {

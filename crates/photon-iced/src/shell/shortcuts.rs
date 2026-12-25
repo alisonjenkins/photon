@@ -95,6 +95,7 @@ impl<C: PhotonCore> Shell<C> {
             Action::NextRoom => Message::StepRoom(RoomStep::Next),
             Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
             Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
+            Action::NextMention => Message::StepRoom(RoomStep::NextMention),
             Action::RoomBack => Message::VisitRoom(Visit::Back),
             Action::RoomForward => Message::VisitRoom(Visit::Forward),
             Action::SaveDiagnostics => Message::SaveDiagnostics,
