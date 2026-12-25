@@ -19,6 +19,8 @@ pub enum VideoIndicator {
     Stream {
         name: String,
     },
+    /// No picture: the share is its audio alone.
+    SoundOnly,
 }
 
 /// The audio half: what the share will carry.
@@ -95,6 +97,15 @@ impl ShareIndicator {
         }
     }
 
+    /// Sound with no picture, carrying `scope`.
+    #[must_use]
+    pub fn for_sound(scope: AudioScope) -> Self {
+        Self {
+            video: VideoIndicator::SoundOnly,
+            audio: AudioIndicator::for_scope(scope),
+        }
+    }
+
     /// The same share, now carrying `scope`.
     #[must_use]
     pub fn with_audio(self, scope: AudioScope) -> Self {
@@ -120,6 +131,7 @@ impl ShareIndicator {
             VideoIndicator::Monitor { name } => format!("Sharing monitor \"{name}\""),
             VideoIndicator::Window { title } => format!("Sharing window \"{title}\""),
             VideoIndicator::Stream { name } => format!("Sharing the stream from {name}"),
+            VideoIndicator::SoundOnly => "Sharing sound only".to_owned(),
         };
         let audio = match &self.audio {
             AudioIndicator::Application { name, .. } => format!("audio: only {name}"),

@@ -22,7 +22,8 @@ pub const PERMALINK_FAILED: &str = "The link could not be made. The log has deta
 
 impl<C: PhotonCore> Shell<C> {
     /// Open a pressed link: a room this account is in opens here, another room is looked up
-    /// to join, a person's card shows, and anything else safe opens outside.
+    /// to join, a person's card shows, a bot's command goes in the composer, and anything else
+    /// safe opens outside.
     pub(super) fn open_link(&mut self, href: &str) -> Task<Message> {
         match self.core.classify_link(href) {
             None => {
@@ -36,6 +37,7 @@ impl<C: PhotonCore> Shell<C> {
             Some(LinkGo::Room { room, event: None }) => self.open_room(room),
             Some(LinkGo::Join(href)) => self.join_link(&href),
             Some(LinkGo::Person(user)) => self.open_profile(user),
+            Some(LinkGo::Write(command)) => self.write_command(&command),
             Some(LinkGo::Outside(href)) => {
                 if let Err(error) = (self.open_link)(&href) {
                     tracing::warn!(%error, "link not opened");
