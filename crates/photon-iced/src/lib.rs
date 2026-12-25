@@ -7,6 +7,8 @@ pub mod addresses;
 pub mod alerts;
 pub mod app_lock;
 pub mod asked;
+#[cfg(feature = "bin")]
+pub mod assembly;
 pub mod attach;
 pub mod backdrop;
 pub mod banner;

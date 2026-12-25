@@ -179,14 +179,9 @@ fn assemble(
         Some(file) => core.with_recent_emoji_file(file),
         None => core,
     };
-    // Save and Open put files in Downloads and open them with the desktop's app.
-    core.use_downloads(
-        photon_native::files::downloads_dir(),
-        Arc::new(photon_native::files::open_with_desktop),
-    );
+    crate::assembly::use_files_and_clips(&core);
     let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
     core.use_background_files(&background_files);
-    core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
     core.use_sound_files(Arc::new(sound_files));
     core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);

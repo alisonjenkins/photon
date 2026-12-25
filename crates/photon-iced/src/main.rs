@@ -70,7 +70,7 @@ fn in_memory(launch: &Launch) -> ExitCode {
     use photon_core::{Core, FakePort};
 
     let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
-    use_downloads(&core);
+    photon_iced::assembly::use_files_and_clips(&core);
     run(
         launch,
         Arc::new(core),
@@ -159,7 +159,7 @@ fn in_memory(_: &Launch) -> ExitCode {
 fn test_account(launch: &Launch) -> ExitCode {
     match photon_iced::test_account::core() {
         Ok((core, signed_out)) => {
-            use_downloads(&core);
+            photon_iced::assembly::use_files_and_clips(&core);
             run(
                 launch,
                 Arc::new(core),
@@ -182,29 +182,6 @@ fn test_account(_: &Launch) -> ExitCode {
         "photon-iced: this build has no test-account back-end; build with --features test-account"
     );
     ExitCode::from(2)
-}
-
-/// Save files to the desktop's Downloads folder, open them with its default app, and play
-/// videos and voice messages.
-#[cfg_attr(
-    not(any(feature = "fake", feature = "test-account")),
-    allow(dead_code, reason = "a build with no back-end saves nothing")
-)]
-fn use_downloads<P>(core: &photon_core::Core<P>) {
-    core.use_downloads(
-        photon_native::files::downloads_dir(),
-        Arc::new(photon_native::files::open_with_desktop),
-    );
-    core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
-    // Videos and voice messages play only where their decoder can be confined; elsewhere they are files.
-    #[cfg(target_os = "linux")]
-    {
-        let voice = photon_native::voice_player::SandboxedVoicePlayer::default();
-        let videos = photon_native::video_player::SandboxedVideoPlayer::beside(&voice);
-        core.use_video_player(Arc::new(videos));
-        core.use_video_reader(Arc::new(photon_native::video_reader::SandboxedVideoReader));
-        core.use_voice_player(Arc::new(voice));
-    }
 }
 
 /// Builds the first shell, and the task it starts with, from the signed-out session.

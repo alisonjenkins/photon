@@ -14,6 +14,8 @@ use photon_api::settings::Control;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi as _;
 use photon_api::share::ObsKeyState;
+use photon_api::videos::VideosApi as _;
+use photon_api::voice_messages::VoiceMessagesApi as _;
 use photon_core::runtime::Executor;
 use photon_iced::platform::{RealAccount, open_at};
 use photon_native::wire::WireError;
@@ -77,6 +79,20 @@ fn the_real_account_watches_who_is_in_the_open_rooms_call() {
     assert!(
         account.core.calls().watches_presence(),
         "the join button counts who is in the open room's call"
+    );
+}
+
+#[test]
+fn the_real_account_plays_videos_and_voice_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let executor = Executor::new().unwrap();
+
+    let account = open(&dir, &executor).unwrap();
+
+    assert!(account.core.plays_videos(), "a video needs its player");
+    assert!(
+        account.core.plays_voice_messages(),
+        "a voice message needs its player"
     );
 }
 
