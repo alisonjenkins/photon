@@ -84,10 +84,11 @@ impl<P: ProfilesPort + RoomsPort + Clone + Send + Sync + 'static> IgnoreApi for 
             async move {
                 ignore.await;
                 let shown = ignored.vm().snapshot();
-                let mut failure = shown.failure.clone();
-                if shown.ignores(&user) == Some(true) {
-                    failure = refuse_all(&port, &rooms, &user).await;
-                }
+                let failure = if shown.ignores(&user) == Some(true) {
+                    refuse_all(&port, &rooms, &user).await
+                } else {
+                    shown.failure.clone()
+                };
                 rooms.end_refusal(failure.clone());
                 failure.map_or(Ok(()), Err)
             }
