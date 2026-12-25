@@ -2,9 +2,16 @@
 
 mod support;
 
-use photon_api::sounds::BoardSound;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use photon_api::settings::{Edit, SettingsApi};
+use photon_api::sounds::{BoardSound, SoundId};
 use photon_core::FakeCore;
+use photon_core::sounds::own::{OnChosen, OnLoaded, SoundFiles};
 use photon_iced::shell::Shell;
+use photon_platform::sound::SoundClip;
+use photon_platform::voice::STAGE_RATE;
 use support::{click, client, room, settle_shows, shell_with_port, shows};
 
 /// Signed in and in a call.
@@ -48,4 +55,36 @@ fn with_the_microphone_off_the_board_says_what_to_do() {
     click(&mut shell, "Soundboard");
     assert!(shows(&shell, "Unmute your microphone to play sounds."));
     assert!(!shows(&shell, BoardSound::TaDa.label()));
+}
+
+/// A desktop where the user picks the same sound each time.
+struct Picks;
+
+impl SoundFiles for Picks {
+    fn choose(&self, chosen: OnChosen) {
+        chosen(Ok(Some("/music/gong.wav".into())));
+    }
+
+    fn load(&self, _: SoundId, _: PathBuf, loaded: OnLoaded) {
+        loaded(Ok(SoundClip {
+            sample_rate: STAGE_RATE,
+            samples: vec![0.5; 48_000].into(),
+        }));
+    }
+
+    fn use_built_in(&self, _: SoundId) {}
+}
+
+#[test]
+fn a_sound_of_the_users_own_is_on_the_board_under_its_files_name() {
+    let mut shell = in_a_call();
+    shell.core().use_sound_files(Arc::new(Picks));
+    let chosen = shell
+        .core()
+        .edit_setting("sounds", "own-board-1", Edit::Action("choose"));
+    assert_eq!(chosen, Ok(()));
+    click(&mut shell, "Soundboard");
+    settle_shows(&mut shell, "gong");
+    click(&mut shell, "gong");
+    assert!(is_playing(&shell));
 }

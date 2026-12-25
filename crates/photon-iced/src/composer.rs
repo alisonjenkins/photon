@@ -42,6 +42,8 @@ use crate::media::handle_of;
 use crate::polls::POLL;
 use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
+use crate::voice_recording::RECORD;
+use crate::voice_recording::VoiceRecordingMsg;
 use crate::send_later::SEE;
 use crate::send_later::SEND_LATER;
 use crate::send_later::SendLaterMsg;
@@ -513,9 +515,15 @@ impl ComposerArea {
         .boxed()
     }
 
-    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
+    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys,
+    /// `records` that a voice message can be started.
     #[must_use]
-    pub fn view(&self, suggesting: bool, hint: String) -> Element<'_, Message> {
+    pub fn view(
+        &self,
+        suggesting: bool,
+        records: bool,
+        hint: String,
+    ) -> Element<'_, Message> {
         if self.draft.is_none() {
             return Column::<Element<'_, Message>>::new().boxed();
         }
@@ -551,12 +559,17 @@ impl ComposerArea {
         if let Some(attachment) = self.attachment() {
             lines = lines.push(attachment_line(attachment));
         }
+        // Next to the field, which grows into its place: a second press then hits no other
+        // button.
+        let record =
+            records.then(|| tool(RECORD, Message::VoiceRecording(VoiceRecordingMsg::Record)));
         // The last, so that no other button moves when it comes.
         let later = self
             .can_wait()
             .then(|| tool(SEND_LATER, Message::SendLater(SendLaterMsg::Open)));
         let field = Row::new()
             .push(self.field(suggesting, hint))
+            .extend(record)
             .extend(tools())
             .extend(later);
         let mut lines = lines.push(field.spacing(8).align_y(iced::Center).boxed());
@@ -1108,7 +1121,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let shows = |area: &ComposerArea, text: &str| {
-            iced_test::simulator(area.view(false, String::new())).find(text).is_ok()
+            iced_test::simulator(area.view(false, false, String::new())).find(text).is_ok()
         };
         assert!(!shows(&area, "Sending…"));
         area.sending();
@@ -1165,7 +1178,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view(false, String::new()));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -1327,7 +1340,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view(false, String::new()));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"
