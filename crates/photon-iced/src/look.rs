@@ -44,9 +44,97 @@ pub const LIVE: Color = color(tokens::LIVE);
 /// Something that ends or destroys.
 pub const DANGER: Color = color(tokens::DANGER);
 
+/// A shade behind words, for text spans, which are coloured without a theme: the middle grey
+/// shows on dark cards and on light ones.
+pub const SHADE: Color = Color::from_rgba(0.5, 0.5, 0.5, 0.1);
+/// A shade that stands out more than [`SHADE`].
+pub const SHADE_STRONG: Color = Color::from_rgba(0.5, 0.5, 0.5, 0.29);
+
 /// The accent in `theme`, for edges, tints and text.
 pub fn accent(theme: &Theme) -> Color {
     theme.palette().primary.strong.color
+}
+
+/// The colour of main text in `theme`.
+pub const fn main(_theme: &Theme) -> Color {
+    TEXT
+}
+
+/// The colour of secondary text in `theme`.
+pub const fn quiet(_theme: &Theme) -> Color {
+    TEXT_2
+}
+
+/// The colour of the quietest text in `theme`.
+pub const fn faint(_theme: &Theme) -> Color {
+    TEXT_3
+}
+
+/// The colour in `theme` of something live.
+pub const fn live(_theme: &Theme) -> Color {
+    LIVE
+}
+
+/// The colour in `theme` of something that ends, destroys or went wrong.
+pub const fn alarm(_theme: &Theme) -> Color {
+    DANGER
+}
+
+/// A card's or a field's edge in `theme`.
+pub const fn edge(_theme: &Theme) -> Color {
+    color(tokens::LINE_2)
+}
+
+/// The fill in `theme` of a row under the pointer.
+pub const fn hover(_theme: &Theme) -> Color {
+    color(tokens::HOVER)
+}
+
+/// A field's fill in `theme`.
+pub const fn field_fill(_theme: &Theme) -> Color {
+    color(tokens::FIELD_BACKGROUND)
+}
+
+/// The fill in `theme` of an unread count's pill.
+pub const fn badge(_theme: &Theme) -> Color {
+    color(tokens::BADGE)
+}
+
+/// The fill in `theme` of a pill that counts mentions.
+pub const fn mention(_theme: &Theme) -> Color {
+    color(tokens::MENTION_BADGE)
+}
+
+/// Text in the colour that `pick` finds in the theme.
+pub fn in_colour(pick: fn(&Theme) -> Color) -> impl Fn(&Theme) -> text::Style {
+    move |theme| text::Style {
+        color: Some(pick(theme)),
+        ..text::default(theme)
+    }
+}
+
+/// Main text.
+#[must_use]
+pub fn main_text(theme: &Theme) -> text::Style {
+    in_colour(main)(theme)
+}
+
+/// Secondary text.
+#[must_use]
+pub fn quiet_text(theme: &Theme) -> text::Style {
+    in_colour(quiet)(theme)
+}
+
+/// The quietest text.
+#[must_use]
+pub fn faint_text(theme: &Theme) -> text::Style {
+    in_colour(faint)(theme)
+}
+
+/// Text about something that ends, destroys or went wrong.
+#[must_use]
+pub fn alarm_text(theme: &Theme) -> text::Style {
+    in_colour(alarm)(theme)
 }
 
 /// Text in the accent.
@@ -100,12 +188,12 @@ pub const fn window(_theme: &Theme) -> iced::theme::Style {
 
 /// A floating island: the frosted glass card each column sits on.
 #[must_use]
-pub fn island(_theme: &Theme) -> container::Style {
+pub fn island(theme: &Theme) -> container::Style {
     container::Style {
-        text_color: Some(TEXT),
+        text_color: Some(main(theme)),
         background: Some(Background::Color(color(tokens::CARD_BACKGROUND))),
         border: Border {
-            color: color(tokens::LINE_2),
+            color: edge(theme),
             width: 1.0,
             radius: radius::CARD.into(),
         },
@@ -147,13 +235,13 @@ pub fn row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
         let fill = match (selected, status) {
             (true, _) => Some(selected_fill(theme)),
             (false, button::Status::Hovered | button::Status::Pressed) => {
-                Some(color(tokens::HOVER))
+                Some(hover(theme))
             }
             (false, button::Status::Active | button::Status::Disabled) => None,
         };
         button::Style {
             background: fill.map(Background::Color),
-            text_color: if selected { TEXT } else { TEXT_2 },
+            text_color: if selected { main(theme) } else { quiet(theme) },
             border: Border {
                 color: if selected {
                     fade(accent(theme), tokens::SELECTED_GLOW.a)
@@ -182,20 +270,20 @@ pub fn plain_row(theme: &Theme, status: button::Status) -> button::Style {
 
 /// A quiet control: a faint frost, brighter under the pointer.
 #[must_use]
-pub fn secondary(_theme: &Theme, status: button::Status) -> button::Style {
+pub fn secondary(theme: &Theme, status: button::Status) -> button::Style {
     let fill = match status {
-        button::Status::Hovered | button::Status::Pressed => tokens::BADGE,
-        button::Status::Active | button::Status::Disabled => tokens::SECONDARY_BUTTON,
+        button::Status::Hovered | button::Status::Pressed => badge(theme),
+        button::Status::Active | button::Status::Disabled => color(tokens::SECONDARY_BUTTON),
     };
     button::Style {
-        background: Some(Background::Color(color(fill))),
+        background: Some(Background::Color(fill)),
         text_color: if status == button::Status::Disabled {
-            TEXT_3
+            faint(theme)
         } else {
-            TEXT
+            main(theme)
         },
         border: Border {
-            color: color(tokens::LINE_2),
+            color: edge(theme),
             width: 1.0,
             radius: radius::CONTROL.into(),
         },
@@ -223,12 +311,12 @@ pub fn primary(theme: &Theme, status: button::Status) -> button::Style {
 
 /// A control that ends something, such as leaving a call.
 #[must_use]
-pub fn danger(_theme: &Theme, status: button::Status) -> button::Style {
+pub fn danger(theme: &Theme, status: button::Status) -> button::Style {
     let fill = match status {
-        button::Status::Hovered => lighten(DANGER, 0.08),
-        button::Status::Pressed => lighten(DANGER, -0.06),
-        button::Status::Active => DANGER,
-        button::Status::Disabled => fade(DANGER, 0.4),
+        button::Status::Hovered => lighten(alarm(theme), 0.08),
+        button::Status::Pressed => lighten(alarm(theme), -0.06),
+        button::Status::Active => alarm(theme),
+        button::Status::Disabled => fade(alarm(theme), 0.4),
     };
     button::Style {
         background: Some(Background::Color(fill)),
@@ -240,14 +328,14 @@ pub fn danger(_theme: &Theme, status: button::Status) -> button::Style {
 
 /// A button with no frame, only its text: links, toggles in a heading.
 #[must_use]
-pub fn ghost(_theme: &Theme, status: button::Status) -> button::Style {
+pub fn ghost(theme: &Theme, status: button::Status) -> button::Style {
     button::Style {
         background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-            .then(|| Background::Color(color(tokens::HOVER))),
+            .then(|| Background::Color(hover(theme))),
         text_color: match status {
-            button::Status::Hovered | button::Status::Pressed => TEXT,
-            button::Status::Active => TEXT_2,
-            button::Status::Disabled => TEXT_3,
+            button::Status::Hovered | button::Status::Pressed => main(theme),
+            button::Status::Active => quiet(theme),
+            button::Status::Disabled => faint(theme),
         },
         border: Border::default().rounded(radius::ROW),
         ..button::Style::default()
@@ -259,18 +347,18 @@ pub fn ghost(_theme: &Theme, status: button::Status) -> button::Style {
 pub fn field(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let edge = match status {
         text_input::Status::Focused { .. } => fade(accent(theme), 0.6),
-        text_input::Status::Hovered => fade(color(tokens::LINE_2), 1.6),
-        text_input::Status::Active | text_input::Status::Disabled => color(tokens::LINE_2),
+        text_input::Status::Hovered => fade(edge(theme), 1.6),
+        text_input::Status::Active | text_input::Status::Disabled => edge(theme),
     };
     text_input::Style {
-        background: Background::Color(color(tokens::FIELD_BACKGROUND)),
+        background: Background::Color(field_fill(theme)),
         border: Border {
             color: edge,
             width: 1.0,
             radius: radius::CONTROL.into(),
         },
-        placeholder: TEXT_3,
-        value: TEXT,
+        placeholder: faint(theme),
+        value: main(theme),
         selection: fade(accent(theme), 0.35),
     }
 }

@@ -26,7 +26,6 @@ use photon_api::formatted::RunLink;
 use photon_api::formatted::Spoiler;
 use photon_api::formatted::Table;
 use photon_api::formatted::TextRun;
-use photon_api::style as tokens;
 
 use crate::focusable_button::focusable_button;
 use crate::link_warning::LinkWarningMsg;
@@ -155,7 +154,7 @@ fn list<'a>(
         );
         lines = lines.push(
             row![
-                text(mark).size(look::size::MESSAGE).color(look::TEXT_2),
+                text(mark).size(look::size::MESSAGE).style(look::quiet_text),
                 container(blocks(item, spoilers)).width(Length::Fill),
             ]
             .spacing(8)
@@ -200,7 +199,7 @@ fn code_block<'a>(block: &CodeBlock) -> Element<'a, Message> {
     let head = row![
         text(language.to_owned())
             .size(look::size::SMALL)
-            .color(look::TEXT_3),
+            .style(look::faint_text),
         iced::widget::Space::new().width(Length::Fill),
         focusable_button(text(COPY_CODE).size(look::size::SMALL), copy)
             .padding([2, 8])
@@ -241,8 +240,7 @@ fn words<'a>(
             if closed.replace(spoiler.index) != Some(spoiler.index) {
                 spans.push(
                     span(spoiler_label(spoiler))
-                        .color(look::TEXT_2)
-                        .background(look::color(tokens::BADGE))
+                        .background(look::SHADE_STRONG)
                         .padding([0, 4])
                         .link(Press::Reveal(spoiler.index)),
                 );
@@ -255,7 +253,7 @@ fn words<'a>(
     let row = Arc::clone(spoilers.row);
     rich_text(spans)
         .size(size)
-        .color(look::TEXT)
+        .style(look::main_text)
         .selectable(true)
         .on_link_click(move |press| {
             Message::Timeline(match press {
@@ -306,7 +304,7 @@ fn piece<'a>(run: &TextRun, heading: bool) -> text::Span<'a, Press> {
         .strikethrough(style.strikethrough)
         .link_maybe(address);
     if style.code {
-        piece.background(look::color(tokens::FIELD_BACKGROUND))
+        piece.background(look::SHADE)
     } else {
         piece
     }
@@ -319,11 +317,11 @@ fn quote_bar(theme: &iced::Theme) -> rule::Style {
     }
 }
 
-fn code_style(_: &iced::Theme) -> container::Style {
+fn code_style(theme: &iced::Theme) -> container::Style {
     container::Style {
-        background: Some(look::color(tokens::FIELD_BACKGROUND).into()),
+        background: Some(look::field_fill(theme).into()),
         border: iced::Border {
-            color: look::color(tokens::LINE_2),
+            color: look::edge(theme),
             width: 1.0,
             radius: look::radius::ROW.into(),
         },

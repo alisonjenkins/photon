@@ -204,7 +204,7 @@ pub fn is_target(vm: &TimelineVm, event: Option<&EventId>) -> bool {
 /// The line after the newest row of an older part of the room.
 #[must_use]
 pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
-    let words = |words| text(words).size(look::size::SMALL).color(look::TEXT_3);
+    let words = |words| text(words).size(look::size::SMALL).style(look::faint_text);
     let load = |label| {
         focusable_button(
             text(label).size(look::size::SMALL),
@@ -232,7 +232,7 @@ pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
 #[must_use]
 pub fn pill<'a>(vm: &TimelineVm, away: bool) -> Option<iced::Element<'a, Message>> {
     let pill = if vm.finding {
-        container(text(FINDING).size(look::size::SMALL).color(look::TEXT))
+        container(text(FINDING).size(look::size::SMALL).style(look::main_text))
             .padding([4, 10])
             .style(finding_style)
             .boxed()
@@ -256,9 +256,9 @@ pub fn pill<'a>(vm: &TimelineVm, away: bool) -> Option<iced::Element<'a, Message
     )
 }
 
-fn finding_style(_theme: &Theme) -> container::Style {
+fn finding_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(look::color(photon_api::style::BADGE).into()),
+        background: Some(look::badge(theme).into()),
         border: iced::Border::default().rounded(look::radius::ROW),
         ..container::Style::default()
     }

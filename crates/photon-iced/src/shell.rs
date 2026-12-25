@@ -2323,7 +2323,7 @@ impl<C: PhotonCore> Shell<C> {
             .padding(GAP);
         // Signed in, the islands need no heading: the window's title names the app.
         if !matches!(self.session, Held::SignedIn(_)) {
-            lines = lines.push(text("Photon").size(look::size::DISPLAY).color(look::TEXT).boxed());
+            lines = lines.push(text("Photon").size(look::size::DISPLAY).style(look::main_text).boxed());
         }
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());

@@ -991,7 +991,7 @@ let look = Look {
         if vm.at_start {
             return None;
         }
-        let words = |words| text(words).size(look::size::SMALL).color(look::TEXT_3);
+        let words = |words| text(words).size(look::size::SMALL).style(look::faint_text);
         let load = || Message::Timeline(TimelineMsg::LoadOlder);
         let line = if vm.older_failed {
             row![
@@ -1495,9 +1495,9 @@ fn menu_line<'a>(label: impl text::IntoFragment<'a>, press: Message) -> Element<
 }
 
 /// The faint frost behind the row under the pointer or with its bar open.
-fn hovered_style(_theme: &Theme) -> container::Style {
+fn hovered_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(look::color(photon_api::style::HOVER).into()),
+        background: Some(look::hover(theme).into()),
         border: iced::Border::default().rounded(look::radius::ROW),
         ..container::Style::default()
     }
@@ -1506,16 +1506,16 @@ fn hovered_style(_theme: &Theme) -> container::Style {
 /// A rule in the hairline colour.
 fn hairline_rule(theme: &Theme) -> rule::Style {
     rule::Style {
-        color: look::color(photon_api::style::LINE_2),
+        color: look::edge(theme),
         ..rule::default(theme)
     }
 }
 
 /// A sender's name: no frame, a faint frost under the pointer.
-fn bare(_theme: &Theme, status: button::Status) -> button::Style {
+fn bare(theme: &Theme, status: button::Status) -> button::Style {
     button::Style {
         background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-            .then(|| look::color(photon_api::style::HOVER).into()),
+            .then(|| look::hover(theme).into()),
         border: iced::Border::default().rounded(look::radius::ROW),
         ..button::Style::default()
     }
@@ -1532,16 +1532,16 @@ enum Names {
 }
 
 /// The colour of `sender`'s name when names are coloured as `names` says.
-fn name_colour(sender: &UserId, names: Names) -> iced::Color {
+fn name_colour(sender: &UserId, names: Names, theme: &Theme) -> iced::Color {
     match names {
-        Names::Coloured => lighter(look::color(photon_api::style::avatar_color(sender.as_str()))),
-        Names::Plain => look::TEXT,
+        Names::Coloured => readable(look::color(photon_api::style::avatar_color(sender.as_str())), theme),
+        Names::Plain => look::main(theme),
     }
 }
 
-/// A sender's avatar colour lifted towards white, so the name reads on the dark card.
-fn lighter(colour: iced::Color) -> iced::Color {
-    colour.mix(look::TEXT, 0.35)
+/// A sender's avatar colour moved towards that of the words, so the name reads on the card.
+fn readable(colour: iced::Color, theme: &Theme) -> iced::Color {
+    colour.mix(look::main(theme), 0.35)
 }
 
 /// `pill`, a reaction's chip, which says who reacted while the pointer rests on it.
@@ -1577,11 +1577,11 @@ pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> butto
                 look::accent(theme).scale_alpha(0.7),
             )
         } else {
-            (look::color(frost), look::color(photon_api::style::LINE_2))
+            (look::color(frost), look::edge(theme))
         };
         button::Style {
             background: Some(fill.into()),
-            text_color: look::TEXT,
+            text_color: look::main(theme),
             border: iced::Border {
                 color: edge,
                 width: 1.0,
@@ -1782,11 +1782,15 @@ impl RowParts for RowLines<'_> {
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
         let compact = self.look.compact;
         self.face = (!compact).then(|| sender_avatar(sender, sender_id, picture));
-        let name_colour = name_colour(sender_id, self.look.names);
+        let (id, names) = (sender_id.clone(), self.look.names);
+        let name_style = move |theme: &Theme| text::Style {
+            color: Some(name_colour(&id, names, theme)),
+            ..text::default(theme)
+        };
         let name = text(sender.to_owned())
             .size(look::size::BODY)
             .font(mention_font())
-            .color(name_colour);
+            .style(name_style);
         let name = if compact {
             // A long name takes more lines, not the room of what is said.
             container(name).width(iced::Fit.max(COMPACT_NAME))
@@ -1799,7 +1803,7 @@ impl RowParts for RowLines<'_> {
             .boxed();
         let time = text(time.to_owned())
             .size(look::size::SMALL)
-            .color(look::TEXT_3);
+            .style(look::faint_text);
         self.head = Some(if compact {
             // As tall as a line of the words, so the small time stands level with them.
             let line = look::size::BODY * 1.3;
@@ -1828,7 +1832,7 @@ impl RowParts for RowLines<'_> {
                 .style(|theme| container::Style::default().background(look::accent(theme))),
             text(quote.to_owned())
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
@@ -1862,7 +1866,7 @@ impl RowParts for RowLines<'_> {
             let words = link.map_or(body, |(words, ..)| words.trim_end());
             let words = text(format!("{words}   {time}"))
                 .size(size)
-                .color(look::TEXT_2);
+                .style(look::quiet_text);
             self.push(match link {
                 Some((_, label, link)) => {
                     let go = TimelineMsg::OpenLink(Arc::clone(&link.href));
@@ -1888,7 +1892,7 @@ impl RowParts for RowLines<'_> {
                 body,
                 text(body.to_owned())
                     .size(look::size::MESSAGE)
-                    .color(look::TEXT)
+                    .style(look::main_text)
                     .selectable(true)
                     .boxed(),
             );
@@ -1911,7 +1915,7 @@ impl RowParts for RowLines<'_> {
             body,
             rich_text(spans)
                 .size(look::size::MESSAGE)
-                .color(look::TEXT)
+                .style(look::main_text)
                 .selectable(true)
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
@@ -2104,7 +2108,7 @@ impl RowParts for RowLines<'_> {
             }
             SendStatus::Sending => text(status.label())
                 .size(look::size::SMALL)
-                .color(look::TEXT_3)
+                .style(look::faint_text)
                 .boxed(),
             SendStatus::NotSent(unsent) => unsent::line(unsent),
         };
@@ -2115,7 +2119,7 @@ impl RowParts for RowLines<'_> {
     }
 
     fn edited(&mut self) {
-        let mark = text(EDITED).size(look::size::SMALL).color(look::TEXT_3);
+        let mark = text(EDITED).size(look::size::SMALL).style(look::faint_text);
         // Only the room's own rows know their event.
         let mark = if let Some(event) = self.event {
             let see = Message::Edits(EditsMsg::Open(event.clone()));
@@ -3192,9 +3196,10 @@ pub(crate) mod tests {
     #[test]
     fn plain_names_are_all_the_colour_of_the_words() {
         let [ada, bob] = ["@ada:example.org", "@bob:example.org"].map(UserId::new);
-        assert_ne!(name_colour(&ada, Names::Coloured), name_colour(&bob, Names::Coloured));
-        assert_eq!(name_colour(&ada, Names::Plain), look::TEXT);
-        assert_eq!(name_colour(&bob, Names::Plain), look::TEXT);
+        let theme = look::theme();
+        assert_ne!(name_colour(&ada, Names::Coloured, &theme), name_colour(&bob, Names::Coloured, &theme));
+        assert_eq!(name_colour(&ada, Names::Plain, &theme), look::main(&theme));
+        assert_eq!(name_colour(&bob, Names::Plain, &theme), look::main(&theme));
     }
 
     #[test]

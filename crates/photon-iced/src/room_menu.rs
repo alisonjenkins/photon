@@ -143,7 +143,7 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
             container(
                 text(failure.to_string())
                     .size(look::size::SMALL)
-                    .color(look::DANGER),
+                    .style(look::alarm_text),
             )
             .padding([5, 10])
             .boxed(),

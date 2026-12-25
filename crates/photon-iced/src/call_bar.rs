@@ -239,7 +239,7 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
     let rows = items.into_iter().fold(
         Column::<Element<'a, Message>>::new()
             .spacing(2)
-            .push(text(title).size(look::size::CAPTION).color(look::TEXT_3).boxed()),
+            .push(text(title).size(look::size::CAPTION).style(look::faint_text).boxed()),
         |rows, (label, message, chosen)| {
             rows.push(
                 focusable_button(
@@ -439,7 +439,7 @@ pub fn view<'a>(
         bar = bar.push(
             text(failure.to_string())
                 .size(look::size::SMALL)
-                .color(look::DANGER)
+                .style(look::alarm_text)
                 .boxed(),
         );
     }
@@ -517,10 +517,10 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
 /// share, so that no control moves when somebody begins to watch.
 fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
     let face = column![
-        icons::icon(Icon::Eye, ICON_SIZE, look::TEXT_2),
+        icons::tinted(Icon::Eye, ICON_SIZE, look::quiet),
         text(format!("{} watching", users.len()))
             .size(look::size::CAPTION)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
     ]
     .spacing(4)
     .align_x(Center)
@@ -557,7 +557,7 @@ fn open_card<'a>(
 fn quiet<'a>(line: String) -> Element<'a, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_3)
+        .style(look::faint_text)
         .boxed()
 }
 
@@ -667,7 +667,7 @@ fn with_menu<'a>(
     };
     let open = card.is_some();
     let caret = focusable_button(
-        icons::icon(Icon::ChevronUp, 14.0, look::TEXT_2),
+        icons::tinted(Icon::ChevronUp, 14.0, look::quiet),
         // The click that lands on the ▾ of an open menu also counts as outside it, so both
         // close: a toggle here would open it again.
         Message::CallBar(if open {
@@ -733,7 +733,7 @@ fn icon_button(
     style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
 ) -> Element<'_, Message> {
     let face = column![
-        icons::icon(icon, ICON_SIZE, look::TEXT),
+        icons::tinted(icon, ICON_SIZE, look::main),
         text(label).size(look::size::CAPTION)
     ]
     .spacing(4)
@@ -752,13 +752,13 @@ fn off(theme: &iced::Theme, status: iced::widget::button::Status) -> iced::widge
     iced::widget::button::Style {
         background: Some(iced::Background::Color(iced::Color {
             a: 0.22,
-            ..look::DANGER
+            ..look::alarm(theme)
         })),
-        text_color: look::TEXT,
+        text_color: look::main(theme),
         border: iced::Border {
             color: iced::Color {
                 a: 0.5,
-                ..look::DANGER
+                ..look::alarm(theme)
             },
             ..quiet.border
         },

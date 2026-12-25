@@ -38,11 +38,11 @@ impl BannerArea {
                     iced::widget::container(text(line).size(crate::look::size::SMALL))
                         .padding([6, 12])
                         .width(iced::Fill)
-                        .style(|_| iced::widget::container::Style {
-                            text_color: Some(crate::look::TEXT),
+                        .style(|theme: &iced::Theme| iced::widget::container::Style {
+                            text_color: Some(crate::look::main(theme)),
                             background: Some(iced::Background::Color(iced::Color {
                                 a: 0.22,
-                                ..crate::look::DANGER
+                                ..crate::look::alarm(theme)
                             })),
                             border: iced::Border::default().rounded(crate::look::radius::CONTROL),
                             ..iced::widget::container::Style::default()

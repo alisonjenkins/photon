@@ -47,7 +47,7 @@ pub fn card<'a>(
     let small = |words: &Arc<str>| {
         text(words.to_string())
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .wrapping(text::Wrapping::WordOrGlyph)
             .boxed()
     };
@@ -56,7 +56,7 @@ pub fn card<'a>(
         .push(
             text(preview.title.to_string())
                 .size(look::size::BODY)
-                .color(look::ACCENT)
+                .style(look::accent_text)
                 .wrapping(text::Wrapping::WordOrGlyph)
                 .boxed(),
         )

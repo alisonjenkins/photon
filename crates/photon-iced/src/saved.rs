@@ -101,7 +101,7 @@ impl SavedArea {
             rows = rows.push(saved_row(saved));
         }
         if let Some(line) = self.vm.status() {
-            rows = rows.push(text(line).color(look::TEXT_2).boxed());
+            rows = rows.push(text(line).style(look::quiet_text).boxed());
         }
         let mut card = column![text(SAVED_MESSAGES).size(20)].spacing(10);
         if let Some(failed) = self.failed {
@@ -128,7 +128,7 @@ impl SavedArea {
 fn saved_row(saved: &SavedRow) -> Element<'_, Message> {
     let from = text(&*saved.from)
         .size(look::size::SMALL)
-        .color(look::TEXT_2);
+        .style(look::quiet_text);
     let from = row![from.boxed()]
         .spacing(8)
         .extend(saved.trust.map(trust::mark));

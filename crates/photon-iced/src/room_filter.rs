@@ -60,7 +60,7 @@ pub fn view<'a>(nav: &NavVm, open: bool, marking: &MarkAllReadVm) -> Element<'a,
     let icon = if filters {
         icons::accented(Icon::Sliders, 14.0)
     } else {
-        icons::icon(Icon::Sliders, 14.0, look::TEXT_3)
+        icons::tinted(Icon::Sliders, 14.0, look::faint)
     };
     let mut label = row![icon]
         .spacing(6)
@@ -69,7 +69,7 @@ pub fn view<'a>(nav: &NavVm, open: bool, marking: &MarkAllReadVm) -> Element<'a,
         label = label.push(
             text(filter.label())
                 .size(look::size::SMALL)
-                .color(look::TEXT)
+                .style(look::main_text)
                 .boxed(),
         );
     }
@@ -120,7 +120,7 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
         .push(row(orders).spacing(2).boxed())
         .spacing(2);
     if marking.busy {
-        lines = lines.push(note(MARKING.to_owned(), look::TEXT_3));
+        lines = lines.push(note(MARKING.to_owned(), look::faint));
     } else if nav.unread {
         let mark = focusable_button(
             text(MARK_ALL_READ).size(look::size::SMALL),
@@ -132,7 +132,7 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
         lines = lines.push(rule::horizontal(1).boxed()).push(mark.boxed());
     }
     if let Some(failure) = &marking.failure {
-        lines = lines.push(note(failure.to_string(), look::DANGER));
+        lines = lines.push(note(failure.to_string(), look::alarm));
     }
     let spaces = focusable_button(
         text(if nav.rail_hidden { SHOW_SPACES } else { HIDE_SPACES }).size(look::size::SMALL),
@@ -149,8 +149,8 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
         .boxed()
 }
 
-fn note<'a>(words: String, colour: iced::Color) -> Element<'a, Message> {
-    container(text(words).size(look::size::SMALL).color(colour))
+fn note<'a>(words: String, colour: fn(&iced::Theme) -> iced::Color) -> Element<'a, Message> {
+    container(text(words).size(look::size::SMALL).style(look::in_colour(colour)))
         .padding([5, 10])
         .boxed()
 }

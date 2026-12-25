@@ -349,7 +349,7 @@ impl RoomInfoArea {
             lines.extend(panel.invite_note().map(|note| {
                 text(note)
                     .size(look::size::SMALL)
-                    .color(look::TEXT_2)
+                    .style(look::quiet_text)
                     .width(Fill)
                     .boxed()
             }));
@@ -385,7 +385,7 @@ impl RoomInfoArea {
         let quiet = |words: String| {
             text(words)
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .width(Fill)
                 .boxed()
         };
