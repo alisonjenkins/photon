@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use matrix_sdk::Room;
+use matrix_sdk::attachment::AttachmentInfo;
+use matrix_sdk::attachment::BaseAudioInfo;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -20,6 +22,7 @@ use matrix_sdk::ruma::events::room::message::AudioMessageEventContent;
 use matrix_sdk::ruma::events::room::message::{
     FormattedBody, MessageFormat, MessageType, RoomMessageEventContent, TextMessageEventContent,
 };
+use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, RoomId, UserId};
 use matrix_sdk_base::crypto::types::events::UtdCause;
@@ -669,6 +672,14 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
 
 /// The most steps of loudness kept of a voice message; other clients send about a hundred.
 const MOST_LOUDNESS: usize = 256;
+
+/// What goes with the sound of a voice message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceNote {
+    pub length: std::time::Duration,
+    /// How loud it is from start to end, each step from 0 to 1024.
+    pub loudness: Vec<u16>,
+}
 
 fn map_voice(audio: &AudioMessageEventContent) -> ItemContent {
     let info = audio.info.as_deref();
@@ -1525,6 +1536,47 @@ impl TimelineSender {
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
+        let config = AttachmentConfig {
+            caption: caption.map(TextMessageEventContent::plain),
+            ..AttachmentConfig::default()
+        };
+        self.send_attachment(filename, bytes, config, in_reply_to)
+            .await
+    }
+
+    /// Send the Ogg file `bytes` as a voice message, as [`Self::send_file`] sends a file.
+    ///
+    /// # Errors
+    /// As [`Self::send_file`].
+    pub async fn send_voice(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        note: VoiceNote,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
+        let steps = note.loudness.iter().copied();
+        let info = BaseAudioInfo {
+            duration: Some(note.length),
+            size: UInt::try_from(bytes.len()).ok(),
+            // The SDK counts from 0 to 1, and writes 0 to 1024.
+            waveform: Some(steps.map(|step| f32::from(step) / 1024.0).collect()),
+        };
+        let config = AttachmentConfig {
+            info: Some(AttachmentInfo::Voice(info)),
+            ..AttachmentConfig::default()
+        };
+        self.send_attachment(filename, bytes, config, in_reply_to)
+            .await
+    }
+
+    async fn send_attachment(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        config: AttachmentConfig,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let in_reply_to = in_reply_to
             .map(EventId::parse)
             .transpose()
@@ -1540,9 +1592,8 @@ impl TimelineSender {
             filename: filename.to_owned(),
         };
         let config = AttachmentConfig {
-            caption: caption.map(TextMessageEventContent::plain),
             in_reply_to,
-            ..AttachmentConfig::default()
+            ..config
         };
         self.timeline
             .send_attachment(source, mime_type, config)

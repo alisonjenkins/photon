@@ -34,6 +34,7 @@ use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
 use crate::{
     LinkedPage,
+    SpaceChild, SpaceChildEdit, SpaceChildren,
     RoomThread,
     ThreadMessage,
     ThreadsPage,
@@ -141,6 +142,8 @@ pub enum Operation {
     AcceptInvite,
     PublicRooms,
     SpaceRooms,
+    SpaceChildren,
+    EditSpaceChild,
     LookUpRoom,
     JoinRoom,
     KeepDrafts,
@@ -390,6 +393,8 @@ struct State {
     directory: Vec<crate::FoundUser>,
     /// Each space's rooms, by the space's id.
     space_rooms: HashMap<String, Vec<ListedRoom>>,
+    /// What each space holds, by the space's id.
+    space_children: HashMap<String, SpaceChildren>,
     /// The homeserver's directory of public rooms, in its order.
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
@@ -511,6 +516,7 @@ impl FakeClient {
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),
+                space_children: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
                 asking: HashMap::new(),
@@ -729,6 +735,13 @@ impl FakeClient {
     pub fn with_space_rooms(self, space_id: &str, rooms: Vec<ListedRoom>) -> Self {
         self.state().space_rooms.insert(space_id.to_owned(), rooms);
         self
+    }
+
+    /// Have the space `space_id` hold these.
+    pub fn set_space_children(&self, space_id: &str, children: SpaceChildren) {
+        self.state()
+            .space_children
+            .insert(space_id.to_owned(), children);
     }
 
     /// List `rooms` in the homeserver's directory.
@@ -2785,6 +2798,32 @@ impl FakeClient {
         Ok(())
     }
 
+    /// Append a voice message from the signed-in user, already `Sent`, to the room or to the
+    /// thread at `root`; like [`Self::send_file`] otherwise.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    pub fn send_voice(
+        &self,
+        room_id: &str,
+        root: Option<&str>,
+        filename: &str,
+        bytes: &[u8],
+        note: crate::VoiceNote,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), FakeError> {
+        let mxc = format!("mxc://fake.local/sent-{filename}");
+        let content = ItemContent::Voice {
+            name: filename.to_owned(),
+            size: u64::try_from(bytes.len()).ok(),
+            media: Media::plain(&mxc),
+            length: Some(note.length),
+            loudness: note.loudness,
+        };
+        self.set_media(&mxc, bytes.to_vec());
+        self.append_own(room_id, Operation::SendFile, content, root, in_reply_to)
+    }
+
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
     fn file_content(filename: &str, bytes: &[u8], caption: Option<&str>) -> ItemContent {
@@ -2950,6 +2989,73 @@ impl FakeClient {
         state.timelines.insert(summary.room_id.clone(), Vec::new());
         state.rooms.push(summary.clone());
         Ok(summary)
+    }
+
+    /// What the space `space_id` holds: what [`Self::set_space_children`] gave it, as changed.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a space given nothing.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn space_children(&self, space_id: &str) -> Result<SpaceChildren, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SpaceChildren)?;
+        Self::signed_in(&state, Operation::SpaceChildren)?;
+        let children = state.space_children.get(space_id).cloned();
+        children.ok_or_else(|| FakeError::UnknownRoom {
+            room_id: space_id.to_owned(),
+        })
+    }
+
+    /// Make `edit` to what the space `space_id` holds.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a space given nothing, and for a child it does not have.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn edit_space_child(
+        &self,
+        space_id: &str,
+        edit: &SpaceChildEdit,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::EditSpaceChild)?;
+        Self::signed_in(&state, Operation::EditSpaceChild)?;
+        let State {
+            rooms,
+            space_children,
+            ..
+        } = &mut *state;
+        let unknown = |room_id: &str| FakeError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        };
+        let held = space_children
+            .get_mut(space_id)
+            .ok_or_else(|| unknown(space_id))?;
+        match edit {
+            SpaceChildEdit::Add(room_id) => {
+                let room = rooms.iter().find(|room| room.room_id == *room_id);
+                let room = room.ok_or_else(|| unknown(room_id))?;
+                held.children.push(SpaceChild {
+                    room_id: room_id.clone(),
+                    name: Some(room.display_name.clone()),
+                    avatar: None,
+                    order: None,
+                    joined: true,
+                });
+            }
+            SpaceChildEdit::Remove(room_id) => {
+                held.children.retain(|child| child.room_id != *room_id);
+            }
+            SpaceChildEdit::Order(room_id, order) => {
+                let child = held
+                    .children
+                    .iter_mut()
+                    .find(|child| child.room_id == *room_id);
+                child.ok_or_else(|| unknown(room_id))?.order = Some(order.clone());
+                held.children
+                    .sort_by_key(|child| (child.order.is_none(), child.order.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// The rooms given with [`Self::with_space_rooms`], two to a page.

@@ -37,6 +37,7 @@ pub mod formatted;
 mod forward;
 mod friends;
 mod ignore;
+mod space_rooms;
 mod invite_block;
 mod join;
 mod keep_awake;
@@ -51,6 +52,7 @@ mod link_disguise;
 mod link_names;
 mod link_previews;
 mod low_light;
+mod soft_focus;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -152,6 +154,7 @@ pub mod verify_user;
 mod visits;
 pub mod voice;
 mod voice_messages;
+mod voice_recording;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -175,6 +178,7 @@ use settings::sections::account::AccountPage;
 use settings::sections::appearance as appearance_page;
 use settings::sections::calls::CallsPage;
 use settings::sections::telemetry as telemetry_page;
+use sounds::own::OwnSounds;
 use vault::VaultShared;
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
@@ -266,6 +270,7 @@ pub struct Core<P> {
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     friends: Arc<friends::FriendsShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
@@ -275,7 +280,7 @@ pub struct Core<P> {
     leave: Arc<leave::LeaveShared>,
     link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
-    own_sounds: Arc<sounds::own::OwnSounds>,
+    own_sounds: Arc<OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -325,7 +330,6 @@ impl<P> Core<P> {
         let background = Arc::new(background::BackgroundShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
-        let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
         let status_end = Arc::new(status_end::StatusEndShared::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
@@ -345,6 +349,7 @@ impl<P> Core<P> {
             runtime::unix_now_ms,
         ));
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
+        let own_sounds = Arc::new(OwnSounds::new(Arc::clone(&settings), Arc::clone(&calls)));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
@@ -433,6 +438,7 @@ impl<P> Core<P> {
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             friends: Arc::new(friends::FriendsShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),

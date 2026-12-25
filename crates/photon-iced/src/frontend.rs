@@ -81,6 +81,7 @@ use crate::ring_ask::RingAskArea;
 use crate::ringing::RingingArea;
 use crate::room_files::RoomFilesArea;
 use crate::room_info::RoomInfoArea;
+use crate::space_rooms::SpaceRoomsArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
@@ -106,6 +107,7 @@ use crate::thread_list::ThreadListArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
+use crate::voice_recording::RecordingArea;
 use crate::watch::WatchArea;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
@@ -181,6 +183,7 @@ pub struct IcedFrontend {
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
     pub(crate) space_folders: SpaceFoldersArea,
+    pub(crate) space_rooms: SpaceRoomsArea,
     /// What can be done about a misspelled word; part of the composer, as `mentions` is.
     pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
@@ -190,6 +193,8 @@ pub struct IcedFrontend {
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
     pub(crate) voice: VoiceArea,
+    /// The voice message being recorded; part of the composer, so no area of its own.
+    pub(crate) voice_recording: RecordingArea,
     pub(crate) watch: WatchArea,
 }
 
@@ -239,6 +244,7 @@ impl IcedFrontend {
             ringing: RingingArea::default(),
             room_files: RoomFilesArea::default(),
             room_info: RoomInfoArea::default(),
+            space_rooms: SpaceRoomsArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
             screen_share: ShareArea::default(),
@@ -259,6 +265,7 @@ impl IcedFrontend {
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
+            voice_recording: RecordingArea::default(),
             watch: WatchArea::default(),
         }
     }
@@ -561,7 +568,7 @@ impl IcedFrontend {
                 let open = self.encryption.is_open();
                 open.then(|| self.encryption.view(&self.keys, &self.key_check))
             })
-            .or_else(|| self.room_info.card(&self.pictures))
+            .or_else(|| self.room_info.card(&self.pictures, &self.space_rooms))
             .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
             .or_else(|| self.profile.ignore.card())
@@ -611,6 +618,7 @@ impl IcedFrontend {
         wanted.extend(self.profile.wanted_picture());
         wanted.extend(self.profile.friends.wanted_pictures());
         wanted.extend(self.room_info.wanted_pictures());
+        wanted.extend(self.space_rooms.wanted_pictures());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -702,8 +710,14 @@ impl IcedFrontend {
         let room = draft
             .and_then(composer_hint::room_of)
             .and_then(|room| self.room_list.row(room));
-        self.composer
-            .view(self.suggesting(), composer_hint::hint(draft, room))
+        let hint = composer_hint::hint(draft, room);
+        let offers = self.voice_recording.offers(draft);
+        let composer = self.composer.view(self.suggesting(), offers, hint);
+        // The column is there without a line too, or the field would lose the caret when one
+        // comes or goes.
+        let line = self.voice_recording.view(draft, self.say);
+        let line = line.map(|line| iced::widget::container(line).padding(iced::padding::bottom(4)));
+        column![line, composer].boxed()
     }
 
     /// A suggestion list is open above the composer, so the field hands it the keys that move
@@ -1036,6 +1050,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
         UserAction::PlayVoice => control("timeline.play_voice"),
+        UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
         UserAction::ShowSavedFile => control("files.show_saved"),
@@ -1139,6 +1154,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Addresses on the room panel, then the change.
         UserAction::ChangeAddresses => control("room_info.addresses"),
         UserAction::SetRoomNotify => control("room_info.notify"),
+        UserAction::ArrangeSpace => control("space_settings.rooms"),
         UserAction::InvitePerson => control("room_info.invite"),
         // Let in or Refuse under the person, on the room panel.
         UserAction::AnswerJoinRequest => control("room_info.answer"),
@@ -1267,6 +1283,7 @@ mod tests {
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
             (UserAction::PlayVoice, control("timeline.play_voice")),
+            (UserAction::RecordVoice, control("composer.record_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),
             (UserAction::SaveFile, control("timeline.save_file")),
             (UserAction::ViewPicture, control("timeline.picture")),
