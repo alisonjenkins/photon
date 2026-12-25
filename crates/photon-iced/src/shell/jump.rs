@@ -113,6 +113,9 @@ impl<C: PhotonCore> Shell<C> {
             self.going_to = None;
             return self.show_message(room, event);
         }
+        if let Some(raised) = self.raise_room(&room) {
+            return raised;
+        }
         let opening = self.open_room(room.clone());
         self.going_to = event.map(|event| (room, event));
         opening
@@ -122,7 +125,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn go_on(&mut self, room: &RoomId) -> Task<Message> {
         match self.going_to.take_if(|(going, _)| going == room) {
             Some((room, event)) => self.show_message(room, &event),
-            None => Task::none(),
+            None => self.go_on_to_thread(room),
         }
     }
 

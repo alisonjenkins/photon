@@ -249,6 +249,8 @@ pub struct Core<P> {
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
+    /// The room that stays open whichever other one is.
+    kept_room: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
     /// The thread that stays open whichever room is.
     kept_thread: Arc<thread::ThreadShared>,
@@ -429,6 +431,7 @@ impl<P> Core<P> {
             space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
+            kept_room: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             kept_thread: Arc::new(thread::ThreadShared::new()),
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
@@ -555,6 +558,7 @@ impl<P> Core<P> {
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
+        self.kept_room.hide(appearance_page::hidden(&settings));
         settings.keep::<HiddenWords>();
         self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
@@ -587,6 +591,7 @@ impl<P> Core<P> {
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
         self.kept_thread.use_time(&prefs);
+        self.kept_room.use_time(&prefs);
         self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);

@@ -16,17 +16,7 @@ impl TypingPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone());
-            let sender = sender.ok_or_else(|| ClientPortError::UnknownRoom {
-                room_id: room_id.clone(),
-            })?;
+            let sender = room_sender(inner.live().as_ref(), &room_id)?;
             sender
                 .set_typing(typing)
                 .await
@@ -35,11 +25,6 @@ impl TypingPort for RealPort {
     }
 
     fn poll_typing(&self) -> Option<TypingUpdate> {
-        let mut live = self.inner.live();
-        let open = live.as_mut()?.timeline.as_mut()?;
-        let names = open.typing.try_latest()?;
-        let room_id = open.room_id.clone();
-        drop(live);
-        Some(TypingUpdate { room_id, names })
+        self.inner.live().as_mut()?.timeline.as_mut()?.typing()
     }
 }

@@ -1025,7 +1025,7 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
     }
 
     fn poll_room_list(&self, _: &Session<SignedIn>) {
-        let reading = self.timeline.reading();
+        let reading = self.reading();
         let notices = self
             .rooms
             .poll(|| self.port.poll_room_list(), reading.as_deref());

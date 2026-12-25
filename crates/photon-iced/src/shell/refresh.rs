@@ -37,6 +37,7 @@ use super::Held;
 use super::Message;
 use super::Shell;
 use crate::send_files::At;
+use crate::thread_window::OwnWindow;
 use crate::timeline::Covers;
 
 /// The view-model versions the GUI last showed, one per area; `None` before the first copy.
@@ -57,7 +58,7 @@ pub(super) struct Shown {
     captions: Seen,
     connection: Seen,
     /// The choice of pictures, the room list, the timeline and the files page.
-    covers: Seen<(u64, u64, u64, u64, u64)>,
+    covers: Seen<[u64; 6]>,
     device_check: Seen,
     drafted_rooms: Seen,
     edits: Seen,
@@ -103,6 +104,7 @@ pub(super) struct Shown {
     room_menu: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
+    room_window: Seen,
     /// The room list's and the rooms view-model's versions.
     rooms: Seen<(u64, u64)>,
     saved: Seen,
@@ -236,6 +238,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sync();
         self.show_tile_sights();
         self.show_thread_list();
+        self.show_room_window();
         self.show_thread_window();
         self.show_timeline();
         self.show_covers();
@@ -287,9 +290,11 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.colour();
         self.gui.timeline_area().show_compact(appearance.compact);
-        let window = &mut self.gui.thread_window;
-        window.timeline.show_compact(appearance.compact);
-        window.composer.enter_sends(appearance.enter_sends);
+        for which in [OwnWindow::Room, OwnWindow::Thread] {
+            let window = self.gui.own_window(which);
+            window.timeline.show_compact(appearance.compact);
+            window.composer.enter_sends(appearance.enter_sends);
+        }
         self.gui
             .timeline_area()
             .show_name_colours(appearance.name_colours);
@@ -587,6 +592,7 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.mentions.moved(version) {
             let shown = mentions.snapshot();
             self.gui.mentions_area().show(&shown);
+            self.gui.room_window.mentions.show(&shown);
             self.gui.thread_window.mentions.show(&shown);
             tracing::debug!(version, "showed mention list");
         }
@@ -962,13 +968,14 @@ impl<C: PhotonCore> Shell<C> {
     fn show_covers(&mut self) {
         let (media, list) = (self.core.show_media(), self.core.room_list());
         let (timeline, files) = (self.core.timeline(), self.core.room_files());
-        let versions = (
+        let versions = [
             media.version(),
             list.version(),
             timeline.version(),
             files.version(),
             self.core.kept_thread().version(),
-        );
+            self.core.kept_room().version(),
+        ];
         if !self.shown.covers.moved(versions) {
             return;
         }
@@ -983,9 +990,11 @@ impl<C: PhotonCore> Shell<C> {
                 .is_none_or(|row| row.public),
         };
         let covers = covers_in(shown.room.as_ref());
-        let window = &mut self.gui.thread_window.timeline;
-        let in_window = covers_in(window.room());
-        window.show_covers(in_window);
+        for which in [OwnWindow::Room, OwnWindow::Thread] {
+            let window = &mut self.gui.own_window(which).timeline;
+            let in_window = covers_in(window.room());
+            window.show_covers(in_window);
+        }
         self.gui.room_files.show_covers(covers.clone());
         let area = self.gui.timeline_area();
         area.show_covers(covers.clone());
@@ -1019,6 +1028,27 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// The room with a window of its own, and its field pointed at its draft.
+    fn show_room_window(&mut self) {
+        let kept = self.core.kept_room();
+        let can_play = self.core.plays_videos();
+        let window = &mut self.gui.room_window;
+        window.timeline.videos.can_play = can_play;
+        if !self.shown.room_window.moved(kept.version()) {
+            return;
+        }
+        let kept = kept.snapshot();
+        let rows = self.core.room_list().snapshot();
+        window.show_room(&kept, rows.iter().find(|row| Some(&row.id) == kept.room.as_ref()));
+        if let Some(room) = &kept.room {
+            let id = self.core.composer_draft_id(room.as_str(), None);
+            window.composer.point_at(&id, &self.core.draft(&id));
+            window.composer.show_reply(self.core.reply(&id));
+            window.mentions.bind(Some(id));
+        }
+        self.end_edit_of_deleted(At::Window(OwnWindow::Room), &kept.rows);
+    }
+
     /// The thread with a window of its own, and its field pointed at its draft.
     fn show_thread_window(&mut self) {
         let thread = self.core.kept_thread();
@@ -1037,7 +1067,7 @@ impl<C: PhotonCore> Shell<C> {
             window.composer.point_at(&id, &self.core.draft(&id));
             window.mentions.bind(Some(id));
         }
-        self.end_edit_of_deleted(At::Thread, &thread.rows);
+        self.end_edit_of_deleted(At::Window(OwnWindow::Thread), &thread.rows);
     }
 
     /// The timeline and the open thread, and the composer pointed at the draft they show.

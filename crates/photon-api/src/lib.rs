@@ -98,6 +98,7 @@ pub mod room_info;
 pub mod room_menu;
 pub mod room_notify;
 pub mod room_rules;
+pub mod room_window;
 pub mod rooms;
 pub mod scheduled;
 pub mod saved;

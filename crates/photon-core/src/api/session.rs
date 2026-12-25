@@ -47,6 +47,7 @@ impl<P> Core<P> {
         self.people.forget();
         self.thread_list.close();
         self.kept_thread.close();
+        self.kept_room.show_room(None, 0);
         self.pins.close();
         self.forum.close();
         self.forward.close();

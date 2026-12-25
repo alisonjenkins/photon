@@ -50,6 +50,57 @@ impl FakePort {
     }
 }
 
+impl FakePort {
+    /// Reveal the next older items in `timeline`, which shows `room_id`.
+    pub(super) fn page_back(
+        &self,
+        timeline: &Arc<Mutex<OpenTimeline>>,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        let client = self.client.clone();
+        let timeline = Arc::clone(timeline);
+        Box::pin(async move {
+            let windowed = window_items(&client, &timeline, &room_id)
+                .await
+                .map_err(|error| map_error("Loading older messages", error))?;
+            if let Some(items) = windowed {
+                let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
+                let start = open.window.start.saturating_sub(usize::from(PAGE));
+                let page = items.get(start..open.window.start).unwrap_or_default();
+                if !page.is_empty() {
+                    let diffs = page
+                        .iter()
+                        .rev()
+                        .map(|value| ListDiff::PushFront {
+                            value: value.clone(),
+                        })
+                        .collect();
+                    open.diffs.push_back(diffs);
+                }
+                open.window.start = start;
+                drop(open);
+                return Ok(start == 0);
+            }
+            let page = client
+                .paginate_back(&room_id, PAGE)
+                .await
+                .map_err(|error| map_error("Loading older messages", error))?;
+            let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
+            if open.room_id.as_deref() == Some(room_id.as_str()) && !page.items.is_empty() {
+                let diffs = page
+                    .items
+                    .into_iter()
+                    .rev()
+                    .map(|value| ListDiff::PushFront { value })
+                    .collect();
+                open.diffs.push_back(diffs);
+            }
+            drop(open);
+            Ok(page.reached_start)
+        })
+    }
+}
+
 impl RoomsPort for FakePort {
     fn poll_removed(&self) -> Option<Removed> {
         self.removed
@@ -545,47 +596,7 @@ impl RoomsPort for FakePort {
     }
 
     fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
-        let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
-        Box::pin(async move {
-            let windowed = window_items(&client, &timeline, &room_id)
-                .await
-                .map_err(|error| map_error("Loading older messages", error))?;
-            if let Some(items) = windowed {
-                let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
-                let start = open.window.start.saturating_sub(usize::from(PAGE));
-                let page = items.get(start..open.window.start).unwrap_or_default();
-                if !page.is_empty() {
-                    let diffs = page
-                        .iter()
-                        .rev()
-                        .map(|value| ListDiff::PushFront {
-                            value: value.clone(),
-                        })
-                        .collect();
-                    open.diffs.push_back(diffs);
-                }
-                open.window.start = start;
-                drop(open);
-                return Ok(start == 0);
-            }
-            let page = client
-                .paginate_back(&room_id, PAGE)
-                .await
-                .map_err(|error| map_error("Loading older messages", error))?;
-            let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
-            if open.room_id.as_deref() == Some(room_id.as_str()) && !page.items.is_empty() {
-                let diffs = page
-                    .items
-                    .into_iter()
-                    .rev()
-                    .map(|value| ListDiff::PushFront { value })
-                    .collect();
-                open.diffs.push_back(diffs);
-            }
-            drop(open);
-            Ok(page.reached_start)
-        })
+        self.page_back(&self.timeline, room_id)
     }
 
     fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {

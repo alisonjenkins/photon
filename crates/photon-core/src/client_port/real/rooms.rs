@@ -148,11 +148,11 @@ impl RoomsPort for RealPort {
             let (signed_in, sync, kept) = inner
                 .live()
                 .as_ref()
-                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync), live.kept_room()))
+                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync), live.kept_rooms()))
                 .ok_or(ClientPortError::NotSignedIn)?;
             // These take the place of the rooms asked for before.
             let followed: Vec<&str> = std::iter::once(room_id.as_str())
-                .chain(kept.as_deref())
+                .chain(kept.iter().map(String::as_str))
                 .collect();
             sync.subscribe_rooms(&followed)
                 .await
@@ -228,11 +228,11 @@ impl RoomsPort for RealPort {
             let (signed_in, sync, kept) = inner
                 .live()
                 .as_ref()
-                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync), live.kept_room()))
+                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync), live.kept_rooms()))
                 .ok_or(ClientPortError::NotSignedIn)?;
             // These take the place of the rooms asked for before.
             let followed: Vec<&str> = std::iter::once(room_id.as_str())
-                .chain(kept.as_deref())
+                .chain(kept.iter().map(String::as_str))
                 .collect();
             // Typing and read state still come by sync while an older part shows.
             sync.subscribe_rooms(&followed)

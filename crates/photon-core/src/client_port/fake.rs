@@ -48,6 +48,7 @@ pub struct FakePort {
     client: FakeClient,
     diffs: Arc<Mutex<VecDeque<Vec<ListDiff<RoomSummary>>>>>,
     timeline: Arc<Mutex<OpenTimeline>>,
+    kept_room: Arc<Mutex<OpenTimeline>>,
     thread: Arc<Mutex<OpenThread>>,
     kept_thread: Arc<Mutex<OpenThread>>,
     verification: Arc<Mutex<VecDeque<VerificationUpdate>>>,
@@ -79,11 +80,26 @@ struct OpenTimeline {
     diffs: VecDeque<Vec<ListDiff<TimelineItem>>>,
 }
 
+type OpenRooms = [Arc<Mutex<OpenTimeline>>; 2];
+
 /// The open thread, as its room and root event id, and the diffs not yet polled.
 #[derive(Debug, Default)]
 struct OpenThread {
     open: Option<(String, String)>,
     diffs: VecDeque<Vec<ListDiff<TimelineItem>>>,
+}
+
+impl OpenTimeline {
+    /// The next change not yet polled.
+    fn next(&mut self) -> Option<TimelineUpdate> {
+        let diffs = self.diffs.pop_front()?;
+        Some(TimelineUpdate {
+            room_id: self.room_id.clone()?,
+            around: self.around.clone(),
+            unread_from: self.unread_from.take(),
+            diffs,
+        })
+    }
 }
 
 impl FakePort {
@@ -93,6 +109,7 @@ impl FakePort {
             client,
             diffs: Arc::default(),
             timeline: Arc::default(),
+            kept_room: Arc::default(),
             thread: Arc::default(),
             kept_thread: Arc::default(),
             verification: Arc::default(),
@@ -106,6 +123,11 @@ impl FakePort {
             recovery_failure: Arc::default(),
             index_cleared: Arc::default(),
         }
+    }
+
+    /// The open room and the kept one.
+    fn open_rooms(&self) -> OpenRooms {
+        [Arc::clone(&self.timeline), Arc::clone(&self.kept_room)]
     }
 
     /// Hold every later [`open_room`](super::RoomsPort::open_room) until the returned gate
@@ -157,7 +179,7 @@ impl FakePort {
     /// Deliver `item`, an event someone else sent, as the next diff of `room_id`, as sync
     /// does when it arrives. Nothing happens unless that room is the open one.
     pub fn deliver(&self, room_id: &str, item: TimelineItem) {
-        push_own_echo(&self.timeline, room_id, Some(item));
+        push_own_echo(&self.open_rooms(), room_id, Some(item));
     }
 
     /// Report `rooms` as the whole room list, as sync does when a room's counts or membership
@@ -179,13 +201,19 @@ fn account(session: FakeSession) -> AccountInfo {
 
 /// Report `echo`, the item the fake appended for an own message or delivered from someone
 /// else, as the next diff of `room_id`, when that room is still the open one.
-fn push_own_echo(timeline: &Mutex<OpenTimeline>, room_id: &str, echo: Option<TimelineItem>) {
-    let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
-    if open.room_id.as_deref() == Some(room_id)
-        && open.around.is_none()
-        && let Some(value) = echo
-    {
-        open.diffs.push_back(vec![ListDiff::PushBack { value }]);
+fn push_own_echo(rooms: &OpenRooms, room_id: &str, echo: Option<TimelineItem>) {
+    if let Some(value) = echo {
+        push_change(rooms, room_id, &ListDiff::PushBack { value });
+    }
+}
+
+/// Report `diff` in each of `rooms` that is `room_id`'s live timeline.
+fn push_change(rooms: &OpenRooms, room_id: &str, diff: &ListDiff<TimelineItem>) {
+    for room in rooms {
+        let mut open = room.lock().unwrap_or_else(PoisonError::into_inner);
+        if open.room_id.as_deref() == Some(room_id) && open.around.is_none() {
+            open.diffs.push_back(vec![diff.clone()]);
+        }
     }
 }
 
@@ -260,12 +288,8 @@ impl FakePort {
     ) -> Result<(), ClientPortError> {
         let failed = |error| map_error(operation, error);
         let items = self.client.open_timeline(room_id).await.map_err(failed)?;
-        {
-            let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
-            if open.room_id.as_deref() == Some(room_id) && open.around.is_none() {
-                let changed = changed_event(items, event_id);
-                open.diffs.extend(changed.map(|changed| vec![changed]));
-            }
+        if let Some(changed) = changed_event(items, event_id) {
+            push_change(&self.open_rooms(), room_id, &changed);
         }
         for thread in [&self.thread, &self.kept_thread] {
             let Some(root) = root_in(thread, room_id) else {
@@ -290,12 +314,7 @@ impl FakePort {
     ) -> Result<(), ClientPortError> {
         let failed = |error| map_error(operation, error);
         let values = self.client.open_timeline(room_id).await.map_err(failed)?;
-        {
-            let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
-            if open.room_id.as_deref() == Some(room_id) && open.around.is_none() {
-                open.diffs.push_back(vec![ListDiff::Reset { values }]);
-            }
-        }
+        push_change(&self.open_rooms(), room_id, &ListDiff::Reset { values });
         for thread in [&self.thread, &self.kept_thread] {
             let Some(root) = root_in(thread, room_id) else {
                 continue;
@@ -328,19 +347,8 @@ impl FakePort {
     }
 
     fn push_root_change(&self, room_id: &str, root: &str, items: &[TimelineItem]) {
-        let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
-        if open.room_id.as_deref() != Some(room_id) || open.around.is_some() {
-            return;
-        }
-        let found = items.iter().enumerate().find(|(_, item)| {
-            matches!(&item.body, ItemBody::Event(event)
-                if matches!(&event.event_ref, EventRef::Remote { event_id } if event_id == root))
-        });
-        if let Some((index, value)) = found {
-            open.diffs.push_back(vec![ListDiff::Set {
-                index,
-                value: value.clone(),
-            }]);
+        if let Some(changed) = changed_event(items.to_vec(), root) {
+            push_change(&self.open_rooms(), room_id, &changed);
         }
     }
 

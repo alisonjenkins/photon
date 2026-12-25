@@ -160,6 +160,7 @@ use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::text_file::TextFileMsg;
 use crate::thread_list::ThreadListMsg;
+use crate::thread_window::OwnWindow;
 use crate::thread_window::ThreadWindowMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
@@ -243,6 +244,7 @@ mod room_files;
 mod room_filter;
 mod room_info;
 mod room_menu;
+mod room_window;
 mod saved;
 mod screen_control;
 mod search;
@@ -504,6 +506,10 @@ pub enum Message {
     RoomMenu(RoomMenuMsg),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Something in the window that shows a whole room.
+    RoomWindow(ThreadWindowMsg),
+    /// The room's own window gained or lost the keyboard focus.
+    RoomWindowFocused(bool),
     /// Write the diagnostics file now.
     SaveDiagnostics,
     /// Something about the messages saved for later.
@@ -723,6 +729,10 @@ pub struct Shell<C> {
     alerts: Alerts,
     /// The message of a clicked notice, to go to once its room is open.
     going_to: Option<(RoomId, EventId)>,
+    /// The thread to open once its room is.
+    thread_to_open: Option<(RoomId, EventId)>,
+    /// When a failed receipt of the room in its own window may go again.
+    kept_receipt_due: Option<Millis>,
     /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
     desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -864,6 +874,8 @@ impl<C: PhotonCore> Shell<C> {
             timeout_check: None,
             alerts: Alerts::default(),
             going_to: None,
+            thread_to_open: None,
+            kept_receipt_due: None,
             desktop_idle: None,
             notice: None,
             file_notice: None,
@@ -1026,7 +1038,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => self.quit(),
             Message::ReadAloud(message) => self.read_aloud(&message),
-            Message::ReceiptDue => self.mark_read(),
+            Message::ReceiptDue => {
+                Task::batch([self.mark_read(), self.mark_kept_room_read()])
+            }
             Message::Remind(message) => self.remind(message),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
@@ -1038,6 +1052,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomMenu(message) => self.room_menu(message),
             Message::RoomOpened(result) => self.room_opened(&result),
+            Message::RoomWindow(message) => self.own_window(OwnWindow::Room, message),
+            Message::RoomWindowFocused(focused) => self.room_window_focused(focused),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Saved(message) => self.saved(message),
             Message::Search(message) => self.search(message),
@@ -1072,7 +1088,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
             Message::TextFile(message) => self.text_file(message),
             Message::ThreadList(message) => self.thread_list(message),
-            Message::ThreadWindow(message) => self.thread_window(message),
+            Message::ThreadWindow(message) => self.own_window(OwnWindow::Thread, message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -1191,7 +1207,7 @@ impl<C: PhotonCore> Shell<C> {
     /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
     fn pick_room(&mut self, room: RoomId) -> Task<Message> {
         self.gui.panels_update(PanelMsg::RoomPicked);
-        self.open_room(room)
+        self.raise_room(&room).unwrap_or_else(|| self.open_room(room))
     }
 
     fn panels(&mut self, message: PanelMsg) -> Task<Message> {
@@ -1305,9 +1321,10 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_link());
         tasks.push(self.follow_phone_sign_in());
         tasks.push(self.gui.call_area().close_dead_windows());
-        tasks.push(self.close_dead_thread_window());
+        tasks.push(self.close_dead_own_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
+        tasks.push(self.mark_kept_room_read());
         tasks.push(self.load_link_previews());
         tasks.push(self.load_pictures());
         tasks.push(self.place_line());
@@ -1863,6 +1880,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Shift went down or up: Delete does not ask while it is held.
     fn shift_held(&mut self, held: bool) -> Task<Message> {
         self.gui.timeline_area().shift_held(held);
+        self.gui.room_window.timeline.shift_held(held);
         self.gui.thread_window.timeline.shift_held(held);
         Task::none()
     }
@@ -1903,7 +1921,10 @@ impl<C: PhotonCore> Shell<C> {
                 break;
             }
         }
-        self.gui.thread_window.composer.follow(&draft, || self.core.draft(&draft));
+        for which in [OwnWindow::Room, OwnWindow::Thread] {
+            let field = &mut self.gui.own_window(which).composer;
+            field.follow(&draft, || self.core.draft(&draft));
+        }
     }
 
     /// Send the open draft, if it holds anything and someone is signed in.
@@ -1985,8 +2006,13 @@ impl<C: PhotonCore> Shell<C> {
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
+        self.notice_typing(&draft)
+    }
+
+    /// Tell the room of `draft` whether this account is typing, when that is due.
+    fn notice_typing(&self, draft: &DraftId) -> Task<Message> {
         self.core
-            .notice_typing(&draft, now())
+            .notice_typing(draft, now())
             .map_or_else(Task::none, |notice| Task::future(notice).discard())
     }
 
@@ -2300,6 +2326,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         self.going_to = None;
+        self.thread_to_open = None;
         // The card a public room was picked from is done.
         self.core.close_explore();
         // An invite answer's failure belongs to the invite it was about.
@@ -2700,9 +2727,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Show the message draft `id` answers, as the core keeps it, when `id` is shown.
     fn show_reply_of(&mut self, id: &DraftId) {
-        if self.gui.composer_area().draft() == Some(id) {
-            let reply = self.core.reply(id);
-            self.gui.composer_area().show_reply(reply);
+        let reply = self.core.reply(id);
+        for at in [At::Main, At::Window(OwnWindow::Room)] {
+            let composer = self.composer_at(at);
+            if composer.draft() == Some(id) {
+                composer.show_reply(reply.clone());
+            }
         }
     }
 }

@@ -17,21 +17,25 @@ use crate::composer;
 use crate::composer::ComposerArea;
 use crate::send_files::At;
 use crate::send_files::SendFilesMsg;
-use crate::thread_window;
+use crate::thread_window::OwnWindow;
 
 impl<C: PhotonCore> Shell<C> {
     /// The field of window `at`.
     pub(super) const fn composer_at(&mut self, at: At) -> &mut ComposerArea {
         match at {
             At::Main => &mut self.gui.composer,
-            At::Thread => &mut self.gui.thread_window.composer,
+            At::Window(which) => &mut self.gui.own_window(which).composer,
         }
     }
 
     /// Show what `draft` now holds in every window whose field has it.
     pub(super) fn show_everywhere(&mut self, draft: &DraftId) {
         let shown = self.core.draft(draft);
-        for at in [At::Main, At::Thread] {
+        for at in [
+            At::Main,
+            At::Window(OwnWindow::Room),
+            At::Window(OwnWindow::Thread),
+        ] {
             self.composer_at(at).follow(draft, || shown.clone());
         }
     }
@@ -161,9 +165,9 @@ impl<C: PhotonCore> Shell<C> {
                 self.apply_draft_edits(edits);
                 (composer::FIELD_ID, self.typing())
             }
-            At::Thread => {
-                self.edit_thread_draft(edits);
-                (thread_window::FIELD_ID, self.suggest_in_window())
+            At::Window(which) => {
+                self.edit_window_draft(which, edits);
+                (which.field_id(), self.after_writing(which))
             }
         };
         Task::batch([iced::widget::operation::focus(field), written])

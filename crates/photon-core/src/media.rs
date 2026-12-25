@@ -228,6 +228,7 @@ impl<P> Core<P> {
             .media_for(key.as_str())
             .or_else(|| self.thread.media_for(key.as_str()))
             .or_else(|| self.kept_thread.media_for(key.as_str()))
+            .or_else(|| self.kept_room.media_for(key.as_str()))
             .or_else(|| self.room_files.media_for(key.as_str()))
             .unwrap_or_else(|| Media::plain(key.as_str()))
     }

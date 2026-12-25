@@ -23,6 +23,35 @@ pub trait MessagesPort {
     /// waiting or no room is open. Never blocks.
     fn poll_timeline(&self) -> Option<TimelineUpdate>;
 
+    /// Keep the open room's timeline as the one [`Self::poll_kept_room`] follows, in place of any
+    /// kept before, whichever room opens next. No room is open afterwards. False when none was,
+    /// or the port keeps none.
+    fn keep_room(&self) -> bool {
+        false
+    }
+
+    /// As [`Self::poll_timeline`], of the kept room.
+    fn poll_kept_room(&self) -> Option<TimelineUpdate> {
+        None
+    }
+
+    /// Who types in the kept room, once it changed.
+    fn poll_kept_typing(&self) -> Option<TypingUpdate> {
+        None
+    }
+
+    /// Load older history into the kept room; resolves `true` at the room's start.
+    fn load_older_in_kept_room(&self) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Loading older messages",
+            })
+        })
+    }
+
+    /// Stop following the kept room, if any.
+    fn let_go_of_room(&self) {}
+
     /// Send a plain-text message to the open room `room_id`. The message shows up in the
     /// timeline as a local echo; this resolves once it is queued, not once the server has it.
     fn send_text(
@@ -329,6 +358,26 @@ pub trait MessagesPort {
 impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
         (**self).poll_timeline()
+    }
+
+    fn keep_room(&self) -> bool {
+        (**self).keep_room()
+    }
+
+    fn poll_kept_room(&self) -> Option<TimelineUpdate> {
+        (**self).poll_kept_room()
+    }
+
+    fn poll_kept_typing(&self) -> Option<TypingUpdate> {
+        (**self).poll_kept_typing()
+    }
+
+    fn load_older_in_kept_room(&self) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        (**self).load_older_in_kept_room()
+    }
+
+    fn let_go_of_room(&self) {
+        (**self).let_go_of_room();
     }
 
     fn send_text(
