@@ -39,6 +39,7 @@ use crate::key_check::KeyCheckApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
+use crate::link_previews::LinkPreviewsApi;
 use crate::link_device::LinkDeviceApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
@@ -162,6 +163,7 @@ pub trait PhotonCore:
     + KeptDraftsApi
     + JumpDateApi
     + LeaveApi
+    + LinkPreviewsApi
     + LinkDeviceApi
     + ReportApi
     + LinksApi
@@ -248,6 +250,7 @@ impl<T> PhotonCore for T where
         + KeptDraftsApi
         + JumpDateApi
         + LeaveApi
+        + LinkPreviewsApi
         + LinkDeviceApi
         + ReportApi
         + LinksApi

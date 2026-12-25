@@ -50,6 +50,7 @@ pub mod layout;
 pub mod key_check;
 pub mod keys;
 pub mod leave;
+pub mod link_previews;
 pub mod link_device;
 pub mod link_warning;
 pub mod long_message;

@@ -45,6 +45,7 @@ mod keys;
 mod leave;
 mod link_device;
 mod link_disguise;
+mod link_previews;
 mod low_light;
 pub mod links;
 pub mod local_time;
@@ -257,6 +258,7 @@ pub struct Core<P> {
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
+    link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
@@ -416,6 +418,7 @@ impl<P> Core<P> {
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
+            link_previews: Arc::new(link_previews::LinkPreviewsShared::new()),
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
             status_end,

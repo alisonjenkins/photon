@@ -6,6 +6,7 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::LinkedPage;
 use photon_client::KeyAsked;
 use photon_client::MessageVersion;
 use photon_client::MessageSource;
@@ -378,6 +379,22 @@ impl MessagesPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             push_changed_event(&timeline, &room_id, items, &event_id);
             Ok(())
+        })
+    }
+
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        self.log_request("link_preview");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .link_preview(&room_id, &url, even_encrypted)
+                .await
+                .map_err(|error| map_error("Looking up a link", error))
         })
     }
 

@@ -40,6 +40,8 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill,
 };
+use photon_api::link_previews::LinkPreview;
+use photon_api::link_previews::LinkPreviewsVm;
 use photon_api::readers::ReadersRow;
 use photon_api::polls::PollRow;
 use photon_api::emoji::QUICK_REACTIONS;
@@ -78,6 +80,7 @@ use crate::near_rows::key;
 use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
+use crate::link_previews;
 use crate::pins::PinsArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
@@ -321,6 +324,8 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// What the links in the open room lead to.
+    pub previews: LinkPreviewsVm,
     /// The messages saved for later.
     pub saved: SavedArea,
     /// The messages picked to copy together.
@@ -882,7 +887,15 @@ impl TimelineArea {
                     .filter(|_| !self.compact)
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
                 let readers = row.readers.iter().flat_map(readers::wanted);
-                picture.into_iter().chain(playing).chain(avatar).chain(readers)
+                let page = self
+                    .preview_of(row)
+                    .and_then(|(_, page)| link_previews::wanted(page));
+                picture
+                    .into_iter()
+                    .chain(playing)
+                    .chain(avatar)
+                    .chain(readers)
+                    .chain(page)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
@@ -1069,8 +1082,14 @@ let look = Look {
         lines.push(NearRows::new(sized, build).mark(mark).boxed())
     }
 
+    /// What the link in `row` leads to, once looked up.
+    fn preview_of(&self, row: &TimelineRow) -> Option<(&Arc<str>, &LinkPreview)> {
+        self.previews.of(self.timeline.room.as_ref(), row)
+    }
+
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
-    /// action bar, its picture's state, and whether it is a long message shown whole.
+    /// action bar, its picture's state, its link's preview, and whether it is a long message
+    /// shown whole.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
             Some(Attachment::Image { .. } | Attachment::Sticker { .. })
@@ -1091,11 +1110,13 @@ let look = Look {
         let bar = acts && self.bar_open(&row.id);
         let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
+        let previewed = self.preview_of(row).is_some();
         let picking = acts && self.selection.is_on();
-        if acts && !bar && !long && picture.is_none() && !look.compact && !picking {
+        let plain = picture.is_none() && !previewed && !long;
+        if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture, long, look.compact, picking))
+        placed.with((acts, bar, picture, previewed, long, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -1132,6 +1153,7 @@ let look = Look {
             face: None,
             head: None,
             readers: None,
+            preview: self.preview_of(message),
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -1711,6 +1733,8 @@ struct RowLines<'a> {
     copy: Option<Message>,
     /// Who has read up to the message, at the name line's end.
     readers: Option<Element<'a, Message>>,
+    /// What the row's link leads to, and its address.
+    preview: Option<(&'a Arc<str>, &'a LinkPreview)>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1892,6 +1916,7 @@ impl RowParts for RowLines<'_> {
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
         );
+        self.push_preview();
     }
 
     fn formatted(
@@ -1915,6 +1940,7 @@ impl RowParts for RowLines<'_> {
         }
         let spoilers = formatted::Spoilers { row, open: &open };
         self.push_words(body, formatted::view(formatted, spoilers));
+        self.push_preview();
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
@@ -2163,6 +2189,14 @@ impl RowParts for RowLines<'_> {
 impl<'a> RowLines<'a> {
     fn push(&mut self, line: impl Into<Element<'a, Message>>) {
         self.lines.push(line.into());
+    }
+
+    /// The card of the page the row links to, if it is known.
+    fn push_preview(&mut self) {
+        if let Some((href, preview)) = self.preview {
+            let card = link_previews::card(href, preview, self.look.pictures);
+            self.push(card);
+        }
     }
 
     /// Add a message's `words`, which say `body`, folded when they are very long.

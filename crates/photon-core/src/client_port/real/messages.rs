@@ -5,6 +5,10 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::LinkPreviewError;
+use photon_client::LinkedPage;
+use photon_client::link_preview;
+
 use photon_client::KeyAsked;
 use photon_client::MessageVersion;
 use photon_client::MessageSource;
@@ -335,6 +339,31 @@ impl MessagesPort for RealPort {
                 .redact(&event_id, reason.as_deref())
                 .await
                 .map_err(|error| map_timeline("Deleting a message", &room_id, &error))
+        })
+    }
+
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            link_preview(&signed_in, &room_id, &url, even_encrypted)
+                .await
+                .map_err(|error| match error {
+                    LinkPreviewError::UnknownRoom { room_id } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    LinkPreviewError::Private { .. } | LinkPreviewError::Fetch => {
+                        ClientPortError::Failed {
+                            operation: "Looking up a link",
+                            source: cause(&error),
+                        }
+                    }
+                })
         })
     }
 

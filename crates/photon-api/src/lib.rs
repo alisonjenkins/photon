@@ -48,6 +48,7 @@ pub mod keymap;
 pub mod keymap_search;
 pub mod keys;
 pub mod leave;
+pub mod link_previews;
 pub mod link_device;
 pub mod links;
 pub mod mark_all_read;

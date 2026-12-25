@@ -33,6 +33,7 @@ use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
 use crate::{
+    LinkedPage,
     RoomThread,
     ThreadMessage,
     ThreadsPage,
@@ -123,6 +124,7 @@ pub enum Operation {
     Redact,
     Report,
     FetchMedia,
+    LinkPreview,
     MarkRead,
     Typing,
     CreateRoom,
@@ -310,6 +312,7 @@ struct State {
     dms: HashMap<String, String>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
+    pages: HashMap<String, LinkedPage>,
     downloads_stop: bool,
     /// The last typing notice this account sent in each room.
     typing_sent: HashMap<String, bool>,
@@ -473,6 +476,7 @@ impl FakeClient {
                 next_unsent: None,
                 dms: HashMap::new(),
                 media: HashMap::new(),
+                pages: HashMap::new(),
                 downloads_stop: false,
                 typing_sent: HashMap::new(),
                 changed_identities: HashMap::new(),
@@ -815,6 +819,36 @@ impl FakeClient {
     /// Store `bytes` as the file at `mxc`, for [`Self::fetch_media`].
     pub fn set_media(&self, mxc: &str, bytes: Vec<u8>) {
         self.state().media.insert(mxc.to_owned(), bytes);
+    }
+
+    /// Say that `url` leads to `page`, for [`Self::link_preview`].
+    pub fn set_page(&self, url: &str, page: LinkedPage) {
+        self.state().pages.insert(url.to_owned(), page);
+    }
+
+    /// The page set for `url`, which `room_id` links to. An encrypted room is refused unless
+    /// `even_encrypted`.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::LinkPreview`], and [`FakeError::UnknownRoom`] for
+    /// a refused room.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn link_preview(
+        &self,
+        room_id: &str,
+        url: &str,
+        even_encrypted: bool,
+    ) -> Result<Option<LinkedPage>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::LinkPreview)?;
+        Self::signed_in(&state, Operation::LinkPreview)?;
+        let mut rooms = state.rooms.iter();
+        if !rooms.any(|room| room.room_id == room_id && (even_encrypted || !room.encrypted)) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        Ok(state.pages.get(url).cloned())
     }
 
     /// The stored file behind `media`. The fake has no thumbnails: every size is the file.

@@ -181,6 +181,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("LinkDeviceApi", "link_device", Gui(SHOWN)),
     ("LinkDeviceApi", "send_link_digits", User(&[LinkDevice])),
     ("LinkDeviceApi", "start_link", User(&[LinkDevice])),
+    ("LinkPreviewsApi", "link_previews", Gui(SHOWN)),
+    ("LinkPreviewsApi", "load_link_previews", Gui(LOOP)),
     ("LinksApi", "classify_link", User(&[OpenLink])),
     ("LinksApi", "copy_permalink", User(&[CopyPermalink])),
     ("LinksApi", "copy_room_link", User(&[CopyRoomLink])),

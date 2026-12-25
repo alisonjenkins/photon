@@ -63,6 +63,7 @@ pub(super) struct Shown {
     keys: Seen,
     leave: Seen,
     link_device: Seen,
+    link_previews: Seen,
     mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
@@ -160,6 +161,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_key_check();
         self.show_keys();
         self.show_leave();
+        self.show_link_previews();
         self.show_link_device();
         self.show_report();
         self.show_mark_all_read();
@@ -550,6 +552,13 @@ impl<C: PhotonCore> Shell<C> {
             let people = people.snapshot();
             self.gui.dialogs.show_people(&people);
             self.gui.room_info.show_people(&people);
+        }
+    }
+
+    fn show_link_previews(&mut self) {
+        let previews = self.core.link_previews();
+        if self.shown.link_previews.moved(previews.version()) {
+            self.gui.timeline_area().previews = previews.snapshot().as_ref().clone();
         }
     }
 

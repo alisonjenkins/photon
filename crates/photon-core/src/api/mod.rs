@@ -38,6 +38,7 @@ mod key_check;
 mod keymap;
 mod keys;
 mod leave;
+mod link_previews;
 mod link_device;
 mod links;
 mod mark_all_read;
