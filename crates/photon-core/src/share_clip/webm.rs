@@ -35,6 +35,11 @@ mod id {
     pub const PICTURE: u32 = 0xe0;
     pub const WIDTH: u32 = 0xb0;
     pub const HEIGHT: u32 = 0xba;
+    pub const COLOUR: u32 = 0x55b0;
+    pub const MATRIX: u32 = 0x55b1;
+    pub const RANGE: u32 = 0x55b9;
+    pub const TRANSFER: u32 = 0x55ba;
+    pub const PRIMARIES: u32 = 0x55bb;
     pub const SOUND: u32 = 0xe1;
     pub const RATE: u32 = 0xb5;
     pub const CHANNELS: u32 = 0x9f;
@@ -125,6 +130,16 @@ fn tracks(clip: &Clip) -> Vec<u8> {
                 &[
                     &count(id::WIDTH, u64::from(width)),
                     &count(id::HEIGHT, u64::from(height)),
+                    // As in the MP4 file: sRGB, turned as BT.601 says, over the full range.
+                    &element(
+                        id::COLOUR,
+                        &[
+                            &count(id::MATRIX, 6),
+                            &count(id::RANGE, 2),
+                            &count(id::TRANSFER, 13),
+                            &count(id::PRIMARIES, 1),
+                        ],
+                    ),
                 ],
             ),
         ],

@@ -147,6 +147,13 @@ impl Track<'_> {
     }
 }
 
+/// What the numbers of a picture mean: the colours of a screen (sRGB), turned as BT.601 says,
+/// over the full range. Players take the narrower range of television unless they are told, and
+/// show the picture too dark.
+fn colours() -> Vec<u8> {
+    boxed(*b"colr", &[b"nclx", &[0, 1, 0, 13, 0, 6, 0x80]])
+}
+
 /// How the pictures are packed.
 fn h264_entry(size: (u32, u32), parameters: &Parameters) -> Vec<u8> {
     let short = |of: usize| u16::try_from(of).unwrap_or(u16::MAX).to_be_bytes();
@@ -180,6 +187,7 @@ fn h264_entry(size: (u32, u32), parameters: &Parameters) -> Vec<u8> {
             &[0; 32],
             &[0, 24, 0xff, 0xff],
             &configuration,
+            &colours(),
         ],
     )
 }
