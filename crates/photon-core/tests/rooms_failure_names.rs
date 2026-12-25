@@ -45,6 +45,8 @@ impl SessionPort for Scripted {
     }
 }
 
+impl photon_core::client_port::DirectFilesPort for Scripted {}
+
 impl RoomsPort for Scripted {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let error = (self.refuse)();

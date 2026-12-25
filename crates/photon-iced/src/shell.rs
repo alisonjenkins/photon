@@ -74,6 +74,7 @@ use crate::device_check::DeviceCheckMsg;
 use crate::device_picker::DevicePickerMsg;
 use crate::diagnostics::Diagnostics;
 use crate::dialogs::DialogMsg;
+use crate::direct_files::DirectFileMsg;
 use crate::drag::DragMsg;
 use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
@@ -185,6 +186,7 @@ mod close_room;
 mod commands;
 mod device_check;
 mod diagnostics;
+mod direct_files;
 mod drag;
 mod edits;
 mod edit_message;
@@ -368,6 +370,8 @@ pub enum Message {
     Dialog(DialogMsg),
     /// The dialog's room or chat was made, or could not be.
     DialogDone(Result<RoomId, RoomsFailure>),
+    /// Something on the cards of files handed straight to somebody.
+    DirectFile(DirectFileMsg),
     /// Do not go back into the call Photon closed in.
     DismissCutOffCall,
     /// The user read about a room they were removed from.
@@ -982,6 +986,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::DevicePicker(message) => self.device_picker(message),
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
+            Message::DirectFile(message) => self.direct_file(message),
             Message::DismissCutOffCall => self.dismiss_cut_off_call(),
             Message::DismissRemoved(room) => self.dismiss_removed(&room),
             Message::Done => Task::none(),
