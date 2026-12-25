@@ -80,7 +80,7 @@ impl Person {
     }
 
     /// The first attachment `fits` says yes to.
-    async fn gets(&self, what: &str, fits: impl Fn(&Attachment) -> bool) -> Attachment {
+    async fn gets(&self, what: &str, fits: impl Fn(&Attachment) -> bool + Sync) -> Attachment {
         self.sees(what, |me| {
             let timeline = me.core.timeline().snapshot();
             let mut files = timeline.rows.iter().filter_map(|row| row.attachment.clone());
