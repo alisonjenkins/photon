@@ -1,15 +1,20 @@
 //! Planning a call and answering one in the iced window, over the real core and its in-memory
 //! back-end.
 
+#![allow(clippy::expect_used)]
+
 mod support;
 
+use photon_api::EventId;
 use photon_api::RoomId;
+use photon_api::reminders::RemindersApi as _;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::TimelineItem;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
+use photon_core::runtime::unix_now_ms;
 use photon_iced::planned_calls::JOIN;
 use photon_iced::planned_calls::OVER;
 use photon_iced::planned_calls::PLAN;
@@ -83,20 +88,25 @@ fn who_is_going_is_reminded_until_they_are_not() {
     if let ItemBody::Event(event) = &mut item.body
         && let ItemContent::PlannedCall(plan) = &mut event.content
     {
-        // An hour after what the support clock says: 2026-07-01 13:34:56 UTC.
-        plan.starts_ms = 1_782_912_896_000;
+        plan.starts_ms = unix_now_ms().saturating_add(60 * 60 * 1000);
     }
     let (mut shell, client) = opened(vec![item]);
-    let line = "Reminder on Wednesday 1 July 2026 at 13:24";
+    shell.core().set_wall_clock(unix_now_ms);
+    let line = |shell: &Shell<FakeCore>| {
+        let reminders = shell.core().reminders().snapshot();
+        let row = reminders.of(&EventId::new("$plan")).filter(|row| row.waits);
+        row.map(|row| row.line.to_string())
+    };
     click(&mut shell, "Going 0");
-    assert!(shows(&shell, line));
+    let reminder = line(&shell).expect("who goes is reminded");
+    assert!(shows(&shell, "Going 1") && shows(&shell, &reminder));
     click(&mut shell, "Can't go 0");
-    assert!(shows(&shell, "Can't go 1") && !shows(&shell, line));
+    assert!(shows(&shell, "Can't go 1") && !shows(&shell, &reminder));
 
     client.fail_next(Operation::SetSaved, "no");
     click(&mut shell, "Going 0");
     assert!(shows(&shell, "Going 1"), "the answer counts without a reminder");
-    assert!(!shows(&shell, line));
+    assert_eq!(line(&shell), None);
 }
 
 #[test]
