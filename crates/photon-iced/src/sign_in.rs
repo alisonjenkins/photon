@@ -80,7 +80,7 @@ impl SignInView for SignInArea {
 }
 
 /// What the window says while the account is on its way in or out, where the form stands.
-fn waiting<'a>(says: &'a str) -> Element<'a, Message> {
+fn waiting(says: &str) -> Element<'_, Message> {
     container(text(says))
         .center_x(iced::Fill)
         .padding([48, 0])
