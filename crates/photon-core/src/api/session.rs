@@ -120,6 +120,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.source.close();
         self.account_notify.clear();
         self.events.snoozer().forget_rooms();
+        crate::room_alerts::forget(&self.settings);
         self.room_menu.close();
         self.explore.close();
         self.saved.clear();
@@ -186,6 +187,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.source.close();
                 self.account_notify.clear();
         self.events.snoozer().forget_rooms();
+        crate::room_alerts::forget(&self.settings);
                 self.room_menu.close();
                 self.explore.close();
                 self.saved.clear();

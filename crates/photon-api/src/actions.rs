@@ -233,6 +233,8 @@ user_actions! {
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
     HideCallReactions,
+    /// Say what the call is about.
+    SetCallTopic,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
@@ -282,6 +284,8 @@ user_actions! {
     AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
+    /// Add, remove or choose the open room's addresses, or list it for anyone to find.
+    ChangeAddresses,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
     /// Make a space, which groups rooms.

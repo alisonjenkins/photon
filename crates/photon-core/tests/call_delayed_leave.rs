@@ -90,6 +90,7 @@ impl Homeserver {
             sent: SentJoin::default(),
             held: HeldLeave::default(),
             voice: Arc::default(),
+            topic: Arc::default(),
         }
     }
 }

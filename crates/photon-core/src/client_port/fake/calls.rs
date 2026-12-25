@@ -45,6 +45,8 @@ pub enum FakeCallCommand {
     Deafen {
         on: bool,
     },
+    /// Say what the call is about.
+    Topic(String),
     Camera {
         on: bool,
     },
@@ -607,6 +609,11 @@ async fn run_fake_call(
                 }
                 detail.controls.deafened = on;
                 detail.controls.microphone_live = !on && live_before;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetTopic(text)) => {
+                detail.topic = Some(text.clone()).filter(|text| !text.is_empty());
+                record(FakeCallCommand::Topic(text));
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::SetCameraOn(on)) => {
