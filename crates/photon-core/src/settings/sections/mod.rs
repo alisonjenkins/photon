@@ -7,6 +7,8 @@ pub mod backup;
 pub mod calls;
 pub mod camera;
 pub mod hidden_reactions;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;

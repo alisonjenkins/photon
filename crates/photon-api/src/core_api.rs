@@ -39,6 +39,7 @@ use crate::key_check::KeyCheckApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
+use crate::link_previews::LinkPreviewsApi;
 use crate::link_device::LinkDeviceApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
@@ -48,12 +49,14 @@ use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
+use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
 use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
 use crate::ring_in::RingInApi;
+use crate::recording::RecordingApi;
 use crate::ringing::RingingApi;
 use crate::room_files::RoomFilesApi;
 use crate::room_info::RoomInfoApi;
@@ -79,8 +82,10 @@ use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
+use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
@@ -103,6 +108,7 @@ pub trait PhotonCore:
     + RoomsApi
     + NavigationApi
     + TimelineApi
+    + UnreadFromApi
     + DraftsApi
     + EditRoomApi
     + EncryptionApi
@@ -132,6 +138,7 @@ pub trait PhotonCore:
     + MediaApi
     + EventsApi
     + PeopleApi
+    + PictureEditApi
     + PollsApi
     + PhoneSignInApi
     + PinsApi
@@ -160,12 +167,14 @@ pub trait PhotonCore:
     + KeptDraftsApi
     + JumpDateApi
     + LeaveApi
+    + LinkPreviewsApi
     + LinkDeviceApi
     + ReportApi
     + LinksApi
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + TextFileApi
     + ThreadListApi
     + CommandsApi
     + ConnectionApi
@@ -173,6 +182,7 @@ pub trait PhotonCore:
     + DeviceCheckApi
     + RemovedApi
     + RingInApi
+    + RecordingApi
     + RingingApi
     + AccountNotifyApi
     + CallLogApi
@@ -187,6 +197,7 @@ impl<T> PhotonCore for T where
         + RoomsApi
         + NavigationApi
         + TimelineApi
+        + UnreadFromApi
         + DraftsApi
         + EditRoomApi
         + EncryptionApi
@@ -216,6 +227,7 @@ impl<T> PhotonCore for T where
         + MediaApi
         + EventsApi
         + PeopleApi
+        + PictureEditApi
         + PollsApi
         + PhoneSignInApi
         + PinsApi
@@ -244,12 +256,14 @@ impl<T> PhotonCore for T where
         + KeptDraftsApi
         + JumpDateApi
         + LeaveApi
+        + LinkPreviewsApi
         + LinkDeviceApi
         + ReportApi
         + LinksApi
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + TextFileApi
         + ThreadListApi
         + CommandsApi
         + ConnectionApi
@@ -257,6 +271,7 @@ impl<T> PhotonCore for T where
         + DeviceCheckApi
         + RemovedApi
         + RingInApi
+        + RecordingApi
         + RingingApi
         + AccountNotifyApi
         + CallLogApi

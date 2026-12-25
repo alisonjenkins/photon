@@ -40,10 +40,12 @@ use crate::focusable_button::opens_menu;
 use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
+use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
 use crate::send_later::SEE;
 use crate::send_later::SEND_LATER;
 use crate::send_later::SendLaterMsg;
+use crate::picture_edit;
 use crate::right_click::right_click;
 use crate::shell::Message;
 use crate::spelling::Marks;
@@ -89,6 +91,8 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// Something about editing the attached picture.
+    EditPicture(PictureEditMsg),
     /// The Screenshot button: ask the desktop for a picture of the screen.
     Screenshot,
     /// The desktop answered: the picture goes to `draft`, which was shown when it was asked.
@@ -623,6 +627,9 @@ fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
         );
     }
     pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.preview.is_some() {
+        pill = pill.push(picture_edit::edit_button());
+    }
     if attachment.pasted_text().is_some() {
         let as_text = Message::Composer(ComposerMsg::PasteAsText);
         pill = pill.push(
