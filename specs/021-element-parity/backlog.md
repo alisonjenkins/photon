@@ -55,7 +55,7 @@ parity.md or a spec when it is picked.
 | B28 | Cancel echo from all computer sound | Only Photon's own sound | [Discord](https://discord.com/blog/discord-update-september-25-2026) | M | 3 |  |
 | B29 | Join one call from two devices without echo | No join-as-second-device step | [Teams](https://support.microsoft.com/teams/meetings/join-a-microsoft-teams-meeting-on-a-second-device) | M | 3 | Done: #1382 |
 | B30 | Lower other apps while people speak | None | [Discord](https://www.howtogeek.com/662101/how-to-enable-push-to-talk-in-discord/) | M | 3 |  |
-| B31 | Place voices left and right to match their tiles | None | [Teams](https://support.microsoft.com/en-us/topic/547b5f81-1825-4ee1-a1cf-f02e12db4fdb) | M | 3 |  |
+| B31 | Place voices left and right to match their tiles | None | [Teams](https://support.microsoft.com/en-us/topic/547b5f81-1825-4ee1-a1cf-f02e12db4fdb) | M | 3 | Done: #1286 |
 | B32 | Priority speaker lowers others while talking | None | [Discord](https://support.discord.com/hc/da/articles/360011876531-Setting-up-Priority-Speaker) | M | 3 | Custom call metadata |
 | B33 | Rejoin a direct call after restarting the app | Reconnects a lost link only | [Discord](https://discord.com/blog/discord-patch-notes-august-4-2026) | S | 3 | Done: #1234 |
 | B34 | Set a topic or status on a call | None | [Discord](https://support.discord.com/hc/nl/community/posts/19872005522583-Swap-voice-text-and-change-status) | S | 3 | Done: #1447. Custom state event |
