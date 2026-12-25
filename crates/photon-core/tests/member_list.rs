@@ -69,6 +69,33 @@ fn a_rooms_members_are_listed_by_role_and_the_list_closes() {
     assert!(core.members().snapshot().is_none());
 }
 
+#[test]
+fn a_bridges_bot_is_listed_apart_from_the_people() {
+    let bot = "@whatsappbot:example.org";
+    let client = fake_client()
+        .with_room(room_summary(GAMES), Vec::new())
+        .with_members(
+            GAMES,
+            vec![
+                member(USER, "Alice", 0),
+                member("@bob:example.org", "Bob", 0),
+                member(bot, "WhatsApp bridge bot", 100),
+            ],
+        )
+        .with_bots(GAMES, vec![bot.to_owned()]);
+    let (core, session) = signed_in_core(&client);
+    let read = core
+        .open_members(&session, RoomId::new(GAMES))
+        .unwrap_or_else(|| panic!("the core reads the members"));
+    block_on(read);
+
+    let shown = list(&core);
+    assert_eq!(shown.count, 2);
+    assert_eq!(shown.groups[0].group, MemberGroup::Members);
+    assert_eq!(shown.groups[1].group, MemberGroup::Bots);
+    assert_eq!(shown.groups[1].members[0].user.as_str(), bot);
+}
+
 fn presence_of(list: &MembersVm, user: &str) -> Option<Presence> {
     list.groups
         .iter()

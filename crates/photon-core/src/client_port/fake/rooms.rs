@@ -107,6 +107,14 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let bots = self.client.bots(&room_id);
+        Box::pin(async move { Ok(bots) })
+    }
+
     fn invited_members(
         &self,
         room_id: String,
