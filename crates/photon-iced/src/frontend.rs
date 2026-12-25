@@ -1063,6 +1063,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyMessages => control("timeline.copy_messages"),
         UserAction::CopyPermalink => control("timeline.copy_link"),
         UserAction::CopyRoomLink => control("room_menu.copy_link"),
+        UserAction::ShowRoomCode => control("room_menu.show_code"),
         // Save in the action bar of a message with a picture or file.
         UserAction::PlayVideo => control("timeline.play_video"),
         UserAction::PlayVoice => control("timeline.play_voice"),

@@ -380,6 +380,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
+            | UserAction::ShowRoomCode
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
             | UserAction::SetOwnSection

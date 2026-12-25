@@ -30,7 +30,7 @@ pub const DIGITS_FIELD: &str = "link-digits";
 
 const WIDTH: f32 = 440.0;
 /// How large the code is drawn: enough for a phone held a little away.
-const CODE_SIZE: f32 = 280.0;
+pub(crate) const CODE_SIZE: f32 = 280.0;
 const DIGITS_WIDTH: f32 = 120.0;
 
 /// What the card reacts to.
@@ -164,7 +164,7 @@ impl LinkDeviceArea {
         card.push(say(
             "On the new device, choose to sign in with a QR code, and scan this one.",
         ))
-        .extend(self.code.as_ref().map(code_picture))
+        .extend(self.code.as_ref().map(|code| code_picture(code, CODE_SIZE)))
         .push(quiet(
             "Scan it only with a device of your own: whoever finishes this can read your messages.",
         ))
@@ -199,11 +199,11 @@ impl LinkDeviceArea {
 }
 
 /// The code to scan, drawn so that a phone can read it.
-pub(crate) fn code_picture(code: &Handle) -> Element<'static, Message> {
+pub(crate) fn code_picture(code: &Handle, size: f32) -> Element<'static, Message> {
     container(
         image(code.clone())
-            .width(CODE_SIZE)
-            .height(CODE_SIZE)
+            .width(size)
+            .height(size)
             .filter_method(FilterMethod::Nearest),
     )
     .center_x(Fill)

@@ -8,6 +8,7 @@ use iced::Event;
 use iced::mouse;
 use iced_test::simulator;
 use photon_api::RoomId;
+use photon_api::links::PermalinkFailed;
 use photon_api::navigation::RoomFilter;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
@@ -251,4 +252,34 @@ fn a_room_goes_under_a_new_heading_and_out_of_it() {
     click(&mut shell, room_menu::OWN_SECTION);
     click(&mut shell, room_menu::NO_SECTION);
     assert!(!shows(&shell, "Play"));
+}
+
+#[test]
+fn a_link_to_a_room_shows_as_a_code_to_scan() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::SHOW_CODE);
+    assert!(shows(&shell, room_menu::SCAN), "no code");
+    assert!(!shows(&shell, room_menu::FAVOURITE), "both pages show");
+    click(&mut shell, "Back");
+    assert!(!shows(&shell, room_menu::SCAN));
+    assert!(shows(&shell, room_menu::FAVOURITE));
+
+    let failed = RoomMenuMsg::Code(RoomId::new(GAMES), Err(PermalinkFailed::Unreachable));
+    let show = Message::RoomMenu(RoomMenuMsg::ShowCode(RoomId::new(GAMES)));
+    drop(shell.update(show));
+    send(&mut shell, Message::RoomMenu(failed));
+    assert!(!shows(&shell, room_menu::SCAN), "a code without a link");
+    assert!(shows(&shell, room_menu::FAVOURITE), "it does not go back");
+}
+
+#[test]
+fn a_code_that_comes_late_is_not_shown_in_the_menu_of_another_room() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    let show = Message::RoomMenu(RoomMenuMsg::ShowCode(RoomId::new(GAMES)));
+    let made = shell.update(show);
+    right_click(&mut shell, "General");
+    support::run(&mut shell, made);
+    assert!(!shows(&shell, room_menu::SCAN));
 }

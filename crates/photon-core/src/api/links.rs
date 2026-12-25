@@ -6,11 +6,13 @@ use crate::Core;
 use crate::bot_commands;
 use crate::client_port::RoomsPort;
 use crate::links;
+use crate::qr;
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::links::LinkGo;
 use photon_api::links::LinksApi;
 use photon_api::links::PermalinkFailed;
+use photon_api::media::Picture;
 use photon_api::rooms::Membership;
 use tracing::Instrument;
 
@@ -69,5 +71,17 @@ impl<P: RoomsPort> LinksApi for Core<P> {
             }
             .in_current_span(),
         )
+    }
+
+    #[tracing::instrument(name = "links.room_code", skip_all)]
+    fn room_link_code(
+        &self,
+        room: &RoomId,
+    ) -> photon_api::session::BoxFuture<Result<Picture, PermalinkFailed>> {
+        let link = self.copy_room_link(room);
+        // A link is far shorter than the longest a code holds.
+        Box::pin(async move {
+            qr::picture(link.await?.as_bytes()).ok_or(PermalinkFailed::Unreachable)
+        })
     }
 }

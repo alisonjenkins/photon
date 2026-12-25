@@ -3,6 +3,9 @@
 use iced::Task;
 use iced::widget::operation::focus;
 use photon_api::PhotonCore;
+use photon_api::RoomId;
+use photon_api::links::PermalinkFailed;
+use photon_api::media::Picture;
 use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
@@ -10,8 +13,11 @@ use photon_api::session::SignedIn;
 
 use super::Held;
 use super::Message;
+use super::PERMALINK_FAILED;
 use super::Shell;
+use crate::media::handle_of;
 use crate::room_menu;
+use crate::room_menu::RoomCode;
 use crate::room_menu::RoomMenuMsg;
 
 impl<C: PhotonCore> Shell<C> {
@@ -23,10 +29,15 @@ impl<C: PhotonCore> Shell<C> {
             }
             RoomMenuMsg::Back => {
                 self.gui.room_list.pick_section(None);
+                self.gui.room_list.show_code(None);
                 focus(room_menu::FIRST_LINE)
             }
             RoomMenuMsg::Close => {
                 self.core.close_room_menu();
+                Task::none()
+            }
+            RoomMenuMsg::Code(room, made) => {
+                self.room_code_made(&room, made);
                 Task::none()
             }
             RoomMenuMsg::CopyLink(room) => {
@@ -66,6 +77,12 @@ impl<C: PhotonCore> Shell<C> {
             RoomMenuMsg::Section(section) => self.ask_room_menu(|core, session| {
                 core.set_own_section(session, section.as_deref())
             }),
+            RoomMenuMsg::ShowCode(room) => {
+                self.gui.room_list.show_code(Some(RoomCode::Making));
+                Task::perform(self.core.room_link_code(&room), move |made| {
+                    Message::RoomMenu(RoomMenuMsg::Code(room, made))
+                })
+            }
             RoomMenuMsg::Snooze(snooze) => {
                 self.core.snooze_room(snooze);
                 Task::none()
@@ -76,6 +93,22 @@ impl<C: PhotonCore> Shell<C> {
         };
         self.refresh();
         task
+    }
+
+    /// Show the code, unless its menu closed or went back meanwhile.
+    fn room_code_made(&mut self, room: &RoomId, made: Result<Picture, PermalinkFailed>) {
+        if !self.gui.room_list.awaits_code(room) {
+            return;
+        }
+        let code = match made {
+            Ok(code) => Some(RoomCode::Ready(handle_of(&code))),
+            Err(failure) => {
+                tracing::warn!(?failure, "the code of a room's link was not made");
+                self.notice = Some(PERMALINK_FAILED);
+                None
+            }
+        };
+        self.gui.room_list.show_code(code);
     }
 
     /// Escape in the menu: close it, with the keyboard back on its room.

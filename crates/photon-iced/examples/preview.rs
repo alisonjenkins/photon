@@ -15,6 +15,7 @@
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
+//! `PREVIEW_ROOM_CODE=1` shows the link of Random as a QR code.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
 //! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
@@ -58,6 +59,7 @@ use photon_iced::app_lock::AppLockMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
+use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
@@ -909,6 +911,15 @@ fn run() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_ROOM_CODE").map_or_else(Task::none, |_| {
+                    let room = RoomId::new("!random:example.org");
+                    let open = Message::RoomMenu(RoomMenuMsg::Open(room.clone()));
+                    let show = Message::RoomMenu(RoomMenuMsg::ShowCode(room));
+                    let wait = tokio::time::sleep(Duration::from_secs(3));
+                    Task::perform(wait, move |()| open.clone()).chain(Task::done(show))
                 }),
             )
             .chain(
