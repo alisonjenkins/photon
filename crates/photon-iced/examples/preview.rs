@@ -909,17 +909,17 @@ fn run() -> iced::Result {
                     .map_or_else(Task::none, |_| Task::done(Message::AppLock(AppLockMsg::Lock))),
             )
             .chain(
-                std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
-                    Task::done(Message::Sessions(SessionsMsg::Open))
-                }),
-            )
-            .chain(
                 std::env::var_os("PREVIEW_ROOM_CODE").map_or_else(Task::none, |_| {
                     let room = RoomId::new("!random:example.org");
                     let open = Message::RoomMenu(RoomMenuMsg::Open(room.clone()));
                     let show = Message::RoomMenu(RoomMenuMsg::ShowCode(room));
                     let wait = tokio::time::sleep(Duration::from_secs(3));
                     Task::perform(wait, move |()| open.clone()).chain(Task::done(show))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
+                    Task::done(Message::Sessions(SessionsMsg::Open))
                 }),
             )
             .chain(
