@@ -92,10 +92,7 @@ impl<C: PhotonCore> Shell<C> {
             .core
             .reply_to_notice(session, &room, clicked.kind, text.to_owned());
         Task::perform(sending, move |sent| {
-            Message::Jump(JumpMsg::Answered {
-                room: room.clone(),
-                sent,
-            })
+            Message::Jump(JumpMsg::Answered { room, sent })
         })
     }
 

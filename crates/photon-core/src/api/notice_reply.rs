@@ -17,7 +17,7 @@ use super::room_menu::read_to_end;
 use crate::Core;
 use crate::client_port::RoomsPort;
 use crate::client_port::ScheduledPort;
-use crate::client_port::TimelinePort;
+use crate::timeline::TimelinePort;
 use crate::commands;
 use crate::timeline::outgoing_text;
 

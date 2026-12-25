@@ -90,9 +90,9 @@ fn nothing_is_sent_while_photon_is_locked() {
     let (core, session, _client) = listed();
     core.use_lock_store(Arc::new(FakeSecretStore::default()));
     core.ask_pin(PinChange::Set);
-    let pin = || Password::new("2468");
+    let pin = || Password::new("2468".to_owned());
     let entry = PinEntry {
-        current: Password::new(""),
+        current: Password::new(String::new()),
         new: pin(),
         repeat: pin(),
     };

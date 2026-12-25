@@ -64,13 +64,12 @@ impl Replies {
     pub(super) fn ready(&self) -> Option<String> {
         let heard = block_on(async {
             let known = self.lock().desktop.clone();
-            let desktop = match known {
-                Some(desktop) => desktop,
-                None => {
-                    let desktop = Builder::session().method_timeout(PATIENCE).build().await?;
-                    self.listen(&desktop).await?;
-                    desktop
-                }
+            let desktop = if let Some(desktop) = known {
+                desktop
+            } else {
+                let desktop = Builder::session().method_timeout(PATIENCE).build().await?;
+                self.listen(&desktop).await?;
+                desktop
             };
             let bus = DBusProxy::new(&desktop).await?;
             let owner = bus.get_name_owner(NOTIFICATIONS.try_into()?).await?;
@@ -85,9 +84,9 @@ impl Replies {
     async fn listen(&self, desktop: &Connection) -> zbus::Result<()> {
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
-            .interface(NOTIFICATIONS)?
-            .member(WRITTEN)?
-            .build();
+            .interface(NOTIFICATIONS)
+            .member(WRITTEN)
+            .build()?;
         let mut written = MessageStream::for_match_rule(rule, desktop, None).await?;
         self.lock().desktop = Some(desktop.clone());
         let replies = self.clone();
@@ -95,7 +94,7 @@ impl Replies {
             while let Some(Ok(signal)) = block_on(written.next()) {
                 let from = signal.header().sender().map(ToString::to_string);
                 match signal.body().deserialize::<(u32, String)>() {
-                    Ok((id, text)) => replies.heard((from, id), text),
+                    Ok((id, text)) => replies.heard(&(from, id), text),
                     Err(error) => tracing::debug!(%error, "a reply that cannot be read"),
                 }
             }
@@ -112,8 +111,8 @@ impl Replies {
     }
 
     /// Hand on what was written in notification `asked`, unless another program showed it.
-    fn heard(&self, asked: Asked, text: String) {
-        let room = self.lock().rooms.remove(&asked);
+    fn heard(&self, asked: &Asked, text: String) {
+        let room = self.lock().rooms.remove(asked);
         if let Some(room) = room
             && !text.trim().is_empty()
         {
@@ -164,7 +163,7 @@ mod tests {
         }));
         block_on(replies.listen(&photon)).expect("it listens");
         for (id, room) in [
-            (3, "!plans:example.org"),
+            (3_u32, "!plans:example.org"),
             (4, "!closed:example.org"),
             (5, "!team:example.org"),
         ] {
@@ -172,20 +171,14 @@ mod tests {
         }
         replies.close(&(None, 4));
         for (id, text) in [
-            (9, "another app's"),
+            (9_u32, "another app's"),
             (4, "too late"),
             (3, "on my way"),
             (3, "again"),
             (5, "yes"),
         ] {
-            block_on(service.emit_signal(
-                None::<&str>,
-                PATH,
-                NOTIFICATIONS,
-                WRITTEN,
-                &(id as u32, text),
-            ))
-            .expect("it is said");
+            block_on(service.emit_signal(None::<&str>, PATH, NOTIFICATIONS, WRITTEN, &(id, text)))
+                .expect("it is said");
         }
         let hear = || {
             pressed
@@ -204,9 +197,9 @@ mod tests {
             sender.send(room).expect("the test listens");
         }));
         replies.open((Some(":1.7".to_owned()), 3), "!plans:example.org");
-        replies.heard((Some(":1.9".to_owned()), 3), "for someone else".to_owned());
+        replies.heard(&(Some(":1.9".to_owned()), 3), "for someone else".to_owned());
         assert!(pressed.try_recv().is_err());
-        replies.heard((Some(":1.7".to_owned()), 3), "on my way".to_owned());
+        replies.heard(&(Some(":1.7".to_owned()), 3), "on my way".to_owned());
         assert_eq!(pressed.try_recv().as_deref(), Ok("!plans:example.org"));
     }
 }
