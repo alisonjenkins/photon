@@ -76,7 +76,7 @@ pub fn picked_choice(path: &str) -> BackgroundChoice {
     let label = Path::new(path)
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or(tr!("Your picture"));
+        .unwrap_or_else(|| tr!("Your picture"));
     BackgroundChoice {
         id: BackgroundId::Picked(path.into()),
         label: label.into(),

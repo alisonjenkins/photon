@@ -4,7 +4,6 @@
 //! anything else in the HTML is plain text by the time it is here, and every link is one
 //! Photon opens. No GUI ever sees HTML.
 
-use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 

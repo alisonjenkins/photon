@@ -3,7 +3,6 @@
 //! A page is data: a list of [`Row`]s the GUI draws and the [`Edit`] it sends back. No GUI
 //! toolkit appears here, so every GUI shows the same pages the core publishes.
 
-use photon_text::tr;
 use std::fmt;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
