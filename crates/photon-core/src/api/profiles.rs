@@ -4,6 +4,7 @@ use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::ProfilesPort;
 use crate::notifications::CAME_ONLINE;
+use crate::photo_details::without_details;
 use crate::presence;
 use crate::profile;
 use crate::runtime;
@@ -93,11 +94,19 @@ impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
         let own = session.user().user_id.clone();
         let port = self.port.clone();
         let shared = Arc::clone(&self.profiles);
+        let strip = self.strips_photo_details();
         Box::pin(
             async move {
                 let (saved, sent) = match save {
                     profile::Save::Field(key, value) => {
                         (key, port.save_profile_field(key, value))
+                    }
+                    profile::Save::Picture(Some(bytes)) if strip => {
+                        let bytes = without_details(bytes).map_err(|error| {
+                            tracing::warn!(%error, "own picture not changed");
+                            ProfileSaveFailure::DetailsNotRemoved
+                        })?;
+                        ("picture", port.set_own_picture(Some(bytes)))
                     }
                     profile::Save::Picture(picture) => ("picture", port.set_own_picture(picture)),
                 };
@@ -241,6 +250,7 @@ impl<P> Core<P> {
     /// for the end of a status.
     pub fn set_wall_clock(&self, clock: fn() -> u64) {
         self.events.use_wall_clock(clock);
+        self.scheduled.use_clock(clock);
         self.key_check.use_wall_clock(clock);
         self.profiles.set_wall_clock(clock);
         self.status_end.use_wall_clock(clock);

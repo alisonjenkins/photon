@@ -7,6 +7,9 @@
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
+use photon_client::AddressError;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
 use photon_client::MemberPowers;
@@ -26,6 +29,7 @@ use photon_client::ChatHistoryError;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::PinsError;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
@@ -33,6 +37,7 @@ use photon_client::RoomFilesError;
 use photon_client::RoomFilesPart;
 use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
+use photon_client::change_addresses;
 use photon_client::edit_room;
 use photon_client::invite_user;
 use photon_client::chat_history;
@@ -40,6 +45,7 @@ use photon_client::invited_members;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
+use photon_client::room_addresses;
 use photon_client::room_bots;
 use photon_client::room_details;
 use photon_client::room_files;
@@ -284,6 +290,33 @@ impl RoomsPort for RealPort {
                         source: cause(&error),
                     },
                 })
+        })
+    }
+
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            room_addresses(&signed_in, &room_id)
+                .await
+                .map_err(|error| address_error(&error, "Reading the room's addresses", room_id))
+        })
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            change_addresses(&signed_in, &room_id, edit)
+                .await
+                .map_err(|error| address_error(&error, "Changing the room's addresses", room_id))
         })
     }
 
@@ -771,6 +804,20 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_unread_from(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| map_mark("Marking the room unread", error))
+        })
+    }
+
     fn set_room_tag(&self, room_id: String, tag: photon_client::RoomTag) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -828,6 +875,16 @@ fn pins_failed(operation: &'static str, room_id: String, error: &PinsError) -> C
                 source: cause(error),
             }
         }
+    }
+}
+
+fn address_error(error: &AddressError, operation: &'static str, room_id: String) -> ClientPortError {
+    match error {
+        AddressError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+        AddressError::BadAddress | AddressError::Request(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
+        },
     }
 }
 

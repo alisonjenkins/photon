@@ -15,6 +15,7 @@ use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::connection::ConnectionVm;
+use photon_api::recording::RecordingVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
@@ -24,6 +25,7 @@ use photon_api::voice::VoiceVm;
 
 use crate::call_bar;
 use crate::call_bar::BarMenu;
+use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::call_window;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
@@ -44,7 +46,9 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    recording: RecordingVm,
     stage: Stage,
+    topic: TopicField,
     windows: Windows,
 }
 
@@ -59,6 +63,7 @@ impl CallView for CallArea {
         if call.status == CallStatus::Idle {
             self.stage.reset();
             self.bar_menu = None;
+            self.topic = TopicField::default();
         }
         self.stage.show_notices(&call.unsupported);
         self.stage.set_previewed(call.share_preview.clone());
@@ -89,10 +94,26 @@ impl CallReactionsView for CallArea {
 }
 
 impl CallArea {
+    /// Apply `message` to the topic's field; what to say the call is about, if that was asked.
+    pub fn write_topic(&mut self, message: CallTopicMsg) -> Option<String> {
+        self.topic.update(message, self.call.topic.as_deref())
+    }
+
     /// The hands and emoji of the call, as the core last showed them.
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
         self.stage.reactions()
+    }
+
+    /// Show how recording the call stands.
+    pub fn show_recording(&mut self, recording: &RecordingVm) {
+        self.recording.clone_from(recording);
+    }
+
+    /// How recording the call stands, as the core last showed it.
+    #[must_use]
+    pub const fn recording(&self) -> &RecordingVm {
+        &self.recording
     }
 
     /// The call bar's menu open above it, if any.
@@ -455,6 +476,7 @@ impl CallArea {
                 .color(color),
             connector
         ]
+        .extend(self.topic.view(&self.call))
         .extend(self.window_button())
         .spacing(4)
         .align_y(iced::Center);

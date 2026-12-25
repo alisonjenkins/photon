@@ -73,18 +73,22 @@ use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
+use crate::picture_edit::PictureEditArea;
 use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
+use crate::ring_ask::RingAskArea;
 use crate::ringing::RingingArea;
 use crate::room_files::RoomFilesArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
+use crate::send_later::SendLaterArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
+use crate::share_part::SharePartArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::shortcuts::with_keys;
@@ -96,6 +100,7 @@ use crate::source::SourceArea;
 use crate::space_folders::SpaceFoldersArea;
 use crate::spelling::SpellingMenu;
 use crate::switcher::SwitcherArea;
+use crate::text_file::TextFileArea;
 use crate::tile_chrome::Faces;
 use crate::thread_list::ThreadListArea;
 use crate::timeline::TimelineArea;
@@ -149,12 +154,14 @@ pub struct IcedFrontend {
     /// The card of past calls.
     pub(crate) past_calls: PastCallsArea,
     /// The pictures the timeline and the viewer show.
+    pub(crate) picture_edit: PictureEditArea,
     pub(crate) pictures: Pictures,
     pub(crate) polls: PollsArea,
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
     pub(crate) report: ReportArea,
+    pub(crate) ring_ask: RingAskArea,
     pub(crate) ringing: RingingArea,
     pub(crate) room_files: RoomFilesArea,
     pub(crate) room_info: RoomInfoArea,
@@ -165,8 +172,11 @@ pub struct IcedFrontend {
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
     pub(crate) send_files: SendFilesArea,
+    pub(crate) send_later: SendLaterArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
+    /// The card on which a part of a share is marked.
+    pub(crate) share_part: SharePartArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
@@ -174,6 +184,7 @@ pub struct IcedFrontend {
     /// What can be done about a misspelled word; part of the composer, as `mentions` is.
     pub(crate) spelling: SpellingMenu,
     pub(crate) switcher: SwitcherArea,
+    pub(crate) text_file: TextFileArea,
     pub(crate) thread_list: ThreadListArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -218,11 +229,13 @@ impl IcedFrontend {
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
+            picture_edit: PictureEditArea::default(),
             polls: PollsArea::default(),
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             report: ReportArea::default(),
+            ring_ask: RingAskArea::default(),
             ringing: RingingArea::default(),
             room_files: RoomFilesArea::default(),
             room_info: RoomInfoArea::default(),
@@ -231,14 +244,17 @@ impl IcedFrontend {
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
+            send_later: SendLaterArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
+            share_part: SharePartArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
             space_folders: SpaceFoldersArea::default(),
             spelling: SpellingMenu::default(),
             switcher: SwitcherArea::default(),
+            text_file: TextFileArea::default(),
             thread_list: ThreadListArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
@@ -402,6 +418,7 @@ impl IcedFrontend {
                         self.voice.shown(),
                         self.camera_effects.shown(),
                         self.call.reactions(),
+                        self.call.recording(),
                         self.call.bar_menu(),
                         keys,
                     ),
@@ -469,13 +486,17 @@ impl IcedFrontend {
         ) {
             return Some(card);
         }
-        if let Some(picker) = self.devices.view(self.call.vm()) {
-            return Some(picker);
+        let part = self.share_part.card(self.call.vm(), self.call.video());
+        if let Some(card) = part.or_else(|| self.devices.view(self.call.vm())) {
+            return Some(card);
+        }
+        if let Some(card) = self.picture_edit.card() {
+            return Some(card);
         }
         if let Some(card) = self.send_files.card() {
             return Some(card);
         }
-        if let Some(card) = self.leave.card() {
+        if let Some(card) = self.leave.card().or_else(|| self.ring_ask.card()) {
             return Some(card);
         }
         if let Some(card) = self.link_warning.card() {
@@ -487,6 +508,9 @@ impl IcedFrontend {
         if let Some(card) = self.polls.card() {
             return Some(card);
         }
+        if let Some(card) = self.send_later.card(&self.room_list) {
+            return Some(card);
+        }
         if let Some(card) = self.forward.card(&self.pictures) {
             return Some(card);
         }
@@ -494,6 +518,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.source.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.text_file.card() {
             return Some(card);
         }
         if let Some(card) = self.space_folders.card(self.rail.items(), self.rail.folders()) {
@@ -531,20 +558,12 @@ impl IcedFrontend {
         if self.encryption.is_open() {
             return Some(self.encryption.view(&self.keys, &self.key_check));
         }
-        if let Some(card) = self.room_info.card(&self.pictures) {
-            return Some(card);
-        }
-        if let Some(card) = self.link_device.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.sessions.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.profile.ignore.card() {
-            return Some(card);
-        }
-        self.profile
-            .view(&self.pictures)
+        self.room_info
+            .card(&self.pictures)
+            .or_else(|| self.link_device.card())
+            .or_else(|| self.sessions.card())
+            .or_else(|| self.profile.ignore.card())
+            .or_else(|| self.profile.view(&self.pictures))
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
@@ -913,6 +932,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
+        UserAction::FoldSection => control("room_list.section"),
         // The plus under the spaces.
         UserAction::CreateSpace => control("rail.new_space"),
         UserAction::HideSpaces => control("room_list.spaces"),
@@ -957,6 +977,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::FixSpelling | UserAction::LearnWord => control("composer.spelling"),
         // A row of the @mention list that opens above the composer on `@`.
         UserAction::PickMention => control("composer.mention"),
+        UserAction::EditPicture => control("composer.edit_picture"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
         UserAction::AttachFile => control("composer.attach"),
         UserAction::TakeScreenshot => control("composer.screenshot"),
@@ -966,6 +987,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RevealSpoiler => control("timeline.spoiler"),
         // Under a message whose send failed.
         UserAction::RetrySend => control("timeline.retry_send"),
+        UserAction::SendLater => control("composer.send_later"),
         UserAction::DeleteUnsent => control("timeline.delete_unsent"),
         // A reaction chip, or a quick reaction in the message's action bar.
         UserAction::React => control("timeline.react"),
@@ -993,6 +1015,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A day heading in the timeline, then a day on the card.
         UserAction::JumpToDate => control("timeline.day"),
         // Its shortcut, or the Search button above the timeline.
+        UserAction::PickMessage => WayIn::Shortcut(KeyAction::PickMessage),
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
@@ -1004,6 +1027,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyPermalink => control("timeline.copy_link"),
         UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
+        UserAction::PlayVoice => control("timeline.play_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
         UserAction::ShowSavedFile => control("files.show_saved"),
@@ -1028,10 +1052,13 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        UserAction::SetCallTopic => control("call.topic"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
+        UserAction::RecordCall => control("call_bar.record"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+        UserAction::SharePart => control("call_bar.share_part"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
@@ -1084,6 +1111,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Pin or Unpin in the message's action menu.
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
+        UserAction::MarkUnreadFrom => control("timeline.unread_from"),
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         UserAction::ExportChat => control("room_info.export"),
         // The mark on an edited message.
@@ -1092,11 +1120,15 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SaveMessage => control("timeline.save_for_later"),
         UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
+        // Read beside a text file in a message.
+        UserAction::ReadFile => control("timeline.read_file"),
         // Under a message that will not decrypt.
         UserAction::AskForKey => control("timeline.ask_for_key"),
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),
+        // Addresses on the room panel, then the change.
+        UserAction::ChangeAddresses => control("room_info.addresses"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
         // Let in or Refuse under the person, on the room panel.
@@ -1179,6 +1211,7 @@ mod tests {
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,
+                    deafened: false,
                     music: false,
                     connection: photon_api::calls::LinkQuality::Fine,
                 })
@@ -1221,6 +1254,7 @@ mod tests {
             (UserAction::PickMention, control("composer.mention")),
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
+            (UserAction::PlayVoice, control("timeline.play_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),
             (UserAction::SaveFile, control("timeline.save_file")),
             (UserAction::ViewPicture, control("timeline.picture")),
