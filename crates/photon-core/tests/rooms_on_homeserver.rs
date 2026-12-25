@@ -460,6 +460,10 @@ async fn spaces_dragged_into_an_order_have_it_on_every_device() {
         before.last().expect("three"),
     );
     let part = |space: &RoomId| RailPart::Space(space.clone());
+    let running = ana.elsewhere().await;
+    for space in all {
+        running.joined(space).await;
+    }
 
     ana.core
         .drop_on_rail(&ana.session, &part(last), &part(first), DropAt::Above)
@@ -470,6 +474,7 @@ async fn spaces_dragged_into_an_order_have_it_on_every_device() {
     let after = [last, first, before.get(1).expect("three")].map(Clone::clone);
     let done = |me: &Person| (me.order(&all) == after).then_some(());
     ana.sees("the new order", done).await;
+    running.sees("the new order", done).await;
     ana.elsewhere().await.sees("the new order", done).await;
 }
 
@@ -850,6 +855,7 @@ async fn an_account_that_refuses_invites_gets_none() {
         let sent = ana.core.invite(&ana.session, bo.user.clone());
         sent.expect("ana may invite").await
     };
+    bo.core.read_invite_block(&bo.session).await;
     bo.core
         .block_invites(&bo.session, true)
         .expect("nothing else is changing it")

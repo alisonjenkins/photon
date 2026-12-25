@@ -5,6 +5,7 @@
 use matrix_sdk::Room;
 use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
 use matrix_sdk::ruma::RoomId;
+use matrix_sdk::ruma::events::AnyRoomAccountDataEvent;
 use matrix_sdk::ruma::events::RoomAccountDataEventType;
 use matrix_sdk::ruma::events::tag::TagInfo;
 use matrix_sdk::ruma::events::tag::TagName;
@@ -90,6 +91,12 @@ impl RoomMarks {
             },
         }
     }
+}
+
+/// Whether `event` is the account putting a space somewhere among the top-level ones.
+pub fn is_space_order(event: &Raw<AnyRoomAccountDataEvent>) -> bool {
+    let kind = event.get_field::<String>("type");
+    kind.is_ok_and(|kind| kind.as_deref() == Some(SPACE_ORDER))
 }
 
 /// `space`'s order, if it has a valid one. A store failure gives none and a warning.

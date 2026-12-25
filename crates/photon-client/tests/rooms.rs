@@ -157,6 +157,62 @@ async fn room_list_publishes_the_joined_rooms() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_space_put_in_order_on_another_device_moves_here_too() {
+    use matrix_sdk::ruma::events::AnyRoomAccountDataEvent;
+    use matrix_sdk::ruma::events::AnySyncStateEvent;
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk_test::JoinedRoomBuilder;
+    use serde_json::json;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let space = room_id!("!space:example.org");
+    let raw = |value: &serde_json::Value| Raw::new(value).expect("it is JSON");
+    let made = raw(&json!({
+        "type": "m.room.create",
+        "event_id": "$made",
+        "sender": "@alice:example.org",
+        "origin_server_ts": 1,
+        "state_key": "",
+        "content": { "type": "m.space", "room_version": "11" },
+    }));
+    let joined = JoinedRoomBuilder::new(space)
+        .add_state_event(made.cast_unchecked::<AnySyncStateEvent>());
+    server.sync_room(&client, joined).await;
+    server
+        .sync_joined_room(&client, room_id!("!room:example.org"))
+        .await;
+    let handle = SyncHandle::new(client.clone(), &CorrelationId::new())
+        .await
+        .expect("builds");
+    let mut list = handle.room_list().await.expect("opens");
+    let mut mirror = ListMirror::default();
+    for order in [None, Some("b"), Some("a")] {
+        if let Some(order) = order {
+            let kept = raw(&json!({
+                "type": "org.matrix.msc3230.space_order",
+                "content": { "order": order },
+            }));
+            let kept = kept.cast_unchecked::<AnyRoomAccountDataEvent>();
+            let update = JoinedRoomBuilder::new(space).add_account_data(kept);
+            server.sync_room(&client, update).await;
+        }
+        let mut shown = None;
+        for _ in 0..500 {
+            mirror.sync(&mut list.updates).expect("fits");
+            let row = mirror.items().iter().find(|row| row.room_id == space.as_str());
+            shown = row.map(|row| row.marks.space_order.clone());
+            if shown == Some(order.map(str::to_owned)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(shown, Some(order.map(str::to_owned)));
+        assert_eq!(mirror.items().len(), 2);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn subscribing_a_room_asks_the_server_for_its_timeline() {
     use matrix_sdk::ruma::api::client::sync::sync_events::msc4186 as v5;
 
