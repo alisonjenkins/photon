@@ -55,6 +55,7 @@ use crate::sounds::board::{OwnBoard, OwnSound};
 use crate::sounds::call::sound_of;
 use crate::sounds::synth;
 use crate::voice::VoiceControl;
+use crate::watch_together::TogetherShared;
 use crate::call::topic::TopicControl;
 
 mod share_cameras;
@@ -127,6 +128,8 @@ pub struct CallShared {
     /// Takes the names of those who tell this device to leave the running call; closed once one
     /// of them turned out to have the right to.
     told: Mutex<Option<UnboundedSender<String>>>,
+    /// The video shown to everybody in the call.
+    together: Arc<TogetherShared>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
     /// What the running call was last told is needed of each camera.
@@ -206,6 +209,7 @@ impl CallShared {
             start: Mutex::default(),
             left_alone: Arc::default(),
             told: Mutex::default(),
+            together: Arc::default(),
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             connection: Arc::default(),
@@ -218,6 +222,11 @@ impl CallShared {
             camera_effects,
             page,
         }
+    }
+
+    /// The video everybody in the call may watch.
+    pub(crate) const fn together(&self) -> &Arc<TogetherShared> {
+        &self.together
     }
 
     /// Whose connection is shown: the running call reads it and answers there.
@@ -502,6 +511,7 @@ impl CallShared {
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = sound_of(&slot.detail, &detail);
         let members = detail.members.clone();
+        let together = detail.together.clone();
         let told_to_leave = detail
             .told_to_leave
             .clone()
@@ -533,6 +543,7 @@ impl CallShared {
         if let Some(round) = left_alone {
             self.end_if_left_alone(round);
         }
+        self.together.see(together.as_ref());
         if let Some(user) = told_to_leave {
             self.told_by(user);
         }

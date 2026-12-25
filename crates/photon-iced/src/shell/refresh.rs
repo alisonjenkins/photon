@@ -122,6 +122,7 @@ pub(super) struct Shown {
     thread_window: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
+    together: Seen,
     vault: Seen,
     videos: Seen,
     voice: Seen,
@@ -237,6 +238,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_thread_list();
         self.show_thread_window();
         self.show_timeline();
+        self.show_together();
         self.show_covers();
         self.show_vault();
         self.show_videos();
@@ -784,6 +786,17 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.ringing().show_outgoing(call.as_ref().as_ref());
             tracing::debug!(version, "showed the call this user started");
         }
+    }
+
+    fn show_together(&mut self) {
+        let shown = self.core.watching_together();
+        if self.shown.together.moved(shown.version()) {
+            self.gui.show_together(shown.snapshot().as_ref().as_ref());
+        }
+        // A video can be shown to a call of its own room alone.
+        let here = self.joined.is_some()
+            && self.core.timeline().snapshot().room == self.core.call().snapshot().room;
+        self.gui.timeline_area().videos.to_call = here;
     }
 
     fn show_room_files(&mut self) {

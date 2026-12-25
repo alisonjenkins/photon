@@ -36,6 +36,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
+use photon_api::watch_together::TogetherVm;
 
 use crate::alerts::NoticesArea;
 use crate::app_lock::AppLockArea;
@@ -205,6 +206,8 @@ pub struct IcedFrontend {
     /// The thread that has a window of its own.
     pub(crate) thread_window: ThreadWindowArea,
     pub(crate) timeline: TimelineArea,
+    /// The video shown to everybody in the call.
+    pub(crate) together: Option<TogetherVm>,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
     pub(crate) voice: VoiceArea,
@@ -294,6 +297,7 @@ impl IcedFrontend {
             thread_list: ThreadListArea::default(),
             thread_window: ThreadWindowArea::default(),
             timeline: TimelineArea::default(),
+            together: None,
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
             voice_recording: RecordingArea::default(),
@@ -451,13 +455,13 @@ impl IcedFrontend {
                 covers: !self.panels.side_fits(&placed),
             }),
             stage: self.watch.over_stage(if self.watch.calm() {
-                self.call_view()
+                self.call_or_video()
             } else {
                 let stage = column![
                     self.screen_share.view(self.call.vm(), self.call.video()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
-                    iced::widget::container(self.call_view())
+                    iced::widget::container(self.call_or_video())
                         .height(if self.call.held() {
                             iced::Length::Fill
                         } else {
@@ -706,6 +710,18 @@ impl IcedFrontend {
                 Some((user.clone(), shown.clone()))
             })
             .collect()
+    }
+
+    /// Show the video everybody in the call may watch, or none.
+    pub fn show_together(&mut self, shown: Option<&TogetherVm>) {
+        self.together = shown.cloned();
+    }
+
+    /// The call, with the video its people watch together over it.
+    fn call_or_video(&self) -> Element<'_, Message> {
+        let videos = &self.timeline.videos;
+        let shown = self.together.as_ref();
+        crate::watch_together::over(self.call_view(), shown, videos, &self.pictures)
     }
 
     /// Whether a card is open in front of the window.
@@ -1186,6 +1202,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.take_out"),
         ),
+        UserAction::ShowVideoToCall => control("timeline.video_to_call"),
+        UserAction::WatchTogether => control("call.watch_together"),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::CopyCallLink => control("call.copy_link"),

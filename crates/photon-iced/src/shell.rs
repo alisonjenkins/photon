@@ -172,6 +172,7 @@ use crate::unreadable::UnreadableMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
+use crate::watch_together::TogetherMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
@@ -284,6 +285,7 @@ mod voice;
 mod voice_messages;
 mod voice_recording;
 mod watch;
+mod watch_together;
 mod woken;
 mod zoom;
 
@@ -586,6 +588,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something about the video shown to the call.
+    Together(TogetherMsg),
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
     /// Show a message that is hidden for a word in it.
@@ -1078,6 +1082,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Together(message) => self.together(message),
             Message::Typed(message) => self.typed(message),
             Message::Uncover(event) => self.uncover(&event),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),

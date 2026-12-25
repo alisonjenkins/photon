@@ -13,6 +13,7 @@ use super::share_marks::ShownMark;
 use super::state::CallState;
 use super::tiles::TileTrack;
 use super::unsupported::UnsupportedNotices;
+use super::watch_together::WatchStatus;
 use super::weak_links::WeakLinks;
 
 /// Where the call stands. Whatever owns the [`super::session::CallSession`] writes it after
@@ -76,6 +77,8 @@ pub struct CallDetail {
     pub door: DoorState,
     /// Who last said that this device has to leave, by user id. Nothing says yet that they may.
     pub told_to_leave: Option<String>,
+    /// The video shown to everybody in the call.
+    pub together: Option<WatchStatus>,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
     /// The others' tracks not received for now, because they kept crashing the decoder.

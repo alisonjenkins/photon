@@ -423,6 +423,8 @@ impl Frontend for BevyFrontend {
             | UserAction::LockCall
             | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
+            | UserAction::ShowVideoToCall
+            | UserAction::WatchTogether
             | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage

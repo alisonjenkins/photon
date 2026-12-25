@@ -233,7 +233,7 @@ pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
-pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
+pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, file_of, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
 pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, order_space, place_room, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;

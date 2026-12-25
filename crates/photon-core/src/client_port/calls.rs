@@ -80,6 +80,11 @@ pub trait CallsPort {
         Box::pin(async { false })
     }
 
+    /// What reads the files of `room_id` while a call runs there; `None` where none are played.
+    fn call_files(&self, _room_id: String) -> Option<std::sync::Arc<dyn CallFiles>> {
+        None
+    }
+
     /// The next thing that happened to the hands and emoji in the call of one of this account's
     /// rooms. `None` when nothing waits. Never blocks.
     fn poll_call_reaction(&self) -> Option<CallReaction> {
@@ -277,6 +282,10 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         intent: CallIntent,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).announce_call(room_id, intent)
+    }
+
+    fn call_files(&self, room_id: String) -> Option<std::sync::Arc<dyn CallFiles>> {
+        (**self).call_files(room_id)
     }
 
     fn taken_out(

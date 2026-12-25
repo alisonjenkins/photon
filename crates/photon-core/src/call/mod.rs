@@ -43,4 +43,5 @@ pub mod topic;
 pub mod unsupported;
 pub mod video_quality;
 mod waiting;
+pub mod watch_together;
 pub mod weak_links;

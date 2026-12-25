@@ -876,7 +876,12 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         // A thread belongs to the room it was opened in.
         self.close_thread();
         if self.timeline.vm().snapshot().room.as_ref().map(RoomId::as_str) != room {
-            self.media.stop_playing();
+            // The call goes on over any room, and so does what it watches.
+            if self.calls.together().keeps() {
+                self.media.voice.stop();
+            } else {
+                self.media.stop_playing();
+            }
             self.media.recorder.stop();
         }
         self.timeline.show_room(room, unread);
