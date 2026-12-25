@@ -77,6 +77,7 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> Core<P> {
     /// found, so the user is not left in an empty one.
     fn open_at(&self, room: RoomId, event: &EventId) -> BoxFuture<Result<(), JumpFailed>> {
         let rooms: Arc<RoomsShared> = Arc::clone(&self.rooms);
+        self.note_opening(&room);
         let (seq, invited) = rooms.begin_open(&room);
         self.show_room(Some(room.as_str()));
         if invited {

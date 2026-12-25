@@ -8,6 +8,7 @@ use crate::ids::RoomId;
 use crate::navigation::RailEntry;
 use crate::navigation::RailItem;
 use crate::navigation::RailUnread;
+use crate::room_menu::DropAt;
 use crate::room_menu::RoomMove;
 use crate::rooms::RoomsFailure;
 use crate::session::BoxFuture;
@@ -107,6 +108,17 @@ pub trait SpaceFoldersApi {
         part: &RailPart,
         step: RoomMove,
     ) -> Option<BoxFuture<Result<(), RoomsFailure>>>;
+
+    /// Move a space or a folder next to `onto`, as [`dropped`] says, on all of the user's
+    /// devices. The folder a space is in stays with this one. `None` when that changes no
+    /// order, and while another move is with the homeserver. The GUI must run the future.
+    fn drop_on_rail(
+        &self,
+        session: &Session<SignedIn>,
+        part: &RailPart,
+        onto: &RailPart,
+        at: DropAt,
+    ) -> Option<BoxFuture<Result<(), RoomsFailure>>>;
 }
 
 /// One row of the rail.
@@ -164,17 +176,7 @@ pub fn moved(
     part: &RailPart,
     step: RoomMove,
 ) -> Option<Vec<RoomId>> {
-    // What moves as one: each folder's spaces, and each space by itself.
-    let mut blocks: Vec<(Option<FolderId>, Vec<RoomId>)> = rail_rows(rail, folders)
-        .into_iter()
-        .filter_map(|row| match row {
-            RailRow::Entry(item) => Some((None, vec![space_of(item)?])),
-            RailRow::Folder { folder, spaces, .. } => {
-                let spaces = spaces.into_iter().filter_map(space_of).collect();
-                Some((Some(folder.id), spaces))
-            }
-        })
-        .collect();
+    let mut blocks = blocks(rail, folders);
     match part {
         RailPart::Folder(id) => {
             let from = blocks.iter().position(|(folder, _)| *folder == Some(*id))?;
@@ -193,7 +195,104 @@ pub fn moved(
             }
         }
     }
-    Some(blocks.into_iter().flat_map(|(_, spaces)| spaces).collect())
+    Some(flat(blocks))
+}
+
+/// Where a drop leaves the spaces.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Dropped {
+    /// All of them, in their order on the rail.
+    pub spaces: Vec<RoomId>,
+    /// The folder that holds the dropped space from now on. `None` for a dropped folder too.
+    pub home: Option<FolderId>,
+}
+
+/// What becomes of the rail once `part` is dropped `at` `onto`.
+///
+/// A space dropped next to one in a
+/// folder joins that folder there, one dropped into a folder comes last in it, and a folder
+/// goes next to a whole other one. `None` when either is not there, or both are the same.
+#[must_use]
+pub fn dropped(
+    rail: &[RailItem],
+    folders: &[SpaceFolder],
+    part: &RailPart,
+    onto: &RailPart,
+    at: DropAt,
+) -> Option<Dropped> {
+    let mut blocks = blocks(rail, folders);
+    let find = |blocks: &[Block], part: &RailPart| {
+        blocks.iter().position(|(folder, spaces)| match part {
+            RailPart::Folder(id) => *folder == Some(*id),
+            RailPart::Space(space) => spaces.contains(space),
+        })
+    };
+    let beside = |onto: usize| match at {
+        DropAt::Above => onto,
+        DropAt::Into | DropAt::Below => onto.saturating_add(1),
+    };
+    let to = find(&blocks, onto)?;
+    let from = find(&blocks, part)?;
+    let space = match part {
+        RailPart::Folder(_) => {
+            if from == to {
+                return None;
+            }
+            let block = blocks.remove(from);
+            let to = find(&blocks, onto)?;
+            blocks.insert(beside(to), block);
+            return Some(Dropped {
+                spaces: flat(blocks),
+                home: None,
+            });
+        }
+        RailPart::Space(_) if part == onto => return None,
+        RailPart::Space(space) => space,
+    };
+    let (into, _) = blocks.get(to)?;
+    let into = *into;
+    // Its block stays, though it may be empty now, so that `to` still names the other.
+    for (_, spaces) in &mut blocks {
+        spaces.retain(|held| held != space);
+    }
+    let joins = match onto {
+        RailPart::Space(_) => into.is_some(),
+        RailPart::Folder(_) => at == DropAt::Into,
+    };
+    if joins {
+        let (_, spaces) = blocks.get_mut(to)?;
+        let next = match onto {
+            RailPart::Space(onto) => spaces.iter().position(|held| held == onto).map(beside),
+            RailPart::Folder(_) => None,
+        };
+        spaces.insert(next.unwrap_or(spaces.len()), space.clone());
+    } else {
+        blocks.insert(beside(to), (None, vec![space.clone()]));
+    }
+    Some(Dropped {
+        spaces: flat(blocks),
+        home: into.filter(|_| joins),
+    })
+}
+
+/// What moves as one on the rail: a folder's spaces, or a space in none by itself.
+type Block = (Option<FolderId>, Vec<RoomId>);
+
+fn blocks(rail: &[RailItem], folders: &[SpaceFolder]) -> Vec<Block> {
+    rail_rows(rail, folders)
+        .into_iter()
+        .filter_map(|row| match row {
+            RailRow::Entry(item) => Some((None, vec![space_of(item)?])),
+            RailRow::Folder { folder, spaces, .. } => {
+                let spaces = spaces.into_iter().filter_map(space_of).collect();
+                Some((Some(folder.id), spaces))
+            }
+        })
+        .collect()
+}
+
+fn flat(blocks: Vec<Block>) -> Vec<RoomId> {
+    blocks.into_iter().flat_map(|(_, spaces)| spaces).collect()
 }
 
 fn space_of(item: &RailItem) -> Option<RoomId> {
@@ -338,5 +437,40 @@ mod tests {
         let secret = folder(1, "Secret", &[]);
         let rename = FolderChange::Rename(FolderId(1), "Secret".to_owned());
         assert!(!format!("{secret:?} {rename:?}").contains("Secret"));
+    }
+
+    #[test]
+    fn a_space_is_dropped_beside_another_in_and_out_of_folders() {
+        let rail = [space("!a", 0), space("!b", 0), space("!c", 0), space("!d", 0)];
+        let folders = [folder(1, "Work", &["!b", "!c"])];
+        let after = |part: &RailPart, onto: &RailPart, at| {
+            let Dropped { spaces, home } = dropped(&rail, &folders, part, onto, at)?;
+            let order: String = spaces.iter().map(ToString::to_string).collect();
+            Some((order, home))
+        };
+        let [a, b, c, d] = ["!a", "!b", "!c", "!d"].map(|id| RailPart::Space(RoomId::new(id)));
+        let work = RailPart::Folder(FolderId(1));
+        let held = Some(FolderId(1));
+        let cases = [
+            (&d, &a, DropAt::Above, "!d!a!b!c", None),
+            (&a, &d, DropAt::Below, "!b!c!d!a", None),
+            (&d, &a, DropAt::Below, "!a!d!b!c", None),
+            (&a, &c, DropAt::Above, "!b!a!c!d", held),
+            (&d, &work, DropAt::Into, "!a!b!c!d", held),
+            (&d, &work, DropAt::Above, "!a!d!b!c", None),
+            (&b, &work, DropAt::Below, "!a!c!b!d", None),
+            (&b, &c, DropAt::Below, "!a!c!b!d", held),
+            (&b, &a, DropAt::Above, "!b!a!c!d", None),
+            (&work, &a, DropAt::Above, "!b!c!a!d", None),
+            (&work, &d, DropAt::Below, "!a!d!b!c", None),
+        ];
+        for (part, onto, at, order, home) in cases {
+            let expected = Some((order.to_owned(), home));
+            assert_eq!(after(part, onto, at), expected, "{part:?} {at:?} {onto:?}");
+        }
+        let gone = RailPart::Space(RoomId::new("!gone"));
+        for (part, onto) in [(&a, &a), (&work, &b), (&gone, &a), (&a, &gone)] {
+            assert_eq!(after(part, onto, DropAt::Below), None, "{part:?} {onto:?}");
+        }
     }
 }
