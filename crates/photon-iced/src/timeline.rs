@@ -998,6 +998,32 @@ impl TimelineArea {
         self.keys.clone_from(keymap);
     }
 
+    /// The buttons over the messages, which open the side panel's pages.
+    #[must_use]
+    pub fn openers(&self) -> Element<'static, Message> {
+        row![
+            opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
+            opener("Members", Message::OpenMembers),
+            opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
+            self.search_opener(),
+            opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
+        ]
+        .spacing(4)
+        .boxed()
+    }
+
+    /// The open room's messages.
+    #[must_use]
+    pub const fn messages(&self) -> &TimelineVm {
+        &self.timeline
+    }
+
+    /// A thread is on show in place of the room's messages.
+    #[must_use]
+    pub fn shows_thread(&self) -> bool {
+        self.thread_root().is_some()
+    }
+
     /// The button that opens the search of messages.
     fn search_opener(&self) -> Element<'static, Message> {
         let button = opener("Search", Message::Search(SearchMsg::Open));
@@ -1059,15 +1085,7 @@ impl TimelineArea {
         }
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(
-                row![
-                    opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
-                    opener("Members", Message::OpenMembers),
-                    opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
-                    self.search_opener(),
-                    opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
-                ]
-                .spacing(4)
-                .boxed(),
+                self.openers(),
             )
             .spacing(4);
         if let Some(line) = self.older_line() {

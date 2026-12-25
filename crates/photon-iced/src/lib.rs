@@ -36,6 +36,7 @@ pub mod export;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod formatted;
+pub mod forum;
 pub mod forward;
 pub mod friends;
 pub mod frontend;

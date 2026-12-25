@@ -438,6 +438,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom
+            | UserAction::SetForum
             | UserAction::SharePart
             | UserAction::ToggleDeafen
             | UserAction::ChangeAddresses

@@ -813,6 +813,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn pump(&self) {
         self.sync_powers();
         self.timeline.pump(&self.port);
+        let timeline = self.timeline.vm();
+        let version = timeline.version();
+        if self.forum.wants(timeline.snapshot().room.as_ref(), version) {
+            self.forum.messages(version, &self.timeline.items());
+        }
         self.thread.pump(&self.port);
         self.kept_thread.pump_kept(&self.port);
     }
@@ -1016,6 +1021,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         });
         let shared = Arc::clone(&self.thread);
         let list = Arc::clone(&self.thread_list);
+        let forum = Arc::clone(&self.forum);
         let port = self.port.clone();
         let root = root.clone();
         let opened = port.open_thread(showing.room.clone(), root.to_string());
@@ -1023,6 +1029,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             async move {
                 shared.opened(&opening, opened.await)?;
                 list.opened(&root);
+                forum.opened(&root);
                 let marked = port.mark_thread_read(showing.room, root.to_string()).await;
                 if let Err(error) = marked {
                     tracing::debug!(%error, "the thread was not marked read");

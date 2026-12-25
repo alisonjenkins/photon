@@ -972,7 +972,7 @@ fn address_error(error: &AddressError, operation: &'static str, room_id: String)
     }
 }
 
-fn moderation_error(
+pub(super) fn moderation_error(
     error: &ModerationError,
     operation: &'static str,
     room_id: String,

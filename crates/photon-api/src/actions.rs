@@ -336,6 +336,8 @@ user_actions! {
     EditRoom,
     /// Add, remove or choose the open room's addresses, or list it for anyone to find.
     ChangeAddresses,
+    /// Make the open room a forum, where each message starts a post, or a chat again.
+    SetForum,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
     /// Add, remove or move a room of a space.
