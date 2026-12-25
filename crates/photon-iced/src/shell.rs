@@ -1289,10 +1289,7 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::Join => return self.join_call(None),
             CallBarMsg::Start(kind) => return self.join_call(Some(kind)),
             CallBarMsg::Leave => return self.leave_call(),
-            CallBarMsg::Background(pick) => {
-                self.gui.call_area().close_bar_menu();
-                return self.pick_background(pick);
-            }
+            CallBarMsg::Background(pick) => return self.pick_background(pick),
             CallBarMsg::CloseMenu => {
                 self.gui.call_area().close_bar_menu();
                 return Task::none();

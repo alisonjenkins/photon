@@ -28,4 +28,5 @@ pub mod startup;
 pub mod streamer;
 pub mod telemetry;
 pub mod time;
+mod video_format;
 pub mod voice;
