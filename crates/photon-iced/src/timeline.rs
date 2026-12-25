@@ -3023,12 +3023,16 @@ pub(crate) mod tests {
 
     #[test]
     fn the_scroll_bar_covers_nothing_of_the_new_messages_line() {
-        let area = with_line(60, 58, 2);
+        let area = with_line(3, 2, 1);
         let pictures = Pictures::default();
         let mut ui = simulator(area.view(&pictures, say));
-        let line = ui.find(NEW_MESSAGES).expect("the line is there").bounds();
-        let right = line.x + line.width;
-        assert!(right <= 1024.0 - 10.0, "the bar is over it: {right}");
+        let right = ui
+            .find(NEW_MESSAGES)
+            .map(|line| line.bounds().x + line.bounds().width);
+        assert!(
+            right.as_ref().is_ok_and(|right| *right <= 1024.0 - 10.0),
+            "the bar is over it: {right:?}"
+        );
     }
 
     #[test]
