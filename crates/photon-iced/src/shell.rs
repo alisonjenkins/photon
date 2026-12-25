@@ -226,6 +226,7 @@ mod switcher;
 mod text_file;
 mod thread_list;
 mod typed;
+mod unread_from;
 mod unreadable;
 mod unsent;
 mod visibility;
@@ -243,6 +244,7 @@ pub use links::LINK_NOT_OPENED;
 pub use links::LINK_REFUSED;
 pub use links::PERMALINK_FAILED;
 pub use pins::PINS_NOT_CHANGED;
+pub use unread_from::NOT_MARKED_UNREAD;
 use refresh::Shown;
 use sign_out::SignOutWait;
 use zoom::zoom_key_pressed;
@@ -355,6 +357,8 @@ pub enum Message {
     LinkDevice(LinkMsg),
     /// Something about a link that is not what it says.
     LinkWarning(LinkWarningMsg),
+    /// The homeserver took a mark that the open room is unread, or did not.
+    MarkedUnread(bool),
     /// A refresh of the member list's presences ended: show it and start the next.
     MembersPresenceRefreshed,
     /// The member list's read ended; the core has published what it found.
@@ -489,6 +493,8 @@ pub enum Message {
     },
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
+    /// Mark the open room unread from this message on.
+    UnreadFrom(EventId),
     /// Something about a message that will not decrypt.
     Unreadable(UnreadableMsg),
     /// Something on the picture viewer.
@@ -870,6 +876,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Leave(message) => self.leave(message),
             Message::LinkDevice(message) => self.link_device(message),
             Message::LinkWarning(message) => self.link_warning(message),
+            Message::MarkedUnread(taken) => self.marked_unread(taken),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
@@ -935,6 +942,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),

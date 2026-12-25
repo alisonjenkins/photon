@@ -258,6 +258,8 @@ user_actions! {
     ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
+    /// Mark the open room unread from one of its messages.
+    MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// Save a message for later, or take it off the list.

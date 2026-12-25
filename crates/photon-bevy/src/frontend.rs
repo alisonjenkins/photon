@@ -410,6 +410,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PinMessage
             | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
+            | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
             | UserAction::SaveMessage
             | UserAction::ListSaved

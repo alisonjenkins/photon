@@ -82,6 +82,7 @@ use crate::sync::SyncApi;
 use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
+use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
@@ -104,6 +105,7 @@ pub trait PhotonCore:
     + RoomsApi
     + NavigationApi
     + TimelineApi
+    + UnreadFromApi
     + DraftsApi
     + EditRoomApi
     + EncryptionApi
@@ -189,6 +191,7 @@ impl<T> PhotonCore for T where
         + RoomsApi
         + NavigationApi
         + TimelineApi
+        + UnreadFromApi
         + DraftsApi
         + EditRoomApi
         + EncryptionApi

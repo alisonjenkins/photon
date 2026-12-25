@@ -294,6 +294,8 @@ struct State {
     /// An encryption status change not yet read.
     status_change: Option<EncryptionStatus>,
     sync_restarts: u32,
+    /// The event each room was marked unread from, by room id, until it is read.
+    unread_from: HashMap<String, String>,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
     /// The bytes of each file and room picture sent, oldest first.
@@ -462,6 +464,7 @@ impl FakeClient {
                 sync_status: None,
                 status_change: None,
                 sync_restarts: 0,
+                unread_from: HashMap::new(),
                 receipts: HashMap::new(),
                 uploads: Vec::new(),
                 read_in_private: HashSet::new(),
@@ -2149,6 +2152,7 @@ impl FakeClient {
             })?;
         room.unread = UnreadCounts::default();
         room.marks.unread = false;
+        state.unread_from.remove(room_id);
         if private {
             state.read_in_private.insert(room_id.to_owned());
         } else {
@@ -2165,7 +2169,28 @@ impl FakeClient {
     /// [`FakeError::UnknownRoom`] for a room that was not added.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn mark_unread(&self, room_id: &str) -> Result<(), FakeError> {
-        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)?;
+        self.state().unread_from.remove(room_id);
+        Ok(())
+    }
+
+    /// Mark `room_id` unread from its event `event_id` on.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mark_unread_from(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)?;
+        self.state()
+            .unread_from
+            .insert(room_id.to_owned(), event_id.to_owned());
+        Ok(())
+    }
+
+    /// The event `room_id` was marked unread from; `None` once it is read.
+    #[must_use]
+    pub fn unread_from(&self, room_id: &str) -> Option<String> {
+        self.state().unread_from.get(room_id).cloned()
     }
 
     /// Give `room_id` the tag `tag`, in place of the one it has.
