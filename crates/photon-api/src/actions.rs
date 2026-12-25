@@ -285,6 +285,8 @@ user_actions! {
     PickDevice,
     /// Share a screen or window, or stop.
     ToggleScreenShare,
+    /// Save the last moments of the own share as a video.
+    SaveClip,
     /// Share only a part of a screen or window, or mark another part of the live share.
     SharePart,
     /// Share a second camera beside the user's own, as a screen is shared.

@@ -33,6 +33,7 @@ pub enum Icon {
     Radio,
     Captions,
     Record,
+    Scissors,
     Settings,
     Sliders,
     Smile,
@@ -101,6 +102,9 @@ impl Icon {
             Self::Record => {
                 r#"<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/>"#
             }
+            Self::Scissors => {
+                r#"<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>"#
+            }
             Self::Sliders => {
                 r#"<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>"#
             }
@@ -163,6 +167,7 @@ impl Icon {
         Self::Radio,
         Self::Captions,
         Self::Record,
+        Self::Scissors,
         Self::Settings,
         Self::Sliders,
         Self::Smile,

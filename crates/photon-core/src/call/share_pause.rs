@@ -12,15 +12,24 @@ use photon_platform::call_media::{MediaWriter, TrackKind, WriteError};
 use photon_platform::codec::VideoCodec;
 use photon_types::PlaintextMedia;
 
+use crate::share_clip::Clips;
+
 /// Whether the share is paused, and the writer of the current transport that says so.
 #[derive(Default)]
 pub struct SharePause {
     paused: Arc<AtomicBool>,
+    /// Keeps what goes out of the share, for the user to save the last of it.
+    clips: Option<Arc<Clips>>,
     /// Kept so that the same transport is always given out as the same writer.
     gate: Mutex<Option<Arc<GatedWriter>>>,
 }
 
 impl SharePause {
+    /// Have `clips` keep what goes out, from the next writer on.
+    pub fn keep_for(&mut self, clips: Arc<Clips>) {
+        self.clips = Some(clips);
+    }
+
     pub fn set(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
     }
@@ -37,6 +46,7 @@ impl SharePause {
         let gate = Arc::new(GatedWriter {
             inner: writer,
             paused: Arc::clone(&self.paused),
+            clips: self.clips.clone(),
         });
         *kept = Some(Arc::clone(&gate));
         drop(kept);
@@ -55,12 +65,18 @@ impl SharePause {
 struct GatedWriter {
     inner: Arc<dyn MediaWriter>,
     paused: Arc<AtomicBool>,
+    clips: Option<Arc<Clips>>,
 }
 
 impl MediaWriter for GatedWriter {
     fn write(&self, track: TrackKind, media: PlaintextMedia) -> Result<(), WriteError> {
         if track == TrackKind::ScreenAudio && self.paused(track) {
             return Ok(());
+        }
+        if let Some(clips) = &self.clips
+            && matches!(track, TrackKind::Screen | TrackKind::ScreenAudio)
+        {
+            clips.sent(track, self.inner.video_codec(track), media.as_bytes());
         }
         self.inner.write(track, media)
     }
@@ -79,6 +95,9 @@ impl MediaWriter for GatedWriter {
     }
 
     fn announce_video_size(&self, track: TrackKind, width: u32, height: u32) {
+        if let Some(clips) = self.clips.as_ref().filter(|_| track == TrackKind::Screen) {
+            clips.size(width, height);
+        }
         self.inner.announce_video_size(track, width, height);
     }
 

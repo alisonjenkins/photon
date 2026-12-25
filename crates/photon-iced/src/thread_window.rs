@@ -21,11 +21,16 @@ use std::fmt;
 use crate::composer::ComposerArea;
 use crate::composer::ComposerMsg;
 use crate::composer_hint::IN_THREAD;
+use crate::emoji_suggestions::EmojiSuggester;
+use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::Pictures;
+use crate::mentions::MentionMsg;
+use crate::mentions::MentionPicker;
 use crate::shell::Message;
+use crate::suggestions::SuggestionKey;
 use crate::timeline::TimelineArea;
 use crate::timeline::TimelineMsg;
 
@@ -53,6 +58,12 @@ pub enum ThreadWindowMsg {
     Opened,
     /// Something in the window's field.
     Composer(ComposerMsg),
+    /// Something in the list of emoji over the field.
+    Emoji(EmojiSuggestionMsg),
+    /// Something in the list of names over the field.
+    Mention(MentionMsg),
+    /// A key the field hands to the list that is open.
+    Suggestion(SuggestionKey),
     /// Something on one of the window's messages.
     Timeline(TimelineMsg),
 }
@@ -91,6 +102,10 @@ pub struct ThreadWindowArea {
     /// Holds the kept thread as its open one, and no messages of the room.
     pub timeline: TimelineArea,
     pub composer: ComposerArea,
+    /// The list a typed `:name` opens over the field.
+    pub emoji: EmojiSuggester,
+    /// The list a typed `@name` opens over the field.
+    pub mentions: MentionPicker,
 }
 
 impl fmt::Debug for ThreadWindowArea {
@@ -129,7 +144,29 @@ impl ThreadWindowArea {
         self.timeline.show_thread(thread);
         if thread.root.is_none() {
             self.composer.close();
+            self.mentions.bind(None);
         }
+    }
+
+    /// A list is open over the field, which hands it the keys that move through it.
+    #[must_use]
+    pub fn suggesting(&self) -> bool {
+        self.emoji.is_open(self.composer.draft()) || self.mentions.is_open()
+    }
+
+    /// The list that is open over the field.
+    fn list(&self) -> Option<Element<'_, Message>> {
+        let emoji = self.emoji.view(self.composer.draft()).map(|list| {
+            list.map(|message| Message::ThreadWindow(ThreadWindowMsg::Emoji(message)))
+                .boxed()
+        });
+        emoji.or_else(|| {
+            let list = self.mentions.view()?;
+            Some(
+                list.map(|message| Message::ThreadWindow(ThreadWindowMsg::Mention(message)))
+                    .boxed(),
+            )
+        })
     }
 
     #[must_use]
@@ -149,9 +186,14 @@ impl ThreadWindowArea {
         pictures: &'a Pictures,
         say: Words,
     ) -> Element<'a, Message> {
-        let field = self.composer.bare_view(FIELD_ID, IN_THREAD.to_owned());
+        let hint = IN_THREAD.to_owned();
+        let field = self.composer.bare_view(FIELD_ID, self.suggesting(), hint);
         let content = column![
-            container(self.timeline.alone(main, pictures, say)).height(Fill),
+            // One column whether a list is open or not, or the field would lose the caret.
+            column![container(self.timeline.alone(main, pictures, say)).height(Fill)]
+                .extend(self.list())
+                .spacing(8)
+                .height(Fill),
             field
         ]
         .spacing(8)
@@ -167,6 +209,7 @@ fn own(message: Message) -> Message {
     match message {
         Message::Composer(message) => Message::ThreadWindow(ThreadWindowMsg::Composer(message)),
         Message::Timeline(message) => Message::ThreadWindow(ThreadWindowMsg::Timeline(message)),
+        Message::Suggestion(key) => Message::ThreadWindow(ThreadWindowMsg::Suggestion(key)),
         // The corrections open over the main window's field.
         Message::Spelling(_) => Message::Done,
         other => other,

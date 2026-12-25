@@ -465,7 +465,11 @@ impl IcedFrontend {
                         self.voice.shown(),
                         self.camera_effects.shown(),
                         self.call.reactions(),
-                        (self.call.recording(), self.call.captions()),
+                        (
+                            self.call.recording(),
+                            self.call.captions(),
+                            self.call.clip(),
+                        ),
                         self.call.bar_menu(),
                         keys,
                     ),
@@ -594,8 +598,10 @@ impl IcedFrontend {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
-        self.viewer
+        self.timeline
+            .videos
             .card(&self.pictures)
+            .or_else(|| self.viewer.card(&self.pictures))
             // Over the encryption panel, which opens it.
             .or_else(|| self.identity_reset.card())
             .or_else(|| {
@@ -1153,6 +1159,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShareCamera => control("call_bar.share_camera"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
+        UserAction::SaveClip => control("call_bar.save_clip"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
         UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),

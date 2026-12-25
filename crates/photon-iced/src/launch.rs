@@ -45,7 +45,7 @@ pub enum LaunchError {
     #[error(
         "unknown argument {0:?}; photon-iced takes --fake or --test-account (none opens your \
          account), --exit-after <seconds>, and a Matrix link to a room, message or person, or \
-         only --toggle-mute or --toggle-deafen to press that key in the Photon that is running"
+         only --toggle-mute, --toggle-deafen or --save-clip to press that key in the Photon that is running"
     )]
     Unknown(String),
 }
@@ -58,6 +58,7 @@ pub fn call_key(args: &[String]) -> Option<CallKey> {
     match args {
         [only] if only == "--toggle-mute" => Some(CallKey::Mute),
         [only] if only == "--toggle-deafen" => Some(CallKey::Deafen),
+        [only] if only == "--save-clip" => Some(CallKey::SaveClip),
         _ => None,
     }
 }

@@ -450,6 +450,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ShareApi", "start_stream_share", User(&[ToggleObsShare])),
     ("ShareApi", "stop_share", User(&[ToggleScreenShare, ToggleObsShare])),
     ("ShareApi", "watch_share", User(&[WatchShare])),
+    ("ShareClipApi", "save_clip", User(&[SaveClip])),
+    ("ShareClipApi", "share_clip", Gui(SHOWN)),
     ("ShowMediaApi", "read_show_media", Gui(LOOP)),
     ("ShowMediaApi", "set_show_media", User(&[EditSetting])),
     ("ShowMediaApi", "show_media", Gui(SHOWN)),

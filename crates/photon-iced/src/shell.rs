@@ -266,6 +266,7 @@ mod sync;
 mod text_file;
 mod thread_list;
 mod thread_window;
+mod thread_window_lists;
 mod typed;
 mod uncover;
 mod unread_from;
@@ -1376,6 +1377,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::SaveClip => self.core.save_clip(),
             CallBarMsg::Captions(on) => {
                 self.show_captions_of_call(on);
                 return Task::none();
@@ -1466,6 +1468,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::Captions(_)
             | CallBarMsg::Record(_)
+            | CallBarMsg::SaveClip
             | CallBarMsg::ForgetRecording
             | CallBarMsg::ShareCamera(_)
             | CallBarMsg::ShareSound(_)
@@ -1720,6 +1723,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.saved(SavedMsg::Close);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.timeline.videos.enlarged().is_some() {
+            self.gui.timeline_area().videos.close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.app_lock.is_open() {
