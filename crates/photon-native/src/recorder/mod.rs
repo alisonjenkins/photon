@@ -1,4 +1,5 @@
-//! Writes a call's sound to an Ogg Opus file in the user's downloads folder.
+//! Writes a call's sound to an Ogg Opus file in the user's downloads folder, which only the
+//! user may read.
 //!
 //! One thread takes the sound as time passes, encodes it and writes a page a second. Out of a
 //! recording there is no thread.
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use photon_codec::opus_codec::{OpusEncoder, OpusEncoderConfig};
-use photon_core::saved_file::create_new;
+use photon_core::saved_file::create_private;
 use photon_platform::recording::{CallRecorder, RECORDING_RATE, RecordingEnded, RecordingSource};
 use photon_types::AudioFrame;
 
@@ -62,7 +63,7 @@ impl CallRecorder for FileRecorder {
             .dir
             .as_deref()
             .ok_or("this computer has no downloads folder")?;
-        let (file, path) = create_new(dir, name).map_err(|error| error.to_string())?;
+        let (file, path) = create_private(dir, name).map_err(|error| error.to_string())?;
         let config = OpusEncoderConfig {
             // The file loses no packets, so none of its room goes to repairing them.
             inband_fec: false,
@@ -182,7 +183,14 @@ mod tests {
         let name = recorder.stop().unwrap();
         assert_ne!(name, "Call.ogg");
         assert_eq!(std::fs::read(dir.path().join("Call.ogg")).unwrap(), b"mine");
-        let bytes = std::fs::read(dir.path().join(name)).unwrap();
+        let path = dir.path().join(name);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "someone else can listen to it");
+        }
+        let bytes = std::fs::read(path).unwrap();
         assert!(bytes.starts_with(b"OggS"));
         assert!(bytes.windows(8).any(|part| part == b"OpusHead"));
         assert!(recorder.stop().is_err(), "it is over");

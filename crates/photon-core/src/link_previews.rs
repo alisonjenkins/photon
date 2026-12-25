@@ -16,6 +16,7 @@ use photon_api::link_previews::LinkPreview;
 use photon_api::link_previews::LinkPreviewsVm;
 use photon_client::LinkedPage;
 
+use crate::link_disguise::site;
 use crate::present::preview;
 use crate::request_ui_wake;
 
@@ -130,7 +131,10 @@ impl LinkPreviewsShared {
         state.loading = false;
         tracing::debug!(found = found.len(), "links looked up");
         for (link, page) in found {
-            state.cards.insert(link, card(&page));
+            // An address no browser reads has no site to name, and gets no card.
+            if let Some(opens) = site(&link) {
+                state.cards.insert(link, card(&opens, &page));
+            }
         }
         // Also when nothing was found: the wake asks for the next links.
         self.publish(&state);
@@ -164,10 +168,11 @@ impl State {
     }
 }
 
-fn card(page: &LinkedPage) -> LinkPreview {
+fn card(opens: &str, page: &LinkedPage) -> LinkPreview {
     let short = |words: &str, most| Arc::from(preview(words, most));
     LinkPreview {
         title: short(&page.title, TITLE_CHARS),
+        opens: opens.into(),
         site: page.site.as_ref().map(|site| short(site, TITLE_CHARS)),
         description: page
             .description

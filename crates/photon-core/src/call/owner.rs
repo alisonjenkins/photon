@@ -28,6 +28,7 @@ use std::time::Duration;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage, ToDevicePort};
+use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::{
     CallMediaBackend, MissingSfu, ParticipantId, SessionError, SfuAddress, TrackKind, TransportStats,
 };
@@ -231,6 +232,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
+            paused: session.paused_media(),
             deafened,
             mute_asks,
             missing_sfus: session.missing_sfus(),
@@ -258,6 +260,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut microphones = None;
     let mut sharing = Vec::<String>::new();
     let mut missing = Vec::new();
+    let mut paused = Vec::new();
     loop {
         let waiting_until = match session.state() {
             CallState::Reconnecting {
@@ -414,6 +417,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);
+                    changed |= paused_changed(&session, &mut paused);
                     changed |= length_changed(&length, &joined, &members_of(&session, &own));
                     changed |= notices_changed(&session, &unsupported);
                     if changed {
@@ -839,6 +843,22 @@ fn music_of(others: &[String], own: &ParticipantId, own_music: bool) -> Vec<Stri
     users
 }
 
+/// Whether other tracks are paused than on the last tick.
+fn paused_changed<M, G, S>(session: &CallSession<M, G, S>, last: &mut Vec<PausedMedia>) -> bool
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let now = session.paused_media();
+    if now == *last {
+        return false;
+    }
+    tracing::info!(paused = now.len(), "the paused tracks changed");
+    *last = now;
+    true
+}
+
 /// The detail of a call that has just been asked for.
 #[must_use]
 pub fn joining(room_id: &str) -> CallDetail {
@@ -863,6 +883,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         deafened: Vec::new(),
         mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
+        paused: Vec::new(),
         missing_sfus: Vec::new(),
         minutes: None,
     }
@@ -1173,6 +1194,7 @@ pub async fn fail_until_left(
         deafened: Vec::new(),
         mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
+        paused: Vec::new(),
         missing_sfus: Vec::new(),
         minutes: None,
     });
@@ -1201,6 +1223,7 @@ pub async fn fail_until_left(
         deafened: Vec::new(),
         mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
+        paused: Vec::new(),
         missing_sfus: Vec::new(),
         minutes: None,
     });
