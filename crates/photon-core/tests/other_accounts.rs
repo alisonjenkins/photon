@@ -182,7 +182,8 @@ fn an_account_that_makes_way_leaves_no_open_room_behind() {
     assert!(!core.timeline().snapshot().rows.is_empty());
 
     let leaving = core.leave_account(session, AccountChoice::New);
-    drop(leaving.ok().map(block_on));
+    let left = block_on(leaving.map_err(|_| "refused").expect("nobody is in a call"));
+    assert!(core.choose_account(&left, WORK));
 
     assert_eq!(core.timeline().snapshot().room, None);
     assert!(core.timeline().snapshot().rows.is_empty());
