@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(content.get("room_id"), Some(&json!("!call:x")));
         assert_eq!(
             ShareMark::event_type(),
-            "com.alisonjenkins.photon.call.share_mark"
+            extension_name("call.share_mark")
         );
     }
 

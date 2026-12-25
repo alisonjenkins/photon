@@ -185,10 +185,15 @@ fn dots(places: &[Point]) -> impl Iterator<Item = Point> {
         .flat_map(move |(from, to)| {
             let leg = from.distance(*to);
             let along = std::iter::successors(Some(0.0_f32), move |at| Some(at + apart));
-            let step = *to - *from;
             along
                 .take_while(move |at| *at < leg)
-                .map(move |at| *from + step * (at / leg))
+                .map(move |at| {
+                    let share = at / leg;
+                    Point::new(
+                        share.mul_add(to.x - from.x, from.x),
+                        share.mul_add(to.y - from.y, from.y),
+                    )
+                })
         })
         .chain(places.last().copied())
 }
@@ -357,8 +362,9 @@ mod tests {
         let places = [Point::new(0.0, 0.0), Point::new(9.0, 0.0)];
         let dots: Vec<f32> = dots(&places).map(|dot| dot.x).collect();
         assert_eq!(dots.len(), 6, "{dots:?}");
-        assert!(dots.windows(2).all(|pair| pair[1] - pair[0] <= APART + 0.01));
-        assert!((dots[5] - 9.0).abs() < 0.01);
+        let gaps = dots.iter().zip(dots.iter().skip(1));
+        assert!(gaps.into_iter().all(|(from, to)| to - from <= APART + 0.01));
+        assert!(dots.last().is_some_and(|end| (end - 9.0).abs() < 0.01));
     }
 
     #[test]
