@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use photon_api::media::MediaKey;
+use photon_api::timeline::TimelineApi;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::Media;
