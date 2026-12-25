@@ -256,6 +256,10 @@ impl std::fmt::Debug for Background {
 }
 
 /// How the window looks, and what its Enter key does.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, each with its own row on the page"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Appearance {
     /// The colours of the window.
@@ -269,6 +273,8 @@ pub struct Appearance {
     pub compact: bool,
     /// Each person's name over a message has their own colour, not the colour of the words.
     pub name_colours: bool,
+    /// The account's own messages have a tint behind them, so they stand out from the others.
+    pub own_messages: bool,
     /// Enter sends the message being written. Otherwise it adds a line, and Ctrl+Enter sends.
     pub enter_sends: bool,
 }
@@ -281,6 +287,7 @@ impl Default for Appearance {
             text_size: 100,
             compact: false,
             name_colours: true,
+            own_messages: false,
             enter_sends: true,
         }
     }

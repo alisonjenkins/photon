@@ -26,6 +26,13 @@ pub struct Showing {
     pub at: Duration,
 }
 
+/// A device in the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Host {
+    pub user_id: String,
+    pub device_id: String,
+}
+
 /// One message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WatchWord {
@@ -33,6 +40,9 @@ pub struct WatchWord {
     pub turn: u64,
     /// `None` once the watching is over for everybody.
     pub showing: Option<Showing>,
+    /// Who showed the video first, for those who were not there then. `None` from a Photon
+    /// that does not say.
+    pub host: Option<Host>,
 }
 
 impl WatchWord {
@@ -52,7 +62,10 @@ impl WatchWord {
                 "at": u64::try_from(showing.at.as_millis()).unwrap_or(u64::MAX),
             })
         });
-        json!({ "room_id": room_id, "turn": self.turn, "showing": showing })
+        let host = self.host.as_ref();
+        let host =
+            host.map(|host| json!({ "user_id": host.user_id, "device_id": host.device_id }));
+        json!({ "room_id": room_id, "turn": self.turn, "showing": showing, "host": host })
     }
 
     /// The word `content` holds for the call in `room_id`; `None` when it is for another call or
@@ -69,8 +82,16 @@ impl WatchWord {
         Some(Self {
             turn: content.get("turn")?.as_u64()?,
             showing,
+            host: content.get("host").and_then(read_host),
         })
     }
+}
+
+fn read_host(content: &Value) -> Option<Host> {
+    Some(Host {
+        user_id: content.get("user_id")?.as_str()?.to_owned(),
+        device_id: content.get("device_id")?.as_str()?.to_owned(),
+    })
 }
 
 fn read_showing(content: &Value) -> Option<Showing> {
@@ -104,8 +125,16 @@ mod tests {
             playing: true,
             at: Duration::from_millis(61_500),
         };
-        for showing in [Some(showing), None] {
-            let word = WatchWord { turn: 7, showing };
+        let host = Host {
+            user_id: "@amy:example.org".to_owned(),
+            device_id: "AMY".to_owned(),
+        };
+        for (showing, host) in [(Some(showing), Some(host)), (None, None)] {
+            let word = WatchWord {
+                turn: 7,
+                showing,
+                host,
+            };
             assert_eq!(WatchWord::read(&word.content(ROOM), ROOM), Some(word));
         }
         assert!(WatchWord::event_type().ends_with(".call.watch_together"));
@@ -113,7 +142,11 @@ mod tests {
 
     #[test]
     fn a_word_for_another_call_says_nothing() {
-        let word = WatchWord { turn: 1, showing: None };
+        let word = WatchWord {
+            turn: 1,
+            showing: None,
+            host: None,
+        };
         assert_eq!(WatchWord::read(&word.content("!other:example.org"), ROOM), None);
     }
 

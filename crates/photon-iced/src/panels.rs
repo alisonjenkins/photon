@@ -36,6 +36,9 @@ pub const ROOMS_MIN: f32 = 220.0;
 pub const ROOMS_MAX: f32 = 560.0;
 /// Out of a call the chat keeps at least this width beside the room list.
 pub const CHAT_MIN: f32 = 360.0;
+/// The narrowest chat with the composer's buttons beside its field, which then still holds a
+/// line of some 30 letters.
+const TOOLS_BESIDE: f32 = 600.0;
 /// Narrower than this, the room list goes above the chat, or the stage above the chat in a
 /// call.
 pub const STACK_BELOW: f32 = 760.0;
@@ -466,6 +469,23 @@ impl PanelsArea {
         crate::side::fits(placed.chat_column(self.size.width))
     }
 
+    /// Whether the composer's buttons fit beside its field as `placed`, with the side panel open
+    /// or not, rather than going under it.
+    #[must_use]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "f32 geometry has no overflow to guard"
+    )]
+    pub fn tools_fit(&self, placed: &Placed, side_open: bool) -> bool {
+        let chat = placed.chat_column(self.size.width);
+        let side = if side_open && self.side_fits(placed) {
+            crate::side::WIDTH + GAP
+        } else {
+            0.0
+        };
+        chat - side >= TOOLS_BESIDE
+    }
+
     /// Whether the user opened the drawer, so Escape has something to close.
     #[must_use]
     pub const fn drawer_open(&self) -> bool {
@@ -590,6 +610,19 @@ mod tests {
         );
         assert!(crate::side::fits(least));
         assert!(!crate::side::fits(least - 1.0));
+    }
+
+    #[test]
+    fn a_side_panel_in_a_small_window_moves_the_composers_buttons_under_the_field() {
+        let mut panels = PanelsArea::default();
+        for (width, without_side, with_side) in
+            [(1920.0, true, true), (1024.0, true, false), (420.0, false, false)]
+        {
+            panels.update(PanelMsg::Resized(Size::new(width, 768.0)), false);
+            let placed = panels.place(false);
+            assert_eq!(panels.tools_fit(&placed, false), without_side, "{width}");
+            assert_eq!(panels.tools_fit(&placed, true), with_side, "{width}");
+        }
     }
 
     #[test]

@@ -595,6 +595,7 @@ impl ComposerArea {
         suggesting: bool,
         records: bool,
         hint: String,
+        wide: bool,
     ) -> Element<'_, Message> {
         if self.draft.is_none() {
             return Column::<Element<'_, Message>>::new().boxed();
@@ -613,13 +614,19 @@ impl ComposerArea {
         let later = self
             .can_wait()
             .then(|| tool(SEND_LATER, Message::SendLater(SendLaterMsg::Open)));
-        let field = Row::new()
-            .push(self.field(FIELD_ID, suggesting, hint))
-            .extend(record)
-            .extend(tools())
-            .extend(later);
+        let buttons = record.into_iter().chain(tools()).chain(later);
+        // The field is first in its row either way, so it keeps its caret when a side panel
+        // opens.
+        let field = Row::new().push(self.field(FIELD_ID, suggesting, hint));
+        let (field, under) = if wide {
+            (field.extend(buttons), None)
+        } else {
+            let under = Row::new().extend(buttons).spacing(8).wrap();
+            (field, Some(under.boxed()))
+        };
         let mut lines = lines
             .push(field.spacing(8).align_y(iced::Center).boxed())
+            .extend(under)
             .extend(self.how_it_went());
         if let Some(waiting) = &self.waiting {
             lines = lines.push(waiting_line(waiting));
@@ -1158,7 +1165,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let shows = |area: &ComposerArea, text: &str| {
-            iced_test::simulator(area.view(false, false, String::new())).find(text).is_ok()
+            iced_test::simulator(area.view(false, false, String::new(), true)).find(text).is_ok()
         };
         assert!(!shows(&area, "Sending…"));
         area.sending();
@@ -1215,7 +1222,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new(), true));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -1373,11 +1380,24 @@ mod tests {
     }
 
     #[test]
+    fn the_buttons_go_under_the_field_where_the_chat_is_narrow() {
+        let mut area = ComposerArea::default();
+        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
+        let top = |wide: bool| {
+            let mut ui = iced_test::simulator(area.view(false, true, String::new(), wide));
+            let button = ui.find(ATTACH).ok()?;
+            button.visible_bounds().map(|bounds| bounds.y)
+        };
+        let (beside, under) = (top(true), top(false));
+        assert!(beside.is_some() && beside < under, "{beside:?}, {under:?}");
+    }
+
+    #[test]
     fn the_edit_is_named_above_the_field_with_a_way_to_cancel_it() {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new(), true));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"

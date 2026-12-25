@@ -69,7 +69,13 @@ pub fn page_under<'a>(
             .align_y(iced::Center),
     ]
     .extend(head)
-    .push(scrollable(container(body).width(Fill)).height(Fill).boxed())
+    .push(
+        // The bar stands beside the page, not over the ends of its lines.
+        scrollable(container(body).width(Fill))
+            .spacing(space::BESIDE_BAR)
+            .height(Fill)
+            .boxed(),
+    )
     .spacing(8)
     .width(Fill)
     .height(Fill)

@@ -34,7 +34,7 @@ impl<C: PhotonCore> Shell<C> {
                         failure: None,
                     }))
                 });
-                Task::batch([self.leave_call(), ended])
+                Task::batch([self.leave_call(), self.put_room_away(), ended])
             }
         }
     }

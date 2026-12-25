@@ -86,9 +86,15 @@ impl<C: PhotonCore> Shell<C> {
     fn leave_account(&mut self, next: AccountChoice) -> Task<Message> {
         match std::mem::replace(&mut self.session, Held::Lent) {
             Held::SignedIn(session) => match self.core.leave_account(session, next) {
-                Ok(leaving) => Task::perform(leaving, |session| {
-                    Message::Accounts(AccountsMsg::Left(Handoff::new(session)))
-                }),
+                Ok(leaving) => {
+                    let leaving = Task::perform(leaving, |session| {
+                        Message::Accounts(AccountsMsg::Left(Handoff::new(session)))
+                    });
+                    if next == AccountChoice::New {
+                        self.gui.sign_in_area().ask_for_another();
+                    }
+                    Task::batch([self.put_room_away(), leaving])
+                }
                 Err(session) => {
                     tracing::info!("still using the same account");
                     self.gui.accounts.go_to(None);
@@ -102,6 +108,18 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
         }
+    }
+
+    /// The account in use leaves the screen: its open room, what stood beside it, and the
+    /// settings, which would cover the sign-in form.
+    pub(super) fn put_room_away(&mut self) -> Task<Message> {
+        let side = self.close_side();
+        self.gui.open_room = None;
+        self.gui.composer.close();
+        self.gui.emoji.close();
+        self.gui.settings_area().close();
+        self.going_to = None;
+        side
     }
 
     fn bring_back_account(&self, session: Session<SignedOut>) -> Task<Message> {

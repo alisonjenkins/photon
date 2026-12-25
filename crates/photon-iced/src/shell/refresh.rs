@@ -92,6 +92,8 @@ pub(super) struct Shown {
     nav: Seen,
     new_sessions: Seen,
     outgoing: Seen,
+    /// Whether own messages stand out, and the session's version.
+    own_messages: Seen<(bool, u64)>,
     people: Seen,
     phone_sign_in: Seen,
     pins: Seen,
@@ -174,6 +176,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn refresh(&mut self) {
         self.show_app_lock();
         self.show_appearance();
+        self.show_own_messages();
         self.show_background();
         self.show_call();
         self.show_call_frames();
@@ -312,6 +315,17 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    /// Whose messages stand out: the account's that is signed in, if it is to.
+    fn show_own_messages(&mut self) {
+        let wanted = self.core.appearance().snapshot().own_messages;
+        let session = self.core.session();
+        if self.shown.own_messages.moved((wanted, session.version())) {
+            let session = session.snapshot();
+            let user = session.user.as_ref().filter(|_| wanted);
+            self.gui.timeline_area().show_own(user.map(|user| user.user_id.clone()));
         }
     }
 

@@ -103,6 +103,17 @@ fn names_lose_their_colours_at_once_and_at_the_next_start() {
 }
 
 #[test]
+fn own_messages_stand_out_once_asked_also_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert!(!core.appearance().snapshot().own_messages);
+    core.edit_setting("appearance", "own-messages", Edit::Toggle(true))
+        .expect("it is taken");
+    assert!(core.appearance().snapshot().own_messages);
+    assert!(started(&storage).appearance().snapshot().own_messages);
+}
+
+#[test]
 fn enter_sends_until_it_is_turned_off_also_at_the_next_start() {
     let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
     let core = started(&storage);
