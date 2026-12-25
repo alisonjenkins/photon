@@ -452,7 +452,7 @@ fn conversation() -> Vec<TimelineItem> {
     });
     let video = std::env::var_os("PREVIEW_VIDEO").map(|path| {
         let mut item = message(34, "Linus", "");
-        let song = ["mp3", "m4a", "ogg"].into_iter().any(|kind| {
+        let song = ["flac", "m4a", "mp3", "oga", "ogg", "wav"].into_iter().any(|kind| {
             std::path::Path::new(&path).extension().is_some_and(|extension| extension == kind)
         });
         let media = photon_client::Media::plain(VIDEO);
