@@ -461,6 +461,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SourceApi", "open_source", User(&[ViewSource])),
     ("SourceApi", "source", Gui(SHOWN)),
     ("SpaceFoldersApi", "change_space_folders", User(&[ArrangeSpaces])),
+    ("SpaceFoldersApi", "move_on_rail", User(&[ArrangeSpaces])),
     ("SpaceFoldersApi", "space_folders", Gui(SHOWN)),
     ("SpaceRoomsApi", "change_space", User(&[ArrangeSpace])),
     ("SpaceRoomsApi", "close_space_rooms", Gui(CLOSES)),

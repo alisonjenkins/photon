@@ -3,8 +3,11 @@
 use iced::Task;
 use iced::widget::operation::focus;
 use photon_api::PhotonCore;
+use photon_api::room_menu::RoomMove;
 use photon_api::space_folders::FolderChange;
+use photon_api::space_folders::RailPart;
 
+use super::Held;
 use super::Message;
 use super::Shell;
 use crate::space_folders::NAME_FIELD;
@@ -28,7 +31,27 @@ impl<C: PhotonCore> Shell<C> {
                 self.core.change_space_folders(change);
                 self.refresh();
             }
+            SpaceFoldersMsg::Move(part, step) => return self.move_on_rail(&part, step),
+            SpaceFoldersMsg::Moved(result) => {
+                self.gui.space_folders.show_failure(result.err());
+                self.drain();
+                self.refresh();
+            }
         }
         Task::none()
+    }
+
+    /// The core ignores a second move while one is going.
+    fn move_on_rail(&self, part: &RailPart, step: RoomMove) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("moving a space ignored: nobody is signed in");
+            return Task::none();
+        };
+        let Some(going) = self.core.move_on_rail(session, part, step) else {
+            return Task::none();
+        };
+        Task::perform(going, |result| {
+            Message::SpaceFolders(SpaceFoldersMsg::Moved(result))
+        })
     }
 }

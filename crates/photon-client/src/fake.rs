@@ -2567,6 +2567,17 @@ impl FakeClient {
         self.mark(Operation::TagRoom, room_id, |marks| marks.place = Some(place))
     }
 
+    /// Sort the space `room_id` among the others by `order`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn order_space(&self, room_id: &str, order: String) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| {
+            marks.space_order = Some(order);
+        })
+    }
+
     fn mark(
         &self,
         operation: Operation,

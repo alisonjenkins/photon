@@ -7,6 +7,7 @@
 mod homeserver;
 
 use matrix_sdk::ruma::events::AnyRoomAccountDataEvent;
+use matrix_sdk::ruma::events::AnySyncStateEvent;
 use matrix_sdk::ruma::events::tag::{TagInfo, TagName, Tags};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomVersionId, event_id, room_id, user_id};
@@ -15,7 +16,8 @@ use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
     PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, RoomVersions, SignedIn,
-    TimelineHandle, mark_room_read, mark_room_unread, mark_unread_from, place_room, set_own_section,
+    TimelineHandle, mark_room_read, mark_room_unread, mark_unread_from, order_space, place_room,
+    set_own_section,
     set_room_archived, set_room_tag, sign_in_with_password,
 };
 use photon_api::room_menu::Place;
@@ -440,4 +442,45 @@ async fn a_room_under_no_heading_has_no_place() {
     let refused = place_room(&alice.session, ROOM, Place::new(0.5)).await;
     assert!(matches!(refused, Err(RoomMarkError::NoHeading)));
     assert!(alice.asked().await.is_empty());
+}
+
+/// A space whose order is `order`, as its account data has it.
+async fn space_with_order(order: serde_json::Value) -> Alice {
+    let made = json!({
+        "type": "m.room.create",
+        "event_id": "$made",
+        "sender": "@alice:example.org",
+        "origin_server_ts": 1,
+        "state_key": "",
+        "content": { "type": "m.space", "room_version": "11" },
+    });
+    let kept = json!({
+        "type": "org.matrix.msc3230.space_order",
+        "content": { "order": order },
+    });
+    let raw = |value: &serde_json::Value| Raw::new(value).expect("it is JSON");
+    alice(|room| {
+        room.add_state_event(raw(&made).cast_unchecked::<AnySyncStateEvent>())
+            .add_account_data(raw(&kept).cast_unchecked::<AnyRoomAccountDataEvent>())
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_space_is_ordered_where_element_keeps_it() {
+    let alice = space_with_order(json!("b")).await;
+    assert_eq!(alice.marks().await.space_order.as_deref(), Some("b"));
+
+    order_space(&alice.session, ROOM, "a").await.expect("moved");
+    let asked = alice.asked().await;
+    assert_eq!(steps(&asked), [("PUT", "org.matrix.msc3230.space_order")]);
+    assert_eq!(asked[0].2, json!({ "order": "a" }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_order_that_is_no_order_does_not_count() {
+    for order in [json!(3), json!("\u{e9}"), json!("a".repeat(51))] {
+        let alice = space_with_order(order.clone()).await;
+        assert_eq!(alice.marks().await.space_order, None, "{order}");
+    }
 }

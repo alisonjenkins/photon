@@ -948,6 +948,20 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::order_space(&signed_in, &room_id, &order)
+                .await
+                .map_err(|error| map_mark("Moving the space", error))
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {

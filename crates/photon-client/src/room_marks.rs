@@ -19,6 +19,11 @@ use crate::timeline::read_to_end;
 /// `event_id`; empty once the room is read. Matrix has no such mark: `m.marked_unread` is only
 /// on or off, and the read markers do not go back.
 const UNREAD_FROM: &str = "com.alisonjenkins.photon.unread_from";
+/// The account's own data about a space that says where it is among the top-level ones, as
+/// `order` (MSC3230). Element keeps the order of its spaces the same way.
+const SPACE_ORDER: &str = "org.matrix.msc3230.space_order";
+/// The longest `order` that counts.
+const LONGEST_ORDER: usize = 50;
 /// How the tag of an archived room starts; the rest is the time of its newest message then, in
 /// milliseconds. Matrix has no tag for this. With the time in the name, archiving is one
 /// request, and a room archived again gets another tag, which the room list notices.
@@ -53,6 +58,8 @@ pub struct RoomMarks {
     pub own_section: Option<String>,
     /// Where the user put the room by hand among the favourites, or else under their heading.
     pub place: Option<Place>,
+    /// Where the user put this space among the top-level ones: they are sorted by it.
+    pub space_order: Option<String>,
 }
 
 impl RoomMarks {
@@ -76,8 +83,33 @@ impl RoomMarks {
                 .iter()
                 .any(|(_, until)| *until >= newest),
             own_section,
+            space_order: if room.is_space() {
+                space_order(room).await
+            } else {
+                None
+            },
         }
     }
+}
+
+/// `space`'s order, if it has a valid one. A store failure gives none and a warning.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn space_order(space: &Room) -> Option<String> {
+    let stored = space
+        .account_data(RoomAccountDataEventType::from(SPACE_ORDER))
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "cannot read a space's order"))
+        .ok()??;
+    let event: serde_json::Value = serde_json::from_str(stored.json().get()).ok()?;
+    let order = event.get("content")?.get("order")?.as_str()?;
+    let valid = order.len() <= LONGEST_ORDER && order.bytes().all(|byte| (b' '..=b'~').contains(&byte));
+    valid.then(|| order.to_owned())
 }
 
 /// The tags that say `room` was archived, each with the time of the newest message then. A
@@ -463,5 +495,36 @@ pub async fn place_room(
         .await
         .map_err(RoomMarkError::Request)?;
     tracing::info!("room put in its place");
+    Ok(())
+}
+
+/// Sort the space `room_id` among the top-level ones by `order`: up to 50 characters of printable
+/// ASCII.
+///
+/// # Errors
+/// [`RoomMarkError::UnknownRoom`] before anything is sent; [`RoomMarkError::Request`] when the
+/// homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "space.order", skip(signed_in), fields(session_id = %signed_in.session_id))]
+pub async fn order_space(
+    signed_in: &SignedIn,
+    room_id: &str,
+    order: &str,
+) -> Result<(), RoomMarkError> {
+    let space = room_of(signed_in, room_id)?;
+    let content = Raw::new(&serde_json::json!({ "order": order }))
+        .map_err(|error| RoomMarkError::Request(error.into()))?
+        .cast_unchecked();
+    space
+        .set_account_data_raw(RoomAccountDataEventType::from(SPACE_ORDER), content)
+        .await
+        .map_err(RoomMarkError::Request)?;
+    tracing::info!("space put in its place");
     Ok(())
 }
