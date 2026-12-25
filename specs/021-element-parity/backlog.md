@@ -168,7 +168,7 @@ parity.md or a spec when it is picked.
 | B111 | Named roles that can be mentioned | Admin, Moderator, Member | [Discord](https://discord.com/blog/discord-update-march-24-2026-changelog); [Teams](https://support.microsoft.com/en-us/office/using-tags-in-teams-667bd56f-32b8-4118-9a0b-56807c96d91e) | L | 3 | Done: #1560. Custom room state |
 | B112 | Join or invite into a game from chat, with game details | None | [Discord](https://docs.discord.com/developers/platform/rich-presence) | L | 3 | Done: #1573. Steam games only |
 | B113 | Out-of-office status with dates | Status by hand | [Teams](https://www.windowscentral.com/youll-soon-be-able-schedule-out-office-hours-microsoft-teams) | S | 3 | Done: #1292. Client timer |
-| B114 | Show music I am listening to and linked game accounts | None | [Discord](https://support.discord.com/hc/articles/360000167212) | M | 3 | Part: #1411 music; game accounts are left. Custom profile fields |
+| B114 | Show music I am listening to and linked game accounts | None | [Discord](https://support.discord.com/hc/articles/360000167212) | M | 3 | Done: #1411 music, #1597 game accounts. Custom profile fields |
 | B115 | Time out a member for a while | None | [Discord](https://support.discord.com/hc/en-us/articles/4413305239191) | M | 3 | Done: #1527. Power level change, undone by a client |
 
 ### Privacy and security
