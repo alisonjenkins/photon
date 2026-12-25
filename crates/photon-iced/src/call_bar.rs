@@ -39,6 +39,8 @@ pub enum CallBarMsg {
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
+    /// Share the camera at this place in [`CallVm::share_cameras`].
+    ShareCamera(usize),
     /// Share the sound at this place in [`CallVm::share_sounds`], with no picture.
     ShareSound(usize),
     /// Send all of the live share again.
@@ -416,9 +418,9 @@ pub fn view<'a>(
         };
         let share = key_tip(share, keys, Action::ToggleScreenShare);
         let card = (menu == Some(BarMenu::Share))
-            .then(|| crate::share_sound::menu(call, menu_card("Share", crate::share_part::menu(call))));
-        // A sound shared by itself has nothing to cut.
-        let caret = (!crate::share_sound::is_live(call)).then_some((BarMenu::Share, SHARE_MENU));
+            .then(|| menu_card("Share", crate::share_part::menu(call)))
+            .map(|card| crate::share_sound::menu(call, crate::share_camera::menu(call, card)));
+        let caret = has_share_menu(call).then_some((BarMenu::Share, SHARE_MENU));
         controls = controls.push(with_menu(share, caret, card));
     }
     controls = controls.extend(obs_share(call, stream));
@@ -522,6 +524,12 @@ fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
     })
 }
 
+/// Whether the share button has its menu: a sound shared by itself, or a camera, has nothing to
+/// cut.
+fn has_share_menu(call: &CallVm) -> bool {
+    !(crate::share_sound::is_live(call) || crate::share_camera::is_live(call))
+}
+
 /// The controls of a live share: pausing it, its audio, when there is a choice, and following
 /// the tab where there is a picture of one.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
@@ -539,7 +547,8 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    let follow = (share.video != SharedVideo::SoundOnly).then_some(follow);
+    let filmed = matches!(share.video, SharedVideo::Camera { .. } | SharedVideo::SoundOnly);
+    let follow = (!filmed).then_some(follow);
     let pause = if share.flow == ShareFlow::Paused {
         control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
     } else {

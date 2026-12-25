@@ -28,6 +28,7 @@ fn suite<S: ShareSubject>() -> Contract<S> {
         .check("a_new_call_shares_nothing", shares_nothing)
         .check("a_screen_share_shows_until_stopped", screen_share_shows)
         .check("a_sound_is_shared_without_a_picture", sound_alone)
+        .check("a_second_camera_is_shared_like_a_screen", second_camera)
         .check("a_part_share_sends_nothing_until_it_is_marked", part_waits)
         .check("the_next_audio_changes_what_the_share_carries", next_audio)
         .check("follow_active_tab_shows_on_the_share", follow_tab_shows)
@@ -66,6 +67,27 @@ fn screen_share_shows<S: ShareSubject>(subject: &S) -> Result<(), String> {
     subject.start_screen_share(&call);
     subject.settle();
     live_share(subject)?;
+    subject.stop_share(&call);
+    subject.settle();
+    expect_eq(
+        "local share after stopping",
+        &subject.call().snapshot().local_share,
+        &None,
+    )
+}
+
+fn second_camera<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    subject.list_devices(&call);
+    subject.settle();
+    let cameras = subject.call().snapshot().share_cameras.clone();
+    let camera = cameras.last().ok_or("no camera to share is listed")?;
+    subject.share_camera(&call, camera);
+    subject.settle();
+    let share = live_share(subject)?;
+    let name = Arc::clone(&camera.label);
+    expect_eq("shared picture", &share.video, &SharedVideo::Camera { name })?;
+    expect_eq("shared audio", &share.audio, &SharedAudio::None)?;
     subject.stop_share(&call);
     subject.settle();
     expect_eq(

@@ -157,6 +157,10 @@ impl ShareApi for Fake {
         self.core.share_sound(call, sound);
     }
 
+    fn share_camera(&self, call: &Call<Joined>, camera: &CallDevice) {
+        self.core.share_camera(call, camera);
+    }
+
     fn stop_share(&self, call: &Call<Joined>) {
         self.core.stop_share(call);
     }

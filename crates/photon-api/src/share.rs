@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use crate::calls::{Call, Joined};
+use crate::calls::{Call, CallDevice, Joined};
 use crate::ids::UserId;
 use crate::share_cut::{ShareCut, SharePart};
 
@@ -57,6 +57,10 @@ pub trait ShareApi: Sized {
     /// Turn "Follow active tab" on or off. Kept across shares.
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
 
+    /// Share `camera`, one of [`crate::calls::CallVm::share_cameras`], as a screen is shared: to
+    /// show a whiteboard or a desk beside the user's own picture.
+    fn share_camera(&self, call: &Call<Joined>, camera: &CallDevice);
+
     /// Pause the live share, or go on with it. The others keep the last picture meanwhile. A
     /// share always starts running.
     fn set_share_paused(&self, call: &Call<Joined>, paused: bool);
@@ -95,6 +99,10 @@ pub enum SharedVideo {
     },
     Window {
         title: Arc<str>,
+    },
+    /// A second camera of the user's.
+    Camera {
+        name: Arc<str>,
     },
     /// A stream another app sends already encoded, such as OBS over WHIP.
     Stream {

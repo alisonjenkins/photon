@@ -228,6 +228,7 @@ mod send_files;
 mod send_later;
 mod server_page;
 mod sessions;
+mod share_camera;
 mod share_sound;
 mod share_part;
 mod shortcuts;
@@ -1249,6 +1250,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             CallBarMsg::Menu(menu) => {
                 self.gui.call_area().toggle_bar_menu(menu);
+                self.list_share_cameras(menu);
                 self.list_share_sounds(menu);
                 return Task::none();
             }
@@ -1260,6 +1262,11 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::SharePart => return self.share_part(SharePartMsg::Open),
             CallBarMsg::ToggleShare => self.gui.call_area().close_bar_menu(),
             CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::ShareCamera(place) => {
+                self.gui.call_area().close_bar_menu();
+                self.share_camera(place);
+                return Task::none();
+            }
             CallBarMsg::ShareSound(place) => {
                 self.gui.call_area().close_bar_menu();
                 self.share_sound(place);
@@ -1351,6 +1358,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::Record(_)
             | CallBarMsg::ForgetRecording
+            | CallBarMsg::ShareCamera(_)
             | CallBarMsg::ShareSound(_)
             | CallBarMsg::React(_)
             | CallBarMsg::PlaySound(_)

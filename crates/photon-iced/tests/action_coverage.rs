@@ -930,6 +930,7 @@ impl GuiHarness for Iced {
             | UserAction::CheckDevices
             | UserAction::PickDevice
             | UserAction::ToggleScreenShare
+            | UserAction::ShareCamera
             | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio

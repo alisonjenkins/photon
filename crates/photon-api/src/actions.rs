@@ -251,6 +251,8 @@ user_actions! {
     ToggleScreenShare,
     /// Share only a part of a screen or window, or mark another part of the live share.
     SharePart,
+    /// Share a second camera beside the user's own, as a screen is shared.
+    ShareCamera,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
     /// Share the sound of an application, with no picture.

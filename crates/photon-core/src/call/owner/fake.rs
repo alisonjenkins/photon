@@ -748,6 +748,15 @@ where
         Err(NoShareError)
     }
 
+    async fn start_camera<C: CameraBackend>(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+        _cameras: &C,
+        _device: &MediaDevice,
+    ) -> Result<(), NoShareError> {
+        Err(NoShareError)
+    }
+
     async fn start_sound(
         &mut self,
         _session: &mut CallSession<M, G, S>,

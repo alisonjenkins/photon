@@ -6,6 +6,7 @@ use crate::call::controls::CutShare;
 use crate::calls;
 use photon_api::UserId;
 use photon_api::calls::Call;
+use photon_api::calls::CallDevice;
 use photon_api::calls::Joined;
 use photon_api::share::ShareApi;
 use photon_api::share::ShareSoundVm;
@@ -71,6 +72,12 @@ impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.follow_active_tab", skip_all, fields(on = on))]
     fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
         self.calls.send(CallControlRequest::SetFollowActiveTab(on));
+    }
+
+    #[tracing::instrument(name = "share.start_camera", skip_all)]
+    fn share_camera(&self, _call: &Call<Joined>, camera: &CallDevice) {
+        let id = camera.id.to_string();
+        self.calls.send(CallControlRequest::StartCameraShare(id));
     }
 
     #[tracing::instrument(name = "share.pause", skip_all, fields(paused = paused))]
