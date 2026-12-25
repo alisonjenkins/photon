@@ -438,9 +438,9 @@ mod tests {
                 let y: Vec<u8> = (0..w * h).map(|at| u8::try_from(at % 251).expect("small") ^ (index * 4)).collect();
                 let uv = vec![128; (w / 2) * (h / 2)];
                 let frame = I420Frame::from_planes(width, height, &y, &uv, &uv, 0).expect("frame");
-                let encoded = encoder.encode(&frame).expect("encoded");
-                assert_eq!(encoded.len(), 1, "picture {index} of {width}");
-                shown += decoder.decode(&encoded[0].data).expect("decoded").len();
+                let made = encoder.encode(&frame).expect("encoded");
+                assert_eq!(made.len(), 1, "picture {index} of {width}");
+                shown += decoder.decode(&made[0].data).expect("decoded").len();
             }
             shown += decoder.remaining().expect("the rest").len();
             assert_eq!(shown, 60);

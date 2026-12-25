@@ -202,7 +202,7 @@ mod tests {
 
     /// The same video with so much behind it that it is worth the work.
     fn large() -> Arc<Vec<u8>> {
-        Arc::new([SMALL, &[0; 200_000]].concat())
+        Arc::new([SMALL, &vec![0; 200_000]].concat())
     }
 
     #[test]

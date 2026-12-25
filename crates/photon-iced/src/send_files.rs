@@ -203,6 +203,19 @@ impl SendFilesArea {
         }
     }
 
+    /// That is over.
+    pub fn shrunk(&mut self) {
+        self.shrinking = None;
+    }
+
+    /// What is being done to the first file.
+    fn doing(&self) -> String {
+        self.shrinking.as_ref().map_or_else(
+            || "Sending…".to_owned(),
+            |(done, _)| format!("{MAKING_SMALLER} {done}%"),
+        )
+    }
+
     /// Whether `file` is to be made smaller before it goes.
     #[must_use]
     pub fn shrinks(&self, file: &ChosenFile) -> bool {
@@ -239,8 +252,7 @@ impl SendFilesArea {
     /// Where the file just read goes, and the caption to send with it. `None` when nothing is
     /// being sent any more.
     #[must_use]
-    pub fn next_goes(&mut self) -> Option<(Place, Option<String>)> {
-        self.shrinking = None;
+    pub fn next_goes(&self) -> Option<(Place, Option<String>)> {
         let place = self.place.clone().filter(|_| self.sending)?;
         let caption = Some(self.caption.clone()).filter(|caption| !caption.trim().is_empty());
         Some((place, caption))
@@ -296,11 +308,7 @@ impl SendFilesArea {
         )
         .style(look::secondary);
         if self.sending {
-            let doing = self.shrinking.as_ref().map_or_else(
-                || "Sending…".to_owned(),
-                |(done, _)| format!("{MAKING_SMALLER} {done}%"),
-            );
-            lines = lines.push(text(doing).boxed()).push(cancel.boxed());
+            lines = lines.push(text(self.doing()).boxed()).push(cancel.boxed());
         } else if self.files.is_empty() {
             lines = lines.push(cancel.boxed());
         } else {
@@ -354,6 +362,23 @@ impl SendFilesArea {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_says_how_far_making_a_file_smaller_is_and_closing_ends_that() {
+        let mut area = SendFilesArea::default();
+        area.shrunk_so_far(9);
+        assert_eq!(area.doing(), "Sending…");
+        let (_task, ends) = iced::Task::<()>::none().abortable();
+        area.shrinking(ends.clone());
+        area.shrunk_so_far(42);
+        assert_eq!(area.doing(), "Making it smaller… 42%");
+        area.shrunk();
+        assert_eq!(area.doing(), "Sending…");
+        let (_task, ends) = iced::Task::<()>::none().abortable();
+        area.shrinking(ends.clone());
+        area.close();
+        assert!(ends.is_aborted());
+    }
 
     fn found(name: &str) -> FoundFile {
         FoundFile {

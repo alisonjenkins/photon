@@ -84,7 +84,10 @@ impl<C: PhotonCore> Shell<C> {
             SendFilesMsg::Read(Ok(file)) if self.files_at(at).shrinks(&file) => {
                 self.shrink_file(at, file)
             }
-            SendFilesMsg::Read(Ok(file)) | SendFilesMsg::Shrunk(file) => self.send_read_file(at, file),
+            SendFilesMsg::Read(Ok(file)) | SendFilesMsg::Shrunk(file) => {
+                self.files_at(at).shrunk();
+                self.send_read_file(at, file)
+            }
             SendFilesMsg::Sent {
                 reply,
                 result: Ok(()),
