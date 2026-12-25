@@ -12,7 +12,7 @@ flate2 = "1"
 fxtranslate = { version = "=0.5.1", default-features = false, features = ["icu-segmenter", "lean-embed", "portable"] }
 thiserror = { workspace = true }
 # Tells which language a text is in. Pure Rust, no dependencies of note. MIT.
-whatlang = "0.16"
+whatlang = "0.18"
 
 [lints]
 workspace = true
