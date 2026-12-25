@@ -458,10 +458,7 @@ async fn space_with_order(order: serde_json::Value) -> Alice {
         "type": "org.matrix.msc3230.space_order",
         "content": { "order": order },
     });
-    let raw = |value: &serde_json::Value| {
-        let value = serde_json::value::to_raw_value(value).expect("it is JSON");
-        Raw::from_json(value)
-    };
+    let raw = |value: &serde_json::Value| Raw::new(value).expect("it is JSON");
     alice(|room| {
         room.add_state_event(raw(&made).cast_unchecked::<AnySyncStateEvent>())
             .add_account_data(raw(&kept).cast_unchecked::<AnyRoomAccountDataEvent>())
