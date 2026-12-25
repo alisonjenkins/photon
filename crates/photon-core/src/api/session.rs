@@ -124,6 +124,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.room_menu.close();
         self.explore.close();
         self.saved.clear();
+        self.reminders.clear();
         self.export.close();
         self.search.clear();
         self.link_device.close();
@@ -191,6 +192,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.room_menu.close();
                 self.explore.close();
                 self.saved.clear();
+                self.reminders.clear();
                 self.export.close();
                 self.search.clear();
                 self.link_device.close();

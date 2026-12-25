@@ -417,6 +417,7 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
             | UserAction::SaveMessage
+            | UserAction::RemindMe
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource

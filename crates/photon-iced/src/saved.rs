@@ -1,5 +1,7 @@
 //! The messages saved for later: their list, and the line in a message's menu that saves it.
 
+use std::sync::Arc;
+
 use iced::Center;
 use iced::Element;
 use iced::Fill;
@@ -13,12 +15,16 @@ use iced::widget::scrollable;
 use iced::widget::text;
 use photon_api::EventId;
 use photon_api::RoomId;
+use photon_api::reminders::ReminderRow;
+use photon_api::reminders::RemindersVm;
 use photon_api::saved::SaveFailed;
 use photon_api::saved::SavedRow;
 use photon_api::saved::SavedVm;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
+use crate::remind::REMIND_ME;
+use crate::remind::RemindMsg;
 use crate::shell::Message;
 use crate::trust;
 
@@ -58,6 +64,7 @@ const fn send(message: SavedMsg) -> Message {
 #[derive(Debug, Default)]
 pub struct SavedArea {
     vm: SavedVm,
+    reminders: Arc<RemindersVm>,
     /// Why the last change did not work, for the open list.
     failed: Option<SaveFailed>,
 }
@@ -66,6 +73,11 @@ impl SavedArea {
     /// Take the core's saved messages.
     pub fn show(&mut self, vm: &SavedVm) {
         self.vm = vm.clone();
+    }
+
+    /// Take the core's reminders.
+    pub fn show_reminders(&mut self, reminders: Arc<RemindersVm>) {
+        self.reminders = reminders;
     }
 
     /// Say why a change did not work, or that one did.
@@ -98,7 +110,7 @@ impl SavedArea {
         }
         let mut rows = Column::<Element<'_, Message>>::new().spacing(4).width(Fill);
         for saved in self.vm.rows.iter().flat_map(|rows| rows.iter()) {
-            rows = rows.push(saved_row(saved));
+            rows = rows.push(saved_row(saved, self.reminders.of(&saved.event)));
         }
         if let Some(line) = self.vm.status() {
             rows = rows.push(text(line).color(look::TEXT_2).boxed());
@@ -125,7 +137,7 @@ impl SavedArea {
     }
 }
 
-fn saved_row(saved: &SavedRow) -> Element<'_, Message> {
+fn saved_row<'a>(saved: &'a SavedRow, reminder: Option<&'a ReminderRow>) -> Element<'a, Message> {
     let from = text(&*saved.from)
         .size(look::size::SMALL)
         .color(look::TEXT_2);
@@ -133,6 +145,11 @@ fn saved_row(saved: &SavedRow) -> Element<'_, Message> {
         .spacing(8)
         .extend(saved.trust.map(trust::mark));
     let words = column![from, text(&*saved.text).size(look::size::BODY)].spacing(2);
+    let words = words.push(reminder.map(|reminder| {
+        text(&*reminder.line)
+            .size(look::size::SMALL)
+            .color(look::TEXT_2)
+    }));
     let go = focusable_button(
         words,
         send(SavedMsg::Show {
@@ -151,5 +168,13 @@ fn saved_row(saved: &SavedRow) -> Element<'_, Message> {
         }),
     )
     .style(look::ghost);
-    row![go, remove].spacing(8).align_y(Center).boxed()
+    let remind = focusable_button(
+        text(REMIND_ME).size(look::size::SMALL),
+        Message::Remind(RemindMsg::Open {
+            room: Some(saved.room.clone()),
+            event: saved.event.clone(),
+        }),
+    )
+    .style(look::ghost);
+    row![go, remind, remove].spacing(8).align_y(Center).boxed()
 }
