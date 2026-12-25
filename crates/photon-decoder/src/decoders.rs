@@ -7,6 +7,7 @@ use photon_codec::pixel_convert::i420_to_rgba;
 use photon_codec::{
     Pause, RemoteAudioDecoder, RemoteDecodeError, RemoteDecoders, RemoteVideoDecoder, VideoCodec,
 };
+use photon_platform::DecoderStats;
 use photon_platform::codec as platform;
 use photon_platform::{CodecCaps, CodecImpl, DecoderError, SlotFrame, VideoDecoderFactory};
 use photon_types::{AudioFrame, PlaintextMedia, VideoFrame};
@@ -96,6 +97,10 @@ impl RemoteDecoders for SandboxedDecoders {
     fn retry(&self, stream: &str) {
         self.audio.retry(stream);
         self.video.retry(stream);
+    }
+
+    fn stats(&self) -> Vec<DecoderStats> {
+        vec![self.audio.stats(), self.video.stats()]
     }
 }
 

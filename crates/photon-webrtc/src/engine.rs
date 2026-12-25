@@ -1912,6 +1912,7 @@ impl platform::MediaSession for LiveKitMediaSession {
                 ..platform::CallStats::default()
             },
             inbound,
+            decoders: self.decoders.stats(),
             outbound_links: sent.iter().map(outbound_link).collect(),
             ..platform::TransportStats::default()
         }

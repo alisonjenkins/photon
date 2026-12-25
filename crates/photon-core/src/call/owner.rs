@@ -49,6 +49,7 @@ use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::locked_media::LockedMedia;
+use super::mute_asks::{self, MuteAsks};
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
@@ -178,6 +179,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     // This device was silenced because its user is in the call on another one as well.
     let second_device = AtomicBool::new(false);
     let mut look_for_own_until = None;
+    let mute_asks = Mutex::new(MuteAsks::default());
     let length = Mutex::new(CallLength::default());
     let marks = Mutex::new(ShareMarks::default());
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
@@ -202,6 +204,13 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         if !controls.deafened {
             second_device.store(false, Ordering::Relaxed);
         }
+        let mute_asks = {
+            let mut asks = mute_asks.lock().unwrap_or_else(PoisonError::into_inner);
+            if !controls.microphone_live {
+                asks.clear();
+            }
+            asks.users(&members.others)
+        };
         status.publish_detail(CallDetail {
             second_device: second_device.load(Ordering::Relaxed),
             call: CallStatus {
@@ -231,6 +240,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 .clone(),
             paused: session.paused_media(),
             deafened,
+            mute_asks,
             missing_sfus: session.missing_sfus(),
             minutes: length
                 .lock()
@@ -370,6 +380,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     let said = match PeerWord::of(&event.event_type) {
                         Some(PeerWord::Watching) => &watchers,
                         Some(PeerWord::Deafened) => &deafened,
+                        Some(PeerWord::AsksToMute) => {
+                            let more = mute_asks
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .heard(&event, &known, keys.now());
+                            if more {
+                                report(&session, &controls);
+                            }
+                            continue;
+                        }
                         None => {
                             keys.received(&session, &event);
                             continue;
@@ -470,6 +490,18 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             controls.end_share_if_not_restored(&mut session).await;
             report(&session, &controls);
             continue;
+        }
+        if let CallControlRequest::AskToMute { user_id } = &request {
+            for message in mute_asks::ask(&room_id, user_id, &known) {
+                let _ = tell.unbounded_send(message);
+            }
+            continue;
+        }
+        if request == CallControlRequest::DismissMuteAsks {
+            mute_asks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .dismiss(keys.now());
         }
         let leaving = request == CallControlRequest::Leave;
         if leaving {
@@ -865,6 +897,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         share_watchers: Vec::new(),
         share_marks: Vec::new(),
         deafened: Vec::new(),
+        mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1176,6 +1209,7 @@ pub async fn fail_until_left(
         share_watchers: Vec::new(),
         share_marks: Vec::new(),
         deafened: Vec::new(),
+        mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1205,6 +1239,7 @@ pub async fn fail_until_left(
         share_watchers: Vec::new(),
         share_marks: Vec::new(),
         deafened: Vec::new(),
+        mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),

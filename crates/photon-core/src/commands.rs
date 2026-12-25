@@ -6,6 +6,7 @@ use photon_api::commands::Command;
 use photon_api::commands::CommandAct;
 use photon_api::commands::CommandRead;
 use photon_api::commands::CommandSuggestions;
+use photon_api::commands::Offer;
 use photon_api::drafts::MentionSpan;
 use photon_api::drafts::MentionTarget;
 use photon_api::moderation::ModerationStep;
@@ -134,10 +135,11 @@ pub fn suggest(text: &str, caret: usize, moderates: bool) -> Option<CommandSugge
         return None;
     }
     let typed = typed.to_lowercase();
-    let results: Vec<Command> = Command::ALL
+    let results: Vec<Offer> = Command::ALL
         .into_iter()
         .filter(|command| moderates || !needs_moderator(*command))
         .filter(|command| command.names().iter().any(|name| name.starts_with(&typed)))
+        .map(Offer::Photon)
         .collect();
     let word = text.find(char::is_whitespace).unwrap_or(text.len());
     // A pick brings its own space.
@@ -271,15 +273,16 @@ mod tests {
         let offered = |text: &str, caret, moderates| {
             suggest(text, caret, moderates).map(|list| (list.results, list.end))
         };
+        let own = |command| vec![Offer::Photon(command)];
         assert_eq!(
             offered("/", 1, true),
-            Some((Command::ALL.to_vec(), 1)),
+            Some((Command::ALL.map(Offer::Photon).to_vec(), 1)),
             "a bare slash offers everything"
         );
-        assert_eq!(offered("/UN", 3, true), Some((vec![Command::Unban], 3)));
+        assert_eq!(offered("/UN", 3, true), Some((own(Command::Unban), 3)));
         assert_eq!(offered("/un", 3, false), None);
-        assert_eq!(offered("/ki", 3, true), Some((vec![Command::Remove], 3)));
-        assert_eq!(offered("/m x", 2, true), Some((vec![Command::Me], 3)));
+        assert_eq!(offered("/ki", 3, true), Some((own(Command::Remove), 3)));
+        assert_eq!(offered("/m x", 2, true), Some((own(Command::Me), 3)));
         for (text, caret) in [("/me x", 4), ("hi", 2), (" /m", 3), ("/m", 0), ("//", 2)] {
             assert_eq!(offered(text, caret, true), None, "{text} at {caret}");
         }

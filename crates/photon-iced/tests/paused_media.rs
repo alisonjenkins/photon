@@ -31,6 +31,7 @@ fn area(paused: &[bool]) -> CallArea {
         status: CallStatus::Connected,
         participants: Arc::from([ParticipantRow {
             user: bob(),
+            me: false,
             speaking: false,
             microphone_muted: false,
             deafened: false,
