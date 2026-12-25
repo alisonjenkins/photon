@@ -97,6 +97,7 @@ use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
 use crate::friends::FriendsMsg;
+use crate::ring_ask::RingAskMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
@@ -156,6 +157,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod addresses;
 mod asked;
 mod attach;
 mod camera_effects;
@@ -199,6 +201,7 @@ mod polls;
 mod pop_out;
 mod presence;
 mod quote;
+mod ring_ask;
 mod receipts;
 mod refresh;
 mod report;
@@ -413,6 +416,8 @@ pub enum Message {
     Report(ReportMsg),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Something on the card that asks before a call rings someone.
+    RingAsk(RingAskMsg),
     /// Ring this person into the call.
     RingPerson(UserId),
     /// Something on the open room's files page.
@@ -908,6 +913,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ReceiptDue => self.mark_read(),
             Message::Report(message) => self.report(message),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RingAsk(message) => self.ring_ask(message),
             Message::RingPerson(user) => self.ring_person(user),
             Message::RoomFiles(message) => self.room_files(message),
             Message::RoomFilter(message) => self.room_filter(message),
@@ -1369,10 +1375,11 @@ impl<C: PhotonCore> Shell<C> {
         });
         if self.idle.is_some() && self.core.open_device_check(&room, kind) {
             tracing::info!(%room, "checking the devices before joining the call");
+            self.gui.device_check.rings(self.who_rings(&room));
             self.refresh();
             return Task::none();
         }
-        self.join_call_in(room, kind)
+        self.join_or_ask(room, kind)
     }
 
     /// Join the call of `room` with the devices as they are.
@@ -1484,6 +1491,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.ring_ask.is_open() {
+            return self.ring_ask(RingAskMsg::Cancel);
         } else if self.gui.link_warning.is_open() {
             self.gui.link_warning.close();
         } else if self.gui.report.is_open() {

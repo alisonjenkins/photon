@@ -3,7 +3,7 @@
 //! The homeserver's push rules leave reactions out, so the unread counts never show one.
 //! [`ReactedWatch`] hears them all and passes on those by others to a message of this account
 //! that this device keeps: whose an older one is could only be asked of the homeserver, once for
-//! each reaction in every room. A room the user muted stays quiet.
+//! each reaction in every room. A room or a person the user muted stays quiet.
 
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use matrix_sdk::Room;
@@ -15,6 +15,8 @@ use matrix_sdk::ruma::events::reaction::OriginalSyncReactionEvent;
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
 use photon_platform::ui_wake;
 
+use crate::PushRules;
+use crate::account_notify::HandlerRules;
 use crate::notified::MESSAGE_TYPES;
 
 /// A reaction older than this is history from before a gap in the connection, not news.
@@ -47,14 +49,17 @@ impl std::fmt::Debug for ReactedWatch {
 }
 
 impl ReactedWatch {
-    /// Listen to every room of `client`. Start it before the first sync.
+    /// Listen to every room of `client`, whose push rules are `rules`. Start it before the first
+    /// sync.
     #[must_use]
-    pub fn start(client: &matrix_sdk::Client) -> Self {
+    pub fn start(client: &matrix_sdk::Client, rules: &PushRules) -> Self {
+        let rules = rules.for_handler();
         let (sender, reactions) = unbounded();
         let handle =
             client.add_event_handler(move |event: OriginalSyncReactionEvent, room: Room| {
                 let sender = sender.clone();
-                async move { heard(event, room, sender).await }
+                let rules = rules.clone();
+                async move { heard(event, room, &rules, sender).await }
             });
         Self {
             reactions,
@@ -68,7 +73,12 @@ impl ReactedWatch {
     }
 }
 
-async fn heard(event: OriginalSyncReactionEvent, room: Room, sender: UnboundedSender<Reacted>) {
+async fn heard(
+    event: OriginalSyncReactionEvent,
+    room: Room,
+    rules: &HandlerRules,
+    sender: UnboundedSender<Reacted>,
+) {
     // What costs nothing to tell comes first: most reactions are not to this account.
     if event.sender == room.own_user_id()
         || !is_fresh(event.origin_server_ts)
@@ -79,6 +89,7 @@ async fn heard(event: OriginalSyncReactionEvent, room: Room, sender: UnboundedSe
     let to = &event.content.relates_to;
     if !is_own_message(&room, &to.event_id).await
         || room.client().is_user_ignored(&event.sender).await
+        || rules.mute(&room.client(), event.sender.as_str()).await
     {
         return;
     }

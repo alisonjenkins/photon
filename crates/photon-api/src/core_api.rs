@@ -18,6 +18,7 @@ use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
+use crate::addresses::AddressesApi;
 use crate::edit_room::EditRoomApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
@@ -56,6 +57,7 @@ use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
+use crate::ring_ask::RingAskApi;
 use crate::ring_in::RingInApi;
 use crate::recording::RecordingApi;
 use crate::ringing::RingingApi;
@@ -110,6 +112,7 @@ pub trait PhotonCore:
     + TimelineApi
     + UnreadFromApi
     + DraftsApi
+    + AddressesApi
     + EditRoomApi
     + EncryptionApi
     + IdentityResetApi
@@ -181,6 +184,7 @@ pub trait PhotonCore:
     + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
+    + RingAskApi
     + RingInApi
     + RecordingApi
     + RingingApi
@@ -199,6 +203,7 @@ impl<T> PhotonCore for T where
         + TimelineApi
         + UnreadFromApi
         + DraftsApi
+        + AddressesApi
         + EditRoomApi
         + EncryptionApi
         + IdentityResetApi
@@ -270,6 +275,7 @@ impl<T> PhotonCore for T where
         + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi
+        + RingAskApi
         + RingInApi
         + RecordingApi
         + RingingApi
