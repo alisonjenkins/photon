@@ -73,6 +73,8 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Put spaces in folders on the rail.
+    ArrangeSpaces,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.

@@ -94,6 +94,7 @@ pub(super) struct Shown {
     settings: Seen,
     sign_out: Seen,
     source: Seen,
+    space_folders: Seen,
     status_end: Seen,
     thread_list: Seen,
     /// The timeline's and the open thread's versions.
@@ -189,6 +190,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sign_out();
         self.show_edits();
         self.show_source();
+        self.show_space_folders();
         self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
@@ -494,6 +496,14 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.nav.moved(nav.version()) {
             self.gui.show_nav(&nav.snapshot());
             self.show_room_spaces();
+        }
+    }
+
+    /// The folders of spaces, for the rail and the card that changes them.
+    fn show_space_folders(&mut self) {
+        let folders = self.core.space_folders();
+        if self.shown.space_folders.moved(folders.version()) {
+            self.gui.rail.show_folders(folders.snapshot());
         }
     }
 
