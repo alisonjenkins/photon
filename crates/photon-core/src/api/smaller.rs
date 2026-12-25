@@ -6,7 +6,6 @@ use std::sync::atomic::Ordering;
 
 use photon_api::session::BoxFuture;
 use photon_api::smaller::SmallerApi;
-use photon_api::smaller::TellSmaller;
 use photon_platform::video_player::VideoPlayer;
 
 use crate::Core;
@@ -28,7 +27,7 @@ impl Drop for EndsWork {
 async fn smaller_video(
     player: Option<Arc<dyn VideoPlayer>>,
     file: &Arc<Vec<u8>>,
-    tell: TellSmaller,
+    tell: impl Fn(u8) + Send + Sync + 'static,
 ) -> Option<Vec<u8>> {
     let player = player?;
     let read = Arc::clone(file);
@@ -49,7 +48,7 @@ impl<P> SmallerApi for Core<P> {
         &self,
         filename: String,
         bytes: Vec<u8>,
-        tell: TellSmaller,
+        tell: impl Fn(u8) + Send + Sync + 'static,
     ) -> BoxFuture<(String, Vec<u8>)> {
         let player = self.media.videos.hand.player();
         Box::pin(async move {

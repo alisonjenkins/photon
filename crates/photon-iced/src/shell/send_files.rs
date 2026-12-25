@@ -1,7 +1,6 @@
 //! Files to send: putting them on the card, and sending them one after another.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
@@ -165,10 +164,10 @@ impl<C: PhotonCore> Shell<C> {
         let ChosenFile { filename, bytes } = file;
         let (told, hears) = channel(1);
         let told = Mutex::new(told);
-        let tell = Arc::new(move |done| {
+        let tell = move |done| {
             // A full channel holds news that is as good.
             let _ = told.lock().unwrap_or_else(PoisonError::into_inner).try_send(done);
-        });
+        };
         let work = Task::perform(
             self.core.smaller_file(filename, bytes, tell),
             move |(filename, bytes)| {

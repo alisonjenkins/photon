@@ -1,8 +1,6 @@
 //! Making large pictures and videos smaller before they are sent: fewer pixels, and so fewer
 //! bytes.
 
-use std::sync::Arc;
-
 use crate::session::BoxFuture;
 
 /// The longest side of a picture made smaller, in pixels: sharp on a large screen, a fraction
@@ -22,9 +20,6 @@ const VIDEO_WORTH_IT: u64 = 5 * 1024 * 1024;
 /// The longest side of a video made smaller, in pixels.
 pub const SMALLER_VIDEO_SIDE: u32 = 1280;
 
-/// Hears how much of a hundred is done.
-pub type TellSmaller = Arc<dyn Fn(u8) + Send + Sync>;
-
 /// Whether a file of this name and size may come out smaller, so that a GUI should offer it.
 #[must_use]
 pub fn may_shrink(filename: &str, bytes: u64) -> bool {
@@ -41,12 +36,12 @@ pub trait SmallerApi: Sized {
     /// picture gets at most [`SMALLER_SIDE`] pixels to a side, a video [`SMALLER_VIDEO_SIDE`].
     /// A file that is neither, or would not get smaller, comes back as it was.
     ///
-    /// A video can take minutes: `tell` hears how far it is, and dropping the future ends it.
+    /// A video can take minutes: `tell` hears how much of a hundred is done, and dropping the future ends it.
     fn smaller_file(
         &self,
         filename: String,
         bytes: Vec<u8>,
-        tell: TellSmaller,
+        tell: impl Fn(u8) + Send + Sync + 'static,
     ) -> BoxFuture<(String, Vec<u8>)>;
 }
 
