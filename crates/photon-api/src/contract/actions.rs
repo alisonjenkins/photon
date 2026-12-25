@@ -197,6 +197,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::NextSpace
         | UserAction::PreviousSpace
         | UserAction::ShareCamera
+        | UserAction::ShowCaptions
         | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
         | UserAction::TakeScreenshot

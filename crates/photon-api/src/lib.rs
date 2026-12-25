@@ -15,6 +15,7 @@ pub mod call_trust;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
+pub mod captions;
 pub mod chat_log;
 pub mod close_room;
 pub mod commands;

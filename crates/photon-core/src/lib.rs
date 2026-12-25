@@ -20,6 +20,7 @@ mod calls;
 pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
+mod captions;
 pub mod chat_log;
 pub mod client_port;
 mod clip_file;
@@ -661,6 +662,12 @@ impl<P> Core<P> {
     /// Record calls with `recorder`, and offer to.
     pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
         self.calls.recording().use_recorder(recorder);
+    }
+
+    /// Write down calls with `captioner`, and offer to.
+    pub fn use_captioner(&self, captioner: Arc<dyn photon_platform::captions::Captioner>) {
+        let settings = Arc::clone(&self.settings);
+        self.calls.captions().use_captioner(captioner, settings);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
