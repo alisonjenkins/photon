@@ -1107,6 +1107,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume.take_out"),
         ),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
+        UserAction::SetStage => control("call.stage"),
+        UserAction::LetSpeak => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.let_speak"),
+        ),
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::CopyCallLink => control("call.copy_link"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),

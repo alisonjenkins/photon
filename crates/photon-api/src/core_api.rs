@@ -90,6 +90,7 @@ use crate::space_folders::SpaceFoldersApi;
 use crate::space_rooms::SpaceRoomsApi;
 use crate::spaces::SpacesApi;
 use crate::spelling::SpellingApi;
+use crate::stage::StageApi;
 use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
@@ -145,6 +146,7 @@ pub trait PhotonCore:
     + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
+    + StageApi
     + StatusEndApi
     + StreamerApi
     + StringsApi
@@ -250,6 +252,7 @@ impl<T> PhotonCore for T where
         + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
+        + StageApi
         + StatusEndApi
         + StreamerApi
         + StringsApi

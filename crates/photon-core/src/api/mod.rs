@@ -86,6 +86,7 @@ mod space_folders;
 mod space_rooms;
 mod spaces;
 mod spelling;
+mod stage;
 mod status_end;
 mod streamer;
 mod strings;

@@ -51,6 +51,7 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
+    call_stage: Seen,
     call_trust: Seen,
     camera_effects: Seen,
     connection: Seen,
@@ -199,6 +200,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_reminders();
         self.show_removed();
         self.show_call_reactions();
+        self.show_call_stage();
         self.show_call_trust();
         self.show_read_aloud();
         self.show_recording();
@@ -668,6 +670,13 @@ impl<C: PhotonCore> Shell<C> {
                 .profile()
                 .show_profile(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed profile card");
+        }
+    }
+
+    fn show_call_stage(&mut self) {
+        let stage = self.core.stage();
+        if self.shown.call_stage.moved(stage.version()) {
+            self.gui.call_area().show_call_stage(&stage.snapshot());
         }
     }
 

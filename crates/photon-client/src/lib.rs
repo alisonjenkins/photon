@@ -25,6 +25,7 @@ mod authorities;
 mod bots;
 mod call_alerts;
 mod call_reactions;
+mod call_stage;
 mod call_trust;
 mod call_members;
 mod sticky_members;
@@ -131,6 +132,7 @@ pub use auth::{
     sign_in_with_oauth_through, sign_in_with_password, sign_in_with_password_through,
     sign_in_with_phone, sign_in_with_phone_through, sign_out,
 };
+pub use call_stage::{CallStage, CallStageError, follow_call_stage, set_call_stage};
 pub use call_trust::{CallTrustError, TrustWatch, call_device_trust};
 pub use call_reactions::{
     CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,

@@ -50,6 +50,7 @@ use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::locked_media::LockedMedia;
 use super::mute_asks::{self, MuteAsks};
+use super::stage::{self, Speakers};
 use super::taken_out;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
@@ -272,6 +273,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut waiting = Waiting::default();
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
+    let mut speakers = Speakers::default();
     let mut speaking = Speaking::default();
     let mut weak_links = WeakLinks::default();
     let mut microphones = None;
@@ -448,7 +450,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     keys.retry_unsent().await;
                     status.topic().tick(unix_now_ms());
                     session.renew_membership(keys.now()).await;
-                    session.hear_first(&status.heard_first(), &known, keys.now());
+                    session.hear_first(&status.heard_first(), &speakers, &known, keys.now());
                     let mut changed = speakers_changed(&session, &mut speaking);
                     changed |= weak_links.follow(&session);
                     changed |= microphones_changed(&session, &mut microphones);
@@ -533,6 +535,15 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             }
             continue;
         }
+        if let CallControlRequest::SetSpeakers(now) = request {
+            speakers = now;
+            session.hear_first(&status.heard_first(), &speakers, &known, keys.now());
+            if !speakers.hears(&own.user_id) {
+                send_nothing(&mut session, &mut controls, keys.now()).await;
+            }
+            report(&session, &controls);
+            continue;
+        }
         if let CallControlRequest::TakeOut { user_id } = &request {
             for message in taken_out::words(&room_id, user_id, &known) {
                 let _ = tell.unbounded_send(message);
@@ -558,9 +569,33 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             Ok(None) => {}
             Err(error) => tracing::warn!(error = %error_chain(&error), "call control failed"),
         }
+        if !leaving && !speakers.hears(&own.user_id) {
+            // Hearing the others again puts the microphone back as it was, for one.
+            send_nothing(&mut session, &mut controls, keys.now()).await;
+        }
         report(&session, &controls);
         if leaving {
             return;
+        }
+    }
+}
+
+/// Stop all this device sends, as the stage leaves its user to listen.
+async fn send_nothing<M, G, S, A, C, X>(
+    session: &mut CallSession<M, G, S>,
+    controls: &mut CallControls<A, C, X>,
+    now: Duration,
+) where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+    A: AudioDevices,
+    C: CameraBackend,
+    X: ShareControl<M, G, S>,
+{
+    for stop in stage::stops(&controls.status()) {
+        if let Err(error) = controls.apply(session, stop, now).await {
+            tracing::warn!(error = %error_chain(&error), "something is still sent");
         }
     }
 }

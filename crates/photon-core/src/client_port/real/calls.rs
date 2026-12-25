@@ -8,6 +8,8 @@
 use super::*;
 use crate::client_port::CallsPort;
 use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use std::collections::BTreeSet;
 
 impl CallsPort for RealPort {
     fn call_account(&self) -> Result<photon_client::CallAccount, ClientPortError> {
@@ -75,6 +77,39 @@ impl CallsPort for RealPort {
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Declining a call",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn follow_call_stage(
+        &self,
+        room_id: String,
+        tell: UnboundedSender<photon_client::CallStage>,
+    ) -> BoxFuture<'static, ()> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let Some(signed_in) = signed_in else {
+                return;
+            };
+            if let Err(error) = photon_client::follow_call_stage(&signed_in, &room_id, tell).await {
+                tracing::warn!(%error, "who may speak in the call is not known");
+            }
+        })
+    }
+
+    fn set_call_stage(
+        &self,
+        room_id: String,
+        invited: Option<BTreeSet<String>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::set_call_stage(&signed_in, &room_id, invited)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing who may speak",
                     source: cause(&error),
                 })
         })

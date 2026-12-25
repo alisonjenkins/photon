@@ -27,6 +27,7 @@ use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
 use super::heard_first::Quieted;
+use super::stage::Speakers;
 use super::remote::{RemotePlayback, gain_of};
 use super::share_pause::SharePause;
 use crate::voice::VoiceControl;
@@ -688,16 +689,18 @@ where
         }
     }
 
-    /// Plays everyone but `first` quieter while one of `first` speaks. `present` are the
-    /// others in the call.
+    /// Plays everyone but `first` quieter while one of `first` speaks, and nobody who is not
+    /// among the `speakers`. `present` are the others in the call.
     pub fn hear_first(
         &mut self,
         first: &BTreeSet<String>,
+        speakers: &Speakers,
         present: &[ParticipantId],
         now: Duration,
     ) {
         let speaking = self.active_speakers();
-        let changed = self.quieted.follow(first, &speaking, present, now);
+        let mut changed = self.quieted.follow(first, &speaking, present, now);
+        changed.extend(self.quieted.stage(speakers, present));
         let Some(media) = self.media.as_ref().filter(|_| !changed.is_empty()) else {
             return;
         };

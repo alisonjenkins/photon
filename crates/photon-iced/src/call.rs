@@ -21,10 +21,12 @@ use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
 use photon_api::keymap::KeymapVm;
 use photon_api::ringing::OutgoingCallVm;
+use photon_api::stage::StageVm;
 use photon_api::voice::VoiceVm;
 
 use crate::call_bar;
 use crate::call_bar::BarMenu;
+use crate::call_stage;
 use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::call_window;
 use crate::focusable_button::focusable_button;
@@ -107,6 +109,11 @@ impl CallArea {
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
         self.stage.reactions()
+    }
+
+    /// Who may speak in the call.
+    pub fn show_call_stage(&mut self, speakers: &StageVm) {
+        self.stage.show_speakers(speakers);
     }
 
     /// See [`Stage::show_may_take_out`](crate::stage::Stage::show_may_take_out).
@@ -501,6 +508,7 @@ impl CallArea {
             connector
         ]
         .extend(self.topic.view(&self.call))
+        .extend(call_stage::beside_status(&self.call, self.stage.speakers()))
         .extend(self.window_button())
         .extend(self.link_button())
         .spacing(4)

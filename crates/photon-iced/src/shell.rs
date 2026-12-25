@@ -225,6 +225,7 @@ mod refresh;
 mod report;
 mod call_link;
 mod call_reactions;
+mod call_stage;
 mod call_trust;
 mod recording;
 mod ring_in;
@@ -498,6 +499,8 @@ pub enum Message {
     Sessions(SessionsMsg),
     /// Pick one's own presence from one's own card.
     SetPresence(PresenceChoice),
+    /// Give the call a stage, or take it away.
+    SetStage(bool),
     /// Something on the settings screen.
     Settings(SettingsMsg),
     /// Something on a share prompt.
@@ -1001,6 +1004,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
+            Message::SetStage(on) => self.set_stage(on),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
             Message::SharePart(message) => self.share_part(message),
@@ -2121,6 +2125,7 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 return Task::none();
             }
+            StageMsg::LetSpeak(user, on) => return self.let_speak(&user, on),
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
