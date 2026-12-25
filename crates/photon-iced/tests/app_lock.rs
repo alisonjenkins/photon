@@ -32,6 +32,7 @@ use support::client;
 use support::message_from_bob;
 use support::room;
 use support::send;
+use support::settle_shows;
 use support::shell;
 use support::shows;
 use support::sign_in;
@@ -167,6 +168,27 @@ fn a_window_popped_out_is_covered_too() {
     assert!(ui.find(TITLE).is_ok());
     drop(ui);
     assert_eq!(shell.title(id), "Photon (iced)");
+}
+
+#[test]
+fn the_small_call_window_is_covered_too() {
+    let mut shell = with_pin(den());
+    click(&mut shell, "Den");
+    settle_shows(&mut shell, "Video call");
+    click(&mut shell, "Video call");
+    settle_shows(&mut shell, "In the call.");
+    let _ = shell.gui().call_area().toggle_call_window();
+    let id = shell.gui().call_area().windows().call();
+    let id = id.expect("the window is open");
+    let covered = |shell: &Shell<FakeCore>| {
+        iced_test::simulator(shell.view_of(id)).find(TITLE).is_ok()
+    };
+    assert!(!covered(&shell));
+
+    send(&mut shell, Message::AppLock(AppLockMsg::Lock));
+    let area = shell.gui().call_area();
+    assert_eq!(area.windows().call(), Some(id), "the call goes on");
+    assert!(covered(&shell));
 }
 
 #[test]

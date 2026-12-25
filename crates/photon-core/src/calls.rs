@@ -108,6 +108,8 @@ pub struct CallShared {
     camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
     /// Whose connection the GUI shows, and how it is.
     connection: Arc<ConnectionWatch>,
+    /// How the running call sends its pictures, as the Calls page says.
+    video_quality: Arc<VideoQualityControl>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
     /// The backdrop every call's camera follows.
@@ -166,7 +168,6 @@ impl CallShared {
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
-            page,
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
@@ -176,8 +177,13 @@ impl CallShared {
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             connection: Arc::default(),
+            video_quality: page
+                .as_ref()
+                .map(|page| Arc::clone(page.quality()))
+                .unwrap_or_default(),
             voice,
             camera_effects,
+            page,
         }
     }
 
@@ -210,10 +216,7 @@ impl CallShared {
     /// it, and the Calls page sets it.
     #[must_use]
     pub fn video_quality(&self) -> Arc<VideoQualityControl> {
-        self.page
-            .as_ref()
-            .map(|page| Arc::clone(page.quality()))
-            .unwrap_or_default()
+        Arc::clone(&self.video_quality)
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
@@ -427,6 +430,24 @@ impl CallShared {
     pub fn detail(&self) -> (u64, CallDetail) {
         let slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         (slot.revision, slot.detail.clone())
+    }
+
+    /// The other devices in the call as (user id, device id), sorted, with the detail's
+    /// revision; `None` when that is `seen`.
+    pub fn other_devices_since(&self, seen: Option<u64>) -> Option<(u64, Vec<(String, String)>)> {
+        let slot = lock(&self.detail);
+        if seen == Some(slot.revision) {
+            return None;
+        }
+        let others = &slot.detail.members.others;
+        let mut devices: Vec<_> = others
+            .iter()
+            .map(|device| (device.user_id.clone(), device.device_id.clone()))
+            .collect();
+        let revision = slot.revision;
+        drop(slot);
+        devices.sort();
+        Some((revision, devices))
     }
 
     /// Lend each video track's newest waiting frame to `sink`, and clear the tiles of tracks
@@ -685,6 +706,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         presence: None,
         missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
+        second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         share_watchers: detail
@@ -692,6 +714,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             .iter()
             .map(|user| UserId::new(user.as_str()))
             .collect(),
+        cameras_held: detail.cameras_held,
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,

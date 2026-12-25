@@ -66,6 +66,7 @@ mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod phone_sign_in;
 pub mod photo_details;
 mod pins;
 mod playing;
@@ -98,6 +99,7 @@ pub mod room_step;
 pub mod room_switcher;
 pub mod background;
 mod call_reactions;
+mod call_trust;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -116,6 +118,7 @@ mod snooze;
 mod smaller;
 pub mod sounds;
 mod source;
+mod space_folders;
 pub mod speakers;
 mod spelling;
 pub mod store_lock;
@@ -129,6 +132,7 @@ pub mod timeline;
 mod tray;
 mod typing;
 mod unread;
+pub mod unreadable;
 mod vault;
 pub mod verify_user;
 mod visits;
@@ -203,6 +207,7 @@ pub struct Core<P> {
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
+    call_trust: Arc<call_trust::CallTrustShared>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     call_log: Arc<call_log::CallLog>,
@@ -216,6 +221,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    phone_sign_in: Arc<phone_sign_in::PhoneShared>,
     pins: Arc<pins::PinsShared>,
     saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
@@ -235,6 +241,7 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
+    space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
@@ -350,6 +357,7 @@ impl<P> Core<P> {
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
+            space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
@@ -358,6 +366,7 @@ impl<P> Core<P> {
             call_reactions: Arc::default(),
             reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
+            call_trust: Arc::default(),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
@@ -374,6 +383,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            phone_sign_in: Arc::new(phone_sign_in::PhoneShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
             saved: Arc::new(saved::SavedShared::new()),
@@ -444,6 +454,7 @@ impl<P> Core<P> {
         self.rooms.filter(filter);
         self.rooms.sort(sort);
         self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -598,6 +609,12 @@ impl<P> Core<P> {
     /// offer it to the user.
     pub fn use_even_loudness(&self, audio: photon_platform::loudness::EvenLoudness) {
         self.calls_page.use_even_loudness(audio);
+    }
+
+    /// Have the calls page turn `audio`, the places the platform's call audio plays people
+    /// from, on and off, and offer it to the user.
+    pub fn use_voice_places(&self, audio: photon_platform::voice_places::VoicePlaces) {
+        self.calls_page.use_voice_places(audio);
     }
 
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.

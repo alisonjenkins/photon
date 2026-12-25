@@ -44,6 +44,7 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
+    call_trust: Seen,
     camera_effects: Seen,
     connection: Seen,
     device_check: Seen,
@@ -73,6 +74,7 @@ pub(super) struct Shown {
     new_sessions: Seen,
     outgoing: Seen,
     people: Seen,
+    phone_sign_in: Seen,
     pins: Seen,
     profile: Seen,
     removed: Seen,
@@ -92,6 +94,7 @@ pub(super) struct Shown {
     settings: Seen,
     sign_out: Seen,
     source: Seen,
+    space_folders: Seen,
     status_end: Seen,
     thread_list: Seen,
     /// The timeline's and the open thread's versions.
@@ -167,10 +170,12 @@ impl<C: PhotonCore> Shell<C> {
         self.show_nav();
         self.show_new_sessions();
         self.show_people();
+        self.show_phone_sign_in();
         self.show_pins();
         self.show_profile();
         self.show_removed();
         self.show_call_reactions();
+        self.show_call_trust();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -185,6 +190,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sign_out();
         self.show_edits();
         self.show_source();
+        self.show_space_folders();
         self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
@@ -192,6 +198,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_timeline();
         self.show_vault();
         self.show_voice();
+        self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
     }
@@ -507,6 +514,14 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// The folders of spaces, for the rail and the card that changes them.
+    fn show_space_folders(&mut self) {
+        let folders = self.core.space_folders();
+        if self.shown.space_folders.moved(folders.version()) {
+            self.gui.rail.show_folders(folders.snapshot());
+        }
+    }
+
     /// One's own presence, for one's own card's picker.
     fn show_my_presence(&mut self) {
         let mine = self.core.my_presence();
@@ -539,6 +554,16 @@ impl<C: PhotonCore> Shell<C> {
             let people = people.snapshot();
             self.gui.dialogs.show_people(&people);
             self.gui.room_info.show_people(&people);
+        }
+    }
+
+    fn show_phone_sign_in(&mut self) {
+        let step = self.core.phone_sign_in();
+        let version = step.version();
+        if self.shown.phone_sign_in.moved(version) {
+            let area = &mut self.gui.sign_in_area().phone;
+            area.show(step.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the sign-in with a phone");
         }
     }
 
@@ -579,6 +604,13 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_call_trust(&mut self) {
+        let trust = self.core.call_trust();
+        if self.shown.call_trust.moved(trust.version()) {
+            self.gui.call().show_call_trust(&trust.snapshot());
         }
     }
 

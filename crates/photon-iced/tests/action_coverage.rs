@@ -33,6 +33,7 @@ use photon_iced::encryption::EncryptionMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::report::ReportMsg;
+use photon_iced::space_folders::SpaceFoldersMsg;
 use photon_iced::polls::END_NOW;
 use photon_iced::polls::END_POLL;
 use photon_iced::polls::PollsMsg;
@@ -47,6 +48,7 @@ use photon_iced::saved::SavedMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::link_device::LinkMsg;
+use photon_iced::phone_sign_in::PhoneSignInMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
@@ -381,6 +383,10 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
+            UserAction::AskForKey => {
+                self.signed_in_shell()?;
+                self.send(Message::OpenRoom(RoomId::new(ROOM)))?;
+            }
             UserAction::JoinListedRooms => {
                 let listed = |name: &str| photon_client::ListedRoom {
                     room_id: format!("!{name}:example.org"),
@@ -536,7 +542,7 @@ impl GuiHarness for Iced {
                     support::click(self.shell()?, OLD_QUOTE);
                 }
             }
-            UserAction::SignInPassword | UserAction::SignInSso => {
+            UserAction::SignInPassword | UserAction::SignInSso | UserAction::SignInWithPhone => {
                 self.signed_out_shell()?;
                 self.type_server()?;
                 support::click(self.shell()?, "Continue");
@@ -560,6 +566,10 @@ impl GuiHarness for Iced {
             }
             UserAction::SignInSso => {
                 self.click("Sign in with SSO")?;
+            }
+            UserAction::SignInWithPhone => {
+                // Asked, but not run on: it would wait for a phone.
+                let _ = self.shell()?.update(Message::PhoneSignIn(PhoneSignInMsg::Start));
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
             UserAction::ReportMessage => self.click(photon_iced::report::SEND)?,
@@ -613,6 +623,10 @@ impl GuiHarness for Iced {
                 support::send(self.shell()?, typed);
             }
             UserAction::BrowseRooms => self.click("Public rooms")?,
+            UserAction::ArrangeSpaces => {
+                self.send(Message::SpaceFolders(SpaceFoldersMsg::Open))?;
+                self.click(photon_iced::space_folders::NEW)?;
+            }
             UserAction::ExploreSpace => {
                 let space = RoomId::new(SPACE);
                 self.send(Message::Explore(ExploreMsg::Space(space)))?;
@@ -641,6 +655,10 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::AskForKey => {
+                let ask = photon_iced::unreadable::UnreadableMsg::Ask(photon_api::EventId::new("$locked"));
+                self.send(Message::Unreadable(ask))?;
+            }
             UserAction::SaveMessage => {
                 let event = photon_api::EventId::new("$said");
                 // The change waits its turn, so what this starts is run.
@@ -776,6 +794,7 @@ impl GuiHarness for Iced {
             | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
+            | UserAction::TakeScreenshot
             | UserAction::SaveFile
             | UserAction::ShowSavedFile
             | UserAction::ViewPicture
@@ -839,6 +858,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "FindServer",
         "SignInPassword",
         "SignInSso",
+        "SignInWithPhone",
         "OpenRoom",
         "LeaveRoom",
         "ReportMessage",
@@ -879,6 +899,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SeeEdits",
         "ToggleRoomFiles",
         "ViewSource",
+        "AskForKey",
         "EditRoom",
         "SetRoomNotify",
         "CreateSpace",

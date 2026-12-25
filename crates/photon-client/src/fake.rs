@@ -23,6 +23,8 @@ mod link_device;
 pub use link_device::{LINK_DIGITS, LINK_PAGE};
 mod identity_reset;
 pub use identity_reset::ResetBy;
+mod phone;
+pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod search;
 mod find_server;
 
@@ -100,6 +102,7 @@ pub enum Operation {
     FindServer,
     SignInPassword,
     SignInOauth,
+    SignInPhone,
     Restore,
     SignOut,
     RoomList,
@@ -153,6 +156,7 @@ pub enum Operation {
     Pins,
     Saved,
     SetPinned,
+    AskForKey,
     SetSaved,
     EditRoom,
     AccountDevices,
@@ -314,6 +318,8 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// The ids of the bots that keep each room going.
+    bots: HashMap<String, Vec<String>>,
     /// The ids of the people the account ignores, sorted.
     ignored: BTreeSet<String>,
     /// Whether every invite is refused; `None` for a homeserver that cannot.
@@ -333,6 +339,8 @@ struct State {
     /// The ids of each room's pinned messages, oldest pin first.
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
+    /// What comes of asking for a key.
+    key_asked: crate::KeyAsked,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
     /// Who may join and read a room that is not as [`NEW_ROOM`].
@@ -347,6 +355,8 @@ struct State {
     /// How the homeserver has sessions signed out.
     device_sign_out: devices::SignOutBy,
     linking: link_device::Linking,
+    /// Fires when the phone does what a sign-in waits for.
+    phone: Option<futures_channel::oneshot::Sender<()>>,
     /// The homeserver's account page, if it has one.
     server_page: Option<String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
@@ -466,6 +476,7 @@ impl FakeClient {
                 unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                bots: HashMap::new(),
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
                 invites_blocked: Some(false),
@@ -496,11 +507,13 @@ impl FakeClient {
                 },
                 profiles: HashMap::new(),
                 presence: None,
+                key_asked: crate::KeyAsked::Asked,
                 busy_presence: true,
                 devices: Vec::new(),
                 new_devices: devices::NewDevices::default(),
                 device_sign_out: devices::SignOutBy::default(),
                 linking: link_device::Linking::default(),
+                phone: None,
                 server_page: None,
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
@@ -1015,7 +1028,11 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        let people = state.members.get(room_id).map_or(0, Vec::len);
+        let bots = state.bots.get(room_id);
+        let is_bot = |member: &&RoomMember| bots.is_some_and(|ids| ids.contains(&member.user_id));
+        let members = state.members.get(room_id).map_or(&[][..], Vec::as_slice);
+        let bots = members.iter().filter(is_bot).count();
+        let people = members.len().saturating_sub(bots);
         Ok(RoomDetails {
             name: room.display_name.clone(),
             topic: state.topics.get(room_id).cloned(),
@@ -1029,6 +1046,7 @@ impl FakeClient {
                 .cloned()
                 .unwrap_or_else(|| new_levels(room.powers.edit_room)),
             people: u64::try_from(people).unwrap_or(u64::MAX),
+            bots: u64::try_from(bots).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
             notify: RoomNotify {
                 chosen: state.room_notify.get(room_id).copied(),
@@ -1181,7 +1199,7 @@ impl FakeClient {
                     event_id: remote_id(event)?.to_owned(),
                     sender: event.sender.clone(),
                     timestamp_ms: event.timestamp_ms,
-                    encrypted: matches!(event.decryption, Decryption::Decrypted { .. }),
+                    decryption: event.decryption.clone(),
                     said: match event.decryption {
                         Decryption::UnableToDecrypt { .. } => Said::Unreadable,
                         _ => Said::Message(event.content.clone()),
@@ -1338,6 +1356,19 @@ impl FakeClient {
         }
         state.invited.push(invite);
         Ok(Invited::Sent)
+    }
+
+    /// Name the members of `room_id` that are bots which keep it going.
+    #[must_use]
+    pub fn with_bots(self, room_id: &str, bots: Vec<String>) -> Self {
+        self.state().bots.insert(room_id.to_owned(), bots);
+        self
+    }
+
+    /// The bots named with [`Self::with_bots`].
+    #[must_use]
+    pub fn bots(&self, room_id: &str) -> Vec<String> {
+        self.state().bots.get(room_id).cloned().unwrap_or_default()
     }
 
     /// Have these people ask to join `room_id`.
@@ -2352,6 +2383,28 @@ impl FakeClient {
                 event_id: event_id.to_owned(),
             })?;
         self.append_own(to, Operation::Forward, content, None, None)
+    }
+
+    /// Have the key backup hold the keys that are asked for.
+    #[must_use]
+    pub fn with_keys_in_backup(self) -> Self {
+        self.state().key_asked = crate::KeyAsked::Found;
+        self
+    }
+
+    /// Ask again for the key of a message; the message itself does not change.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn ask_for_key(
+        &self,
+        _room_id: &str,
+        _event_id: &str,
+    ) -> Result<crate::KeyAsked, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::AskForKey)?;
+        Ok(state.key_asked)
     }
 
     /// Every version of the message `event_id` of `room_id`, newest first: what it says now, and
