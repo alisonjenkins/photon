@@ -100,6 +100,7 @@ pub mod sounds;
 pub mod edits;
 pub mod source;
 pub mod space_folders;
+pub mod space_rooms;
 pub mod spaces;
 pub mod spelling;
 pub mod status_end;
@@ -116,6 +117,7 @@ pub mod vault;
 pub mod verification_ended;
 pub mod voice;
 pub mod voice_messages;
+pub mod voice_recording;
 pub mod watch_calm;
 
 pub use core_api::PhotonCore;

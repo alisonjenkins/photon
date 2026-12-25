@@ -16,6 +16,7 @@ use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
+use crate::sounds::OwnSoundVm;
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +195,17 @@ pub struct UnsupportedVm {
     pub notice: Arc<str>,
 }
 
+/// One person's track that is not received for now, because it kept crashing the decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PausedVm {
+    pub user: UserId,
+    pub track: UnsupportedTrack,
+    /// What the GUI shows, such as "Paused: this camera kept crashing the decoder".
+    pub notice: Arc<str>,
+    /// Whether to offer a retry, by [`CallApi::retry_paused`].
+    pub can_retry: bool,
+}
+
 /// Another homeserver's media server the call cannot join, and the sentence that says so.
 /// Everyone who sends through it is neither seen nor heard.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,6 +279,8 @@ pub struct CallVm {
     pub missing_servers: Arc<[MissingServerVm]>,
     /// The tracks of the running call that cannot be shown, oldest first, each once.
     pub unsupported: Arc<[UnsupportedVm]>,
+    /// The others' tracks that are paused, each once.
+    pub paused: Arc<[PausedVm]>,
     /// The user is in this call on another device as well, so this one joined deafened: two in
     /// one room would echo. `false` once this one is heard again or the other left.
     pub second_device: bool,
@@ -288,6 +302,9 @@ pub struct CallVm {
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
+    /// The user's own sounds for the soundboard, in order. Set apart from the call: they hold
+    /// outside one.
+    pub own_sounds: Arc<[OwnSoundVm]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
     /// What the call is about, as someone in it wrote.
@@ -429,6 +446,9 @@ pub trait CallApi: Sized {
     /// Leave the call. The membership is removed and the media released before the future
     /// resolves.
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
+
+    /// Receive `user`'s paused `track` again now, on every device it is paused for.
+    fn retry_paused(&self, call: &Call<Joined>, user: &UserId, track: UnsupportedTrack);
 
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
 
