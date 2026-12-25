@@ -132,6 +132,7 @@ fn what_it_says_it_decodes_is_what_it_makes_decoders_for() {
     }
 }
 
+#[allow(clippy::indexing_slicing)]
 mod files {
     //! A video from a file, as `photon-core` reads its packets out of one.
 
@@ -249,9 +250,8 @@ mod files {
     /// The packets of an Ogg file.
     fn packets_of(mut file: &[u8]) -> Vec<Vec<u8>> {
         let mut packets = vec![Vec::new()];
-        while let Some((lengths, rest)) =
-            file.split_at_checked(27).and_then(|(head, rest)| rest.split_at_checked(usize::from(head[26])))
-        {
+        while !file.is_empty() {
+            let (lengths, rest) = file[27..].split_at(usize::from(file[26]));
             file = rest;
             for &length in lengths {
                 let (part, rest) = file.split_at(usize::from(length));
