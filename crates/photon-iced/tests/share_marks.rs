@@ -1,7 +1,7 @@
 //! Drawing and pointing on a shared screen: the button, the pointer over the picture, and what
 //! is asked of the call.
 
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 mod support;
 

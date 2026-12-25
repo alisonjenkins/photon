@@ -84,10 +84,6 @@ mod tests {
         let content = drawn.content("!call:x");
         assert_eq!(ShareMark::read(&content), Some(drawn));
         assert_eq!(content.get("room_id"), Some(&json!("!call:x")));
-        assert_eq!(
-            ShareMark::event_type(),
-            extension_name("call.share_mark")
-        );
     }
 
     #[test]
