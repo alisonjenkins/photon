@@ -58,6 +58,7 @@ use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
 use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
+use crate::planned_calls::PlannedCallsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
 use crate::ring_ask::RingAskApi;
@@ -77,6 +78,7 @@ use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
+use crate::show_media::ShowMediaApi;
 use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
@@ -154,6 +156,7 @@ pub trait PhotonCore:
     + PollsApi
     + PhoneSignInApi
     + PinsApi
+    + PlannedCallsApi
     + ExploreApi
     + SavedApi
     + ExportApi
@@ -167,6 +170,7 @@ pub trait PhotonCore:
     + MuteAskApi
     + IgnoreApi
     + InviteBlockApi
+    + ShowMediaApi
     + ModerationApi
     + RoomFilesApi
     + RoomInfoApi
@@ -253,6 +257,7 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PhoneSignInApi
         + PinsApi
+        + PlannedCallsApi
         + ExploreApi
         + SavedApi
         + ExportApi
@@ -266,6 +271,7 @@ impl<T> PhotonCore for T where
         + MuteAskApi
         + IgnoreApi
         + InviteBlockApi
+        + ShowMediaApi
         + ModerationApi
         + RoomFilesApi
         + RoomInfoApi

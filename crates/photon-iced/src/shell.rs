@@ -119,6 +119,7 @@ use crate::phone_sign_in::PhoneSignInMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
 use crate::pins::PinsMsg;
+use crate::planned_calls::PlannedCallMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
@@ -208,6 +209,7 @@ mod phone_sign_in;
 mod picture_menu;
 mod pictures;
 mod pins;
+mod planned_calls;
 mod polls;
 mod pop_out;
 mod presence;
@@ -425,6 +427,8 @@ pub enum Message {
     PictureMenu(PictureMenuMsg),
     /// Something about pinned messages.
     Pins(PinsMsg),
+    /// Something about a planned call.
+    PlannedCall(PlannedCallMsg),
     /// Something about polls.
     Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
@@ -955,6 +959,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::PhoneSignIn(message) => self.phone_sign_in(message),
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
+            Message::PlannedCall(message) => self.planned_call(message),
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
@@ -1134,6 +1139,7 @@ impl<C: PhotonCore> Shell<C> {
             Task::batch([
                 self.search_index(C::read_search_index),
                 self.read_invite_block(),
+                self.read_show_media(true),
             ])
         } else {
             Task::none()
@@ -1558,6 +1564,7 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 Event::BlockInvites(block) => tasks.push(self.block_invites(block)),
                 Event::OpenServerPage(what) => tasks.push(self.find_server_page(what)),
+                Event::ShowMedia(choice) => tasks.push(self.set_show_media(choice)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
@@ -1623,6 +1630,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.polls.close();
         } else if self.gui.remind.opened().is_some() {
             self.gui.remind.close();
+        } else if self.gui.planned_calls.is_open() {
+            self.gui.planned_calls.close();
         } else if self.gui.send_later.is_open() {
             self.gui.send_later.close();
         } else if self.gui.forward.is_open() {
@@ -1973,7 +1982,7 @@ impl<C: PhotonCore> Shell<C> {
             // frames or drops them.
             None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
-            Some(TimelineRequest::Pictures) => return self.load_pictures(),
+            Some(TimelineRequest::Pictures) => return self.picture_covered(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
                     return Task::none();
@@ -2015,6 +2024,10 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("opening a thread");
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
+            }
+            Some(TimelineRequest::ShowPicture { key }) => {
+                self.core.show_picture(key);
+                return self.picture_covered();
             }
             Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
             Some(TimelineRequest::CopyPermalink { room, event }) => {
@@ -2187,6 +2200,7 @@ impl<C: PhotonCore> Shell<C> {
             self.read_saved(),
             self.read_invite_block(),
             self.wait_status_end(),
+            self.read_show_media(false),
         ])
     }
 
@@ -2251,7 +2265,13 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
         let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
-        Task::batch([opened, self.follow_side(), self.follow_pins()])
+        // Asked for at sign-in, when the homeserver may have been out of reach.
+        let pictures = if self.core.show_media().snapshot().choice.is_none() {
+            self.read_show_media(false)
+        } else {
+            Task::none()
+        };
+        Task::batch([opened, self.follow_side(), self.follow_pins(), pictures])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.

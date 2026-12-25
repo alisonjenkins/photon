@@ -26,6 +26,8 @@ pub enum DecodedMedia {
     #[default]
     Audio,
     Video,
+    /// Video on the graphics card.
+    VideoOnCard,
 }
 
 /// Which parts of the confinement a decoder child reported.

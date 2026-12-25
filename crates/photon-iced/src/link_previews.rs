@@ -36,14 +36,15 @@ pub fn wanted(preview: &LinkPreview) -> Option<Wanted> {
     Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
 }
 
-/// The card of the page at `href`; a press opens it. Its last line is the site that opens,
-/// whatever the page calls itself. Its height does not change as the
-/// picture loads.
+/// The card of the page at `href`; a press opens it.
+///
+/// Its last line is the site that opens, whatever the page calls itself. Its height does not
+/// change as the picture loads. Without `pictures` it leaves the picture out.
 #[must_use]
 pub fn card<'a>(
     href: &Arc<str>,
     preview: &LinkPreview,
-    pictures: &Pictures,
+    pictures: Option<&Pictures>,
 ) -> Element<'a, Message> {
     let small = |words: &Arc<str>| {
         text(words.to_string())
@@ -66,7 +67,7 @@ pub fn card<'a>(
         .spacing(2)
         .width(Fill);
     let mut card = row![words].spacing(10);
-    if let Some((key, size)) = wanted(preview) {
+    if let Some((pictures, (key, size))) = pictures.zip(wanted(preview)) {
         let picture = match pictures.get(&key, size) {
             Some(Shown::Ready { handle, .. }) => image(handle.clone())
                 .width(PICTURE)

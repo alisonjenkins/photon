@@ -41,6 +41,7 @@ impl<P> Core<P> {
         self.ignore.clear();
         self.space_rooms.close();
         self.invite_block.clear();
+        self.show_media.clear();
         self.people.forget();
         self.thread_list.close();
         self.pins.close();

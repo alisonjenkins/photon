@@ -15,17 +15,19 @@ use thiserror::Error;
 
 use crate::host::{DecoderHost, Output, SandboxError, TrackDecoder, TrackState};
 use crate::link::DecoderSandbox;
+use crate::on_card::{Card, CardFirst};
 use crate::wire::{MediaKind, TrackCodec};
 
 const SAMPLE_RATE: u32 = 48_000;
 const CHANNELS: u16 = 2;
 
-/// Decoders that run in confined children, one child for audio and one for video. Clones
-/// share them, and no child runs until something is decoded.
+/// Decoders that run in confined children: one child for audio, one for video, and one for
+/// H.264 on the graphics card. Clones share them, and no child runs until something is decoded.
 #[derive(Clone)]
 pub struct SandboxedDecoders {
     audio: DecoderHost,
     video: DecoderHost,
+    card: Card,
 }
 
 impl SandboxedDecoders {
@@ -34,7 +36,8 @@ impl SandboxedDecoders {
     pub fn new(sandbox: Arc<dyn DecoderSandbox>) -> Self {
         Self {
             audio: DecoderHost::new(Arc::clone(&sandbox), MediaKind::Audio),
-            video: DecoderHost::new(sandbox, MediaKind::Video),
+            video: DecoderHost::new(Arc::clone(&sandbox), MediaKind::Video),
+            card: Card::new(sandbox),
         }
     }
 
@@ -97,7 +100,12 @@ impl RemoteDecoders for SandboxedDecoders {
         stream: Option<&str>,
     ) -> Result<Box<dyn RemoteVideoDecoder>, RemoteDecodeError> {
         let codec = track_codec(codec).map_err(RemoteDecodeError::new)?;
-        Ok(Box::new(VideoTrack(self.video.track_of(codec, stream))))
+        Ok(Box::new(match codec {
+            TrackCodec::H264 => {
+                VideoTrack::CardFirst(CardFirst::new(&self.card, &self.video, stream))
+            }
+            codec => VideoTrack::Software(self.video.track_of(codec, stream)),
+        }))
     }
 
     fn audio(
@@ -114,7 +122,7 @@ impl RemoteDecoders for SandboxedDecoders {
     }
 
     fn stats(&self) -> Vec<DecoderStats> {
-        vec![self.audio.stats(), self.video.stats()]
+        vec![self.audio.stats(), self.video.stats(), self.card.stats()]
     }
 }
 
@@ -125,17 +133,24 @@ fn pause_of(track: &TrackDecoder) -> Option<Pause> {
     }
 }
 
-struct VideoTrack(TrackDecoder);
+enum VideoTrack {
+    Software(TrackDecoder),
+    CardFirst(CardFirst),
+}
 
 impl RemoteVideoDecoder for VideoTrack {
-    /// Pictures come back as pixels, whatever `on_gpu` says: the child has no GPU yet.
     fn decode(
         &mut self,
         packet: &PlaintextMedia,
-        _on_gpu: bool,
+        on_gpu: bool,
     ) -> Result<Option<SlotFrame>, RemoteDecodeError> {
-        match self.0.decode(packet.as_bytes()) {
+        let decoded = match self {
+            Self::Software(track) => track.decode(packet.as_bytes()),
+            Self::CardFirst(track) => track.decode(packet.as_bytes(), on_gpu),
+        };
+        match decoded {
             Ok(Output::Picture(picture)) => Ok(Some(SlotFrame::Picture(picture.into()))),
+            Ok(Output::Lent(lease)) => Ok(Some(SlotFrame::Gpu(lease))),
             // The host lets a child answer a video packet with nothing but a picture.
             Ok(Output::Nothing | Output::Samples(_)) => Ok(None),
             Err(error) => Err(RemoteDecodeError::new(error)),
@@ -143,7 +158,11 @@ impl RemoteVideoDecoder for VideoTrack {
     }
 
     fn paused(&self) -> Option<Pause> {
-        pause_of(&self.0)
+        pause_of(match self {
+            Self::Software(track) => track,
+            // Only a stream that crashed in software too is paused.
+            Self::CardFirst(track) => track.in_software(),
+        })
     }
 }
 
@@ -153,7 +172,7 @@ impl RemoteAudioDecoder for AudioTrack {
     fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
         let data = match self.0.decode(packet.as_bytes()) {
             Ok(Output::Samples(samples)) => samples,
-            Ok(Output::Nothing | Output::Picture(_)) => Vec::new(),
+            Ok(Output::Nothing | Output::Picture(_) | Output::Lent(_)) => Vec::new(),
             Err(error) => return Err(RemoteDecodeError::new(error)),
         };
         Ok(AudioFrame {
