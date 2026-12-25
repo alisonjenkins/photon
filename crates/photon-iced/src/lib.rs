@@ -100,6 +100,7 @@ pub mod saved_line;
 pub mod search;
 pub mod selection;
 pub mod send_files;
+pub mod send_later;
 pub mod second_device;
 pub mod sessions;
 pub mod settings;

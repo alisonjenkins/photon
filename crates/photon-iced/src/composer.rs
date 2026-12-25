@@ -42,6 +42,9 @@ use crate::media::handle_of;
 use crate::polls::POLL;
 use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
+use crate::send_later::SEE;
+use crate::send_later::SEND_LATER;
+use crate::send_later::SendLaterMsg;
 use crate::picture_edit;
 use crate::right_click::right_click;
 use crate::shell::Message;
@@ -202,6 +205,8 @@ pub struct ComposerArea {
     reply: Option<ReplyVm>,
     /// The message being edited, with the draft the edit was started in.
     editing: Option<(DraftId, Editing)>,
+    /// What waits to be sent later, in any room; `None` when nothing does.
+    waiting: Option<String>,
     spelling: Checked,
 }
 
@@ -288,6 +293,19 @@ impl ComposerArea {
         let before = self.editor.text();
         self.load(body, body.len());
         diff(&before, body)
+    }
+
+    /// Say what waits to be sent later, or nothing with `None`.
+    pub fn show_waiting(&mut self, waiting: Option<String>) {
+        self.waiting = waiting;
+    }
+
+    /// Whether what is written can be put aside to send later.
+    #[must_use]
+    pub fn can_wait(&self) -> bool {
+        self.editing().is_none()
+            && self.attachment().is_none()
+            && !self.editor.text().trim().is_empty()
     }
 
     /// The message the next send replaces, if the shown draft is editing one.
@@ -533,7 +551,14 @@ impl ComposerArea {
         if let Some(attachment) = self.attachment() {
             lines = lines.push(attachment_line(attachment));
         }
-        let field = Row::new().push(self.field(suggesting, hint)).extend(tools());
+        // The last, so that no other button moves when it comes.
+        let later = self
+            .can_wait()
+            .then(|| tool(SEND_LATER, Message::SendLater(SendLaterMsg::Open)));
+        let field = Row::new()
+            .push(self.field(suggesting, hint))
+            .extend(tools())
+            .extend(later);
         let mut lines = lines.push(field.spacing(8).align_y(iced::Center).boxed());
         if self.sending {
             lines = lines.push(
@@ -550,8 +575,23 @@ impl ComposerArea {
                     .boxed(),
             );
         }
+        if let Some(waiting) = &self.waiting {
+            lines = lines.push(waiting_line(waiting));
+        }
         lines.boxed()
     }
+}
+
+/// What waits to be sent later, and the way to it.
+fn waiting_line(waiting: &str) -> Element<'_, Message> {
+    let see = Message::SendLater(SendLaterMsg::Open);
+    row![
+        text(waiting).size(look::size::SMALL).color(look::TEXT_2),
+        focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .boxed()
 }
 
 /// The buttons beside the field.
@@ -563,12 +603,14 @@ fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
     iter::once(attach)
         .chain(screenshot)
         .chain(iter::once(poll))
-        .map(|(label, message)| {
-            focusable_button(text(label).size(look::size::SMALL), message)
-                .padding([8, 12])
-                .style(look::secondary)
-                .boxed()
-        })
+        .map(|(label, message)| tool(label, message))
+}
+
+fn tool(label: &str, message: Message) -> Element<'_, Message> {
+    focusable_button(text(label).size(look::size::SMALL), message)
+        .padding([8, 12])
+        .style(look::secondary)
+        .boxed()
 }
 
 /// What waits to be sent before the text: its preview, its name, and what to do with it.

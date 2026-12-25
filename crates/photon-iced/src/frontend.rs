@@ -84,6 +84,7 @@ use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
+use crate::send_later::SendLaterArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
@@ -171,6 +172,7 @@ pub struct IcedFrontend {
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
     pub(crate) send_files: SendFilesArea,
+    pub(crate) send_later: SendLaterArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
     /// The card on which a part of a share is marked.
@@ -242,6 +244,7 @@ impl IcedFrontend {
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
+            send_later: SendLaterArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
             share_part: SharePartArea::default(),
@@ -503,6 +506,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.polls.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.send_later.card(&self.room_list) {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
@@ -981,6 +987,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RevealSpoiler => control("timeline.spoiler"),
         // Under a message whose send failed.
         UserAction::RetrySend => control("timeline.retry_send"),
+        UserAction::SendLater => control("composer.send_later"),
         UserAction::DeleteUnsent => control("timeline.delete_unsent"),
         // A reaction chip, or a quick reaction in the message's action bar.
         UserAction::React => control("timeline.react"),

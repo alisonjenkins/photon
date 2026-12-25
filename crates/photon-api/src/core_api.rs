@@ -65,6 +65,7 @@ use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
+use crate::scheduled::ScheduledApi;
 use crate::saved::SavedApi;
 use crate::search::SearchApi;
 use crate::server_page::ServerPageApi;
@@ -149,6 +150,7 @@ pub trait PhotonCore:
     + SavedApi
     + ExportApi
     + FindServerApi
+    + ScheduledApi
     + SearchApi
     + ServerPageApi
     + SessionsApi
@@ -240,6 +242,7 @@ impl<T> PhotonCore for T where
         + SavedApi
         + ExportApi
         + FindServerApi
+        + ScheduledApi
         + SearchApi
         + ServerPageApi
         + SessionsApi
