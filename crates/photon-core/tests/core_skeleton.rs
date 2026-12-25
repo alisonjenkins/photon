@@ -105,6 +105,7 @@ impl photon_core::client_port::DevicesPort for AnyPort {}
 impl photon_core::client_port::SavedPort for AnyPort {}
 impl photon_core::client_port::DraftsPort for AnyPort {}
 impl photon_core::client_port::ServerPagePort for AnyPort {}
+impl photon_core::client_port::ScheduledPort for AnyPort {}
 impl photon_core::client_port::SearchPort for AnyPort {}
 impl TypingPort for AnyPort {}
 impl ProfilesPort for AnyPort {}

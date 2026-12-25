@@ -81,6 +81,10 @@ pub enum RunningPath {
 
 /// Everything the person chose about camera effects. Kept by the core across runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a switch of its own"
+)]
 pub struct CameraEffectPrefs {
     pub effect: CameraEffect,
     pub path: EffectPath,
@@ -89,6 +93,8 @@ pub struct CameraEffectPrefs {
     pub keep_others: bool,
     /// Brighten the picture when the room is dark. Off by default: it takes some battery.
     pub brighten: bool,
+    /// Soften skin, and keep features sharp. Off by default: it takes some battery.
+    pub soften: bool,
     /// Leave virtual cameras (OBS, v4l2loopback) alone, since they are usually processed
     /// already (D9). On by default.
     pub skip_virtual_cameras: bool,
@@ -104,6 +110,7 @@ impl Default for CameraEffectPrefs {
             path: EffectPath::Automatic,
             keep_others: false,
             brighten: false,
+            soften: false,
             skip_virtual_cameras: true,
             effects_anyway_on: Vec::new(),
         }
@@ -120,6 +127,7 @@ impl CameraEffectPrefs {
             CameraEffectEdit::Path(path) => self.path = path,
             CameraEffectEdit::KeepOthers(on) => self.keep_others = on,
             CameraEffectEdit::Brighten(on) => self.brighten = on,
+            CameraEffectEdit::Soften(on) => self.soften = on,
             CameraEffectEdit::SkipVirtualCameras(on) => self.skip_virtual_cameras = on,
             CameraEffectEdit::EffectsAnyway { camera, on } => {
                 self.effects_anyway_on.retain(|kept| *kept != camera);
@@ -142,6 +150,8 @@ pub enum CameraEffectEdit {
     KeepOthers(bool),
     /// Brighten the picture when the room is dark.
     Brighten(bool),
+    /// Soften skin, and keep features sharp.
+    Soften(bool),
     SkipVirtualCameras(bool),
     /// "Use Photon's anyway" on a camera that would otherwise be skipped, or back.
     EffectsAnyway {
@@ -218,6 +228,7 @@ mod tests {
         assert_eq!(prefs.path, EffectPath::Automatic);
         assert!(!prefs.keep_others);
         assert!(!prefs.brighten);
+        assert!(!prefs.soften);
         assert!(prefs.skip_virtual_cameras);
         assert!(prefs.effects_anyway_on.is_empty());
     }

@@ -130,6 +130,12 @@ pub fn focus_previous() -> impl Operation {
     BuildAll(focusable::focus_previous)
 }
 
+/// Moves the keyboard focus to the control `id`, in any row of any list.
+#[must_use]
+pub fn focus_on(id: Id) -> impl Operation {
+    BuildAll(move || focusable::focus(id.clone()))
+}
+
 /// Builds every row of every list, then runs the operation it holds.
 struct BuildAll<F>(F);
 

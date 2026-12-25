@@ -12,6 +12,8 @@ use iced::{Color, Length, Theme};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     AtSign,
+    ChevronDown,
+    ChevronRight,
     ChevronUp,
     Eye,
     Hand,
@@ -47,6 +49,8 @@ impl Icon {
             Self::AtSign => {
                 r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>"#
             }
+            Self::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
+            Self::ChevronRight => r#"<path d="m9 18 6-6-6-6"/>"#,
             Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
             Self::Eye => {
                 r#"<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>"#
@@ -134,6 +138,8 @@ impl Icon {
     /// Every icon, for the handles and the tests.
     pub const ALL: &[Self] = &[
         Self::AtSign,
+        Self::ChevronDown,
+        Self::ChevronRight,
         Self::ChevronUp,
         Self::Eye,
         Self::Hand,

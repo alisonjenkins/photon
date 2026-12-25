@@ -8,6 +8,7 @@
 mod account_notify;
 mod addresses;
 mod api;
+pub mod authorities;
 pub mod avatars;
 pub mod call;
 mod call_log;
@@ -35,6 +36,7 @@ mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
+mod space_rooms;
 mod invite_block;
 mod join;
 mod keep_awake;
@@ -46,8 +48,10 @@ mod keys;
 mod leave;
 mod link_device;
 mod link_disguise;
+mod link_names;
 mod link_previews;
 mod low_light;
+mod soft_focus;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -62,6 +66,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+mod ogg_opus;
 pub mod outside_keys;
 mod online_waits;
 mod own_reactions;
@@ -84,6 +89,7 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod own_certificate;
 pub mod proxy;
 mod qr;
 pub mod quiet_hours;
@@ -112,8 +118,10 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod scheduled;
 mod saved;
 mod search;
+mod sections;
 mod session;
 mod sessions;
 pub mod session_meta;
@@ -144,6 +152,8 @@ mod vault;
 pub mod verify_user;
 mod visits;
 pub mod voice;
+mod voice_messages;
+mod voice_recording;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -167,6 +177,7 @@ use settings::sections::account::AccountPage;
 use settings::sections::appearance as appearance_page;
 use settings::sections::calls::CallsPage;
 use settings::sections::telemetry as telemetry_page;
+use sounds::own::OwnSounds;
 use vault::VaultShared;
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
@@ -239,6 +250,7 @@ pub struct Core<P> {
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
+    scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
@@ -256,6 +268,7 @@ pub struct Core<P> {
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
@@ -265,7 +278,7 @@ pub struct Core<P> {
     leave: Arc<leave::LeaveShared>,
     link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
-    own_sounds: Arc<sounds::own::OwnSounds>,
+    own_sounds: Arc<OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -315,7 +328,6 @@ impl<P> Core<P> {
         let background = Arc::new(background::BackgroundShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
-        let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
         let status_end = Arc::new(status_end::StatusEndShared::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
@@ -335,6 +347,7 @@ impl<P> Core<P> {
             runtime::unix_now_ms,
         ));
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
+        let own_sounds = Arc::new(OwnSounds::new(Arc::clone(&settings), Arc::clone(&calls)));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
@@ -408,6 +421,7 @@ impl<P> Core<P> {
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
+            scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
@@ -421,6 +435,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
@@ -468,10 +483,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
-        let (filter, sort) = room_filter::kept_in(&settings);
-        self.rooms.filter(filter);
-        self.rooms.sort(sort);
-        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.rooms.arrange(room_filter::kept_in(&settings));
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
@@ -504,6 +516,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);

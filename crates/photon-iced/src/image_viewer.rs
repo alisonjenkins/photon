@@ -331,7 +331,9 @@ fn picture_in(attachment: &Attachment) -> Option<Picture> {
             name: Arc::clone(name),
             moves: *moves,
         }),
-        Attachment::Sticker { .. } | Attachment::File { .. } => None,
+        Attachment::File { .. }
+        | Attachment::Sticker { .. }
+        | Attachment::Voice { .. } => None,
     }
 }
 

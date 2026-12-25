@@ -49,6 +49,7 @@ fn moved() -> impl Iterator<Item = Moved> {
     sections::calls::moved().into_iter().chain([
         Moved::whole::<sections::appearance::AppearancePrefs>(),
         Moved::whole::<sections::notifications::NotificationPrefs>(),
+        Moved::whole::<sections::privacy::PrivacyPrefs>(),
         Moved::whole::<sections::sounds::SoundPrefs>(),
         Moved::whole::<sections::streamer::StreamerPrefs>(),
         Moved::whole::<sections::time::TimePrefs>(),
