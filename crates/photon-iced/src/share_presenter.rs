@@ -57,6 +57,7 @@ fn drawn(picture: (u32, u32), window: Size) -> Size {
 }
 
 /// `camera` over the top right corner of what it is stacked on.
+#[must_use]
 pub fn corner<'a>(camera: &FrameTarget, mirrored: bool, frames: &'a VideoFrames) -> Element<'a, StageMsg> {
     let Some(picture) = frames.picture(camera).cloned() else {
         return Space::new().boxed();
