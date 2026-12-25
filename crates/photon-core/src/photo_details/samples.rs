@@ -9,8 +9,9 @@ use super::boxes::parts;
 use super::read::plus;
 use super::read::take;
 
-/// The samples of the track whose `mdia` box holds `media`, in runs of one after another.
-pub fn of(bytes: &[u8], media: &[Part]) -> Result<Vec<Range<usize>>, Unreadable> {
+/// The samples of the track whose `mdia` box holds `media`, in runs of one after another. The
+/// file they are in ends at `file_end`.
+pub fn of(bytes: &[u8], media: &[Part], file_end: usize) -> Result<Vec<Range<usize>>, Unreadable> {
     let info = find(media, *b"minf").ok_or(Unreadable)?;
     let info = parts(bytes, info.body.clone())?;
     let table = find(&info, *b"stbl").ok_or(Unreadable)?;
@@ -36,7 +37,7 @@ pub fn of(bytes: &[u8], media: &[Part]) -> Result<Vec<Range<usize>>, Unreadable>
     for chunk in 1..=places.next(4)? {
         let start = places.next(width)?;
         let end = plus(start, sizes.next(runs.samples_in(chunk)?)?)?;
-        if end > bytes.len() {
+        if end > file_end {
             return Err(Unreadable);
         }
         found.push(start..end);
