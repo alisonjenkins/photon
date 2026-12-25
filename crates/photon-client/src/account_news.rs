@@ -1,0 +1,107 @@
+//! What is new for an account that is signed in on this device and not in use.
+//!
+//! Nothing of such an account is shown, so its room list is not read. [`AccountNewsWatch`]
+//! hears the messages and invites the account's push rules notify about, and passes on that
+//! there is one and in which room. Never who wrote it, or a word of it.
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::sync::PoisonError;
+
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::unbounded;
+use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
+use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
+use matrix_sdk::ruma::push::Action;
+use matrix_sdk::sync::Notification;
+use photon_platform::ui_wake;
+use serde_json::Value;
+
+use crate::notified::MESSAGE_TYPES;
+
+/// What kind of thing is new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewsKind {
+    Message,
+    Mention,
+    Invite,
+}
+
+/// Something new for an account that is not in use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountNews {
+    pub room_id: String,
+    pub room_name: String,
+    pub kind: NewsKind,
+    /// How long ago it was sent, as the homeserver dates it. An invite has no date.
+    pub age_ms: Option<u64>,
+}
+
+/// The [`AccountNews`] of one account. Drop it to stop listening.
+#[derive(Debug)]
+pub struct AccountNewsWatch {
+    news: UnboundedReceiver<AccountNews>,
+}
+
+impl AccountNewsWatch {
+    /// Listen to every room of `client`. Start it before the account syncs.
+    pub async fn start(client: &matrix_sdk::Client) -> Self {
+        let (sender, news) = unbounded();
+        // The homeserver sends an open invite again each time sync starts afresh.
+        let invited = client.invited_rooms().into_iter();
+        let invited: HashSet<_> = invited.map(|room| room.room_id().to_owned()).collect();
+        let invited = Mutex::new(invited);
+        client
+            .register_notification_handler(move |notification, room, _| {
+                // The client keeps its handlers for good; this one is idle once the watch is gone.
+                if !sender.is_closed()
+                    && let Some((kind, age_ms)) = read(&notification)
+                    && (kind != NewsKind::Invite
+                        || invited
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .insert(room.room_id().to_owned()))
+                {
+                    let id = room.room_id().to_string();
+                    let name = room.cached_display_name();
+                    let news = AccountNews {
+                        room_name: name.map_or_else(|| id.clone(), |name| name.to_string()),
+                        room_id: id,
+                        kind,
+                        age_ms,
+                    };
+                    if sender.unbounded_send(news).is_ok() {
+                        ui_wake::request();
+                    }
+                }
+                std::future::ready(())
+            })
+            .await;
+        Self { news }
+    }
+
+    /// The next one, or `None` when nothing is waiting. Never blocks.
+    pub fn try_next(&mut self) -> Option<AccountNews> {
+        self.news.try_recv().ok()
+    }
+}
+
+/// What `notification` is about, and how old that is; `None` when it is no message or invite.
+fn read(notification: &Notification) -> Option<(NewsKind, Option<u64>)> {
+    let event = match &notification.event {
+        RawAnySyncOrStrippedTimelineEvent::Sync(event) => event,
+        RawAnySyncOrStrippedTimelineEvent::Stripped(_) => return Some((NewsKind::Invite, None)),
+    };
+    let event = event.deserialize_as_unchecked::<Value>().ok()?;
+    if !MESSAGE_TYPES.contains(&event.get("type")?.as_str()?) {
+        return None;
+    }
+    let kind = if notification.actions.iter().any(Action::is_highlight) {
+        NewsKind::Mention
+    } else {
+        NewsKind::Message
+    };
+    let now: u64 = MilliSecondsSinceUnixEpoch::now().get().into();
+    let sent = event.get("origin_server_ts").and_then(Value::as_u64);
+    Some((kind, sent.map(|sent| now.saturating_sub(sent))))
+}
