@@ -8,11 +8,14 @@ use matrix_sdk::Client;
 use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::push::{ConditionalPushRule, Ruleset};
 use matrix_sdk::ruma::room_id;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
 use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_test::event_factory::EventFactory;
+use photon_client::PushRules;
 use photon_client::Reacted;
 use photon_client::ReactedWatch;
 use serde_json::Value;
@@ -54,6 +57,7 @@ struct Listening {
     server: MatrixMockServer,
     client: Client,
     watch: ReactedWatch,
+    _rules: PushRules,
 }
 
 impl Listening {
@@ -61,11 +65,13 @@ impl Listening {
     async fn start() -> Self {
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
-        let watch = ReactedWatch::start(&client);
+        let rules = PushRules::default();
+        let watch = ReactedWatch::start(&client, &rules);
         let listening = Self {
             server,
             client,
             watch,
+            _rules: rules,
         };
         let me = listening.me();
         let text = json!({"msgtype": "m.text", "body": "hello"});
@@ -82,6 +88,26 @@ impl Listening {
 
     fn me(&self) -> String {
         self.client.user_id().expect("signed in").to_string()
+    }
+
+    /// The homeserver says that Ana is muted, or no longer.
+    async fn mute_ana(&self, muted: bool) {
+        let rule: ConditionalPushRule = serde_json::from_value(json!({
+            "rule_id": ANA,
+            "default": false,
+            "enabled": muted,
+            "actions": [],
+            "conditions": [{"kind": "event_match", "key": "sender", "pattern": ANA}],
+        }))
+        .unwrap();
+        let mut rules = Ruleset::server_default(self.client.user_id().unwrap());
+        rules.override_.insert(rule);
+        self.server
+            .mock_sync()
+            .ok_and_run(&self.client, |builder| {
+                builder.add_global_account_data(EventFactory::new().push_rules(rules));
+            })
+            .await;
     }
 
     async fn hear(&self, events: Vec<Raw<AnySyncTimelineEvent>>) {
@@ -149,4 +175,23 @@ async fn reactions_that_are_no_news_to_me_are_not() {
         .await;
 
     assert_eq!(listening.heard(), []);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_muted_persons_reaction_is_not_heard_until_they_are_unmuted() {
+    let mut listening = Listening::start().await;
+
+    listening.mute_ana(true).await;
+    listening
+        .hear(vec![event("$r", ANA, "m.reaction", &to("$mine", "👍"))])
+        .await;
+    assert_eq!(listening.heard(), []);
+
+    listening.mute_ana(false).await;
+    listening
+        .hear(vec![event("$s", ANA, "m.reaction", &to("$mine", "🎉"))])
+        .await;
+    let heard = listening.heard();
+    let emoji: Vec<_> = heard.iter().map(|one| one.emoji.as_deref()).collect();
+    assert_eq!(emoji, [Some("🎉")]);
 }

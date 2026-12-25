@@ -19,6 +19,7 @@ use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
+use crate::addresses::AddressesApi;
 use crate::edit_room::EditRoomApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
@@ -110,6 +111,7 @@ pub trait PhotonCore:
     + TimelineApi
     + UnreadFromApi
     + DraftsApi
+    + AddressesApi
     + EditRoomApi
     + EncryptionApi
     + IdentityResetApi
@@ -199,6 +201,7 @@ impl<T> PhotonCore for T where
         + TimelineApi
         + UnreadFromApi
         + DraftsApi
+        + AddressesApi
         + EditRoomApi
         + EncryptionApi
         + IdentityResetApi

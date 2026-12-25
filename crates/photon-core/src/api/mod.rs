@@ -5,6 +5,7 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod addresses;
 mod app_lock;
 mod call_log;
 mod call_reactions;
