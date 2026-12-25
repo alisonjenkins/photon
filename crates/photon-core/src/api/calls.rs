@@ -218,6 +218,14 @@ impl<P: CallsPort> CallApi for Core<P> {
         }
     }
 
+    #[tracing::instrument(name = "call.hear_first", skip_all, fields(%user, first))]
+    fn hear_first(&self, user: &UserId, first: bool) {
+        if let Err(error) = self.calls_page.hear_first(user, first) {
+            tracing::warn!(%error, "whom to hear over the others holds until the next start only");
+        }
+        self.calls.heard_first_changed();
+    }
+
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
     fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
         let percent = u16::from(volume.percent());

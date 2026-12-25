@@ -116,7 +116,7 @@ impl ScreenCapturer for WaylandCapturer {
 
         tracing::info!(node_id, "Portal granted a screencast stream");
 
-        let capture = start_screencast_capture(node_id, None)
+        let capture = start_screencast_capture(node_id, None, None)
             .map_err(|e| CaptureStartError::Backend { source: Box::new(e) })?;
 
         self.running.store(true, Ordering::SeqCst);
@@ -164,12 +164,25 @@ pub struct WaylandScreenBackend {
     pending: std::sync::Mutex<std::collections::HashMap<u32, crate::share::ShareSession>>,
     /// The largest picture the sink has a use for, when whoever built this said.
     max_useful_size: Option<UsefulSize>,
+    /// Pictures a second to capture, when whoever built this said.
+    rate: Option<Rate>,
 }
 
 /// Tells the largest picture a sink has a use for. Asked at the start of each share.
 type UsefulSize = Box<dyn Fn() -> (u32, u32) + Send + Sync>;
 
+/// Tells how many pictures a second to capture, at most. Asked at the start of each share.
+type Rate = Box<dyn Fn() -> u32 + Send + Sync>;
+
 impl WaylandScreenBackend {
+    /// This backend, capturing at most as many pictures a second as `rate` says as a share
+    /// starts, rather than [`DEFAULT_CAPTURE_FPS`](photon_media::pipewire_capture::DEFAULT_CAPTURE_FPS).
+    #[must_use]
+    pub fn at_rate(mut self, rate: impl Fn() -> u32 + Send + Sync + 'static) -> Self {
+        self.rate = Some(Box::new(rate));
+        self
+    }
+
     /// A backend whose sink has no use for a picture larger than `size` says as a share
     /// starts: what that share is sent at, at most.
     ///
@@ -183,6 +196,7 @@ impl WaylandScreenBackend {
         Self {
             pending: std::sync::Mutex::default(),
             max_useful_size: Some(Box::new(size)),
+            rate: None,
         }
     }
 }
@@ -231,6 +245,7 @@ const fn asks_for_nothing(request: photon_platform::PickRequest) -> bool {
 fn start_screencast_capture(
     node_id: u32,
     max_useful_size: Option<(u32, u32)>,
+    rate: Option<u32>,
 ) -> Result<
     photon_media::pipewire_capture::PipewireCapturer,
     photon_media::pipewire_nodes::PipewireError,
@@ -241,7 +256,7 @@ fn start_screencast_capture(
     PipewireCapturer::start_with(
         node_id,
         CaptureRequest {
-            target_fps: DEFAULT_CAPTURE_FPS,
+            target_fps: rate.unwrap_or(DEFAULT_CAPTURE_FPS),
             target_size: DEFAULT_CAPTURE_SIZE,
             target: photon_codec::EncodeTarget::software(),
             profile: SourceProfile::Screencast,
@@ -341,7 +356,8 @@ impl photon_platform::ScreenCaptureBackend for WaylandScreenBackend {
 
             // On failure `session` drops here, which closes the portal session.
             let useful = self.max_useful_size.as_ref().map(|size| size());
-            let capture = start_screencast_capture(node_id, useful).map_err(|e| {
+            let rate = self.rate.as_ref().map(|rate| rate());
+            let capture = start_screencast_capture(node_id, useful, rate).map_err(|e| {
                 CaptureStartError::Backend {
                     source: Box::new(e),
                 }

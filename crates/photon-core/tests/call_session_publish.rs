@@ -27,6 +27,7 @@ use photon_platform::codec::VideoCodec;
 use photon_platform::fake::FakeCallMedia;
 use photon_core::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_core::call::state::ReconnectPolicy;
+use photon_core::call::video_quality::VideoQualityControl;
 
 const NOW: Duration = Duration::ZERO;
 const ALICE: &str = "@alice:example.org";
@@ -322,6 +323,26 @@ async fn a_publish_of_one_kind_is_not_held_back_by_another_kinds_refused_spec() 
         microphone.is_ok(),
         "the microphone takes its own default spec, not the camera's refused one"
     );
+}
+
+#[tokio::test]
+async fn the_codec_picked_is_asked_for_and_the_call_chooses_when_it_takes_another() {
+    let (mut session, handles) = rig(Vec::new());
+    let quality = Arc::new(VideoQualityControl::default());
+    session.follow_quality(Arc::clone(&quality));
+    session.join(NOW).await.unwrap();
+    quality.set_codec(Some(VideoCodec::H264));
+    session.publish(TrackKind::Camera).await.unwrap();
+    let asked = |fake: &FakeCallMedia| -> Vec<_> {
+        fake.publish_specs().iter().map(|(_, spec)| spec.codec).collect()
+    };
+    assert_eq!(asked(&handles.fake), [Some(VideoCodec::H264)]);
+
+    session.unpublish(TrackKind::Camera).await.unwrap();
+    handles.fake.allow_codecs(vec![VideoCodec::Vp8]);
+    session.publish(TrackKind::Camera).await.unwrap();
+    let h264 = Some(VideoCodec::H264);
+    assert_eq!(asked(&handles.fake), [h264, h264, None], "the camera is sent all the same");
 }
 
 #[tokio::test]

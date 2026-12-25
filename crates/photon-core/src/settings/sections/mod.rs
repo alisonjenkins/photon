@@ -7,8 +7,10 @@ pub mod appearance;
 mod authorities;
 mod all_sound;
 pub mod backup;
+mod call_overlay;
 pub mod calls;
 pub mod camera;
+mod heard_first;
 pub mod hidden_reactions;
 mod lower_others;
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,4 +30,5 @@ pub mod startup;
 pub mod streamer;
 pub mod telemetry;
 pub mod time;
+mod video_format;
 pub mod voice;

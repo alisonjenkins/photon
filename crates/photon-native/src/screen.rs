@@ -56,10 +56,12 @@ fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBack
         if crate::wayland_session() {
             // The capture is told what a share is sent at, so a monitor far larger than that
             // is shrunk as it is read instead of converted whole and scaled afterwards.
+            let rate = Arc::clone(&quality);
             Arc::new(Traced::new(
                 WaylandScreenBackend::with_max_useful_size(move || {
                     quality.limits(TrackKind::Screen).max_size
-                }),
+                })
+                .at_rate(move || rate.share_starts()),
                 id.clone(),
             ))
         } else {

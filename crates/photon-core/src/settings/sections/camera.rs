@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use photon_api::Observable;
 use photon_api::camera_effects::{
     BackgroundChoice, BackgroundId, BlurStrength, CameraEffect, CameraEffectEdit,
-    CameraEffectPrefs, CameraEffectVm, CameraEffectsEditError, EffectPath, Rgb,
+    CameraEffectPrefs, CameraEffectVm, CameraEffectsEditError, CameraFilter, EffectPath, Rgb,
 };
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::camera_effect::{Backdrop, InFront};
@@ -30,6 +30,7 @@ pub const PAGE: PageInfo = PageInfo {
 
 const EFFECT: &str = "effect";
 const BACKGROUND: &str = "background";
+const FILTER: &str = "filter";
 const PATH: &str = "path";
 const KEEP_OTHERS: &str = "keep_others";
 const BRIGHTEN: &str = "brighten";
@@ -56,6 +57,45 @@ enum SavedEffect {
     Replace,
 }
 
+/// The filter as the file names it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SavedFilter {
+    #[default]
+    None,
+    Warm,
+    Cool,
+    Vivid,
+    BlackAndWhite,
+    Sepia,
+}
+
+impl From<CameraFilter> for SavedFilter {
+    fn from(filter: CameraFilter) -> Self {
+        match filter {
+            CameraFilter::None => Self::None,
+            CameraFilter::Warm => Self::Warm,
+            CameraFilter::Cool => Self::Cool,
+            CameraFilter::Vivid => Self::Vivid,
+            CameraFilter::BlackAndWhite => Self::BlackAndWhite,
+            CameraFilter::Sepia => Self::Sepia,
+        }
+    }
+}
+
+impl From<SavedFilter> for CameraFilter {
+    fn from(filter: SavedFilter) -> Self {
+        match filter {
+            SavedFilter::None => Self::None,
+            SavedFilter::Warm => Self::Warm,
+            SavedFilter::Cool => Self::Cool,
+            SavedFilter::Vivid => Self::Vivid,
+            SavedFilter::BlackAndWhite => Self::BlackAndWhite,
+            SavedFilter::Sepia => Self::Sepia,
+        }
+    }
+}
+
 /// The camera-effect choices in their file. Flat, so a field added later reads as its default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -68,6 +108,7 @@ struct SavedCamera {
     built_in: Option<String>,
     /// A picked picture's path, kept while another effect is chosen.
     picked: Option<String>,
+    filter: SavedFilter,
     cpu_only: bool,
     keep_others: bool,
     brighten: bool,
@@ -97,6 +138,7 @@ impl From<&CameraEffectPrefs> for SavedCamera {
             ],
             built_in: None,
             picked: None,
+            filter: prefs.filter.into(),
             cpu_only: prefs.path == EffectPath::Cpu,
             keep_others: prefs.keep_others,
             brighten: prefs.brighten,
@@ -157,6 +199,7 @@ impl SavedCamera {
         effects_anyway_on.dedup();
         CameraEffectPrefs {
             effect,
+            filter: self.filter.into(),
             path: if self.cpu_only {
                 EffectPath::Cpu
             } else {
@@ -242,6 +285,18 @@ pub fn rows(vm: &CameraEffectVm) -> Vec<Row> {
         ));
     }
     rows.push(
+        Row::choice(
+            FILTER,
+            "Colours",
+            CameraFilter::ALL.map(CameraFilter::label),
+            CameraFilter::ALL
+                .iter()
+                .position(|filter| *filter == prefs.filter)
+                .unwrap_or_default(),
+        )
+        .hint("Changes the whole picture, the background with it."),
+    );
+    rows.push(
         Row::toggle(
             KEEP_OTHERS,
             "Keep other people in the picture",
@@ -296,6 +351,9 @@ fn camera_edit(vm: &CameraEffectVm, row: &str, edit: &Edit) -> Option<CameraEffe
             .backgrounds
             .get(*index)
             .map(|choice| CameraEffectEdit::Effect(CameraEffect::Replace(choice.id.clone()))),
+        (FILTER, Edit::Choose(index)) => CameraFilter::ALL
+            .get(*index)
+            .map(|filter| CameraEffectEdit::Filter(*filter)),
         (PATH, Edit::Choose(0)) => Some(CameraEffectEdit::Path(EffectPath::Automatic)),
         (PATH, Edit::Choose(1)) => Some(CameraEffectEdit::Path(EffectPath::Cpu)),
         (KEEP_OTHERS, Edit::Toggle(on)) => Some(CameraEffectEdit::KeepOthers(*on)),
@@ -389,6 +447,7 @@ impl CameraPage {
         });
         self.control.set_brighten(vm.prefs.brighten);
         self.control.set_soften(vm.prefs.soften);
+        self.control.set_filter(vm.prefs.filter);
         self.control.set(self.backdrop(&vm.in_effect));
     }
 
@@ -526,6 +585,7 @@ mod tests {
                 .apply(CameraEffectEdit::KeepOthers(true))
                 .apply(CameraEffectEdit::Brighten(true))
                 .apply(CameraEffectEdit::Soften(true))
+                .apply(CameraEffectEdit::Filter(CameraFilter::Sepia))
                 .apply(CameraEffectEdit::SkipVirtualCameras(false))
                 .apply(CameraEffectEdit::EffectsAnyway {
                     camera: "obs".into(),
@@ -589,6 +649,23 @@ mod tests {
         assert!(page.control().softens());
         assert!(!page.control().brightens(), "each has its own switch");
         assert!(CameraPage::new(settings).control().softens());
+    }
+
+    #[test]
+    fn the_camera_takes_the_colours_the_page_says_and_keeps_them() {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        let page = CameraPage::new(Arc::clone(&settings));
+        assert_eq!(page.control().filter(), CameraFilter::None);
+        for (index, filter) in CameraFilter::ALL.into_iter().enumerate() {
+            assert_eq!(page.edit(FILTER, &Edit::Choose(index)), Ok(()));
+            assert_eq!(page.control().filter(), filter);
+            let next_run = CameraPage::new(Arc::clone(&settings));
+            assert_eq!(next_run.control().filter(), filter);
+        }
+        assert!(
+            page.edit(FILTER, &Edit::Choose(CameraFilter::ALL.len()))
+                .is_err()
+        );
     }
 
     #[test]
