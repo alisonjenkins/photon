@@ -15,8 +15,8 @@ use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
-use crate::sounds::OwnSoundVm;
 use crate::{Millis, Observable, RoomId, UserId, Volume};
+use crate::sounds::OwnSoundVm;
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
