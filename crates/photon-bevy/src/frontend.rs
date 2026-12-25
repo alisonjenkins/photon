@@ -405,6 +405,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RingPerson
             | UserAction::RecordCall
             | UserAction::RaiseHand
+            | UserAction::RetryPausedMedia
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
             | UserAction::PushToTalk

@@ -1066,6 +1066,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
+        // Retry on the tile of the person whose stream is paused.
+        UserAction::RetryPausedMedia => control("call.retry_paused"),
         // A person's Volume button on their tile, then its slider.
         UserAction::SetParticipantVolume => WayIn::Menu(
             ControlId::new("call.tile_volume"),

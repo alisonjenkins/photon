@@ -104,6 +104,15 @@ impl CallApi for Fake {
         self.core.show_frames(sink);
     }
 
+    fn retry_paused(
+        &self,
+        call: &Call<Joined>,
+        user: &UserId,
+        track: photon_api::calls::UnsupportedTrack,
+    ) {
+        self.core.retry_paused(call, user, track);
+    }
+
     fn show_tile_sights(
         &self,
         sights: &[(

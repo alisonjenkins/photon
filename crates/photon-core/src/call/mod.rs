@@ -20,6 +20,7 @@ mod others_sharing;
 pub mod outgoing;
 pub mod owner;
 pub mod participants;
+pub mod paused;
 pub mod peer_words;
 pub mod presence_feed;
 pub mod pump;

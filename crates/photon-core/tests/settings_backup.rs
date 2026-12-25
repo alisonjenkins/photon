@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use photon_api::settings::{Edit, Row, SettingsApi};
+use photon_api::settings::{Control, Edit, Row, SettingsApi};
 use photon_core::Core;
 use photon_core::settings::sections::backup::{OnRead, OnSaved, SettingsFileError, SettingsFiles};
 use photon_core::settings::{FsStorage, SettingsService};
@@ -154,4 +154,34 @@ fn a_platform_without_files_shows_no_page() {
         core.edit_setting("backup", "save", Edit::Action("save"))
             .is_err()
     );
+}
+
+#[test]
+fn privacy_and_call_choices_hold_on_another_computer() {
+    // Each is set to what it is not at first.
+    let choices = [
+        ("privacy", "read_receipts", false),
+        ("calls", "show-without-video", false),
+        ("calls", "end-direct", true),
+    ];
+    let desktop = Arc::new(Desktop::default());
+    let old = tempfile::tempdir().unwrap();
+    let core = start(old.path(), &desktop);
+    for (page, row, on) in choices {
+        core.edit_setting(page, row, Edit::Toggle(on)).expect(row);
+    }
+    core.edit_setting("backup", "save", Edit::Action("save"))
+        .expect("saved");
+
+    let new = tempfile::tempdir().unwrap();
+    start(new.path(), &desktop)
+        .edit_setting("backup", "load", Edit::Action("choose"))
+        .expect("chosen");
+    let core = start(new.path(), &desktop);
+    let vm = core.settings().snapshot();
+    for (page, id, on) in choices {
+        let page = vm.pages.iter().find(|shown| shown.info.id == page);
+        let row = page.and_then(|page| page.rows.iter().find(|row| row.id == id));
+        assert_eq!(row.expect(id).control, Control::Toggle(on), "{id}");
+    }
 }
