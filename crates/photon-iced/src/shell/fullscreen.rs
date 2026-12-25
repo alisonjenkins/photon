@@ -74,6 +74,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui
             .call_area()
             .escape(id)
+            .or_else(|| self.leave_message())
             .unwrap_or_else(|| self.dismiss_card())
     }
 

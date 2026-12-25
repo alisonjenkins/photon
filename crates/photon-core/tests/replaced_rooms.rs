@@ -83,7 +83,8 @@ fn the_old_room_stays_until_the_account_is_in_the_new_one() {
         membership: Membership::Invited,
         ..new()
     };
-    assert_eq!(listed(&core([old(), invited])), [OLD, NEW]);
+    // Invites stand first.
+    assert_eq!(listed(&core([old(), invited])), [NEW, OLD]);
 }
 
 #[test]

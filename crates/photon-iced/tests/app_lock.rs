@@ -6,12 +6,16 @@ mod support;
 use std::sync::Arc;
 
 use iced::keyboard::Modifiers;
+use iced::widget::text_editor::Action;
+use iced::widget::text_editor::Edit;
 use iced::window;
+use photon_api::RoomId;
 use photon_api::app_lock::AppLockApi;
 use photon_api::app_lock::PinChange;
 use photon_api::keymap::Key;
+use photon_api::scheduled::SendAt;
 use photon_api::session::Password;
-use photon_api::settings::Edit;
+use photon_api::settings;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_iced::app_lock::AppLockMsg;
@@ -21,6 +25,9 @@ use photon_iced::app_lock::TITLE;
 use photon_iced::app_lock::UNLOCK;
 use photon_iced::asked::Ask;
 use photon_iced::asked::Asks;
+use photon_iced::composer::ComposerMsg;
+use photon_iced::send_later::SEND_LATER;
+use photon_iced::send_later::SendLaterMsg;
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Handoff;
 use photon_iced::shell::Message;
@@ -39,6 +46,7 @@ use support::sign_in;
 
 const PIN: &str = "2468";
 const ROOM: &str = "!den:example.org";
+const NOON: u64 = 1_782_907_200_000;
 
 fn type_pin(shell: &mut Shell<FakeCore>, field: PinField, pin: &str) {
     let typed = Handoff::new(Password::new(pin.to_owned()));
@@ -49,12 +57,17 @@ const fn privacy(row: &'static str, action: &'static str) -> Message {
     Message::Settings(SettingsMsg::Edit {
         page: "privacy",
         row,
-        edit: Edit::Action(action),
+        edit: settings::Edit::Action(action),
     })
 }
 
 fn press(shell: &mut Shell<FakeCore>, key: Key, modifiers: Modifiers) {
     send(shell, Message::Pressed(Pressed { key, modifiers }));
+}
+
+fn unlock(shell: &mut Shell<FakeCore>) {
+    type_pin(shell, PinField::Unlock, PIN);
+    click(shell, UNLOCK);
 }
 
 fn den() -> FakeClient {
@@ -189,6 +202,32 @@ fn the_small_call_window_is_covered_too() {
     let area = shell.gui().call_area();
     assert_eq!(area.windows().call(), Some(id), "the call goes on");
     assert!(covered(&shell));
+}
+
+/// How many things the shell listens to.
+fn listens_to(shell: &Shell<FakeCore>) -> usize {
+    iced::advanced::subscription::into_recipes(shell.subscription()).len()
+}
+
+#[test]
+fn a_message_to_be_sent_later_still_goes_at_its_time_behind_the_lock() {
+    let mut shell = with_pin(den());
+    shell.core().set_wall_clock(|| NOON);
+    send(&mut shell, Message::OpenRoom(RoomId::new(ROOM)));
+    send(&mut shell, Message::CoreChanged);
+    let edit = Action::Edit(Edit::Insert('x'));
+    send(&mut shell, Message::Composer(ComposerMsg::Edit(edit)));
+    // The draft is still to be kept, both now and once it is put aside.
+    send(&mut shell, Message::AppLock(AppLockMsg::Lock));
+    let without = listens_to(&shell);
+    unlock(&mut shell);
+
+    click(&mut shell, SEND_LATER);
+    let later = SendLaterMsg::Pick(SendAt::At(NOON.saturating_add(60 * 60 * 1000)));
+    send(&mut shell, Message::SendLater(later));
+    send(&mut shell, Message::AppLock(AppLockMsg::Lock));
+    assert!(shell.is_covered());
+    assert_eq!(listens_to(&shell), without.saturating_add(1));
 }
 
 #[test]

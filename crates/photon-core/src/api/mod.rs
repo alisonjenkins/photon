@@ -63,6 +63,7 @@ mod room_files;
 mod room_info;
 mod room_menu;
 mod room_notify;
+mod scheduled;
 mod saved;
 mod search;
 mod server_page;
@@ -84,4 +85,5 @@ mod thread_list;
 mod unread_from;
 mod unreadable;
 mod voice;
+mod voice_messages;
 

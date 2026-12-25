@@ -103,8 +103,12 @@ impl<C: PhotonCore> Shell<C> {
             iced::window::close_requests().map(Message::CloseRequested),
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(super::receipts::window_focus),
-            // What was typed just before the lock is still to be kept.
+            // The keys that lock hold Shift, which is let go of behind the lock.
+            iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
+            // What was typed just before the lock is still to be kept, and what waits to be
+            // sent later goes at its time.
             self.drafts_due(),
+            self.scheduled_due(),
             self.talk_subscription(),
         ])
     }

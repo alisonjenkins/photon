@@ -85,9 +85,11 @@ use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
+use crate::send_later::SendLaterArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
+use crate::share_part::SharePartArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::shortcuts::with_keys;
@@ -172,8 +174,11 @@ pub struct IcedFrontend {
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
     pub(crate) send_files: SendFilesArea,
+    pub(crate) send_later: SendLaterArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
+    /// The card on which a part of a share is marked.
+    pub(crate) share_part: SharePartArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
@@ -242,8 +247,10 @@ impl IcedFrontend {
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
+            send_later: SendLaterArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
+            share_part: SharePartArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
@@ -482,8 +489,9 @@ impl IcedFrontend {
         ) {
             return Some(card);
         }
-        if let Some(picker) = self.devices.view(self.call.vm()) {
-            return Some(picker);
+        let part = self.share_part.card(self.call.vm(), self.call.video());
+        if let Some(card) = part.or_else(|| self.devices.view(self.call.vm())) {
+            return Some(card);
         }
         if let Some(card) = self.picture_edit.card() {
             return Some(card);
@@ -501,6 +509,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.polls.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.send_later.card(&self.room_list) {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
@@ -925,6 +936,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The filter beside the room list's heading.
         UserAction::FilterRooms => control("room_list.filter"),
         UserAction::SortRooms => control("room_list.sort"),
+        UserAction::FoldSection => control("room_list.section"),
         // The plus under the spaces.
         UserAction::CreateSpace => control("rail.new_space"),
         UserAction::HideSpaces => control("room_list.spaces"),
@@ -979,6 +991,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RevealSpoiler => control("timeline.spoiler"),
         // Under a message whose send failed.
         UserAction::RetrySend => control("timeline.retry_send"),
+        UserAction::SendLater => control("composer.send_later"),
         UserAction::DeleteUnsent => control("timeline.delete_unsent"),
         // A reaction chip, or a quick reaction in the message's action bar.
         UserAction::React => control("timeline.react"),
@@ -1006,6 +1019,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A day heading in the timeline, then a day on the card.
         UserAction::JumpToDate => control("timeline.day"),
         // Its shortcut, or the Search button above the timeline.
+        UserAction::PickMessage => WayIn::Shortcut(KeyAction::PickMessage),
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.
         UserAction::ShowMentions => control("rooms.mentions"),
@@ -1017,6 +1031,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyPermalink => control("timeline.copy_link"),
         UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
+        UserAction::PlayVoice => control("timeline.play_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
         UserAction::ShowSavedFile => control("files.show_saved"),
@@ -1047,6 +1062,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+        UserAction::SharePart => control("call_bar.share_part"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
@@ -1246,6 +1262,7 @@ mod tests {
             (UserAction::PickMention, control("composer.mention")),
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
+            (UserAction::PlayVoice, control("timeline.play_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),
             (UserAction::SaveFile, control("timeline.save_file")),
             (UserAction::ViewPicture, control("timeline.picture")),

@@ -63,6 +63,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+mod ogg_opus;
 pub mod outside_keys;
 mod online_waits;
 mod own_reactions;
@@ -113,8 +114,10 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod scheduled;
 mod saved;
 mod search;
+mod sections;
 mod session;
 mod sessions;
 pub mod session_meta;
@@ -145,6 +148,7 @@ mod vault;
 pub mod verify_user;
 mod visits;
 pub mod voice;
+mod voice_messages;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -240,6 +244,7 @@ pub struct Core<P> {
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
+    scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
@@ -409,6 +414,7 @@ impl<P> Core<P> {
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
+            scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
@@ -469,10 +475,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
-        let (filter, sort) = room_filter::kept_in(&settings);
-        self.rooms.filter(filter);
-        self.rooms.sort(sort);
-        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.rooms.arrange(room_filter::kept_in(&settings));
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
@@ -505,6 +508,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);

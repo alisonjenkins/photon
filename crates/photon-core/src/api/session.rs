@@ -101,6 +101,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.identity_reset.close();
         self.key_check.forget();
         self.leave.clear();
+        self.media.voice.stop();
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();
@@ -172,6 +173,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.identity_reset.close();
                 self.key_check.forget();
                 self.leave.clear();
+                self.media.voice.stop();
                 self.link_previews.clear();
                 self.report.close();
                 self.moderation.close();

@@ -53,6 +53,9 @@ impl<C: PhotonCore> Shell<C> {
         if self.is_covered() {
             return Task::none();
         }
+        if let Some(done) = self.message_key(pressed) {
+            return done;
+        }
         let Some(action) = crate::shortcuts::action(self.gui.keymap.keymap(), pressed) else {
             return Task::none();
         };
@@ -69,6 +72,9 @@ impl<C: PhotonCore> Shell<C> {
         }
         if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
             return Task::none();
+        }
+        if action == Action::PickMessage {
+            return self.pick_message();
         }
         self.shortcut_message(action)
             .map_or_else(Task::none, |message| self.update(message))
@@ -108,8 +114,11 @@ impl<C: PhotonCore> Shell<C> {
             Action::RoomForward => Message::VisitRoom(Visit::Forward),
             Action::SaveDiagnostics => Message::SaveDiagnostics,
             Action::SearchMessages => Message::Search(SearchMsg::Open),
-            Action::ShortcutsHelp | Action::Upload | Action::ToggleObsShare => return None,
             Action::LockApp => Message::AppLock(AppLockMsg::Lock),
+            Action::PickMessage
+            | Action::ShortcutsHelp
+            | Action::Upload
+            | Action::ToggleObsShare => return None,
             Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
         })
     }

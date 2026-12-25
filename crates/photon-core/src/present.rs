@@ -20,6 +20,7 @@ use photon_api::timeline::{
     Attachment, MessageActs, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus,
     ThreadLink, TimelineRow, TrustIssue, Unsent,
 };
+use photon_api::voice_messages::Loudness;
 use crate::local_time::Clock;
 
 /// How many replies a thread has, in words.
@@ -118,6 +119,7 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
             ..
         } => format!("{name}: {caption}"),
         ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
+        ItemContent::Voice { .. } => "Voice message".to_owned(),
         ItemContent::File { name, .. } => format!("File: {name}"),
         ItemContent::Poll(poll) => crate::polls::poll_text(poll),
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
@@ -454,6 +456,19 @@ pub fn attachment_of(content: &ItemContent) -> Option<Attachment> {
             name: body.as_str().into(),
             key: media.key().into(),
             moves: *moves,
+        }),
+        ItemContent::Voice {
+            name,
+            size,
+            media,
+            length,
+            loudness,
+        } => Some(Attachment::Voice {
+            name: name.as_str().into(),
+            size: *size,
+            key: media.key().into(),
+            length: *length,
+            loudness: loudness.iter().copied().map(Loudness::new).collect(),
         }),
         ItemContent::File {
             name,

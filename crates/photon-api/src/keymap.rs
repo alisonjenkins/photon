@@ -284,10 +284,12 @@ pub enum Action {
     SignOut,
     SaveDiagnostics,
     SearchMessages,
+    /// Picks the newest message, or the one before it, to act on with single keys.
+    PickMessage,
 }
 
 impl Action {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
@@ -318,6 +320,7 @@ impl Action {
         Self::SignOut,
         Self::SaveDiagnostics,
         Self::SearchMessages,
+        Self::PickMessage,
     ];
 }
 
