@@ -36,6 +36,7 @@ use photon_api::settings::Appearance;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::send_files::At;
 use crate::timeline::Covers;
 
 /// The view-model versions the GUI last showed, one per area; `None` before the first copy.
@@ -1026,6 +1027,7 @@ impl<C: PhotonCore> Shell<C> {
             window.composer.point_at(&id, &self.core.draft(&id));
             window.mentions.bind(Some(id));
         }
+        self.end_edit_of_deleted(At::Thread, &thread.rows);
     }
 
     /// The timeline and the open thread, and the composer pointed at the draft they show.
@@ -1042,8 +1044,8 @@ impl<C: PhotonCore> Shell<C> {
         let rows = shown.rows.iter().chain(thread.rows.iter());
         self.gui.timeline_area().videos.keep_shown(rows);
         self.point_composer(shown.room.as_ref());
-        self.end_edit_of_deleted(&shown.rows);
-        self.end_edit_of_deleted(&thread.rows);
+        self.end_edit_of_deleted(At::Main, &shown.rows);
+        self.end_edit_of_deleted(At::Main, &thread.rows);
         tracing::debug!(?versions, "showed timeline");
     }
 

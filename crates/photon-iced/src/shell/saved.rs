@@ -34,8 +34,8 @@ impl<C: PhotonCore> Shell<C> {
                 return self.show_message(room, &event);
             }
             SavedMsg::Set { event, saved } => {
-                self.gui.timeline_area().close_actions();
-                let Some(room) = self.gui.open_room_id().cloned() else {
+                self.gui.close_actions();
+                let Some(room) = self.gui.room_of(&event).cloned() else {
                     return Task::none();
                 };
                 self.set_saved(&room, &event, saved)

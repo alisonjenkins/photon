@@ -727,6 +727,49 @@ fn map_restore(error: &SessionRestoreError) -> ClientPortError {
     }
 }
 
+/// The senders of everything open in `room_id`: the room itself first, then its threads.
+fn senders_in(live: Option<&Live>, room_id: &str) -> Result<Vec<TimelineSender>, ClientPortError> {
+    let live = live.ok_or(ClientPortError::NotSignedIn)?;
+    let room = live
+        .timeline
+        .as_ref()
+        .filter(|open| open.room_id == room_id)
+        .map(|open| open.sender.clone());
+    let threads = [&live.thread, &live.kept_thread]
+        .into_iter()
+        .flatten()
+        .filter(|open| open.room_id == room_id)
+        .map(|open| open.sender.clone());
+    let senders: Vec<_> = room.into_iter().chain(threads).collect();
+    if senders.is_empty() {
+        return Err(ClientPortError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        });
+    }
+    Ok(senders)
+}
+
+/// A sender of `room_id`, for what the room's queue does, which they share.
+fn any_sender(live: Option<&Live>, room_id: &str) -> Result<TimelineSender, ClientPortError> {
+    let first = senders_in(live, room_id)?.into_iter().next();
+    first.ok_or(ClientPortError::NotSignedIn)
+}
+
+/// The sender whose timeline has the message `event_id`, as the SDK changes only what is in
+/// the timeline it is asked through, and a room's own leaves out the replies in threads. The
+/// first one when none has it.
+async fn sender_with(
+    senders: Vec<TimelineSender>,
+    event_id: &str,
+) -> Result<TimelineSender, ClientPortError> {
+    for sender in &senders {
+        if sender.has(event_id).await {
+            return Ok(sender.clone());
+        }
+    }
+    senders.into_iter().next().ok_or(ClientPortError::NotSignedIn)
+}
+
 /// The sender for a message to `room_id`, or to its thread at `thread_root`, which must be the
 /// open one or the kept one: a thread timeline's sender is what puts a message in the thread.
 fn live_sender(

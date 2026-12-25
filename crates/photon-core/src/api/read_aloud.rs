@@ -23,19 +23,13 @@ impl<P> ReadAloudApi for Core<P> {
     }
 
     fn read_message(&self, event: &EventId) {
-        let timeline = self.timeline.vm().snapshot();
-        let thread = self.thread.vm().snapshot();
-        let row = timeline
-            .rows
-            .iter()
-            .chain(thread.rows.iter())
-            .find(|row| row.event_id.as_ref() == Some(event));
-        let Some(row) = row else {
+        let row = self.row_of(event);
+        let Some((_, row)) = row else {
             tracing::debug!(%event, "nothing read aloud: the message is not on show");
             return;
         };
         tracing::info!(%event, "reading a message aloud");
-        self.read_aloud.read(event.clone(), row);
+        self.read_aloud.read(event.clone(), &row);
     }
 
     fn stop_reading(&self) {

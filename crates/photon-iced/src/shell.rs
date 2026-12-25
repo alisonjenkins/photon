@@ -32,7 +32,6 @@ use photon_api::calls::CallStatus;
 use photon_api::calls::Idle;
 use photon_api::calls::JoinFailed;
 use photon_api::calls::Joined;
-use photon_api::capabilities::CanEdit;
 use photon_api::events::Event;
 use photon_api::events::EventSink;
 use photon_api::events::Surface;
@@ -57,7 +56,6 @@ use photon_api::session::SignedOut;
 use photon_api::session::SignedOutAgain;
 use photon_api::timeline::EDITS_LEFT;
 use photon_api::timeline::TimelineError;
-use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
@@ -71,7 +69,6 @@ use crate::call_topic::CallTopicMsg;
 use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
-use crate::composer::Editing;
 use crate::device_check::DeviceCheckMsg;
 use crate::device_picker::DevicePickerMsg;
 use crate::diagnostics::Diagnostics;
@@ -184,6 +181,7 @@ mod commands;
 mod device_check;
 mod diagnostics;
 mod edits;
+mod edit_message;
 mod emoji_picker;
 mod emoji_suggestions;
 mod explore;
@@ -959,7 +957,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::DismissRemoved(room) => self.dismiss_removed(&room),
             Message::Done => Task::none(),
             Message::Edits(message) => self.edits(message),
-            Message::EmojiPicker(message) => self.pick_emoji(message),
+            Message::EmojiPicker(message) => self.pick_emoji(At::Main, message),
             Message::EmojiSuggestion(message) => self.emoji_suggestion(message),
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
@@ -1793,37 +1791,14 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 Task::none()
             }
-            ComposerMsg::EditLast => match self.gui.timeline_area().last_editable() {
-                Some((event, body, cap)) => self.start_edit(event, &body, cap),
-                None => Task::none(),
-            },
-            ComposerMsg::CancelEdit => {
-                let edits = self.gui.composer_area().cancel_edit();
-                self.apply_draft_edits(edits);
-                self.suggest_emoji();
-                self.typing()
-            }
+            ComposerMsg::EditLast => self.edit_last(At::Main),
+            ComposerMsg::CancelEdit => self.cancel_edit(At::Main),
             ComposerMsg::Edited {
                 draft,
                 text,
                 event,
                 result,
-            } => {
-                match result {
-                    Ok(()) => {
-                        tracing::info!("message edited");
-                        if *self.core.draft(&draft).text == *text {
-                            self.core.clear_draft(&draft);
-                        }
-                        self.gui.composer_area().edit_sent(&draft, &event);
-                    }
-                    Err(error) => tracing::warn!(%error, "message not edited"),
-                }
-                let composer = self.gui.composer_area();
-                composer.sent(result);
-                composer.show_draft(&draft, &self.core.draft(&draft));
-                self.typing()
-            }
+            } => self.edited(At::Main, &draft, &text, &event, result),
             ComposerMsg::Sent {
                 draft,
                 text,
@@ -1871,6 +1846,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Shift went down or up: Delete does not ask while it is held.
     fn shift_held(&mut self, held: bool) -> Task<Message> {
         self.gui.timeline_area().shift_held(held);
+        self.gui.thread_window.timeline.shift_held(held);
         Task::none()
     }
 
@@ -1913,60 +1889,10 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.thread_window.composer.follow(&draft, || self.core.draft(&draft));
     }
 
-    /// Put `event`'s text, `body`, in the composer, whose next send replaces it.
-    fn start_edit(&mut self, event: EventId, body: &str, cap: CanEdit) -> Task<Message> {
-        tracing::info!("editing a message");
-        let editing = Editing {
-            event,
-            body: body.into(),
-            cap,
-            preview: composer::preview(body),
-        };
-        // An edit replaces the reply, in the core too.
-        if let Some(draft) = self.gui.composer_area().draft().cloned() {
-            self.core.cancel_reply(&draft);
-        }
-        let edits = self.gui.composer_area().start_edit(editing, body);
-        self.apply_draft_edits(edits);
-        self.suggest_emoji();
-        Task::batch([
-            iced::widget::operation::focus(composer::FIELD_ID),
-            self.typing(),
-        ])
-    }
-
-    /// Send the edit of the message being edited, if the draft holds anything.
-    fn send_edit(&mut self, editing: Editing) -> Task<Message> {
-        let Held::SignedIn(session) = &self.session else {
-            return Task::none();
-        };
-        let Some(draft) = self.gui.composer_area().draft().cloned() else {
-            return Task::none();
-        };
-        let text = self.core.draft(&draft).text;
-        let body = text.trim();
-        if body.is_empty() {
-            return Task::none();
-        }
-        self.gui.composer_area().sending();
-        let edit = self
-            .core
-            .edit(session, &editing.event, body.to_owned(), &editing.cap);
-        let event = editing.event;
-        Task::perform(edit, move |result| {
-            Message::Composer(ComposerMsg::Edited {
-                draft: draft.clone(),
-                text: Arc::clone(&text),
-                event: event.clone(),
-                result,
-            })
-        })
-    }
-
     /// Send the open draft, if it holds anything and someone is signed in.
     fn send_composer(&mut self) -> Task<Message> {
         if let Some(editing) = self.gui.composer_area().editing().cloned() {
-            return self.send_edit(editing);
+            return self.send_edit(At::Main, editing);
         }
         self.do_command().unwrap_or_else(|| self.send_written())
     }
@@ -2075,7 +2001,7 @@ impl<C: PhotonCore> Shell<C> {
                 ]);
             }
             TimelineRequest::Edit { event, body, cap } => {
-                return self.start_edit(event, &body, cap);
+                return self.start_edit(At::Main, event, &body, cap);
             }
             TimelineRequest::Delete { event, cap, reason } => {
                 let Held::SignedIn(session) = &self.session else {
@@ -2117,7 +2043,7 @@ impl<C: PhotonCore> Shell<C> {
             TimelineRequest::CopyText { text } => {
                 return iced::clipboard::write(text.to_string()).discard();
             }
-            TimelineRequest::PickEmoji { event } => return self.open_emoji_picker(event),
+            TimelineRequest::PickEmoji { event } => return self.open_emoji_picker(At::Main, event),
             TimelineRequest::RetrySend { message } => return self.retry_send(&message),
             TimelineRequest::CancelSend { message } => return self.cancel_send(&message),
             TimelineRequest::DeleteUnsent { message } => {
@@ -2737,20 +2663,6 @@ impl<C: PhotonCore> Shell<C> {
         if composer.draft() != Some(&id) {
             composer.point_at(&id, &self.core.draft(&id));
             self.show_reply_of(&id);
-        }
-    }
-
-    /// End the edit under way when `rows` say its message can no longer be edited: it was
-    /// deleted, here or on another device. A message `rows` do not hold may still be there.
-    fn end_edit_of_deleted(&mut self, rows: &[TimelineRow]) {
-        let deleted = self.gui.composer_area().editing().is_some_and(|editing| {
-            rows.iter()
-                .any(|row| row.event_id.as_ref() == Some(&editing.event) && row.edit.is_none())
-        });
-        if deleted {
-            tracing::info!("the message being edited was deleted; ending the edit");
-            let edits = self.gui.composer_area().edited_deleted();
-            self.apply_draft_edits(edits);
         }
     }
 

@@ -30,12 +30,10 @@ async fn answered(
 }
 
 impl<P> Core<P> {
-    /// The message `event` of the open room with its poll, if it is one.
+    /// The message `event` with its poll, if it is one.
     fn poll(&self, event: &EventId) -> Option<(Box<EventItem>, Poll)> {
         let found = self
-            .timeline
-            .items()
-            .into_iter()
+            .items_on_show()
             .find_map(|item| match item.body {
                 ItemBody::Event(message)
                     if matches!(&message.event_ref, EventRef::Remote { event_id }
@@ -60,10 +58,10 @@ impl<P: MessagesPort> PollsApi for Core<P> {
         event: &EventId,
         answer: &str,
     ) -> Option<BoxFuture<Result<(), TimelineError>>> {
-        let showing = self.timeline.open()?;
+        let room = self.room_with(event.as_str())?;
         let (_, poll) = self.poll(event)?;
         let picked = crate::polls::vote_after(&poll, answer)?;
-        let asked = self.port.vote_poll(showing.room, event.to_string(), picked);
+        let asked = self.port.vote_poll(room, event.to_string(), picked);
         Some(Box::pin(
             answered("Voting in the poll", asked).instrument(tracing::info_span!("polls.vote")),
         ))
@@ -74,12 +72,12 @@ impl<P: MessagesPort> PollsApi for Core<P> {
         _: &Session<SignedIn>,
         event: &EventId,
     ) -> Option<BoxFuture<Result<(), TimelineError>>> {
-        let showing = self.timeline.open()?;
+        let room = self.room_with(event.as_str())?;
         let (message, poll) = self.poll(event)?;
         if message.send_state.is_none() || poll.ended {
             return None;
         }
-        let asked = self.port.end_poll(showing.room, event.to_string());
+        let asked = self.port.end_poll(room, event.to_string());
         Some(Box::pin(
             answered("Ending the poll", asked).instrument(tracing::info_span!("polls.end")),
         ))

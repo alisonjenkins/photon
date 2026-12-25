@@ -68,6 +68,7 @@ pub mod media;
 mod mark_all_read;
 mod members;
 mod mentions;
+mod message_place;
 mod moderation;
 mod moving;
 mod mp3;

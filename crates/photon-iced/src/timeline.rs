@@ -380,6 +380,17 @@ pub struct TimelineArea {
     shown: u64,
 }
 
+/// Where messages are drawn, which settles what can be done with them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Among the open room's.
+    Room,
+    /// In the thread open over them.
+    Thread,
+    /// In the thread that has a window of its own.
+    Window,
+}
+
 /// What one line of the timeline draws, by its index in the view-model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Line {
@@ -498,7 +509,7 @@ impl TimelineArea {
     }
 
     /// The message picked from the keyboard. `None` when none is, or it is gone, and in a
-    /// thread, whose messages nothing acts on.
+    /// thread, where the keys do not go from message to message.
     #[must_use]
     pub fn keyed_row(&self) -> Option<&TimelineRow> {
         let keyed = self.keyed.as_ref()?;
@@ -590,6 +601,10 @@ impl TimelineArea {
 
     /// Show `thread`, the core's open thread.
     pub fn show_thread(&mut self, thread: &ThreadVm) {
+        if self.thread.root != thread.root {
+            // Other rows are under the pointer now, and those gone cannot say it left them.
+            self.hovered = None;
+        }
         self.thread_lines.show(&self.thread.rows, &thread.rows);
         self.thread.clone_from(thread);
         self.place_thread();
@@ -814,15 +829,27 @@ impl TimelineArea {
         None
     }
 
-    /// Show all of the long message in `row`, or fold it again.
-    fn toggle_long(&mut self, row: Arc<str>) -> Option<TimelineRequest> {
-        let in_thread = self.thread_root().is_some();
-        let rows = if in_thread {
+    /// The messages on show: the open thread's, else the room's.
+    fn shown_rows(&self) -> &[TimelineRow] {
+        if self.thread_root().is_some() {
             &self.thread.rows
         } else {
             &self.timeline.rows
-        };
-        let event = rows
+        }
+    }
+
+    /// Whether the open thread has the message `event`.
+    #[must_use]
+    pub fn thread_has(&self, event: &EventId) -> bool {
+        let mut rows = self.thread.rows.iter();
+        rows.any(|row| row.event_id.as_ref() == Some(event))
+    }
+
+    /// Show all of the long message in `row`, or fold it again.
+    fn toggle_long(&mut self, row: Arc<str>) -> Option<TimelineRequest> {
+        let in_thread = self.thread_root().is_some();
+        let event = self
+            .shown_rows()
             .iter()
             .find(|shown| shown.id == row)
             .and_then(|row| row.event_id.clone());
@@ -847,11 +874,11 @@ impl TimelineArea {
         shows.then(|| new_messages_pill(self.timeline.new_messages))?
     }
 
-    /// The newest message this account can still edit: its event, its text and the power to
-    /// edit it. Up in the empty composer edits it.
+    /// The newest message this account can still edit, in the open thread if there is one: its
+    /// event, its text and the power to edit it. Up in the empty composer edits it.
     #[must_use]
     pub fn last_editable(&self) -> Option<(EventId, Arc<str>, CanEdit)> {
-        self.timeline.rows.iter().rev().find_map(|row| {
+        self.shown_rows().iter().rev().find_map(|row| {
             let event = row.event_id.clone()?;
             Some((event, Arc::clone(&row.body), row.edit?))
         })
@@ -1059,7 +1086,7 @@ impl TimelineArea {
             .spacing(6)
             .extend(self.thread.failure.map(|failure| text(failure.to_string()).boxed()));
         let look = main.look(pictures, say);
-        let lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, false, look);
+        let lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Window, look);
         scrollable(lines)
             .id("thread_window.rows")
             .height(iced::Length::Fill)
@@ -1092,7 +1119,7 @@ impl TimelineArea {
         if let Some(line) = self.older_line() {
             lines = lines.push(line);
         }
-        lines = self.push_rows(lines, &vm.rows, &self.lines, true, look);
+        lines = self.push_rows(lines, &vm.rows, &self.lines, Place::Room, look);
         if let Some(failure) = vm.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
@@ -1182,18 +1209,17 @@ impl TimelineArea {
         } else if self.thread.loading {
             lines = lines.push(text(LOADING_THREAD).boxed());
         }
-        // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
-        lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, false, look);
+        lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Thread, look);
         scrollable(lines).id(jump::thread_scroll_id()).boxed()
     }
 
-    /// Add `of_rows`, the lines of `rows`, with action bars when `acts`.
+    /// Add `of_rows`, the lines of `rows`, drawn at `place`.
     fn push_rows<'a>(
         &'a self,
         lines: Column<Element<'a, Message>>,
         rows: &'a [TimelineRow],
         of_rows: &'a Lines,
-        acts: bool,
+        place: Place,
         look: Look<'a>,
     ) -> Column<Element<'a, Message>> {
         if of_rows.placed.is_empty() {
@@ -1206,12 +1232,12 @@ impl TimelineArea {
             .map(|&(line, placed)| match line {
                 Line::Row(at) => rows
                     .get(at)
-                    .map_or(placed, |row| self.with_look(placed, row, acts, look)),
+                    .map_or(placed, |row| self.with_look(placed, row, place, look)),
                 _ => placed,
             })
             .collect();
         // The row to scroll to is found by the mark; the "New messages" line has it otherwise.
-        let target = self.landing.target(!acts).and_then(|target| {
+        let target = self.landing.target(place != Place::Room).and_then(|target| {
             let is_target = |row: &TimelineRow| row.event_id.as_ref() == Some(target);
             rows.iter().position(is_target)
         });
@@ -1221,7 +1247,7 @@ impl TimelineArea {
             let drawn = match line(at) {
                 Some(Line::New) => Some(new_messages_line()),
                 Some(Line::Day(at)) => rows.get(at).and_then(|row| row.day.as_deref()).map(day_divider),
-                Some(Line::Row(at)) => rows.get(at).map(|row| self.row_view(row, acts, look)),
+                Some(Line::Row(at)) => rows.get(at).map(|row| self.row_view(row, place, look)),
                 Some(Line::Fold { fold, open }) => {
                     self.timeline.folds.get(fold).map(|fold| fold_line(fold, open))
                 }
@@ -1275,7 +1301,7 @@ impl TimelineArea {
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
     /// action bar, its picture's state, its link's preview, and whether it is a long message
     /// shown whole.
-    fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
+    fn with_look(&self, placed: Row, row: &TimelineRow, place: Place, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
             Some(Attachment::Image { .. } | Attachment::Sticker { .. })
                 if self.covered(row) =>
@@ -1305,33 +1331,59 @@ impl TimelineArea {
             }
             _ => None,
         };
-        let bar = acts && self.bar_open(&row.id);
+        let bar = self.bar_open(&row.id);
         let long = self.open_long.contains(&row.id);
-        // A plain row in the room is most rows: it keeps its version as it is.
+        // A plain row is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).map(|page| page.covered);
-        let picking = acts && self.selection.is_on();
+        let picking = place == Place::Room && self.selection.is_on();
         let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
         let plain = picture.is_none() && !more && !long;
-        if acts && !bar && plain && !look.compact && !picking {
+        if !bar && plain && !look.compact && !picking {
             return placed;
         }
         let shown = (picture, voice, video, previewed, reminds);
-        placed.with((acts, bar, shown, long, look.compact, picking))
+        placed.with((bar, shown, long, look.compact, picking))
+    }
+
+    /// `drawn`, the row of `message`, lit when it is jumped to, picked, or names this account.
+    fn lit<'a>(
+        &self,
+        message: &TimelineRow,
+        drawn: Element<'a, Message>,
+        place: Place,
+        compact: bool,
+    ) -> container::Container<'a, Element<'a, Message>> {
+        let id = &message.id;
+        let lit = container(drawn)
+            .width(iced::Length::Fill)
+            .padding([if compact { 1 } else { 2 }, 4]);
+        if place == Place::Room && self.keyed.as_ref() == Some(id)
+            || jump::is_target(&self.timeline, message.event_id.as_ref())
+        {
+            lit.style(jump::target_style)
+        } else if message.mentions_me {
+            lit.style(mention_style).padding([2, 6])
+        } else if self.bar_open(id) || self.hovered.as_ref() == Some(id) {
+            lit.style(hovered_style)
+        } else {
+            lit
+        }
     }
 
     /// One row, lit when it mentions this account.
     fn row_view<'a>(
         &'a self,
         message: &'a TimelineRow,
-        acts: bool,
+        place: Place,
         look: Look<'a>,
     ) -> Element<'a, Message> {
         let mut parts = RowLines {
             lines: Vec::new(),
             id: &message.id,
-            event: message.event_id.as_ref().filter(|_| acts),
-            bar_open: acts && self.bar_open(&message.id),
-            menu_open: acts && self.menu_open(&message.id),
+            event: message.event_id.as_ref(),
+            place,
+            bar_open: self.bar_open(&message.id),
+            menu_open: self.menu_open(&message.id),
             picture_menu: self.picture_menu.as_ref(),
             quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
@@ -1404,7 +1456,7 @@ impl TimelineArea {
         let tick = message
             .event_id
             .as_ref()
-            .filter(|_| acts && kind == RowKind::Message)
+            .filter(|_| place == Place::Room && kind == RowKind::Message)
             .and_then(|event| self.selection.tick(event));
         let drawn = match tick {
             Some(tick) => row![tick, drawn].spacing(8).boxed(),
@@ -1414,18 +1466,7 @@ impl TimelineArea {
             .extend(day_line)
             .push(drawn)
             .spacing(6);
-        let mut lit = container(drawn)
-            .width(iced::Length::Fill)
-            .padding([if look.compact { 1 } else { 2 }, 4]);
-        if acts && self.keyed.as_ref() == Some(id)
-            || jump::is_target(&self.timeline, message.event_id.as_ref())
-        {
-            lit = lit.style(jump::target_style);
-        } else if message.mentions_me {
-            lit = lit.style(mention_style).padding([2, 6]);
-        } else if self.bar_open(id) || self.hovered.as_ref() == Some(id) {
-            lit = lit.style(hovered_style);
-        }
+        let lit = self.lit(message, drawn.boxed(), place, look.compact);
         mouse_area(lit)
             .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
@@ -1952,8 +1993,9 @@ struct RowLines<'a> {
     /// The row's id, which its action bar button names.
     id: &'a Arc<str>,
     /// The row's event, which its reaction chips and action bar act on; `None` for a local
-    /// echo, and in a thread, where nothing acts on a message.
+    /// echo.
     event: Option<&'a EventId>,
+    place: Place,
     /// The row's action bar shows.
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
@@ -2430,7 +2472,6 @@ impl RowParts for RowLines<'_> {
 
     fn edited(&mut self) {
         let mark = text(EDITED).size(look::size::SMALL).style(look::faint_text);
-        // Only the room's own rows know their event.
         let mark = if let Some(event) = self.event {
             let see = Message::Edits(EditsMsg::Open(event.clone()));
             focusable_button(mark, see).padding(0).style(look::ghost).boxed()
@@ -2447,11 +2488,11 @@ impl RowParts for RowLines<'_> {
         if let (true, Some(event)) = (actions.acts.uncover, actions.event_id) {
             self.push(hidden_words::button(event));
         }
-        // No bar on a notice or a local echo, nor in a thread, where `event` is left out.
+        // No bar on a notice or a local echo.
         if self.kind != RowKind::Message {
             return;
         }
-        let Some(event) = actions.event_id.filter(|_| self.event.is_some()) else {
+        let Some(event) = actions.event_id else {
             return;
         };
         // The "⋯" keeps its place in the tree whether the bar is open or not, after the
@@ -2470,11 +2511,15 @@ impl RowParts for RowLines<'_> {
                 text(MORE_REACTIONS).size(look::size::BODY).boxed(),
                 more,
             ));
-            let reply = Message::Timeline(TimelineMsg::Reply {
-                event: event.clone(),
-                sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
-            });
-            quick = quick.push(bar_button(text("Reply").size(look::size::SMALL).boxed(), reply));
+            // What is written under a thread answers all of it.
+            if self.place == Place::Room {
+                let reply = Message::Timeline(TimelineMsg::Reply {
+                    event: event.clone(),
+                    sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
+                });
+                let label = text("Reply").size(look::size::SMALL).boxed();
+                quick = quick.push(bar_button(label, reply));
+            }
         }
         let menu = self.menu_open.then(|| self.menu(event, &actions));
         let id = Arc::clone(self.id);
@@ -2536,6 +2581,25 @@ impl<'a> RowLines<'a> {
         self.push(long_message(words, toggle, self.open_long));
     }
 
+    /// The menu's lines about the row's file: copy it when it is a picture, save it, open it.
+    fn file_lines(&mut self) -> Vec<Element<'a, Message>> {
+        let Some((key, name)) = self.file.take() else {
+            return Vec::new();
+        };
+        let copy = self.copy.take();
+        let copy = copy.map(|copy| menu_line(picture_menu::COPY, copy));
+        let kept = [(MessageId::SaveFile, false), (MessageId::OpenFile, true)];
+        let kept = kept.map(|(label, open)| {
+            let save = FilesMsg::Save {
+                key: key.clone(),
+                name: Arc::clone(&name),
+                open,
+            };
+            menu_line((self.look.say)(label), Message::Files(save))
+        });
+        copy.into_iter().chain(kept).collect()
+    }
+
     /// The actions past the bar's, as a menu card under its "⋯": edit, copy link, the
     /// message's next spoiler and links, delete, and save or open its file.
     fn menu(&mut self, event: &EventId, actions: &RowActions<'_>) -> Element<'a, Message> {
@@ -2550,16 +2614,24 @@ impl<'a> RowLines<'a> {
                 }),
             ));
         }
-        menu = menu.push(menu_line(
-            REPLY_IN_THREAD,
-            Message::Timeline(TimelineMsg::OpenThread(event.clone())),
-        ));
+        let in_room = self.place == Place::Room;
+        if in_room {
+            menu = menu.push(menu_line(
+                REPLY_IN_THREAD,
+                Message::Timeline(TimelineMsg::OpenThread(event.clone())),
+            ));
+        }
         menu = menu.push(menu_line(
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
-        menu = menu.push(menu_line(UNREAD_FROM, Message::UnreadFrom(event.clone())));
-        if let Some((label, press)) = self.look.pins.offer(event) {
+        if in_room {
+            menu = menu.push(menu_line(UNREAD_FROM, Message::UnreadFrom(event.clone())));
+        }
+        // The window's thread may be of another room than the one whose pins are known.
+        if self.place != Place::Window
+            && let Some((label, press)) = self.look.pins.offer(event)
+        {
             menu = menu.push(menu_line(label, press));
         }
         let (label, press) = self.look.saved.offer(event);
@@ -2573,8 +2645,10 @@ impl<'a> RowLines<'a> {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
         }
-        let select = Message::Selection(SelectionMsg::Start(event.clone()));
-        menu = menu.push(menu_line(SELECT, select));
+        if in_room {
+            let select = Message::Selection(SelectionMsg::Start(event.clone()));
+            menu = menu.push(menu_line(SELECT, select));
+        }
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
@@ -2590,21 +2664,7 @@ impl<'a> RowLines<'a> {
                 Message::Timeline(TimelineMsg::OpenLink(Arc::clone(href))),
             ));
         }
-        if let Some((key, name)) = self.file.take() {
-            if let Some(copy) = self.copy.take() {
-                menu = menu.push(menu_line(picture_menu::COPY, copy));
-            }
-            for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
-                menu = menu.push(menu_line(
-                    (self.look.say)(label),
-                    Message::Files(FilesMsg::Save {
-                        key: key.clone(),
-                        name: Arc::clone(&name),
-                        open,
-                    }),
-                ));
-            }
-        }
+        menu = menu.extend(self.file_lines());
         // Not while a spoiler is closed, as reading it would give it away.
         if self.closed_spoiler.is_none()
             && let Some((label, press)) = self.look.aloud.offer(event)
@@ -3239,7 +3299,7 @@ pub(crate) mod tests {
             };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
-                .map(|(&(_, placed), row)| area.with_look(placed, row, true, look))
+                .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))
                 .collect()
         };
         let mut loaded = Pictures::default();
@@ -3309,18 +3369,17 @@ pub(crate) mod tests {
     fn a_row_is_measured_again_when_it_changes_or_its_bar_opens() {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
-        let sized = |area: &TimelineArea, acts| -> Vec<Row> {
+        let sized = |area: &TimelineArea| -> Vec<Row> {
             let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
-                .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
+                .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))
                 .collect()
         };
-        let first = sized(&area, true);
-        assert_ne!(sized(&area, false).first(), first.first(), "a thread's row has no bar");
+        let first = sized(&area);
 
         area.update(TimelineMsg::ToggleActions(Arc::from("r1")));
-        let open = sized(&area, true);
+        let open = sized(&area);
         assert_eq!(open.first(), first.first());
         assert_ne!(open.get(1), first.get(1), "the open bar did not count");
         area.update(TimelineMsg::ToggleActions(Arc::from("r1")));
@@ -3332,7 +3391,7 @@ pub(crate) mod tests {
         }
         vm.rows = rows.into();
         area.show_timeline(&vm);
-        let edited = sized(&area, true);
+        let edited = sized(&area);
         assert_eq!(edited.first(), first.first());
         assert_ne!(edited.get(1), first.get(1), "the edit did not count");
     }

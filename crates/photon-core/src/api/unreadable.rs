@@ -14,8 +14,8 @@ use crate::client_port::MessagesPort;
 
 impl<P: MessagesPort> UnreadableApi for Core<P> {
     fn ask_for_key(&self, _: &Session<SignedIn>, event: &EventId) -> Option<BoxFuture<KeyAnswer>> {
-        let room = self.timeline.vm().snapshot().room.clone()?;
-        let asked = self.port.ask_for_key(room.to_string(), event.to_string());
+        let room = self.room_with(event.as_str())?;
+        let asked = self.port.ask_for_key(room.clone(), event.to_string());
         let event = event.clone();
         Some(Box::pin(
             async move {

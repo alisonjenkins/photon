@@ -6,10 +6,14 @@ mod support;
 
 use photon_api::EventId;
 use photon_api::RoomId;
+use photon_api::forward::ForwardApi;
 use photon_api::leave::LeaveApi;
+use photon_api::report::ReportApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::source::SourceApi;
+use photon_api::source::SourceState;
 use photon_api::thread_window::ThreadWindowApi;
 use photon_api::timeline::FileToSend;
 use photon_api::timeline::MessageStyle;
@@ -189,4 +193,28 @@ fn leaving_its_room_ends_the_kept_thread_and_leaving_another_does_not() {
 
     leave(ROOM);
     assert_eq!(core.kept_thread().snapshot().root, None);
+}
+
+#[test]
+fn a_message_of_the_kept_thread_is_acted_on_from_another_room() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    assert!(core.keep_thread());
+    show(&core, OTHER);
+    let reply = EventId::new("$r");
+
+    block_on(core.react(&session, &reply, "👍")).expect("reacts in the thread's room");
+    core.pump();
+
+    let rows = core.kept_thread().snapshot().rows.to_vec();
+    let reactions: Vec<_> = rows.iter().map(|row| row.reactions.len()).collect();
+    assert_eq!(reactions, [0, 1]);
+    assert!(core.open_forward(&reply), "it cannot be forwarded");
+    assert!(core.open_report(&reply), "it cannot be reported");
+    block_on(core.open_source(&session, &reply).expect("a room to ask"));
+    let source = core.source().snapshot().as_ref().clone();
+    let state = source.expect("the source is open").state;
+    assert!(matches!(state, SourceState::Ready { .. }), "{state:?}");
+    let other = EventId::new("$o");
+    block_on(core.react(&session, &other, "👍")).expect("reacts in the open room");
 }

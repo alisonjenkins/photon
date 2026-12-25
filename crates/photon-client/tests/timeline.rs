@@ -948,6 +948,55 @@ async fn a_thread_shows_its_root_and_replies_and_sends_into_the_thread() {
     panic!("the thread never showed its root, its reply and the sent reply");
 }
 
+/// A room's own timeline leaves out the replies in its threads, so whoever changes one must ask
+/// the thread's.
+#[tokio::test]
+async fn a_reply_in_a_thread_is_reacted_to_through_the_threads_own_timeline() {
+    let server = MatrixMockServer::new().await;
+    let client = server
+        .client_builder()
+        .on_builder(|builder| {
+            builder.with_threading_support(ThreadingSupport::Enabled {
+                with_subscriptions: false,
+            })
+        })
+        .build()
+        .await;
+    let room_id = room_id!("!room:example.org");
+    let root = event_id!("$root");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    let start = f.text_msg("start").event_id(root).into();
+    let reply = f
+        .text_msg("first")
+        .event_id(event_id!("$r1"))
+        .in_thread(root, root)
+        .into_raw();
+    let page = RoomRelationsResponseTemplate::default().events(vec![reply]);
+    server.mock_room_event().match_event_id().ok(start).mount().await;
+    let relations = server.mock_room_relations();
+    relations.match_target_event(root.to_owned()).ok(page).mount().await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server.mock_room_send().ok(event_id!("$sent")).mount().await;
+    let room = server.sync_joined_room(&client, room_id).await;
+    let id = CorrelationId::new();
+    let of_room = TimelineHandle::open(&room, &id).await.expect("opens");
+    let of_thread = TimelineHandle::open_thread(&room, root.as_str(), &id)
+        .await
+        .expect("opens the thread");
+    let (of_room, of_thread) = (of_room.sender(), of_thread.sender());
+
+    assert!(!of_room.has("$r1").await);
+    assert!(of_thread.has("$r1").await);
+    assert!(!of_thread.has("not an id").await);
+    of_room
+        .toggle_reaction("$r1", "👍")
+        .await
+        .expect_err("not in the room's timeline");
+    of_thread.toggle_reaction("$r1", "👍").await.expect("reacts");
+}
+
 #[tokio::test]
 async fn opening_a_thread_names_a_bad_event_id() {
     let server = MatrixMockServer::new().await;
