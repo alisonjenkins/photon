@@ -176,6 +176,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Record a voice message, stop, send it or discard it.
+    RecordVoice,
     /// Draw on, crop or turn an attached picture before it is sent.
     EditPicture,
     /// Take a picture of the screen, or a part of it, into the draft.
@@ -223,6 +225,8 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Receive a person's stream again that was paused for crashing the decoder.
+    RetryPausedMedia,
     /// Ring one more person into the call.
     RingPerson,
     /// Raise a hand in the call, or lower it.
@@ -300,6 +304,8 @@ user_actions! {
     ChangeAddresses,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
+    /// Add, remove or move a room of a space.
+    ArrangeSpace,
     /// Make a space, which groups rooms.
     CreateSpace,
     /// Invite someone to the open room.
@@ -359,6 +365,12 @@ user_actions! {
     OpenSettings,
     /// Change one setting.
     EditSetting,
+    /// Lock Photon behind the PIN.
+    LockApp,
+    /// Type the PIN that unlocks Photon.
+    UnlockApp,
+    /// Set, replace or remove the PIN.
+    ChangePin,
     /// Save the diagnostics file.
     SaveDiagnostics,
     /// Show the shortcuts card.

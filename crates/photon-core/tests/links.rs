@@ -12,8 +12,10 @@ use photon_client::{
 use photon_api::links::{LinkGo, LinksApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SignedIn};
+use photon_api::timeline::TimelineApi;
+use photon_core::client_port::RoomsPort;
 use photon_core::FakeCore;
-use support::{block_on, fake_client, signed_in_core};
+use support::{block_on, fake_client, message_from_other, signed_in_core};
 
 const JOINED: &str = "!joined:example.org";
 const INVITE: &str = "!invite:example.org";
@@ -106,4 +108,42 @@ fn a_link_to_a_person_shows_who_they_are() {
     }
     let nobody = core.classify_link("matrix:u/");
     assert!(matches!(nobody, Some(LinkGo::Outside(_))));
+}
+
+/// What the links in the open room's messages read as, once each part of the core has polled.
+fn link_names(core: &FakeCore) -> Vec<Option<String>> {
+    core.pump();
+    let rows = core.timeline().snapshot().rows.clone();
+    rows.iter()
+        .flat_map(|row| row.links.iter())
+        .map(|link| link.name.as_ref().map(ToString::to_string))
+        .collect()
+}
+
+#[test]
+fn a_link_in_a_message_reads_as_the_room_it_opens() {
+    let said = [
+        "https://matrix.to/#/!joined:example.org",
+        "https://matrix.to/#/!invite:example.org",
+        "https://example.org/",
+    ]
+    .map(|link| message_from_other(link, link));
+    let client = fake_client()
+        .with_room(summary(JOINED, PortMembership::Joined), said.to_vec())
+        .with_room(summary(INVITE, PortMembership::Invited), vec![]);
+    let (core, session) = signed_in_core(&client);
+    block_on(core.port().open_room(JOINED.to_owned())).expect("the room opens");
+    core.show_room(Some(JOINED));
+    assert_eq!(link_names(&core), [None, None, None], "named before the list is there");
+
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    for _ in 0..1000 {
+        core.poll_room_list(&session);
+        if core.rooms().snapshot().loaded {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    let joined = Some("#!joined:example.org".to_owned());
+    assert_eq!(link_names(&core), [joined, None, None]);
 }

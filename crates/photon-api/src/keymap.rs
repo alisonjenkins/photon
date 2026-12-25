@@ -284,6 +284,7 @@ pub enum Action {
     ToggleWatchChat,
     VerifyDevice,
     Recovery,
+    LockApp,
     SignOut,
     SaveDiagnostics,
     SearchMessages,
@@ -292,7 +293,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
@@ -321,6 +322,7 @@ impl Action {
         Self::ToggleWatchChat,
         Self::VerifyDevice,
         Self::Recovery,
+        Self::LockApp,
         Self::SignOut,
         Self::SaveDiagnostics,
         Self::SearchMessages,

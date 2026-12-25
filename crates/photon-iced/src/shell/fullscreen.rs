@@ -68,6 +68,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Escape leaves full screen first; otherwise it closes the open card.
     pub(super) fn escape(&mut self, id: window::Id) -> Task<Message> {
+        if self.is_covered() {
+            return self.escape_covered();
+        }
         self.gui
             .call_area()
             .escape(id)

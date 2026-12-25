@@ -22,7 +22,7 @@ use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{
-    every_chat, filtered_rooms, in_order, is_space, rail_entries, rail_moved, rail_title,
+    Inside, every_chat, filtered_rooms, in_order, is_space, rail_entries, rail_moved, rail_title,
     rail_unread, visible_rooms,
 };
 use crate::room_label::can_be_marked;
@@ -56,8 +56,9 @@ pub fn nav_of(
         })
         .collect();
     let mut listed = filtered_rooms(rows, shown, how.filter, kept);
-    in_order(&mut listed, how.sort);
-    let sections = sections_of(&listed, how, open).into();
+    let inside = Inside::of(rows, shown);
+    in_order(&mut listed, &inside, how.sort);
+    let sections = sections_of(rows, &listed, &inside, how, open).into();
     let unread = listed.iter().any(|row| can_be_marked(row));
     let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {
@@ -83,8 +84,10 @@ pub fn nav_without_rail(
     loaded: bool,
 ) -> NavVm {
     let mut listed = every_chat(rows, how.filter, kept);
-    in_order(&mut listed, how.sort);
-    let sections = sections_of(&listed, how, open).into();
+    // No space shows, so no room is in one inside it.
+    let inside = Inside::default();
+    in_order(&mut listed, &inside, how.sort);
+    let sections = sections_of(rows, &listed, &inside, how, open).into();
     let unread = listed.iter().any(|row| can_be_marked(row));
     let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     let empty = match how.filter {
