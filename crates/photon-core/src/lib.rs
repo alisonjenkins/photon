@@ -137,6 +137,7 @@ mod scheduled;
 mod saved;
 mod search;
 mod sections;
+mod sent_details;
 mod session;
 mod sessions;
 pub mod session_meta;

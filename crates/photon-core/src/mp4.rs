@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use photon_client::MediaDetails;
 use photon_platform::video_player::ClipSound;
 use photon_platform::video_player::PictureCodec;
 use photon_platform::video_player::Piece;
@@ -154,6 +155,46 @@ fn turn_of(track: Bytes<'_>) -> Option<Turn> {
         [0, -1, 1, 0] => Turn::ThreeQuarters,
         _ => Turn::None,
     })
+}
+
+/// How large a track's pictures are shown, once turned.
+fn size_of(track: Bytes<'_>) -> Option<(u32, u32)> {
+    let turn = turn_of(track)?;
+    let (version, mut rest) = track.find(*b"tkhd")?.versioned()?;
+    rest.take(if version == 1 { 84 } else { 72 })?;
+    // Pixels, then a fraction of one.
+    let (width, height) = (rest.u32()? >> 16, rest.u32()? >> 16);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(match turn {
+        Turn::Quarter | Turn::ThreeQuarters => (height, width),
+        Turn::None | Turn::Half => (width, height),
+    })
+}
+
+/// How large the pictures in `file` are and how long it lasts, as its index says. Also for
+/// one this cannot play.
+#[must_use]
+pub fn said(file: &[u8]) -> MediaDetails {
+    let Some(movie) = Bytes(file).find(*b"moov") else {
+        return MediaDetails::default();
+    };
+    let length = movie.find(*b"mvhd").and_then(|header| {
+        let scale = scale_of(header)?;
+        let (version, mut rest) = header.versioned()?;
+        let wide = version == 1;
+        rest.take(if wide { 20 } else { 12 })?;
+        // All ones is how a file says that it does not know.
+        let unknown = if wide { u64::MAX } else { u64::from(u32::MAX) };
+        let lasts = rest.number(wide)?;
+        time(lasts, scale).filter(|length| lasts != unknown && !length.is_zero())
+    });
+    let mut tracks = movie.boxes().filter(|(name, _)| *name == *b"trak");
+    MediaDetails {
+        size: tracks.find_map(|(_, track)| size_of(track)),
+        length,
+    }
 }
 
 /// When a track starts, and how much of its front is left out: its edit list, of which only
