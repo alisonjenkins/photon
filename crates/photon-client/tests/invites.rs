@@ -143,3 +143,34 @@ async fn a_message_is_sent_with_the_invite_and_only_then() {
         assert_eq!(sent.expect("it is taken"), Invited::Sent);
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_invite_opened_before_it_is_stored_still_says_who_sent_it() {
+    use matrix_sdk::ruma::room_id;
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk_test::InvitedRoomBuilder;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (server, session) = signed_in(&dir.path().join("store")).await;
+    let party = room_id!("!party:example.org");
+    server
+        .sync_room(&session.client, InvitedRoomBuilder::new(party))
+        .await;
+
+    let invite = json!({
+        "type": "m.room.member",
+        "state_key": session.client.user_id(),
+        "sender": "@bob:example.org",
+        "content": { "membership": "invite" },
+    });
+    let invite = Raw::from_json(serde_json::value::to_raw_value(&invite).expect("json"));
+    let stored = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let room = InvitedRoomBuilder::new(party).add_state_event(invite);
+        server.sync_room(&session.client, room).await;
+    };
+    let (from, ()) = tokio::join!(inviter(&session, party.as_str()), stored);
+    let from = from.expect("the room is known").expect("someone sent it");
+    assert_eq!(from.user_id, "@bob:example.org");
+}

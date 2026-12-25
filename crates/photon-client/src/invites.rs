@@ -4,6 +4,9 @@
 //! membership with the next sync; a declined room drops out of it, since left rooms are not
 //! listed.
 
+use std::time::Duration;
+
+use matrix_sdk::room::Invite;
 use matrix_sdk::{Room, RoomState};
 use matrix_sdk::ruma::{IdParseError, RoomId};
 
@@ -56,6 +59,36 @@ pub struct Inviter {
     pub shared: Vec<String>,
 }
 
+/// How long to wait each time for an invite that is being stored, in milliseconds.
+const STORING_MS: [u64; 4] = [50, 150, 400, 1_000];
+
+/// What `room`'s invite says; `None` when it was answered or does not say who sent it.
+///
+/// Sync tells of a room before it has stored the invite, so one that was opened at once is
+/// looked at again a few times.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn details(room: &Room) -> Option<Invite> {
+    let mut waits = STORING_MS.into_iter();
+    loop {
+        let error = match room.invite_details().await {
+            Ok(invite) => return Some(invite),
+            Err(error) => error,
+        };
+        let wait = waits.next().filter(|_| room.state() == RoomState::Invited);
+        let Some(wait) = wait else {
+            tracing::debug!(%error, "the invite does not say who sent it");
+            return None;
+        };
+        matrix_sdk::sleep::sleep(Duration::from_millis(wait)).await;
+    }
+}
+
 /// Who invited the account to `room_id`, read from this device's store. `None` when the invite
 /// was answered, or came without saying.
 ///
@@ -72,12 +105,8 @@ pub struct Inviter {
 #[tracing::instrument(name = "room.inviter", skip(signed_in), fields(session_id = %signed_in.session_id))]
 pub async fn inviter(signed_in: &SignedIn, room_id: &str) -> Result<Option<Inviter>, InviteError> {
     let room = room(signed_in, room_id)?;
-    let invite = match room.invite_details().await {
-        Ok(invite) => invite,
-        Err(error) => {
-            tracing::debug!(%error, "the invite does not say who sent it");
-            return Ok(None);
-        }
+    let Some(invite) = details(&room).await else {
+        return Ok(None);
     };
     let user_id = invite.inviter_id.to_string();
     let shared = mutual_rooms(signed_in, &user_id)
