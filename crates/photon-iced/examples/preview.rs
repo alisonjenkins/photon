@@ -10,9 +10,9 @@
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_ACCOUNTS=1` signs a second account in on this device, with something new, and opens the
 //! list of both.
-//! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
+//! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
@@ -888,19 +888,6 @@ fn run() -> iced::Result {
                 }),
             )
             .chain(
-                std::env::var_os("PREVIEW_DELETE").map_or_else(Task::none, |_| {
-                    let access = |message| Message::RoomInfo(RoomInfoMsg::Access(message));
-                    let ask = RoomEdit::Keeps(KeepFor::Month);
-                    let later = |seconds, message: Message| {
-                        let wait = tokio::time::sleep(Duration::from_secs(seconds));
-                        Task::perform(wait, move |()| message.clone())
-                    };
-                    later(3, Message::RoomInfo(RoomInfoMsg::Toggle))
-                        .chain(later(6, access(AccessMsg::Toggle(AccessList::Keeps))))
-                        .chain(Task::done(access(AccessMsg::Pick(ask))))
-                }),
-            )
-            .chain(
                 std::env::var_os("PREVIEW_ACCOUNTS").map_or_else(Task::none, |_| {
                     Task::done(Message::Accounts(AccountsMsg::Open))
                 }),
@@ -917,6 +904,19 @@ fn run() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_DELETE").map_or_else(Task::none, |_| {
+                    let access = |message| Message::RoomInfo(RoomInfoMsg::Access(message));
+                    let ask = RoomEdit::Keeps(KeepFor::Month);
+                    let later = |seconds, message: Message| {
+                        let wait = tokio::time::sleep(Duration::from_secs(seconds));
+                        Task::perform(wait, move |()| message.clone())
+                    };
+                    later(3, Message::RoomInfo(RoomInfoMsg::Toggle))
+                        .chain(later(6, access(AccessMsg::Toggle(AccessList::Keeps))))
+                        .chain(Task::done(access(AccessMsg::Pick(ask))))
                 }),
             )
             .chain(
