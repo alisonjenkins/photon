@@ -134,8 +134,8 @@ impl PipewireAudioCapture {
             node_id: libspa::sys::SPA_ID_INVALID,
             kind: AudioSourceKind::SinkMonitor,
             sink: sink.map(ToOwned::to_owned),
-            // 21 ms. The echo canceller loses its place when much more comes in one go, and
-            // less would have the whole sound server work more often.
+            // 21 ms. Told in steps twice as long, the echo canceller cuts half as many decibels;
+            // shorter ones would have the whole sound server work more often.
             latency: Some("1024/48000"),
         };
         Self::start_on(target, EventCounter::default())
