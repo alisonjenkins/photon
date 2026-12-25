@@ -442,7 +442,7 @@ fn write_volumes(gains: Vec<f32>) -> Vec<u8> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
+#[allow(clippy::arithmetic_side_effects, clippy::expect_used)]
 mod tests {
     use super::*;
 
