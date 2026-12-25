@@ -14,13 +14,16 @@ use photon_api::UserId;
 use photon_api::moderation::ModerationApi;
 use photon_api::moderation::ModerationStep;
 use photon_api::moderation::ModerationVm;
+use photon_api::rooms::RoomsFailure;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_client::Moderation;
+use photon_client::Standing;
 use std::sync::Arc;
 use tracing::Instrument;
 
-impl<P: RoomsPort + MessagesPort> ModerationApi for Core<P> {
+impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi for Core<P> {
     fn moderation(&self) -> &Observable<Option<ModerationVm>> {
         self.moderation.vm()
     }
@@ -41,6 +44,7 @@ impl<P: RoomsPort + MessagesPort> ModerationApi for Core<P> {
             room_name: Arc::clone(&row.name),
             is_me: user == session.user().user_id,
             messages: self.deletable_from(&room, &user),
+            elsewhere: self.rooms.moderated_beside(&room),
             room: room.clone(),
             user: user.clone(),
         })?;
@@ -72,6 +76,11 @@ impl<P: RoomsPort + MessagesPort> ModerationApi for Core<P> {
                 let deleting = self.delete_messages(messages.clone(), confirmed);
                 return Some(Box::pin(deleting.instrument(span)));
             }
+            Work::Everywhere(moderation, rooms) => {
+                let (moderation, rooms) = (moderation.clone(), rooms.clone());
+                let going = self.moderate_everywhere(moderation, rooms, confirmed);
+                return Some(Box::pin(going.instrument(span)));
+            }
         };
         let answer = self.port.moderate(
             confirmed.room.to_string(),
@@ -85,7 +94,7 @@ impl<P: RoomsPort + MessagesPort> ModerationApi for Core<P> {
                 let failure = answer
                     .await
                     .err()
-                    .map(|error| failure_of(&error, "Changing their place in the room"));
+                    .map(|error| failure_of(&error, HERE));
                 if failure.is_none() {
                     members.moderated(&confirmed.room, &confirmed.user, &moderation);
                 }
@@ -102,6 +111,70 @@ impl<P: RoomsPort + MessagesPort> ModerationApi for Core<P> {
     fn close_moderation(&self) {
         self.moderation.close();
     }
+}
+
+const HERE: &str = "Changing their place in the room";
+const ELSEWHERE: &str = "Changing their place in some of the other rooms";
+
+impl<P: RoomsPort + Clone + Send + Sync + 'static> Core<P> {
+    /// Do `moderation` in the room shown and then in `rooms`. When the first is refused the rest
+    /// are left alone, but one refusal among the rest does not stop the others.
+    fn moderate_everywhere(
+        &self,
+        moderation: Moderation,
+        rooms: Vec<RoomId>,
+        confirmed: Confirmed,
+    ) -> BoxFuture<()> {
+        let port = self.port.clone();
+        let shared = Arc::clone(&self.moderation);
+        let members = Arc::clone(&self.members);
+        Box::pin(async move {
+            let user = &confirmed.user;
+            if let Err(failure) = settle(&port, &confirmed.room, user, &moderation, HERE).await {
+                shared.ended(&confirmed, Some(failure));
+                return;
+            }
+            members.moderated(&confirmed.room, user, &moderation);
+            shared.done_here(&confirmed, &moderation);
+            let mut failure = None;
+            for room in rooms {
+                if let Err(refused) = settle(&port, &room, user, &moderation, ELSEWHERE).await {
+                    tracing::warn!(%room, "not done in this room");
+                    failure = Some(refused);
+                }
+            }
+            shared.ended(&confirmed, failure);
+        })
+    }
+}
+
+/// Ban `user` from `room` or lift the ban, unless that is how it is there already.
+async fn settle<P: RoomsPort>(
+    port: &P,
+    room: &RoomId,
+    user: &UserId,
+    moderation: &Moderation,
+    operation: &'static str,
+) -> Result<(), RoomsFailure> {
+    let powers = port
+        .member_powers(room.to_string(), user.to_string())
+        .await
+        .map_err(|error| failure_of(&error, operation))?;
+    let banned = powers.standing == Standing::Banned;
+    let (settled, may) = if *moderation == Moderation::Unban {
+        (!banned, powers.may_unban)
+    } else {
+        (banned, powers.may_ban)
+    };
+    if settled {
+        return Ok(());
+    }
+    if !may {
+        return Err(RoomsFailure::Failed { operation });
+    }
+    port.moderate(room.to_string(), user.to_string(), moderation.clone())
+        .await
+        .map_err(|error| failure_of(&error, operation))
 }
 
 impl<P: MessagesPort> Core<P> {

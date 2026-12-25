@@ -613,6 +613,36 @@ impl RoomsShared {
         });
     }
 
+    /// The other rooms of the spaces `room` is in, or of the space it is, where the account may
+    /// ban people. The spaces themselves count too.
+    pub fn moderated_beside(&self, room: &RoomId) -> Vec<RoomId> {
+        let state = self.lock();
+        let mut beside: HashSet<&str> = HashSet::new();
+        for space in &state.rooms {
+            let PortKind::Space { children } = &space.kind else {
+                continue;
+            };
+            let holds = children.iter().any(|child| child == room.as_str());
+            if space.membership == PortMembership::Joined && (holds || space.room_id == room.as_str()) {
+                beside.insert(&space.room_id);
+                beside.extend(children.iter().map(String::as_str));
+            }
+        }
+        let rooms = state
+            .rooms
+            .iter()
+            .filter(|summary| {
+                summary.room_id != room.as_str()
+                    && summary.membership == PortMembership::Joined
+                    && summary.powers.moderate
+                    && beside.contains(summary.room_id.as_str())
+            })
+            .map(|summary| RoomId::new(summary.room_id.as_str()))
+            .collect();
+        drop(state);
+        rooms
+    }
+
     /// Show what the account just set about `room`, before a sync reports it.
     pub fn mark(&self, room: &RoomId, change: impl FnOnce(&mut RoomMarks)) {
         self.edit_rooms(|rooms| {

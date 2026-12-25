@@ -128,6 +128,7 @@ impl ModerationArea {
         let yes = match asking.step {
             ModerationStep::Remove
             | ModerationStep::Ban
+            | ModerationStep::BanEverywhere
             | ModerationStep::DeleteMessages => yes.style(look::danger),
             _ => yes,
         };
@@ -161,6 +162,7 @@ mod tests {
             standing: RoomStanding::Role(RoomRole::Member),
             steps: Arc::new([ModerationStep::Remove, ModerationStep::Ban]),
             messages: 0,
+            elsewhere: 0,
             asking,
         }
     }

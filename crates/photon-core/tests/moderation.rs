@@ -14,7 +14,7 @@ use photon_api::session::{Session, SessionApi, SignedIn};
 use photon_api::timeline::TimelineApi;
 use photon_api::{RoomId, UserId};
 use photon_client::fake::{FakeClient, Operation};
-use photon_client::{ItemBody, Moderation, RoomMember, RoomPowers, RoomSummary};
+use photon_client::{ItemBody, Moderation, RoomKind, RoomMember, RoomPowers, RoomSummary};
 use photon_core::FakeCore;
 use support::{block_on, fake_client, message_from_other, room_summary, signed_in_core};
 
@@ -290,4 +290,102 @@ fn deleting_someones_messages_is_not_offered_without_the_power() {
     open(&core, &session, BOB);
     assert_eq!(vm(&core).messages, 0);
     assert!(vm(&core).steps.is_empty());
+}
+
+const CLUB: &str = "!club:example.org";
+const FILMS: &str = "!films:example.org";
+const QUIZ: &str = "!quiz:example.org";
+
+/// Bob in every room: the club space with books, films and quiz in it, where the user moderates
+/// all but the quiz, and another room of no space.
+fn in_club() -> (FakeCore, Session<SignedIn>, FakeClient) {
+    let (core, session, mut client) = in_books(100);
+    let own = session.user().user_id.to_string();
+    let rooms = [ROOM, FILMS, QUIZ].map(ToOwned::to_owned);
+    let space = RoomKind::Space {
+        children: rooms.into(),
+    };
+    for (id, kind, own_level) in [
+        (CLUB, space, 100),
+        (FILMS, RoomKind::Room, 100),
+        (QUIZ, RoomKind::Room, 0),
+        ("!alone:example.org", RoomKind::Room, 100),
+    ] {
+        let powers = RoomPowers {
+            moderate: own_level >= 50,
+            ..RoomPowers::default()
+        };
+        let room = RoomSummary {
+            kind,
+            powers,
+            ..room_summary(id)
+        };
+        client = client
+            .with_room(room, Vec::new())
+            .with_members(id, vec![member(&own, own_level), member(BOB, 0)]);
+    }
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    (core, session, client)
+}
+
+/// The rooms where something was done to Bob, sorted.
+fn done_in(client: &FakeClient) -> Vec<String> {
+    let mut rooms: Vec<String> = client.moderated().into_iter().map(|done| done.0).collect();
+    rooms.sort();
+    rooms
+}
+
+#[test]
+fn someone_is_banned_from_a_whole_space_and_let_back_in() {
+    let (core, session, client) = in_club();
+    open(&core, &session, BOB);
+    assert_eq!(vm(&core).elsewhere, 2, "the space itself and the films");
+
+    core.ask_moderation(ModerationStep::BanEverywhere);
+    block_on(core.confirm_moderation(&session, "spam").expect("asked"));
+
+    assert_eq!(done_in(&client), [ROOM, CLUB, FILMS]);
+    assert_eq!(vm(&core).standing, RoomStanding::Banned);
+    assert_eq!(vm(&core).asking, None);
+
+    core.ask_moderation(ModerationStep::UnbanEverywhere);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    assert_eq!(done_in(&client).len(), 6);
+    assert_eq!(vm(&core).standing, RoomStanding::Away);
+}
+
+#[test]
+fn trying_again_leaves_out_the_rooms_where_the_ban_worked() {
+    let (core, session, client) = in_club();
+    // Someone else made Bob an admin of the films.
+    let own = session.user().user_id.to_string();
+    let client = client.with_members(FILMS, vec![member(&own, 100), member(BOB, 100)]);
+    open(&core, &session, BOB);
+    core.ask_moderation(ModerationStep::BanEverywhere);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+
+    assert_eq!(done_in(&client), [ROOM, CLUB]);
+    let shown = vm(&core);
+    assert_eq!(shown.standing, RoomStanding::Banned);
+    let asking = shown.asking.expect("the question stays");
+    assert!(asking.failure.is_some() && !asking.busy);
+
+    let client = client.with_members(FILMS, vec![member(&own, 100), member(BOB, 0)]);
+    block_on(core.confirm_moderation(&session, "").expect("asked again"));
+    assert_eq!(done_in(&client), [ROOM, CLUB, FILMS]);
+    assert_eq!(vm(&core).asking, None);
+}
+
+#[test]
+fn a_ban_refused_in_the_room_shown_goes_nowhere_else() {
+    let (core, session, client) = in_club();
+    open(&core, &session, BOB);
+    client.fail_next(Operation::Moderate, "down");
+    core.ask_moderation(ModerationStep::BanEverywhere);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+
+    assert!(done_in(&client).is_empty());
+    assert_eq!(vm(&core).standing, RoomStanding::Role(RoomRole::Member));
+    assert!(vm(&core).asking.is_some_and(|asking| asking.failure.is_some()));
 }
