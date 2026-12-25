@@ -127,7 +127,12 @@ struct State {
     in_call: bool,
     wall_clock: fn() -> u64,
     shown: AppLockVm,
+    /// Told each time Photon locks or unlocks.
+    told: Option<Told>,
 }
+
+/// Hears whether Photon is locked now.
+type Told = Box<dyn Fn(bool) + Send + Sync>;
 
 /// The watch that runs, and the wait it was started with. A desktop that cannot tell gives
 /// no guard.
@@ -165,6 +170,7 @@ impl AppLock {
                 in_call: false,
                 wall_clock: unix_now_ms,
                 shown: AppLockVm::default(),
+                told: None,
             }),
         }
     }
@@ -176,6 +182,11 @@ impl AppLock {
     #[must_use]
     pub fn is_locked(&self) -> bool {
         self.state().shown.locked
+    }
+
+    /// Tell `told` each time Photon locks or unlocks. It must not ask the lock anything.
+    pub(crate) fn tell(&self, told: Told) {
+        self.change(|state| state.told = Some(told));
     }
 
     /// Keep the lock's own settings in `settings` from now on.
@@ -463,7 +474,13 @@ impl AppLock {
     /// change cannot come out last.
     fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
         let mut state = self.state();
+        let was = state.shown.locked;
         let out = change(&mut state);
+        if state.shown.locked != was
+            && let Some(told) = &state.told
+        {
+            told(state.shown.locked);
+        }
         if *self.vm.snapshot().as_ref() != state.shown {
             self.vm.publish(state.shown.clone());
         }

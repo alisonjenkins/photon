@@ -34,6 +34,8 @@ struct State {
     people: Option<Arc<[ParticipantRow]>>,
     /// Another window has the keyboard, so Photon's own is likely out of sight.
     away: bool,
+    /// The lock hides who is in the call here as in the windows.
+    locked: bool,
     /// What the desktop was last told.
     told: Option<OverlayView>,
 }
@@ -74,6 +76,11 @@ impl CallOverlay {
         self.change(|state| state.away = !focused);
     }
 
+    /// Photon was locked, or unlocked.
+    pub fn locked(&self, locked: bool) {
+        self.change(|state| state.locked = locked);
+    }
+
     /// Makes `change`, and tells the desktop when what it was told no longer holds.
     fn change(&self, change: impl FnOnce(&mut State)) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -102,7 +109,7 @@ impl State {
         if self.listed == Listed::Nobody {
             return None;
         }
-        let listed: Vec<&ParticipantRow> = if self.away {
+        let listed: Vec<&ParticipantRow> = if self.away && !self.locked {
             people.iter().filter(listed).collect()
         } else {
             Vec::new()

@@ -15,7 +15,9 @@ use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::connection::ConnectionVm;
+use photon_api::captions::CaptionsVm;
 use photon_api::recording::RecordingVm;
+use photon_api::share_clip::ClipVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
@@ -25,6 +27,7 @@ use photon_api::voice::VoiceVm;
 
 use crate::call_bar;
 use crate::call_bar::BarMenu;
+use crate::call_lock;
 use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::call_window;
 use crate::focusable_button::focusable_button;
@@ -47,6 +50,10 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    clip: ClipVm,
+    captions: CaptionsVm,
+    /// This user may lock the call and let people in.
+    may_lock: bool,
     recording: RecordingVm,
     stage: Stage,
     topic: TopicField,
@@ -115,9 +122,25 @@ impl CallArea {
         self.stage.show_may_take_out(may);
     }
 
+    /// Offer the call's lock to a user who `may` turn it.
+    pub const fn show_may_lock(&mut self, may: bool) {
+        self.may_lock = may;
+    }
+
     /// See [`Stage::press_take_out`](crate::stage::Stage::press_take_out).
     pub fn press_take_out(&mut self) -> bool {
         self.stage.press_take_out()
+    }
+
+    /// Show the clip that can be saved of the own share.
+    pub fn show_clip(&mut self, clip: &ClipVm) {
+        self.clip.clone_from(clip);
+    }
+
+    /// The clip of the own share, as the core last showed it.
+    #[must_use]
+    pub const fn clip(&self) -> &ClipVm {
+        &self.clip
     }
 
     /// Show how recording the call stands.
@@ -145,6 +168,17 @@ impl CallArea {
     /// Close the call bar's menu.
     pub const fn close_bar_menu(&mut self) {
         self.bar_menu = None;
+    }
+
+    /// Show the captions of the call.
+    pub fn show_captions(&mut self, captions: &CaptionsVm) {
+        self.captions.clone_from(captions);
+    }
+
+    /// The captions of the call, as the core last showed them.
+    #[must_use]
+    pub const fn captions(&self) -> &CaptionsVm {
+        &self.captions
     }
 
     /// The pictures kept for each video track.
@@ -473,6 +507,22 @@ impl CallArea {
         })
     }
 
+    /// Who waits to be let in, or that this user does, while the call is up.
+    fn lock_lines(&self) -> Vec<Element<'_, Message>> {
+        if call_bar::is_up(&self.call.status) {
+            call_lock::lines(&self.call.lock, self.may_lock)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The button that locks the call or opens it, while the call is up.
+    fn lock_control(&self) -> Option<Element<'_, Message>> {
+        call_bar::is_up(&self.call.status)
+            .then(|| call_lock::control(&self.call.lock, self.may_lock))
+            .flatten()
+    }
+
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
@@ -504,9 +554,12 @@ impl CallArea {
         .extend(self.topic.view(&self.call))
         .extend(self.window_button())
         .extend(self.link_button())
+        .extend(self.lock_control())
         .spacing(4)
         .align_y(iced::Center);
-        let area = column![status].spacing(6);
+        let area = column![status]
+            .extend(self.lock_lines())
+            .spacing(6);
         let area = self.missing.iter().fold(area, |area, notice| {
             area.push(
                 text(notice.to_string())

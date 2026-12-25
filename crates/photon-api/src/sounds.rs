@@ -15,6 +15,8 @@ pub enum SoundId {
     CallDropped,
     /// A screen share in the call ended, someone else's or the own.
     ShareEnded,
+    /// A clip of the own screen share is saved.
+    ClipSaved,
     /// The own microphone was muted in a call.
     Mute,
     /// The own microphone was unmuted in a call.
@@ -36,6 +38,7 @@ impl SoundId {
         Self::CallLeave,
         Self::CallDropped,
         Self::ShareEnded,
+        Self::ClipSaved,
         Self::Mute,
         Self::Unmute,
         Self::Ringback,

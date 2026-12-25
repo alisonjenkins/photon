@@ -362,6 +362,20 @@ impl RemoteVideoRouter {
         }
     }
 
+    /// Whose voice audio `mid` is. `None` for a share's audio, for somebody not known yet and
+    /// for somebody the user silenced.
+    #[must_use]
+    pub fn speaker(&self, mid: &str) -> Option<String> {
+        let inner = self.lock();
+        let (participant, track) = inner.mids.get(mid)?;
+        let source = inner.tracks.get(track)?.source;
+        let user = user_of(&inner.identity_users, inner.identities.get(participant)?);
+        let silenced = inner.volumes.get(user).is_some_and(|gain| *gain <= 0.0);
+        let user = (source == TrackSource::Microphone && !silenced).then(|| user.to_owned());
+        drop(inner);
+        user
+    }
+
     /// Record the owner the remote offer names for `mid`. A `stream_id` that does not parse
     /// leaves the `mid` unowned.
     pub fn note_mid(&self, mid: &str, stream_id: Option<&str>) {

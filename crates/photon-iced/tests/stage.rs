@@ -96,6 +96,31 @@ fn the_open_volume_card_floats_over_the_tile_and_moves_nothing() {
 }
 
 #[test]
+fn the_volume_card_of_a_small_tile_shows_whole() {
+    let mut area = area(&[
+        "alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy",
+        "karl", "liam",
+    ]);
+    area.stage_update(StageMsg::ToggleMenu(UserId::new("@liam:example.org")));
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
+    for label in ["Mute for me", HEAR_FIRST, HIDE_REACTIONS] {
+        let found = ui.find(label).ok();
+        let whole = found.as_ref().map(|found| found.bounds().size());
+        let seen = found.and_then(|found| found.visible_bounds());
+        let cut = whole.zip(seen).map(|(whole, seen)| {
+            (whole.width - seen.width).max(whole.height - seen.height) > 0.1
+        });
+        assert_eq!(cut, Some(false), "{label} is missing or cut off");
+    }
+    assert!(ui.click(HIDE_REACTIONS).is_ok());
+    assert!(
+        ui.into_messages()
+            .any(|message| matches!(message, Message::Stage(StageMsg::HideReactions(..)))),
+        "the card's last button cannot be pressed"
+    );
+}
+
+#[test]
 fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
     let mut area = area(&["alice"]);
     area.stage_update(StageMsg::ToggleMenu(alice()));
