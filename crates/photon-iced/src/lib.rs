@@ -84,7 +84,6 @@ pub mod pins;
 pub mod platform;
 pub mod planned_calls;
 pub mod polls;
-pub mod popover;
 pub mod playing;
 pub mod profile;
 pub mod push_to_talk;

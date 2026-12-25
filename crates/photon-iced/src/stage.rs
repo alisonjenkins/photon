@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::window;
+use iced::widget::popover;
+use iced::widget::popover::Position;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length};
 use photon_api::call_reactions::CallReactionsVm;
@@ -1077,7 +1079,11 @@ impl Stage {
         // The card hangs right under the speaker that opened it, so the pointer barely moves.
         // It floats over the window: a small tile would cut most of it off.
         let card = open.then(|| self.person_card(person, slot, frames, windows));
-        container(crate::popover::popover(speaker, card))
+        let menu = popover(speaker, card)
+            .position(Position::Bottom)
+            .gap(4)
+            .on_close(StageMsg::ToggleMenu(user.clone()));
+        container(menu)
             .align_right(Length::Fill)
             .padding(CORNER)
             .boxed()
@@ -1151,12 +1157,10 @@ impl Stage {
         let card = card.extend(lines);
         let card = card.extend(self.beside_button(slot));
         let card = card.extend(self.order.buttons(slot));
-        opaque(
-            container(card.push(self.first_button(user)).push(self.reactions_button(user)))
-                .padding([6, 10])
-                .style(look::raised),
-        )
-        .boxed()
+        container(card.push(self.first_button(user)).push(self.reactions_button(user)))
+            .padding([6, 10])
+            .style(look::raised)
+            .boxed()
     }
 
     /// What is known about `user`, for their card, with the way to verify them where that
