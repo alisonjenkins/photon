@@ -8,20 +8,36 @@
 
 mod homeserver;
 
+use std::time::Duration;
+use std::time::SystemTime;
+
 use homeserver::Person;
 use photon_api::EventId;
+use photon_api::Millis;
 use photon_api::RoomId;
+use photon_api::drafts::DraftEdit;
+use photon_api::drafts::DraftsApi;
+use photon_api::drafts::MentionSpan;
+use photon_api::drafts::MentionTarget;
 use photon_api::forward::ForwardApi;
+use photon_api::groups::GroupsApi;
+use photon_api::jump::JumpApi;
+use photon_api::jump_date::JumpDateApi;
+use photon_api::jump_date::JumpDay;
 use photon_api::pins::PinsApi;
 use photon_api::polls::NewPoll;
 use photon_api::polls::PollRow;
 use photon_api::polls::PollsApi;
+use photon_api::reminders::RemindersApi;
+use photon_api::room_menu::RoomMenuApi;
 use photon_api::rooms::RoomPrivacy;
 use photon_api::saved::SavedApi;
+use photon_api::scheduled::SendAt;
 use photon_api::search::SearchApi;
 use photon_api::search::SearchScope;
 use photon_api::thread_list::ThreadListApi;
 use photon_api::timeline::FileToSend;
+use photon_api::timeline::MarkRead;
 use photon_api::timeline::OutgoingMessage;
 use photon_api::timeline::RowKind;
 use photon_api::timeline::TimelineApi;
@@ -342,7 +358,7 @@ async fn what_was_said_is_found_in_every_room_and_sent_on() {
         if found.len() == 2 {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.contains(&room) && found.contains(&trips));
@@ -373,4 +389,189 @@ async fn a_file_arrives_with_what_was_written_with_it() {
     let attachment = format!("{:?}", row.attachment);
     assert!(attachment.contains("list.txt"), "{attachment}");
     assert!(row.body.contains("for tonight"), "{}", row.body);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn who_is_typing_and_who_has_read_a_message_shows() {
+    let (ana, bo, room) = talking().await;
+    let draft = bo.core.composer_draft_id(room.as_str(), None);
+    bo.core
+        .edit_draft(&draft, DraftEdit::ReplaceAll("hm".to_owned()))
+        .expect("it is text");
+    bo.core
+        .notice_typing(&draft, Millis(1_000))
+        .expect("the draft holds text")
+        .await;
+    let typing = |ana: &Person| ana.core.timeline().snapshot().typing.len();
+    ana.sees("bo typing", |ana| (typing(ana) == 1).then_some(()))
+        .await;
+    bo.core.clear_draft(&draft);
+    bo.core
+        .notice_typing(&draft, Millis(2_000))
+        .expect("the draft is empty now")
+        .await;
+    ana.sees("bo no longer typing", |ana| {
+        (typing(ana) == 0).then_some(())
+    })
+    .await;
+
+    ana.says("read this").await;
+    let event = bo.reads("read this").await;
+    let read = bo
+        .sees("something to mark read", |bo| {
+            match bo.core.mark_read(Millis(3_000)) {
+                MarkRead::Send(read) => Some(read),
+                MarkRead::Nothing | MarkRead::Wait(_) => None,
+            }
+        })
+        .await;
+    read.await;
+    ana.sees_message("that bo read it", &event, |row| {
+        let readers = row.readers.as_ref();
+        readers.is_some_and(|readers| readers.shown.iter().any(|face| face.user == bo.user))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_mention_is_counted_on_every_device_until_it_is_read() {
+    let (ana, bo, room) = talking().await;
+    let other = bo.elsewhere().await;
+    let away = bo.make("Away", RoomPrivacy::Private, &[]).await;
+    bo.opens(&away).await;
+    let name = &bo.name;
+    let mention = MentionSpan {
+        start: 0,
+        end: name.len(),
+        target: MentionTarget::User(bo.user.clone()),
+    };
+    let message = OutgoingMessage {
+        mentions: vec![mention],
+        ..OutgoingMessage::text(format!("{name} come here"))
+    };
+    ana.core
+        .send(&ana.session, message)
+        .await
+        .expect("it is sent");
+    for device in [&bo, &other] {
+        device
+            .sees_room("the mention", &room, |row| row.mentions == 1)
+            .await;
+    }
+    bo.core.open_room_menu(&room);
+    bo.core
+        .mark_room_read(&bo.session)
+        .expect("it is unread")
+        .await;
+    for device in [&bo, &other] {
+        device
+            .sees_room("no mention", &room, |row| row.mentions == 0)
+            .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_room_muted_on_one_device_is_muted_on_another() {
+    let (_ana, bo, room) = talking().await;
+    let other = bo.elsewhere().await;
+    other.joined(&room).await;
+    for muted in [true, false] {
+        bo.core.open_room_menu(&room);
+        if let Some(read) = bo.core.read_room_menu(&bo.session) {
+            read.await;
+        }
+        bo.core
+            .mute_room(&bo.session, muted)
+            .expect("it can be muted")
+            .await;
+        let mut shown = !muted;
+        for _ in 0..40 {
+            other.core.open_room_menu(&room);
+            if let Some(read) = other.core.read_room_menu(&other.session) {
+                read.await;
+            }
+            let menu = other.core.room_menu().snapshot();
+            shown = menu.as_ref().as_ref().expect("it is open").muted;
+            if shown == muted {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        assert_eq!(shown, muted);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_reminder_set_on_one_device_waits_on_another_until_it_is_given() {
+    let ana = Person::new("ana").await;
+    let room = ana.make("Notes", RoomPrivacy::Public, &[]).await;
+    ana.opens(&room).await;
+    ana.says("pay the bill").await;
+    let event = ana.reads("pay the bill").await;
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let hence = now.expect("the time") + Duration::from_secs(6);
+    let at = SendAt::At(u64::try_from(hence.as_millis()).expect("it fits"));
+    ana.core
+        .set_reminder(&ana.session, &room, &event, Some(&at))
+        .await
+        .expect("it is set");
+
+    let other = ana.elsewhere().await;
+    other.joined(&room).await;
+    other.core.read_reminders(&other.session).await;
+    let waits = |me: &Person| {
+        let reminders = me.core.reminders().snapshot();
+        reminders.of(&event).map(|row| row.waits)
+    };
+    assert_eq!(waits(&other), Some(true));
+    // Given on one device, it does not come on the other too.
+    while waits(&ana) == Some(true) {
+        let next = ana.core.next_reminder().expect("one waits");
+        tokio::time::sleep(next).await;
+        ana.core.give_reminders(&ana.session).await;
+    }
+    other.core.read_reminders(&other.session).await;
+    assert_ne!(waits(&other), Some(true));
+
+    let found = other
+        .core
+        .find_day(&other.session, &room, &JumpDay::Beginning);
+    let first = found.await.expect("the room has a first event");
+    other
+        .core
+        .show_message(&other.session, room.clone(), &first)
+        .await
+        .expect("it can be shown");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_group_is_seen_by_the_whole_room() {
+    let (ana, bo, room) = talking().await;
+    let groups = |me: &Person| me.core.groups().snapshot().as_ref().clone();
+    ana.core
+        .open_groups(&ana.session, room.clone(), bo.user.clone())
+        .await;
+    assert!(groups(&ana).is_some_and(|groups| groups.may_change));
+    ana.core
+        .set_in_group(&ana.session, "Raiders", true)
+        .expect("ana may")
+        .await;
+    let made = groups(&ana).expect("they are read");
+    assert_eq!(made.failure, None);
+    assert_eq!(
+        made.within.iter().map(AsRef::as_ref).collect::<Vec<&str>>(),
+        ["Raiders"]
+    );
+
+    bo.core
+        .open_groups(&bo.session, room.clone(), bo.user.clone())
+        .await;
+    let seen = groups(&bo).expect("they are read");
+    assert_eq!(seen.within, made.within);
+    assert!(!seen.may_change, "a member may not change groups");
 }

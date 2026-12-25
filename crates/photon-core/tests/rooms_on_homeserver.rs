@@ -2,7 +2,7 @@
 //! what one person does is looked at from another's client, or from a second device.
 //!
 //! It needs the homeserver of `test-env`, so it is ignored by default: run
-//! `just test-rooms-homeserver`.
+//! `just test-homeserver`.
 #![cfg(all(feature = "fake", not(target_arch = "wasm32")))]
 #![allow(clippy::expect_used, clippy::panic)]
 
