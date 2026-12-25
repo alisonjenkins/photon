@@ -344,7 +344,8 @@ fn tab_reaches_a_picture_and_the_viewers_buttons() {
     let mut shell = opened();
     let mut keys = Keyboard::new();
     let mut opened = false;
-    for _ in 0..24 {
+    // The room's own buttons come first.
+    for _ in 0..32 {
         let _ = keys.press(shell.view(), keyboard::Key::Tab);
         let pressed = keys.press(shell.view(), keyboard::Key::Enter);
         if pressed
