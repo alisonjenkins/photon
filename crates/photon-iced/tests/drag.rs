@@ -139,8 +139,8 @@ fn a_space_is_dropped_below_another() {
 #[test]
 fn letting_go_where_it_began_or_elsewhere_moves_nothing() {
     let mut shell = with(&["Work", "Games"], &["alpha"]);
-    // A room is not dropped on the rail.
-    let sent = drag(&mut shell, "alpha", "W", true);
+    // A favourite is not dropped under another heading.
+    let sent = drag(&mut shell, "alpha", "plain", true);
     assert!(matches!(&*sent, [Message::Drag(DragMsg::Begin(_))]), "{sent:?}");
     // The pointer stays within a few pixels, which is a press.
     let sent = drag(&mut shell, "G", "G", true);
