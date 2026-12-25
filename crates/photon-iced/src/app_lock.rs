@@ -140,8 +140,12 @@ impl AppLockArea {
         self.repeat = empty();
     }
 
-    /// The field that wants the focus, once each time one does.
-    pub const fn take_focus(&mut self) -> Option<PinField> {
+    /// The field that wants the focus, once each time one does. The one that unlocks waits until
+    /// the lock is `covering` the window: at a start that is only once the account is back.
+    pub const fn take_focus(&mut self, covering: bool) -> Option<PinField> {
+        if matches!(self.wants_focus, Some(PinField::Unlock)) && !covering {
+            return None;
+        }
         self.wants_focus.take()
     }
 

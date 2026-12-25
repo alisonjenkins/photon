@@ -11,6 +11,7 @@ use iced::widget::text_editor::Edit;
 use iced::window;
 use photon_api::RoomId;
 use photon_api::app_lock::AppLockApi;
+use photon_api::app_lock::AppLockVm;
 use photon_api::app_lock::PinChange;
 use photon_api::keymap::Key;
 use photon_api::scheduled::SendAt;
@@ -19,6 +20,7 @@ use photon_api::settings;
 use photon_api::settings::SettingsApi as _;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
+use photon_iced::app_lock::AppLockArea;
 use photon_iced::app_lock::AppLockMsg;
 use photon_iced::app_lock::FORGOT;
 use photon_iced::app_lock::PinField;
@@ -130,6 +132,21 @@ fn the_privacy_page_offers_the_lock_beside_its_other_rows() {
     let rows: Vec<_> = page.expect("the page").rows.iter().map(|row| row.id).collect();
     assert!(rows.contains(&"pin"), "{rows:?}");
     assert!(rows.contains(&"show-media"), "{rows:?}");
+}
+
+#[test]
+fn the_field_takes_the_keyboard_once_the_lock_covers_the_window() {
+    let mut area = AppLockArea::default();
+    area.show(Arc::new(AppLockVm {
+        on: true,
+        locked: true,
+        ..AppLockVm::default()
+    }));
+
+    // At a start Photon is locked before the account is back, with nothing to type into yet.
+    assert_eq!(area.take_focus(false), None);
+    assert_eq!(area.take_focus(true), Some(PinField::Unlock));
+    assert_eq!(area.take_focus(true), None);
 }
 
 #[test]
