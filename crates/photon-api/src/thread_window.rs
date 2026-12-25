@@ -4,7 +4,9 @@ use crate::Observable;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
+use crate::timeline::FileToSend;
 use crate::timeline::OutgoingMessage;
+use crate::timeline::SendFileFailed;
 use crate::timeline::ThreadVm;
 use crate::timeline::TimelineError;
 
@@ -20,6 +22,14 @@ pub trait ThreadWindowApi: Sized {
 
     /// Stop keeping it.
     fn let_go_of_thread(&self);
+
+    /// Send `file` to the kept thread, whatever thread `file` names. Otherwise as
+    /// [`TimelineApi::send_file`](crate::timeline::TimelineApi::send_file).
+    fn send_file_to_kept_thread(
+        &self,
+        session: &Session<SignedIn>,
+        file: FileToSend,
+    ) -> BoxFuture<Result<(), SendFileFailed>>;
 
     /// Send `message` to the kept thread, whatever thread `message` names.
     fn send_to_kept_thread(
