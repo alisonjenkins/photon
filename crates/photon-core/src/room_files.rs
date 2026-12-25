@@ -10,6 +10,7 @@ use std::sync::PoisonError;
 use photon_api::EventId;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::room_files::RoomFile;
 use photon_api::room_files::RoomFilesState;
 use photon_api::room_files::RoomFilesVm;
@@ -184,6 +185,7 @@ fn row(file: &SentFile, clock: &Clock) -> Option<RoomFile> {
     Some(RoomFile {
         event: EventId::new(file.event_id.as_str()),
         sender: Arc::from(sender.display_name.as_deref().unwrap_or(&sender.user_id)),
+        sender_id: UserId::new(sender.user_id.as_str()),
         when: format!("{}, {}", clock.day(at), clock.time(at)).into(),
         attachment: attachment_of(&file.content)?,
         trust: doubt_about(&file.decryption),

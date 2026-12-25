@@ -74,6 +74,7 @@ mod session;
 mod sessions;
 mod settings;
 mod share;
+mod show_media;
 mod smaller;
 mod sounds;
 mod source;
