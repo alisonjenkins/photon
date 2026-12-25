@@ -11,6 +11,7 @@ use crate::app_lock::AppLockApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::call_trust::CallTrustApi;
+use crate::call_lock::CallLockApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
@@ -132,6 +133,7 @@ pub trait PhotonCore:
     + IdentityResetApi
     + InviteApi
     + CallApi
+    + CallLockApi
     + CameraEffectsApi
     + ChatLogApi
     + ShareApi
@@ -236,6 +238,7 @@ impl<T> PhotonCore for T where
         + IdentityResetApi
         + InviteApi
         + CallApi
+        + CallLockApi
         + CameraEffectsApi
         + ChatLogApi
         + ShareApi

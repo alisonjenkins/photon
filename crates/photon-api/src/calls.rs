@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 pub use photon_types::LinkQuality;
 
+use crate::call_lock::CallLockVm;
 use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::share::ShareMarkVm;
 use crate::ringing::CallKind;
@@ -317,6 +318,8 @@ pub struct CallVm {
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,
+    /// Whether the call is locked, and who waits to be let in.
+    pub lock: CallLockVm,
     /// Who asks this user to mute, the first to ask first. Empty while the microphone is off.
     pub mute_asks: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw

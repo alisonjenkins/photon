@@ -14,6 +14,7 @@ pub mod call;
 pub mod call_bar;
 #[cfg(target_os = "linux")]
 pub mod call_list;
+pub mod call_lock;
 pub mod call_reactions;
 pub mod call_topic;
 pub mod call_window;

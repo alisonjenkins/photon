@@ -25,6 +25,7 @@ use photon_api::voice::VoiceVm;
 
 use crate::call_bar;
 use crate::call_bar::BarMenu;
+use crate::call_lock;
 use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::call_window;
 use crate::focusable_button::focusable_button;
@@ -47,6 +48,8 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    /// This user may lock the call and let people in.
+    may_lock: bool,
     recording: RecordingVm,
     stage: Stage,
     topic: TopicField,
@@ -112,6 +115,11 @@ impl CallArea {
     /// See [`Stage::show_may_take_out`](crate::stage::Stage::show_may_take_out).
     pub fn show_may_take_out(&mut self, may: bool) {
         self.stage.show_may_take_out(may);
+    }
+
+    /// Offer the call's lock to a user who `may` turn it.
+    pub const fn show_may_lock(&mut self, may: bool) {
+        self.may_lock = may;
     }
 
     /// See [`Stage::press_take_out`](crate::stage::Stage::press_take_out).
@@ -472,6 +480,13 @@ impl CallArea {
         })
     }
 
+    /// The button that locks the call or opens it, while the call is up.
+    fn lock_control(&self) -> Option<Element<'_, Message>> {
+        call_bar::is_up(&self.call.status)
+            .then(|| call_lock::control(&self.call.lock, self.may_lock))
+            .flatten()
+    }
+
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
@@ -503,9 +518,12 @@ impl CallArea {
         .extend(self.topic.view(&self.call))
         .extend(self.window_button())
         .extend(self.link_button())
+        .extend(self.lock_control())
         .spacing(4)
         .align_y(iced::Center);
-        let area = column![status].spacing(6);
+        let area = column![status]
+            .extend(call_lock::lines(&self.call.lock, self.may_lock))
+            .spacing(6);
         let area = self.missing.iter().fold(area, |area, notice| {
             area.push(
                 text(notice.to_string())

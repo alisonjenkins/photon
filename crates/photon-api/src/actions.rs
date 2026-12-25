@@ -255,6 +255,10 @@ user_actions! {
     ToggleDeafen,
     /// Ask someone in the call to mute their microphone.
     AskToMute,
+    /// Lock the call to the people in it, or open it, as a moderator of its room.
+    LockCall,
+    /// Let someone who waits into a locked call.
+    LetIntoCall,
     /// Take someone out of the call, as a moderator of its room.
     TakeOutOfCall,
     /// Send away those who ask this user to mute, without muting.

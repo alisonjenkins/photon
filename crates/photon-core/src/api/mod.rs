@@ -8,6 +8,7 @@ mod account_notify;
 mod accounts;
 mod addresses;
 mod app_lock;
+mod call_lock;
 mod call_log;
 mod call_reactions;
 mod call_trust;

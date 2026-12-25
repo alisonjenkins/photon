@@ -688,6 +688,8 @@ impl<C: PhotonCore> Shell<C> {
         // After a new call cleared the stage, too.
         let may = self.core.may_take_out();
         self.gui.call_area().show_may_take_out(may);
+        let may_lock = self.core.may_lock_call();
+        self.gui.call_area().show_may_lock(may_lock);
     }
 
     fn show_recording(&mut self) {

@@ -31,6 +31,7 @@ use thiserror::Error;
 use crate::voice::NoisyMic;
 use crate::voice::Overheard;
 
+use super::door::DoorChange;
 use super::indicator::ShareIndicator;
 use crate::voice::SilentMic;
 use crate::voice::VoiceControl;
@@ -47,6 +48,8 @@ pub enum CallControlRequest {
     SetDeafened(bool),
     /// Say what the call is about; empty takes it away.
     SetTopic(String),
+    /// Lock the call, open it, or let somebody in.
+    ChangeDoor(DoorChange),
     SetCameraOn(bool),
     /// `None` is the system default input.
     ChangeMicrophone(Option<String>),
@@ -1143,6 +1146,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             CallControlRequest::NetworkChanged
             | CallControlRequest::MarkShare(_)
             | CallControlRequest::SetTopic(_)
+            | CallControlRequest::ChangeDoor(_)
             // The owner's as well: they are between people, not about this device's media.
             | CallControlRequest::AskToMute { .. }
             | CallControlRequest::TakeOut { .. }
