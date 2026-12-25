@@ -46,6 +46,8 @@ mod typing;
 
 pub use call_files::CallFiles;
 pub use calls::CallsPort;
+pub use calls::FileFetcher;
+pub use calls::TakeBytes;
 pub use devices::DevicesPort;
 pub use devices::LinkEnd;
 pub use drafts::DraftsPort;

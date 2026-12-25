@@ -6,6 +6,8 @@ mod support;
 use photon_client::Membership;
 use photon_client::fake::FakeClient;
 use photon_api::RoomId;
+use photon_api::UserId;
+use photon_iced::ignore::IgnoreMsg;
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
 use support::{click, client, message_from_bob, room, send, shell, shows};
@@ -158,4 +160,32 @@ fn the_card_says_who_sent_the_invite_and_that_they_may_be_a_stranger() {
         &shell,
         "No rooms you share with them were found. They may be a stranger."
     ));
+}
+
+#[test]
+fn a_strangers_invites_are_all_declined_and_the_stranger_ignored_from_the_keyboard() {
+    const OTHER: &str = "!other:example.org";
+    const MAL: &str = "@mal:example.org";
+    let mut other = room(OTHER, "Prizes");
+    other.membership = Membership::Invited;
+    let client = invited_to_party()
+        .with_room(other, Vec::new())
+        .with_inviter(PARTY, MAL, None)
+        .with_inviter(OTHER, MAL, None);
+    let mut shell = shell(client.clone());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Party");
+
+    // The card's last button.
+    let mut keys = Keyboard::new();
+    let _ = keys.press(shell.view(), Key::ShiftTab);
+    let pressed = keys.press(shell.view(), Key::Enter);
+    let refuse = IgnoreMsg::Refuse(UserId::new(MAL));
+    assert_eq!(pressed, vec![Message::Ignore(refuse.clone())]);
+    send(&mut shell, Message::Ignore(refuse));
+
+    assert!(!shows(&shell, NOTICE), "the card stays");
+    assert!(!shows(&shell, "Party") && !shows(&shell, "Prizes"));
+    assert!(client.invites_from(MAL).is_empty());
 }

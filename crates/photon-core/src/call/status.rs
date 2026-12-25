@@ -4,6 +4,7 @@ use photon_platform::call_media::MissingSfu;
 use photon_platform::call_media::PausedMedia;
 
 use super::controls::ControlsStatus;
+use super::door::DoorState;
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::remote::RemoteMedia;
@@ -72,6 +73,8 @@ pub struct CallDetail {
     pub deafened: Vec<String>,
     /// Who asks this user to mute: user ids, the first to ask first.
     pub mute_asks: Vec<String>,
+    /// Whether the call is locked, and who waits.
+    pub door: DoorState,
     /// Who last said that this device has to leave, by user id. Nothing says yet that they may.
     pub told_to_leave: Option<String>,
     /// The video shown to everybody in the call.

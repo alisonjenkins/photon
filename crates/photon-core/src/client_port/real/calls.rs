@@ -130,6 +130,23 @@ impl CallsPort for RealPort {
         })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn file_fetcher(&self) -> Result<crate::client_port::FileFetcher, ClientPortError> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        let client = signed_in.ok_or(ClientPortError::NotSignedIn)?.client;
+        Ok(Arc::new(move |url: String, take| {
+            let client = client.clone();
+            Box::pin(async move {
+                photon_client::download(&client, &url, take)
+                    .await
+                    .map_err(|error| ClientPortError::Failed {
+                        operation: "Fetching a file",
+                        source: cause(&error),
+                    })
+            })
+        }))
+    }
+
     fn ring_person(
         &self,
         room_id: String,

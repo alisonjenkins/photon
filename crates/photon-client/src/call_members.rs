@@ -12,6 +12,7 @@
 //! Matrix 2.0 clients keep their membership in sticky events instead of the room's state; those
 //! are read and followed too, see [`crate::sticky_members`].
 
+use photon_matrixrtc::call_lock;
 use photon_matrixrtc::membership::MEMBERSHIP_EVENT_TYPES;
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt;
@@ -28,6 +29,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::Mutex;
 
+use crate::call_lock::CallLockError;
+use crate::call_lock::LockWatch;
 use crate::sticky_members;
 use crate::sticky_members::StickyWatch;
 
@@ -50,6 +53,8 @@ pub struct CallMemberWatch {
     room_id: Result<OwnedRoomId, CallMemberReadError>,
     wakes: Mutex<UnboundedReceiver<()>>,
     sticky: StickyWatch,
+    /// The room's lock on its call, for the watch of a call this device is in.
+    lock: Option<LockWatch>,
     _handler: Option<EventHandlerDropGuard>,
 }
 
@@ -87,10 +92,38 @@ impl CallMemberWatch {
             room_id,
             wakes: Mutex::new(wakes),
             sticky: StickyWatch::default(),
+            lock: None,
             _handler: handler,
         };
         watch.follow_sticky();
         watch
+    }
+
+    /// Also follows the lock on the room's call ([`photon_matrixrtc::call_lock`]): it is among
+    /// the first [`Self::events`], unless the homeserver takes too long to say.
+    #[must_use]
+    pub fn with_lock(mut self) -> Self {
+        let room = self.room_id.as_ref().ok();
+        let room = room.and_then(|room_id| self.client.get_room(room_id));
+        self.lock = room.as_ref().map(LockWatch::start);
+        self
+    }
+
+    /// Writes the lock on the room's call.
+    ///
+    /// # Errors
+    /// [`CallLockError`] when the homeserver does not take it: this account may not write it, or
+    /// the request failed.
+    pub async fn write_lock(&self, content: Value) -> Result<(), CallLockError> {
+        let room = self.room_id.as_ref().ok();
+        let room = room.and_then(|room_id| self.client.get_room(room_id));
+        let room = room.ok_or(CallLockError::UnknownRoom)?;
+        room.send_state_event_raw(&call_lock::event_type(), "", content.clone())
+            .await?;
+        if let Some(lock) = &self.lock {
+            lock.wrote(content);
+        }
+        Ok(())
     }
 
     /// Follow the room's sticky events once the client knows the room.
@@ -115,7 +148,11 @@ impl CallMemberWatch {
         let Some(room) = self.client.get_room(room_id) else {
             return Ok(Vec::new());
         };
-        room_memberships(&room).await
+        let mut events = room_memberships(&room).await?;
+        if let Some(lock) = &self.lock {
+            events.extend(lock.event().await);
+        }
+        Ok(events)
     }
 
     /// Waits for the next sync that carries a call membership event for the room, or somebody
@@ -126,9 +163,15 @@ impl CallMemberWatch {
         let woken = {
             let state = std::pin::pin!(wakes.next());
             let sticky = std::pin::pin!(self.sticky.changed());
-            match select(state, sticky).await {
+            let lock = std::pin::pin!(async {
+                match &self.lock {
+                    Some(lock) => lock.changed().await,
+                    None => std::future::pending().await,
+                }
+            });
+            match select(state, select(sticky, lock)).await {
                 Either::Left((woken, _)) => woken.is_some(),
-                Either::Right(((), _)) => true,
+                Either::Right(_) => true,
             }
         };
         if !woken {

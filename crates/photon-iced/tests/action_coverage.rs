@@ -311,6 +311,7 @@ impl GuiHarness for Iced {
             | UserAction::OpenServerPage
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
+            | UserAction::ShowRoomCode
             | UserAction::TagRoom
             | UserAction::OpenFriends
             | UserAction::ArchiveRoom
@@ -633,8 +634,13 @@ impl GuiHarness for Iced {
                 self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
-            UserAction::RaiseHand | UserAction::ReactInCall | UserAction::RecordCall => {
+            UserAction::RaiseHand
+            | UserAction::ReactInCall
+            | UserAction::RecordCall
+            | UserAction::ShowCaptions => {
                 self.called()?;
+                self.core
+                    .use_captioner(Arc::new(photon_platform::fake::FakeCaptioner::default()));
                 self.core
                     .use_recorder(Arc::new(photon_platform::fake::FakeRecorder::default()));
                 support::click(self.shell()?, "Join");
@@ -727,6 +733,7 @@ impl GuiHarness for Iced {
             }
             UserAction::ArchiveRoom => self.pick_in_room_menu(photon_iced::room_menu::ARCHIVE)?,
             UserAction::CopyRoomLink => self.pick_in_room_menu(photon_iced::room_menu::COPY_LINK)?,
+            UserAction::ShowRoomCode => self.pick_in_room_menu(photon_iced::room_menu::SHOW_CODE)?,
             UserAction::SetOwnSection => {
                 self.pick_in_room_menu(photon_iced::room_menu::OWN_SECTION)?;
                 let shell = self.shell()?;
@@ -747,6 +754,7 @@ impl GuiHarness for Iced {
                 support::click(self.shell()?, "Record");
                 support::click(self.shell()?, "Start recording");
             }
+            UserAction::ShowCaptions => support::click(self.shell()?, "Captions"),
             UserAction::ReactInCall => {
                 support::click(self.shell()?, "React");
                 support::click(self.shell()?, "\u{1f44d}");
@@ -987,6 +995,7 @@ impl GuiHarness for Iced {
             | UserAction::CopyCode
             | UserAction::ReadAloud
             | UserAction::RevealSpoiler
+            | UserAction::UncoverMessage
             | UserAction::React
             | UserAction::OpenThread
             | UserAction::AttachFile
@@ -1004,6 +1013,8 @@ impl GuiHarness for Iced {
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
             | UserAction::AskToMute
+            | UserAction::LockCall
+            | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
             // tests/watch_together.rs drives these: they are said between the call's devices.
             | UserAction::ShowVideoToCall
@@ -1080,6 +1091,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "MarkRoomRead",
         "MarkRoomUnread",
         "CopyRoomLink",
+        "ShowRoomCode",
         "TagRoom",
         "ArchiveRoom",
         "SetOwnSection",

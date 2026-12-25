@@ -26,6 +26,7 @@ use super::FakePort;
 use crate::CallShared;
 use crate::call::controls::CallControlRequest;
 use crate::call::controls::CutShare;
+use crate::call::door::{DoorChange, DoorState};
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
@@ -34,6 +35,7 @@ use crate::call::share_marks::ShownMark;
 use crate::call::watch_together::WatchRequest;
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
+use crate::client_port::FileFetcher;
 use crate::client_port::{CallsPort, ClientPortError};
 use photon_client::CallAlert;
 use photon_client::CallIntent;
@@ -60,6 +62,8 @@ pub enum FakeCallCommand {
         user_id: String,
     },
     WatchTogether(WatchRequest),
+    /// Lock the call, open it, or let somebody in.
+    Door(DoorChange),
     /// Say what the call is about.
     Topic(String),
     Camera {
@@ -203,6 +207,8 @@ pub struct FakeCalls {
     /// How often devices were looked up.
     trust_looks: usize,
     /// The room and the words of each message about a call, oldest first.
+    /// What every address answers; `None` refuses.
+    served_file: Option<Vec<u8>>,
     told: Vec<(String, String)>,
     /// The room, the person and the kind of call of each who was rung in, oldest first.
     rung: Vec<(String, String, CallIntent)>,
@@ -284,6 +290,11 @@ impl FakePort {
     #[must_use]
     pub fn call_trust_looks(&self) -> usize {
         lock(&self.calls).trust_looks
+    }
+
+    /// Answers every fetch of a file with `bytes`. Until then each is refused.
+    pub fn serve_file(&self, bytes: Vec<u8>) {
+        lock(&self.calls).served_file = Some(bytes);
     }
 
     /// The room and the words of each message about a call, oldest first.
@@ -449,6 +460,16 @@ impl CallsPort for FakePort {
         }
         drop(calls);
         Box::pin(std::future::ready(refusal(refused, "Telling the call's room")))
+    }
+
+    fn file_fetcher(&self) -> Result<FileFetcher, ClientPortError> {
+        let calls = Arc::clone(&self.calls);
+        Ok(Arc::new(move |url, mut take| {
+            let bytes = lock(&calls).served_file.clone();
+            tracing::debug!(url, "serves a file");
+            let came = bytes.is_some_and(|bytes| bytes.chunks(3).all(&mut *take));
+            Box::pin(std::future::ready(refusal(!came, "Fetching a file")))
+        }))
     }
 
     fn ring_person(
@@ -733,6 +754,15 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::WatchTogether(wants)) => {
                 record(FakeCallCommand::WatchTogether(wants));
+            }
+            Input::Request(CallControlRequest::ChangeDoor(change)) => {
+                match &change {
+                    DoorChange::Lock => detail.door.locked = true,
+                    DoorChange::Unlock => detail.door = DoorState::default(),
+                    DoorChange::LetIn(user) => detail.door.waiting.retain(|other| other != user),
+                }
+                record(FakeCallCommand::Door(change));
+                status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::DismissMuteAsks) => {
                 detail.mute_asks.clear();

@@ -772,6 +772,11 @@ impl CallsPage {
         self.overlay.window_focused(focused);
     }
 
+    /// Photon was locked, or unlocked.
+    pub(crate) fn locked(&self, locked: bool) {
+        self.overlay.locked(locked);
+    }
+
     pub(super) fn show_again(&self) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         self.show(*held);
