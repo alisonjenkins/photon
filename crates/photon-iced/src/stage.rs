@@ -87,10 +87,10 @@ pub enum StageMsg {
     RetryPaused(UserId, UnsupportedTrack),
     /// Hide this person's emoji for the user alone, or show them again.
     HideReactions(UserId, bool),
-    /// Hear a person over the others, or like them again.
-    HearFirst(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
+    /// Hear a person over the others, or like them again.
+    HearFirst(UserId, bool),
     /// Move this screen into a window of its own.
     PopOut(FrameTarget),
     /// Bring this screen back from its window to the stage.
@@ -227,14 +227,14 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            // Whose emoji are hidden, whom to hear first, and a retry, are the core's.
+            // Whose emoji are hidden, and a retry, are the core's.
             StageMsg::HideReactions(..)
-            | StageMsg::HearFirst(..)
             | StageMsg::RetryPaused(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
             | StageMsg::Fullscreen(_)
             | StageMsg::CallWindow
+            | StageMsg::HearFirst(..)
             | StageMsg::Focused(_) => None,
         }
     }
