@@ -6,14 +6,22 @@ mod support;
 use std::sync::Arc;
 
 use photon_api::RoomId;
+use photon_api::navigation::NavigationApi;
+use photon_api::navigation::RailEntry;
+use photon_api::rooms::RoomsApi;
 use photon_api::space_folders::FolderChange;
 use photon_api::space_folders::FolderId;
 use photon_api::space_folders::SpaceFoldersApi;
+use photon_client::RoomKind;
+use photon_client::RoomSummary;
 use photon_core::FakeCore;
 use photon_core::settings::MemoryStorage;
 use photon_core::settings::SettingsService;
 use photon_core::settings::SettingsStorage;
+use support::block_on;
 use support::fake_client;
+use support::room_summary;
+use support::signed_in_core;
 
 const ONE: FolderId = FolderId(1);
 const TWO: FolderId = FolderId(2);
@@ -99,4 +107,31 @@ fn the_folders_are_kept_for_the_next_launch() {
     );
     core.change_space_folders(FolderChange::Add);
     assert_eq!(told(&core), ["2 Games !a", "3 Folder "]);
+}
+
+#[test]
+fn moving_along_the_rail_follows_its_folders() {
+    let client = ["!a", "!b", "!c"].into_iter().fold(fake_client(), |client, id| {
+        let children = Vec::new();
+        let space = RoomSummary {
+            kind: RoomKind::Space { children },
+            ..room_summary(id)
+        };
+        client.with_room(space, Vec::new())
+    });
+    let (core, session) = signed_in_core(&client);
+    assert!(block_on(core.start_room_list(&session)).is_ok());
+    core.poll_room_list(&session);
+    core.change_space_folders(FolderChange::Add);
+    put(&core, "!a", Some(ONE));
+    put(&core, "!c", Some(ONE));
+
+    let shown = || core.navigation().snapshot().shown.clone();
+    assert_eq!(shown(), RailEntry::Home);
+    for next in ["!a", "!c", "!b", "!b"] {
+        core.move_rail(true);
+        assert_eq!(shown(), RailEntry::Space(RoomId::new(next)));
+    }
+    core.move_rail(false);
+    assert_eq!(shown(), RailEntry::Space(RoomId::new("!c")));
 }

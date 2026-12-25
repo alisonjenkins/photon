@@ -232,7 +232,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("NavigationApi", "filter_rooms", User(&[FilterRooms])),
     ("NavigationApi", "fold_section", User(&[FoldSection])),
     ("NavigationApi", "hide_rail", User(&[HideSpaces])),
-    ("NavigationApi", "move_rail", User(&[PickSpace])),
+    ("NavigationApi", "move_rail", User(&[PickSpace, NextSpace, PreviousSpace])),
     ("NavigationApi", "navigation", Gui(SHOWN)),
     ("NavigationApi", "show_favourites_everywhere", User(&[FilterRooms])),
     ("NavigationApi", "show_rail_entry", User(&[PickSpace])),

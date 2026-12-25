@@ -409,6 +409,10 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something about the open card's person's place in the room.
     Moderation(ModerationMsg),
+    /// Show the space above or below on the rail.
+    MoveRail {
+        down: bool,
+    },
     /// Let nothing someone writes notify, or let it again.
     MutePerson { user: UserId, muted: bool },
     /// Open the open room's member list.
@@ -948,6 +952,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
             Message::Moderation(message) => self.moderate(message),
+            Message::MoveRail { down } => self.move_rail(down),
             Message::MutePerson { user, muted } => self.mute_person(user, muted),
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
@@ -1036,6 +1041,13 @@ impl<C: PhotonCore> Shell<C> {
     fn presence_refreshed(&mut self) -> Task<Message> {
         let _ = self.profile_changed(false);
         self.presence_refresh()
+    }
+
+    /// Show the rail entry above or below the shown one.
+    fn move_rail(&mut self, down: bool) -> Task<Message> {
+        self.core.move_rail(down);
+        self.refresh();
+        Task::none()
     }
 
     fn show_rail_entry(&mut self, entry: RailEntry) -> Task<Message> {

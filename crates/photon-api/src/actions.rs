@@ -81,6 +81,10 @@ user_actions! {
     PickSpace,
     /// Put spaces in folders on the rail.
     ArrangeSpaces,
+    /// Show the space below on the rail.
+    NextSpace,
+    /// Show the space above on the rail.
+    PreviousSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
