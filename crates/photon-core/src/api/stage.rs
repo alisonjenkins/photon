@@ -53,7 +53,7 @@ impl<P: CallsPort> Core<P> {
             else {
                 return;
             };
-            let mut heard = Speakers::default();
+            let mut last = Speakers::default();
             let hears = async {
                 while let Some(stage) = told.next().await {
                     let Some(calls) = calls.upgrade() else {
@@ -61,8 +61,8 @@ impl<P: CallsPort> Core<P> {
                     };
                     let (speakers, lets) = calls.stage().heard(stage);
                     // A call begins with everybody heard, and most have no stage.
-                    if speakers != heard {
-                        heard = speakers.clone();
+                    if speakers != last {
+                        last = speakers.clone();
                         calls.send(CallControlRequest::SetSpeakers(speakers));
                     }
                     if lets {
