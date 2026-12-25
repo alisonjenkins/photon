@@ -6,6 +6,7 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::LinkedPage;
 use photon_client::MessageVersion;
 use photon_client::NewPoll;
 use photon_client::KeyAsked;
@@ -262,6 +263,22 @@ pub trait MessagesPort {
         })
     }
 
+    /// Ask the homeserver what `url`, a link in the room `room_id`, leads to. It is told of a
+    /// link in an encrypted room only `even_encrypted`.
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        let _ = (room_id, url, even_encrypted);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Looking up a link",
+            })
+        })
+    }
+
     /// The bytes of `media` at `size`, decrypted. The client caches them, so asking again is
     /// cheap.
     fn fetch_media(
@@ -431,6 +448,15 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).delete_message(room_id, event_id, reason)
+    }
+
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        (**self).link_preview(room_id, url, even_encrypted)
     }
 
     fn fetch_media(

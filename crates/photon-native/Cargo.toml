@@ -82,9 +82,9 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "f
 # ashpd already build. zbus 6 has no blocking API: awake.rs drives each call with zbus::block_on
 # on zbus's own runtime (`default-rt`), which is the runtime those crates use too.
 zbus = { version = "6", default-features = false, features = ["default-rt", "service"] }
-# The icon in the desktop's tray (tray.rs). Pure Rust, over the zbus 5 that notify-rust and ashpd
-# still build.
-ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+# The icon in the desktop's tray (tray.rs). Pure Rust, over zbus 6 on zbus's own runtime
+# (`zruntime`), as awake.rs uses.
+ksni = { version = "0.4", default-features = false, features = ["zruntime", "blocking"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }
