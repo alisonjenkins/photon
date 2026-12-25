@@ -37,6 +37,8 @@ pub mod encryption;
 pub mod events;
 pub mod explore;
 pub mod export;
+#[cfg(feature = "bin")]
+pub mod files_and_clips;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod formatted;
