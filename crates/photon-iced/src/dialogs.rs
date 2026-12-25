@@ -14,6 +14,7 @@ use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 use photon_api::people::PeopleVm;
 use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsFailure, RoomsVm};
+use photon_text::tr;
 
 use crate::chat_with::ChatWith;
 use crate::explore::ExploreMsg;
@@ -261,15 +262,15 @@ impl DialogsArea {
     pub fn openers(space: Option<&RoomId>, keys: &KeymapVm) -> Element<'static, Message> {
         let explore = |space: &RoomId| {
             let message = Message::Explore(ExploreMsg::Space(space.clone()));
-            opener("More rooms in this space", message)
+            opener(tr!("More rooms in this space"), message)
         };
-        let new_room = opener("New room", dialog(DialogMsg::OpenCreateRoom));
+        let new_room = opener(tr!("New room"), dialog(DialogMsg::OpenCreateRoom));
         let start_chat = opener("Start chat", dialog(DialogMsg::OpenStartDm));
         column![]
             .extend(space.map(explore))
             .push(with_keys(new_room, keys, Action::CreateRoom))
-            .push(opener("Public rooms", Message::Explore(ExploreMsg::Open)))
-            .push(opener("Join room", Message::Join(JoinMsg::Open)))
+            .push(opener(tr!("Public rooms"), Message::Explore(ExploreMsg::Open)))
+            .push(opener(tr!("Join room"), Message::Join(JoinMsg::Open)))
             .push(with_keys(start_chat, keys, Action::StartChat))
             .push(line(Icon::Star, SAVED_MESSAGES, Message::Saved(SavedMsg::Open)))
             .spacing(2)
@@ -314,20 +315,20 @@ fn create_card<'a>(
         })
     };
     column![
-        text(words.title).size(20),
-        text("Name"),
-        text_input(words.name, &form.name)
+        text(tr(words.title)).size(20),
+        text(tr!("Name")),
+        text_input(tr(words.name), &form.name)
             .id(NAME_FIELD)
             .on_input(|value| dialog(DialogMsg::Name(value)))
             .on_submit(dialog(DialogMsg::Submit)),
-        text("Topic (optional)"),
-        text_input(words.topic, &form.topic)
+        text(tr!("Topic (optional)")),
+        text_input(tr(words.topic), &form.topic)
             .on_input(|value| dialog(DialogMsg::Topic(value)))
             .on_submit(dialog(DialogMsg::Submit)),
-        privacy(words.private, RoomPrivacy::Private),
-        privacy(words.public, RoomPrivacy::Public),
-        buttons(words.submit),
-        status(activity, words.busy),
+        privacy(tr(words.private), RoomPrivacy::Private),
+        privacy(tr(words.public), RoomPrivacy::Public),
+        buttons(tr(words.submit)),
+        status(activity, tr(words.busy)),
     ]
     .spacing(8)
     .boxed()
@@ -339,11 +340,11 @@ fn start_dm_card<'a>(
     pictures: &Pictures,
 ) -> Element<'a, Message> {
     column![
-        text("Start a chat").size(20),
-        text("Who with?"),
+        text(tr!("Start a chat")).size(20),
+        text(tr!("Who with?")),
         chat.view(USER_FIELD, pictures),
-        buttons("Start"),
-        status(activity, "Starting the chat..."),
+        buttons(tr!("Start")),
+        status(activity, tr!("Starting the chat...")),
     ]
     .spacing(8)
     .boxed()
@@ -352,7 +353,7 @@ fn start_dm_card<'a>(
 fn buttons(submit: &'static str) -> Element<'static, Message> {
     row![
         focusable_button(text(submit), dialog(DialogMsg::Submit)),
-        focusable_button(text("Cancel"), dialog(DialogMsg::Cancel)),
+        focusable_button(text(tr!("Cancel")), dialog(DialogMsg::Cancel)),
     ]
     .spacing(8)
     .boxed()

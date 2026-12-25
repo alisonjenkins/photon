@@ -9,6 +9,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 pub use photon_types::LinkQuality;
 
 use crate::call_lock::CallLockVm;
@@ -39,11 +41,11 @@ impl SpeakingLook {
 
     /// The look's name on the page.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Glow => "Glow",
-            Self::Edge => "Edge",
-            Self::Off => "Dot only",
+            Self::Glow => tr!("Glow"),
+            Self::Edge => tr!("Edge"),
+            Self::Off => tr!("Dot only"),
         }
     }
 

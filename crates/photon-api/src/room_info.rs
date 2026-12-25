@@ -7,6 +7,9 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+use photon_text::trn;
+
 use crate::addresses::AddressesVm;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
@@ -84,11 +87,11 @@ pub struct RoomInfoVm {
 impl RoomInfoVm {
     /// What the panel says about the room's encryption.
     #[must_use]
-    pub const fn encryption_line(&self) -> &'static str {
+    pub fn encryption_line(&self) -> &'static str {
         match self.encrypted {
-            Some(true) => "Messages are end-to-end encrypted.",
-            Some(false) => "Messages are not encrypted.",
-            None => "Not known yet whether messages are encrypted.",
+            Some(true) => tr!("Messages are end-to-end encrypted."),
+            Some(false) => tr!("Messages are not encrypted."),
+            None => tr!("Not known yet whether messages are encrypted."),
         }
     }
 
@@ -101,19 +104,19 @@ impl RoomInfoVm {
     pub fn invite_note(&self, with_message: bool) -> Option<&'static str> {
         Some(match (self.access?.reads?, self.encrypted) {
             (WhoReads::SinceJoined, _) => {
-                "People you invite can read only what is sent after they join."
+                tr!("People you invite can read only what is sent after they join.")
             }
             (WhoReads::SinceInvited, _) => {
-                "People you invite can read only what is sent after you invite them."
+                tr!("People you invite can read only what is sent after you invite them.")
             }
             (WhoReads::Members | WhoReads::Anyone, Some(false)) => {
-                "People you invite can read earlier messages."
+                tr!("People you invite can read earlier messages.")
             }
             (WhoReads::Members | WhoReads::Anyone, _) if with_message => {
-                "People you invite with a message cannot read earlier messages. Without one, they may be able to."
+                tr!("People you invite with a message cannot read earlier messages. Without one, they may be able to.")
             }
             (WhoReads::Members | WhoReads::Anyone, _) => {
-                "People you invite may be able to read earlier messages."
+                tr!("People you invite may be able to read earlier messages.")
             }
         })
     }
@@ -121,14 +124,11 @@ impl RoomInfoVm {
     /// How many people, and bots, are in the room, in words; `None` until that is known.
     #[must_use]
     pub fn people_line(&self) -> Option<String> {
-        let people = match self.people? {
-            1 => "1 person".to_owned(),
-            people => format!("{people} people"),
-        };
-        Some(match self.bots {
-            0 => people,
-            1 => format!("{people} and 1 bot"),
-            bots => format!("{people} and {bots} bots"),
+        let people = trn!(self.people?, tr!("1 person"), "{n} people");
+        Some(if self.bots == 0 {
+            people
+        } else {
+            trn!(self.bots, "{people} and 1 bot", "{people} and {n} bots", people = people)
         })
     }
 }

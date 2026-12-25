@@ -15,6 +15,7 @@ use photon_api::room_access::RoomAccess;
 use photon_api::room_access::WhoJoins;
 use photon_api::room_access::toggled;
 use photon_api::room_info::RoomInfoVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -89,7 +90,7 @@ impl AccessArea {
         };
         let mut lines = self.list(
             AccessList::Joins,
-            format!("Who can join: {}", access.joins.label()),
+            tr!("Who can join: {who}", who = access.joins.label()),
             panel.may.joins,
             || joins(access),
         );
@@ -99,10 +100,10 @@ impl AccessArea {
         if space {
             return lines;
         }
-        let reads = access.reads.map_or("Not known", |reads| reads.label());
+        let reads = access.reads.map_or(tr!("Not known"), |reads| reads.label());
         lines.extend(self.list(
             AccessList::Reads,
-            format!("Who can read messages: {reads}"),
+            tr!("Who can read messages: {reads}", reads = reads),
             panel.may.reads,
             || {
                 let choices = access.read_choices(panel.encrypted).map(|who| {
@@ -111,7 +112,7 @@ impl AccessArea {
                 });
                 (
                     choices.collect(),
-                    Some("A change applies to messages sent from now on."),
+                    Some(tr!("A change applies to messages sent from now on.")),
                 )
             },
         ));
@@ -139,7 +140,7 @@ impl AccessArea {
         let closed = self.open != Some(AccessList::Keeps);
         (closed && panel.may.keeps && keeping.real.is_none()).then(|| {
             focusable_button(
-                text("Delete old messages…").size(look::size::SMALL),
+                text(tr!("Delete old messages…")).size(look::size::SMALL),
                 send(AccessMsg::Toggle(AccessList::Keeps)),
             )
             .style(look::secondary)
@@ -192,9 +193,9 @@ impl AccessArea {
         lines.extend(note.map(small));
         if let Some(warning) = self.asked.as_ref().and_then(RoomEdit::warning) {
             let go = match list {
-                AccessList::Joins => "Let anyone join",
-                AccessList::Reads => "Let anyone read",
-                AccessList::Keeps => "Delete old messages",
+                AccessList::Joins => tr!("Let anyone join"),
+                AccessList::Reads => tr!("Let anyone read"),
+                AccessList::Keeps => tr!("Delete old messages"),
             };
             lines.push(small(warning));
             lines.push(
@@ -202,7 +203,7 @@ impl AccessArea {
                     focusable_button(text(go).size(look::size::SMALL), send(AccessMsg::Confirm))
                         .style(look::danger),
                     focusable_button(
-                        text("Keep as it is").size(look::size::SMALL),
+                        text(tr!("Keep as it is")).size(look::size::SMALL),
                         send(AccessMsg::Cancel),
                     )
                         .style(look::ghost),
@@ -221,7 +222,7 @@ fn spaces(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
         return Vec::new();
     }
     let rows = panel.spaces.iter().map(|space| {
-        let name = space.name.as_deref().unwrap_or("A space you are not in");
+        let name = space.name.as_deref().unwrap_or(tr!("A space you are not in"));
         let edit = RoomEdit::JoinsFrom(toggled(&panel.spaces, &space.space));
         focusable_button(
             text(name).size(look::size::BODY),
@@ -237,7 +238,7 @@ fn spaces(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
         .boxed()
     });
     vec![
-        small("Members of these spaces can join without an invite:"),
+        small(tr!("Members of these spaces can join without an invite:")),
         Column::with_children(rows).spacing(2).boxed(),
     ]
 }
@@ -253,7 +254,7 @@ fn joins(access: RoomAccess) -> (Vec<Choice>, Option<&'static str>) {
     let note = access
         .joins
         .names_spaces()
-        .then_some("Choosing one of these forgets which spaces are let in.");
+        .then_some(tr!("Choosing one of these forgets which spaces are let in."));
     (choices.collect(), note)
 }
 

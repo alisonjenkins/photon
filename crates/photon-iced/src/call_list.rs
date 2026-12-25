@@ -13,6 +13,7 @@ use iced::Widget as _;
 use iced::{Center, Color, Element, Fit, Rectangle, Renderer, Size, Theme};
 use photon_native::overlay::{Painted, Painter, Scale};
 use photon_platform::overlay::{OverlayPerson, OverlayView, Quiet};
+use photon_text::tr;
 
 use crate::icons::{self, Icon};
 
@@ -84,7 +85,7 @@ fn list<'a>(view: &OverlayView) -> Element<'a, ()> {
     let people = view.people.iter().map(person);
     let mut list = Column::with_children(people).spacing(6);
     if view.more > 0 {
-        let more = format!("and {} more", view.more);
+        let more = tr!("and {count} more", count = view.more);
         list = list.push(text(more).size(12).color(NAME).boxed());
     }
     container(list)

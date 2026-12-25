@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::profiles::Presence;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId, UserId};
@@ -30,14 +32,14 @@ pub enum MemberGroup {
 impl MemberGroup {
     /// The group's heading.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Admins => "Admins",
-            Self::Moderators => "Moderators",
-            Self::Members => "Members",
-            Self::Bots => "Bots",
-            Self::Invited => "Invited",
-            Self::Banned => "Banned",
+            Self::Admins => tr!("Admins"),
+            Self::Moderators => tr!("Moderators"),
+            Self::Members => tr!("Members"),
+            Self::Bots => tr!("Bots"),
+            Self::Invited => tr!("Invited"),
+            Self::Banned => tr!("Banned"),
         }
     }
 
@@ -72,7 +74,7 @@ impl MemberRow {
     #[must_use]
     pub fn label(&self) -> String {
         if self.is_me {
-            format!("{} (you)", self.name)
+            tr!("{name} (you)", name = self.name)
         } else {
             self.name.to_string()
         }

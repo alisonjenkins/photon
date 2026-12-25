@@ -9,6 +9,7 @@ use iced::widget::column;
 use iced::widget::text;
 use photon_api::UserId;
 use photon_api::account_notify::MutedVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -38,7 +39,7 @@ impl MutedArea {
     #[must_use]
     pub fn section(&self, user: &UserId) -> Option<Element<'_, Message>> {
         let muted = self.vm.mutes(user)?;
-        let (line, label) = if muted { (MUTED, UNMUTE) } else { (COST, MUTE) };
+        let (line, label) = if muted { (tr(MUTED), tr(UNMUTE)) } else { (tr(COST), tr(MUTE)) };
         let press = Message::MutePerson {
             user: user.clone(),
             muted: !muted,
@@ -49,7 +50,7 @@ impl MutedArea {
         ]
         .spacing(4);
         if self.vm.failed.as_ref() == Some(user) {
-            lines = lines.push(text(FAILED).size(12).boxed());
+            lines = lines.push(text(tr(FAILED)).size(12).boxed());
         }
         Some(lines.boxed())
     }

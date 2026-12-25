@@ -8,6 +8,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
 
@@ -74,18 +76,18 @@ impl fmt::Display for JoinFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::BadAddress => {
-                "That is not a room address. It looks like #name:example.org, or a link to a room."
+                tr!("That is not a room address. It looks like #name:example.org, or a link to a room.")
             }
             Self::NotFound => {
-                "No room was found there. If you are sure of the address, you can still try to join."
+                tr!("No room was found there. If you are sure of the address, you can still try to join.")
             }
-            Self::NotInvited => "You need an invite to join this room.",
+            Self::NotInvited => tr!("You need an invite to join this room."),
             Self::LookupFailed => {
-                "The room could not be looked up. You can still try to join it."
+                tr!("The room could not be looked up. You can still try to join it.")
             }
-            Self::JoinFailed => "The room could not be joined. The log has details.",
-            Self::AskFailed => "Your request could not be sent. The log has details.",
-            Self::TakeBackFailed => "Your request could not be taken back. The log has details.",
+            Self::JoinFailed => tr!("The room could not be joined. The log has details."),
+            Self::AskFailed => tr!("Your request could not be sent. The log has details."),
+            Self::TakeBackFailed => tr!("Your request could not be taken back. The log has details."),
         })
     }
 }
@@ -111,11 +113,11 @@ const BIG_ROOM: u64 = 1_000;
 impl JoinVm {
     /// What the card says while [`Self::joining`].
     #[must_use]
-    pub const fn joining_line(&self) -> &'static str {
+    pub fn joining_line(&self) -> &'static str {
         match &self.room {
-            Some(room) if room.people < BIG_ROOM => "Joining the room…",
-            Some(_) => "Joining the room… It has many people in it, so this can take a few minutes.",
-            None => "Joining the room… This can take a few minutes when the room is big.",
+            Some(room) if room.people < BIG_ROOM => tr!("Joining the room…"),
+            Some(_) => tr!("Joining the room… It has many people in it, so this can take a few minutes."),
+            None => tr!("Joining the room… This can take a few minutes when the room is big."),
         }
     }
 

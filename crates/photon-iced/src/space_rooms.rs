@@ -17,6 +17,7 @@ use photon_api::media::PictureSize;
 use photon_api::space_rooms::SpaceChange;
 use photon_api::space_rooms::SpaceRoom;
 use photon_api::space_rooms::SpaceRoomsVm;
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::focusable_button::focusable_button;
@@ -107,34 +108,34 @@ impl SpaceRoomsArea {
         let Some(list) = &self.list else {
             return Vec::new();
         };
-        let mut lines = vec![words("Rooms, in the order the space lists them")];
+        let mut lines = vec![words(tr!("Rooms, in the order the space lists them"))];
         if list.loading {
-            lines.push(words("Loading the rooms…"));
+            lines.push(words(tr!("Loading the rooms…")));
         } else if list.failed {
-            lines.push(words("The rooms could not be loaded."));
+            lines.push(words(tr!("The rooms could not be loaded.")));
         } else if list.rooms.is_empty() {
-            lines.push(words("There are no rooms in this space yet."));
+            lines.push(words(tr!("There are no rooms in this space yet.")));
         }
         let may = list.may_change && !list.saving;
         let bottom = list.rooms.len().saturating_sub(1);
         lines.extend(list.rooms.iter().enumerate().map(|(at, room)| {
             let moves = [
-                (at > 0).then(|| (Icon::ChevronUp, "Move up", SpaceChange::Up(room.room.clone()))),
+                (at > 0).then(|| (Icon::ChevronUp, tr!("Move up"), SpaceChange::Up(room.room.clone()))),
                 (at < bottom)
-                    .then(|| (Icon::ChevronDown, "Move down", SpaceChange::Down(room.room.clone()))),
+                    .then(|| (Icon::ChevronDown, tr!("Move down"), SpaceChange::Down(room.room.clone()))),
             ];
             let mut line = about(room, pictures);
             if may {
                 line = line
                     .extend(moves.into_iter().map(move_button))
-                    .push(small("Remove", SpaceRoomsMsg::Change(SpaceChange::Remove(room.room.clone()))));
+                    .push(small(tr!("Remove"), SpaceRoomsMsg::Change(SpaceChange::Remove(room.room.clone()))));
             }
             line.boxed()
         }));
         if list.saving {
-            lines.push(words("Saving…"));
+            lines.push(words(tr!("Saving…")));
         } else if list.save_failed {
-            lines.push(words("The change could not be saved. The log has details."));
+            lines.push(words(tr!("The change could not be saved. The log has details.")));
         }
         if list.may_change {
             lines.extend(self.add_lines(may, pictures));
@@ -144,9 +145,9 @@ impl SpaceRoomsArea {
 
     fn add_lines(&self, may: bool, pictures: &Pictures) -> Vec<Element<'_, Message>> {
         let label = if self.query.is_some() {
-            "Done adding"
+            tr!("Done adding")
         } else {
-            "Add a room"
+            tr!("Add a room")
         };
         let mut lines = vec![
             focusable_button(text(label).size(look::size::BODY), send(SpaceRoomsMsg::Add))
@@ -157,24 +158,24 @@ impl SpaceRoomsArea {
             return lines;
         };
         lines.push(
-            text_input("Search the rooms you are in", query)
+            text_input(tr!("Search the rooms you are in"), query)
                 .id(ADD_FIELD)
                 .on_input(|query| send(SpaceRoomsMsg::Query(query)))
                 .boxed(),
         );
         if self.found.is_empty() {
-            lines.push(words("No other room you are in matches."));
+            lines.push(words(tr!("No other room you are in matches.")));
         }
         lines.extend(self.listed().map(|room| {
             let add = SpaceRoomsMsg::Change(SpaceChange::Add(room.room.clone()));
             let mut line = about(room, pictures);
             if may {
-                line = line.push(small("Add", add));
+                line = line.push(small(tr!("Add"), add));
             }
             line.boxed()
         }));
         if self.found.len() > MOST_FOUND {
-            lines.push(words("Type more of the name to find other rooms."));
+            lines.push(words(tr!("Type more of the name to find other rooms.")));
         }
         lines
     }

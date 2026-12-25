@@ -52,6 +52,17 @@ pub fn tr(text: &'static str) -> &'static str {
     find(text).unwrap_or(text)
 }
 
+/// The English `text` in the user's language where `context` shows it: for a text that is one
+/// word in English and two in others, such as "Invite" on a button and as the name of a thing.
+/// The same words name the context in the `.po` file (`msgctxt`).
+#[must_use]
+pub fn tr_in(context: &str, text: &'static str) -> &'static str {
+    SPOKEN
+        .get()
+        .and_then(|texts| texts.find_in(context, text))
+        .unwrap_or(text)
+}
+
 /// The text for `n` things: see [`trn!`]. The place `{n}` is still to be filled.
 #[must_use]
 pub fn plural(n: u64, one: &'static str, many: &'static str) -> &'static str {

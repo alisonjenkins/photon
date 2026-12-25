@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::Observable;
 use crate::session::BoxFuture;
 
@@ -63,17 +65,17 @@ impl fmt::Display for FindServerFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAServer => f.write_str(
-                "Type a user ID such as @you:example.org, or a server such as example.org.",
+                tr!("Type a user ID such as @you:example.org, or a server such as example.org."),
             ),
             Self::NotFound { server } => {
                 write!(
                     f,
-                    "No Matrix server answers at {server}. Check the name and your connection."
+                    "{}", tr!("No Matrix server answers at {server}. Check the name and your connection.", server = server)
                 )
             }
             Self::NotFoundThroughProxy { server, proxy } => write!(
                 f,
-                "No Matrix server answers at {server} through {proxy}. Check the name, and that the proxy is running."
+                "{}", tr!("No Matrix server answers at {server} through {proxy}. Check the name, and that the proxy is running.", server = server, proxy = proxy)
             ),
             Self::Certificate { server, problem } => {
                 write!(f, "Photon did not connect to {server}, because {problem}.")
@@ -85,11 +87,11 @@ impl fmt::Display for FindServerFailure {
             Self::NotSecure { server } => {
                 write!(
                     f,
-                    "{server} does not encrypt its connections, so signing in there is not safe."
+                    "{}", tr!("{server} does not encrypt its connections, so signing in there is not safe.", server = server)
                 )
             }
             Self::NoWayIn { server } => {
-                write!(f, "{server} has no way to sign in that Photon can use.")
+                write!(f, "{}", tr!("{server} has no way to sign in that Photon can use.", server = server))
             }
         }
     }

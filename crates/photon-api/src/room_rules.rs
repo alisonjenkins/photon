@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::moderation::RoomRole;
 
 /// Something people do in a room that the room asks a role for.
@@ -43,19 +45,19 @@ impl RoomAction {
     ];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::SendMessages => "Send messages",
-            Self::JoinCalls => "Join calls",
-            Self::MentionEveryone => "Notify everyone with @room",
-            Self::Invite => "Invite people",
-            Self::Pin => "Pin messages",
-            Self::RemoveMessages => "Delete other people's messages",
-            Self::RemovePeople => "Remove people",
-            Self::Ban => "Ban people",
-            Self::ChangeAbout => "Change the name, topic and picture",
-            Self::ChangeAccess => "Choose who can join and read",
-            Self::ChangeRoles => "Change roles and what they may do",
+            Self::SendMessages => tr!("Send messages"),
+            Self::JoinCalls => tr!("Join calls"),
+            Self::MentionEveryone => tr!("Notify everyone with @room"),
+            Self::Invite => tr!("Invite people"),
+            Self::Pin => tr!("Pin messages"),
+            Self::RemoveMessages => tr!("Delete other people's messages"),
+            Self::RemovePeople => tr!("Remove people"),
+            Self::Ban => tr!("Ban people"),
+            Self::ChangeAbout => tr!("Change the name, topic and picture"),
+            Self::ChangeAccess => tr!("Choose who can join and read"),
+            Self::ChangeRoles => tr!("Change roles and what they may do"),
         }
     }
 
@@ -84,11 +86,11 @@ pub enum Needs {
 
 /// Words for who has at least `role`.
 #[must_use]
-pub const fn at_least(role: RoomRole) -> &'static str {
+pub fn at_least(role: RoomRole) -> &'static str {
     match role {
-        RoomRole::Admin => "Admins",
-        RoomRole::Moderator => "Moderators and admins",
-        RoomRole::Member => "Everyone",
+        RoomRole::Admin => tr!("Admins"),
+        RoomRole::Moderator => tr!("Moderators and admins"),
+        RoomRole::Member => tr!("Everyone"),
     }
 }
 
@@ -97,7 +99,7 @@ impl Needs {
     pub fn label(self) -> String {
         match self {
             Self::Role(role) => at_least(role).to_owned(),
-            Self::Level(level) => format!("Power level {level} and up"),
+            Self::Level(level) => tr!("Power level {level} and up", level = level),
         }
     }
 }

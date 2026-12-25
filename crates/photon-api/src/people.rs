@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::UserId;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -39,11 +41,11 @@ impl PeopleVm {
         if self.query.is_empty() {
             None
         } else if self.searching {
-            Some("Searching…")
+            Some(tr!("Searching…"))
         } else if self.failed {
-            Some("The search failed. You can still enter a whole user id, like @name:example.org.")
+            Some(tr!("The search failed. You can still enter a whole user id, like @name:example.org."))
         } else if self.people.is_empty() {
-            Some("Nobody found. You can enter a whole user id, like @name:example.org.")
+            Some(tr!("Nobody found. You can enter a whole user id, like @name:example.org."))
         } else {
             None
         }

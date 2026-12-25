@@ -3,6 +3,8 @@
 /// One text of the file.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Entry {
+    /// Where it is shown, when the same English is something else in other places.
+    pub context: Option<String>,
     /// The English it is looked up by.
     pub english: String,
     /// The English for several things, when the text is about a number of them.
@@ -27,6 +29,7 @@ impl Entry {
 #[derive(Clone, Copy)]
 enum Part {
     None,
+    Context,
     English,
     Plural,
     Translated,
@@ -46,12 +49,18 @@ pub fn entries(file: &str) -> Vec<Entry> {
         }
         let keyword = line.split([' ', '[', '"']).next().unwrap_or_default();
         match keyword {
-            "msgid" => {
-                if !matches!(part, Part::None) {
+            "msgctxt" | "msgid" => {
+                // A context comes before the English of the same text.
+                if !matches!(part, Part::None | Part::Context) {
                     entries.push(std::mem::take(&mut entry));
                 }
-                entry.unsure = std::mem::take(&mut unsure);
-                part = Part::English;
+                entry.unsure |= std::mem::take(&mut unsure);
+                part = if keyword == "msgid" {
+                    Part::English
+                } else {
+                    entry.context = Some(String::new());
+                    Part::Context
+                };
             }
             "msgid_plural" => {
                 entry.english_plural = Some(String::new());
@@ -69,6 +78,7 @@ pub fn entries(file: &str) -> Vec<Entry> {
         };
         match part {
             Part::None => {}
+            Part::Context => entry.context.get_or_insert_default().push_str(&text),
             Part::English => entry.english.push_str(&text),
             Part::Plural => entry.english_plural.get_or_insert_default().push_str(&text),
             Part::Translated => {
@@ -124,6 +134,13 @@ mod tests {
         let file = "#, c-format, fuzzy\nmsgid \"A\"\nmsgstr \"a\"\nmsgid \"B\"\nmsgstr \"b\"";
         let unsure: Vec<bool> = entries(file).iter().map(|entry| entry.unsure).collect();
         assert_eq!(unsure, [true, false]);
+    }
+
+    #[test]
+    fn a_context_belongs_to_the_text_after_it() {
+        let file = "msgid \"A\"\nmsgstr \"a\"\n\nmsgctxt \"list\"\nmsgid \"B\"\nmsgstr \"b\"";
+        let contexts: Vec<_> = entries(file).into_iter().map(|entry| entry.context).collect();
+        assert_eq!(contexts, [None, Some("list".to_owned())]);
     }
 
     #[test]
@@ -200,7 +217,7 @@ mod translations {
     fn no_text_is_translated_twice() {
         let mut seen = BTreeSet::new();
         for (language, entry) in texts() {
-            let new = seen.insert((language.code(), entry.english.clone()));
+            let new = seen.insert((language.code(), entry.context, entry.english.clone()));
             assert!(new, "{language:?}: {}", entry.english);
         }
     }

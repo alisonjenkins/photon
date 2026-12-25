@@ -24,6 +24,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::rooms::Activity;
 use photon_api::rooms::RoomsFailure;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -94,12 +95,12 @@ impl FriendsArea {
     pub fn section(&self, user: &UserId) -> Option<Element<'_, Message>> {
         let friend = self.vm.has(user)?;
         let button = if self.vm.changing.as_ref() == Some(user) {
-            text(WORKING).size(12).boxed()
+            text(tr(WORKING)).size(12).boxed()
         } else {
             let (label, message) = if friend {
-                (REMOVE, FriendsMsg::Remove(user.clone()))
+                (tr(REMOVE), FriendsMsg::Remove(user.clone()))
             } else {
-                (ADD, FriendsMsg::Add(user.clone()))
+                (tr(ADD), FriendsMsg::Add(user.clone()))
             };
             focusable_button(text(label).size(12), Message::Friends(message)).boxed()
         };
@@ -114,17 +115,17 @@ impl FriendsArea {
         if !self.vm.open {
             return None;
         }
-        let mut lines = column![text(TITLE).size(18)].spacing(12).width(360);
+        let mut lines = column![text(tr(TITLE)).size(18)].spacing(12).width(360);
         match self.vm.people.as_deref() {
-            None if self.vm.failure.is_none() => lines = lines.push(text(READING).boxed()),
+            None if self.vm.failure.is_none() => lines = lines.push(text(tr(READING)).boxed()),
             None => {}
-            Some([]) => lines = lines.push(text(NOBODY).boxed()),
+            Some([]) => lines = lines.push(text(tr(NOBODY)).boxed()),
             Some(_) => lines = lines.push(self.groups(pictures)),
         }
         for failure in self.vm.failure.iter().chain(&chat.failure) {
             lines = lines.push(text(failure.to_string()).boxed());
         }
-        let close = focusable_button(text("Close"), Message::Friends(FriendsMsg::Close))
+        let close = focusable_button(text(tr!("Close")), Message::Friends(FriendsMsg::Close))
             .style(look::secondary);
         Some(lines.push(close.boxed()).boxed())
     }
@@ -132,14 +133,18 @@ impl FriendsArea {
     /// Who is around, then the others, each group under its count.
     fn groups(&self, pictures: &Pictures) -> Element<'_, Message> {
         let mut groups = Column::<Element<'_, Message>>::new().spacing(4);
-        for (heading, around) in [("Online", true), ("Offline", false)] {
+        for around in [true, false] {
             let friends: Vec<_> = self
                 .vm
                 .who(around)
                 .map(|friend| line(friend, pictures))
                 .collect();
             if !friends.is_empty() {
-                let heading = format!("{heading} — {}", friends.len());
+                let heading = if around {
+                    tr!("Online — {count}", count = friends.len())
+                } else {
+                    tr!("Offline — {count}", count = friends.len())
+                };
                 groups = groups
                     .push(text(heading).size(look::size::SMALL).boxed())
                     .extend(friends);
@@ -172,7 +177,7 @@ fn line<'a>(friend: &'a Friend, pictures: &Pictures) -> Element<'a, Message> {
     let chat = Message::Friends(FriendsMsg::Chat(friend.user.clone()));
     row![open]
         .extend(presence)
-        .push(focusable_button(text(CHAT).size(12), chat).boxed())
+        .push(focusable_button(text(tr(CHAT)).size(12), chat).boxed())
         .spacing(8)
         .align_y(Center)
         .boxed()

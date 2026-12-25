@@ -7,6 +7,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::UserId;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -26,11 +28,11 @@ impl ShowMedia {
     pub const ALL: [Self; 3] = [Self::Always, Self::Private, Self::Never];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Always => "Always",
-            Self::Private => "In private rooms",
-            Self::Never => "Never",
+            Self::Always => tr!("Always"),
+            Self::Private => tr!("In private rooms"),
+            Self::Never => tr!("Never"),
         }
     }
 }

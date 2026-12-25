@@ -7,6 +7,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::capabilities::{CanEditRoom, CanModerate};
 use crate::ids::{RoomId, UserId};
 use crate::observable::{Observable, ObservableList};
@@ -226,24 +228,32 @@ impl fmt::Display for RoomsFailure {
         match self {
             Self::InvalidUserId { user_id } => write!(
                 f,
-                "{user_id} is not a Matrix user id. It looks like @name:server."
+                "{}", tr!("{user_id} is not a Matrix user id. It looks like @name:server.", user_id = user_id)
             ),
             Self::OwnUserId => {
-                f.write_str("A direct message needs someone other than you. Enter their user id.")
+                f.write_str(tr!("A direct message needs someone other than you. Enter their user id."))
             }
-            Self::MissingName => f.write_str("Give it a name."),
+            Self::MissingName => f.write_str(tr!("Give it a name.")),
             Self::MissingUserId => {
-                f.write_str("Enter the user id of the person to chat with, like @name:example.org.")
+                f.write_str(tr!("Enter the user id of the person to chat with, like @name:example.org."))
             }
-            Self::UnknownRoom { room_id } => write!(f, "There is no room {room_id}."),
-            Self::NotSignedIn => f.write_str("Sign in first."),
-            Self::SessionEnded => f.write_str("Your session has ended. Sign in again."),
-            Self::Superseded => f.write_str("A newer request replaced this one."),
-            Self::Busy => f.write_str("An earlier request is still running."),
+            Self::UnknownRoom { room_id } => write!(f, "{}", tr!("There is no room {room_id}.", room_id = room_id)),
+            Self::NotSignedIn => f.write_str(tr!("Sign in first.")),
+            Self::SessionEnded => f.write_str(tr!("Your session has ended. Sign in again.")),
+            Self::Superseded => f.write_str(tr!("A newer request replaced this one.")),
+            Self::Busy => f.write_str(tr!("An earlier request is still running.")),
             Self::Unsupported { operation } => {
-                write!(f, "{operation} is not available in this build yet.")
+                write!(
+                    f,
+                    "{}",
+                    tr!("{operation} is not available in this build yet.", operation = tr(operation))
+                )
             }
-            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+            Self::Failed { operation } => write!(
+                f,
+                "{}",
+                tr!("{operation} failed. The log has details.", operation = tr(operation))
+            ),
         }
     }
 }
@@ -290,8 +300,8 @@ impl InviterVm {
     #[must_use]
     pub fn from_line(&self) -> String {
         self.name.as_ref().map_or_else(
-            || format!("From {}", self.user),
-            |name| format!("From {name} ({})", self.user),
+            || tr!("From {person}", person = self.user),
+            |name| tr!("From {name} ({person})", name = name, person = self.user),
         )
     }
 
@@ -308,14 +318,14 @@ impl InviterVm {
         let mut rooms = named.join(", ");
         let more = self.shared.len().saturating_sub(named.len());
         if more > 0 {
-            rooms = format!("{rooms} and {more} more");
+            rooms = tr!("{rooms} and {more} more", rooms = rooms, more = more);
         }
         match (self.chat, rooms.is_empty()) {
-            (true, true) => "You have a direct chat with them.".to_owned(),
-            (true, false) => format!("You have a direct chat with them, and are both in: {rooms}"),
-            (false, false) => format!("You are both in: {rooms}"),
+            (true, true) => tr!("You have a direct chat with them.").to_owned(),
+            (true, false) => tr!("You have a direct chat with them, and are both in: {rooms}", rooms = rooms),
+            (false, false) => tr!("You are both in: {rooms}", rooms = rooms),
             (false, true) => {
-                "No rooms you share with them were found. They may be a stranger.".to_owned()
+                tr!("No rooms you share with them were found. They may be a stranger.").to_owned()
             }
         }
     }

@@ -407,7 +407,7 @@ impl RowParts for Mirror<'_> {
 }
 
 /// What an invited room says in place of its timeline.
-pub const INVITE_NOTICE: &str = strings::text(MessageId::InviteNotice);
+pub const INVITE_NOTICE: &str = strings::english(MessageId::InviteNotice);
 
 /// What to show for the room the user is opening or has open, or for its open thread.
 #[must_use]

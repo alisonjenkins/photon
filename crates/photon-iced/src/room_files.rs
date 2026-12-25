@@ -22,6 +22,7 @@ use photon_api::room_files::RoomFile;
 use photon_api::room_files::RoomFilesState;
 use photon_api::room_files::RoomFilesVm;
 use photon_api::timeline::Attachment;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::image_viewer::ViewerMsg;
@@ -129,8 +130,8 @@ impl RoomFilesArea {
             lines = lines.push(file_lines(file, self.covered(file), pictures));
         }
         Some(side::page(
-            FILES.to_owned(),
-            "Close files",
+            tr(FILES).to_owned(),
+            tr!("Close files"),
             send(RoomFilesMsg::Close),
             lines.extend(foot(page)).boxed(),
         ))
@@ -152,17 +153,17 @@ fn foot(page: &RoomFilesVm) -> Vec<Element<'_, Message>> {
             .boxed()
     };
     match page.state {
-        RoomFilesState::Reading => vec![quiet("Looking for files…")],
+        RoomFilesState::Reading => vec![quiet(tr!("Looking for files…"))],
         RoomFilesState::More if page.files.is_empty() => {
-            vec![quiet("No files among the newest messages."), more(OLDER)]
+            vec![quiet(tr!("No files among the newest messages.")), more(tr(OLDER))]
         }
-        RoomFilesState::More => vec![more(OLDER)],
+        RoomFilesState::More => vec![more(tr(OLDER))],
         RoomFilesState::All if page.files.is_empty() => {
-            vec![quiet("No files have been sent here.")]
+            vec![quiet(tr!("No files have been sent here."))]
         }
         RoomFilesState::All => Vec::new(),
         RoomFilesState::Failed => {
-            vec![quiet("The room's files could not be read."), more(RETRY)]
+            vec![quiet(tr!("The room's files could not be read.")), more(tr(RETRY))]
         }
     }
 }
@@ -226,8 +227,8 @@ fn file_lines<'a>(
         .push(small(file.when.to_string()))
         .push(
             row![
-                button(SAVE, save),
-                button(SHOW, send(RoomFilesMsg::Show(file.event.clone()))),
+                button(tr(SAVE), save),
+                button(tr(SHOW), send(RoomFilesMsg::Show(file.event.clone()))),
             ]
             .spacing(12)
             .boxed(),
@@ -236,7 +237,7 @@ fn file_lines<'a>(
         return about.boxed();
     }
     if covered {
-        let words = text(UNCOVER).size(look::size::SMALL);
+        let words = text(tr(UNCOVER)).size(look::size::SMALL);
         let uncover = send(RoomFilesMsg::Uncover(Arc::clone(key)));
         let tile = focusable_button(container(words).center(TILE), uncover)
             .padding(0)

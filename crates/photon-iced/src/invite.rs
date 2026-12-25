@@ -7,6 +7,7 @@ use iced::Widget as _;
 use iced::widget::{Column, row, text};
 use photon_api::RoomId;
 use photon_api::rooms::{Membership, RoomOpenState, RoomRow, RoomsVm};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::ignore::IgnoreMsg;
@@ -31,23 +32,23 @@ pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, M
     if let Some(row) = rows.iter().find(|row| row.id == *room) {
         lines = lines.push(text(row.name.as_ref()).size(18).boxed());
     }
-    lines = lines.push(text(NOTICE).boxed());
+    lines = lines.push(text(tr(NOTICE)).boxed());
     if let Some(inviter) = &state.inviter {
         lines = lines
             .push(text(inviter.from_line()).boxed())
             .push(text(inviter.known_line()).boxed());
         if let Some(message) = &inviter.message {
-            lines = lines.push(text(format!("They wrote: {message}")).boxed());
+            lines = lines.push(text(tr!("They wrote: {message}", message = message)).boxed());
         }
     }
     let invite = &state.invite;
     lines = if invite.busy {
-        lines.push(text(if invite.accepting { JOINING } else { DECLINING }).boxed())
+        lines.push(text(if invite.accepting { tr(JOINING) } else { tr(DECLINING) }).boxed())
     } else {
         lines.push(
             row![
-                focusable_button(text(ACCEPT), Message::AnswerInvite(room.clone(), true)),
-                focusable_button(text(DECLINE), Message::AnswerInvite(room.clone(), false)),
+                focusable_button(text(tr(ACCEPT)), Message::AnswerInvite(room.clone(), true)),
+                focusable_button(text(tr(DECLINE)), Message::AnswerInvite(room.clone(), false)),
             ]
             .spacing(8)
             .boxed(),
@@ -56,8 +57,8 @@ pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, M
     if let Some(inviter) = state.inviter.as_ref().filter(|_| !invite.busy) {
         let refuse = Message::Ignore(IgnoreMsg::Refuse(inviter.user.clone()));
         lines = lines
-            .push(focusable_button(text(REFUSE), refuse).boxed())
-            .push(text(REFUSE_COST).size(13).boxed());
+            .push(focusable_button(text(tr(REFUSE)), refuse).boxed())
+            .push(text(tr(REFUSE_COST)).size(13).boxed());
     }
     if let Some(failure) = &invite.failure {
         lines = lines.push(text(failure.to_string()).boxed());

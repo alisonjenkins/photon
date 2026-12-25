@@ -1,5 +1,7 @@
 //! The looks to choose from: the colours a window is drawn in.
 
+use photon_text::tr;
+
 use crate::accent::Accent;
 use crate::style;
 use crate::style::Rgba;
@@ -139,12 +141,12 @@ impl LookChoice {
 
     /// Its name on the settings page.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Always(Look::Dark) => "Dark",
-            Self::Always(Look::Light) => "Light",
-            Self::Always(Look::HighContrast) => "High contrast",
-            Self::Follow => "Same as the computer",
+            Self::Always(Look::Dark) => tr!("Dark"),
+            Self::Always(Look::Light) => tr!("Light"),
+            Self::Always(Look::HighContrast) => tr!("High contrast"),
+            Self::Follow => tr!("Same as the computer"),
         }
     }
 

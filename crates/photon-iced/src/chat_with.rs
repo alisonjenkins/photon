@@ -9,6 +9,7 @@ use iced::widget::text;
 use photon_api::UserId;
 use photon_api::people::FoundPerson;
 use photon_api::people::PeopleVm;
+use photon_text::tr;
 
 use crate::dialogs::DialogMsg;
 use crate::dialogs::Request;
@@ -106,7 +107,7 @@ impl ChatWith {
             add: Some(|user| Message::Dialog(DialogMsg::AddPerson(user))),
         };
         let above: Element<'a, Message> = if self.added.is_empty() {
-            text(HINT)
+            text(tr(HINT))
                 .size(look::size::SMALL)
                 .style(look::quiet_text)
                 .boxed()

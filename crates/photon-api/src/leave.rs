@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::RoomId;
 use crate::UserId;
 use crate::observable::Observable;
@@ -28,17 +30,17 @@ pub enum LeaveWarning {
 impl LeaveWarning {
     /// What the card says.
     #[must_use]
-    pub const fn text(self) -> &'static str {
+    pub fn text(self) -> &'static str {
         match self {
             Self::LastMember => {
-                "You are the only person here. If you leave, nobody can join again, not even you."
+                tr!("You are the only person here. If you leave, nobody can join again, not even you.")
             }
             Self::Direct => {
-                "This is a direct chat. You will stop getting its messages, and can only come back if you are invited."
+                tr!("This is a direct chat. You will stop getting its messages, and can only come back if you are invited.")
             }
-            Self::LastAdmin => "You are the only admin. If you leave, nobody can manage this room.",
+            Self::LastAdmin => tr!("You are the only admin. If you leave, nobody can manage this room."),
             Self::Unchecked => {
-                "Photon could not check who else is in this room. You may be its only admin."
+                tr!("Photon could not check who else is in this room. You may be its only admin.")
             }
         }
     }

@@ -8,9 +8,15 @@ const NO_GPU_ADAPTER_HELP: &str = "Photon draws everything on the graphics card,
      On Linux, check that a Vulkan driver is present: run `vulkaninfo`.\n\
      The log file lists what was probed.";
 
-/// The English text for `id`.
+/// The text for `id`, in the user's language.
 #[must_use]
-pub const fn text(id: MessageId) -> &'static str {
+pub fn text(id: MessageId) -> &'static str {
+    photon_text::tr(english(id))
+}
+
+/// The English for `id`, which its translations are looked up by.
+#[must_use]
+pub const fn english(id: MessageId) -> &'static str {
     match id {
         MessageId::SignInTitle => "Sign in to Matrix",
         MessageId::SignInServer => "Server",

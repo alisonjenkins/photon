@@ -21,6 +21,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::people::FoundPerson;
 use photon_api::people::PeopleVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -128,7 +129,7 @@ impl PeoplePicker {
         pictures: &Pictures,
         there: &WhoIsThere,
     ) -> Element<'a, Message> {
-        let field = text_input("Name or @name:example.org", &self.typed)
+        let field = text_input(tr!("Name or @name:example.org"), &self.typed)
             .id(id)
             .on_input(sends.typed)
             .on_submit((sends.submit)());
@@ -144,7 +145,7 @@ impl PeoplePicker {
             lines = lines.push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).boxed());
         }
         let status = if self.unclear && !self.people.people.is_empty() {
-            Some(PICK_ONE)
+            Some(tr(PICK_ONE))
         } else {
             self.people.status()
         };
@@ -209,7 +210,7 @@ fn person_row<'a>(
     let Some(add) = sends.add else {
         return pick;
     };
-    let add = focusable_button(text(ADD).size(look::size::SMALL), add(person.user.clone()));
+    let add = focusable_button(text(tr(ADD)).size(look::size::SMALL), add(person.user.clone()));
     row![pick, add]
         .spacing(4)
         .align_y(iced::Alignment::Center)
