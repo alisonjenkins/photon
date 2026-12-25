@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use matrix_sdk::Room;
+use matrix_sdk::attachment::AttachmentInfo;
+use matrix_sdk::attachment::BaseAudioInfo;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -16,9 +18,11 @@ use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::events::room::message::AudioMessageEventContent;
 use matrix_sdk::ruma::events::room::message::{
     FormattedBody, MessageFormat, MessageType, RoomMessageEventContent, TextMessageEventContent,
 };
+use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, RoomId, UserId};
 use matrix_sdk_base::crypto::types::events::UtdCause;
@@ -174,7 +178,19 @@ pub enum ItemContent {
         /// It may be animated, as far as the sender said.
         moves: bool,
     },
-    /// A file, video or voice message, shown as a card with its name and size.
+    /// A voice message.
+    Voice {
+        name: String,
+        /// In bytes, if the sender gave it.
+        size: Option<u64>,
+        media: Media,
+        /// How long it plays, if the sender said.
+        length: Option<std::time::Duration>,
+        /// How loud it is from start to end, each from 0 to 1024. Empty when the sender did
+        /// not say.
+        loudness: Vec<u16>,
+    },
+    /// A file, video or sound, shown as a card with its name and size.
     File {
         name: String,
         /// In bytes, if the sender gave it.
@@ -654,6 +670,38 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
     crate::mentions::shown_body(body, formatted).into_owned()
 }
 
+/// The most steps of loudness kept of a voice message; other clients send about a hundred.
+const MOST_LOUDNESS: usize = 256;
+
+/// What goes with the sound of a voice message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceNote {
+    pub length: std::time::Duration,
+    /// How loud it is from start to end, each step from 0 to 1024.
+    pub loudness: Vec<u16>,
+}
+
+fn map_voice(audio: &AudioMessageEventContent) -> ItemContent {
+    let info = audio.info.as_deref();
+    let details = audio.audio.as_ref();
+    ItemContent::Voice {
+        name: audio.filename().to_owned(),
+        size: info.and_then(|info| info.size).map(u64::from),
+        media: Media::new(audio.source.clone(), None),
+        length: details
+            .map(|details| details.duration)
+            .or_else(|| info.and_then(|info| info.duration)),
+        loudness: details
+            .map(|details| {
+                let steps = details.waveform.iter().take(MOST_LOUDNESS);
+                steps
+                    .map(|step| u16::try_from(u64::from(step.get())).unwrap_or(u16::MAX))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
 pub fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
@@ -709,6 +757,7 @@ pub fn map_message(msgtype: &MessageType) -> ItemContent {
                 ),
             }
         }
+        MessageType::Audio(audio) if audio.voice.is_some() => map_voice(audio),
         MessageType::Audio(audio) => ItemContent::File {
             name: audio.filename().to_owned(),
             caption: audio
@@ -1487,6 +1536,47 @@ impl TimelineSender {
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
+        let config = AttachmentConfig {
+            caption: caption.map(TextMessageEventContent::plain),
+            ..AttachmentConfig::default()
+        };
+        self.send_attachment(filename, bytes, config, in_reply_to)
+            .await
+    }
+
+    /// Send the Ogg file `bytes` as a voice message, as [`Self::send_file`] sends a file.
+    ///
+    /// # Errors
+    /// As [`Self::send_file`].
+    pub async fn send_voice(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        note: VoiceNote,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
+        let steps = note.loudness.iter().copied();
+        let info = BaseAudioInfo {
+            duration: Some(note.length),
+            size: UInt::try_from(bytes.len()).ok(),
+            // The SDK counts from 0 to 1, and writes 0 to 1024.
+            waveform: Some(steps.map(|step| f32::from(step) / 1024.0).collect()),
+        };
+        let config = AttachmentConfig {
+            info: Some(AttachmentInfo::Voice(info)),
+            ..AttachmentConfig::default()
+        };
+        self.send_attachment(filename, bytes, config, in_reply_to)
+            .await
+    }
+
+    async fn send_attachment(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        config: AttachmentConfig,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let in_reply_to = in_reply_to
             .map(EventId::parse)
             .transpose()
@@ -1502,9 +1592,8 @@ impl TimelineSender {
             filename: filename.to_owned(),
         };
         let config = AttachmentConfig {
-            caption: caption.map(TextMessageEventContent::plain),
             in_reply_to,
-            ..AttachmentConfig::default()
+            ..config
         };
         self.timeline
             .send_attachment(source, mime_type, config)
@@ -2017,5 +2106,43 @@ async fn forward_timeline(
                 }
             }
         };
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic)]
+mod voice_message_tests {
+    use super::*;
+
+    fn read(json: serde_json::Value) -> ItemContent {
+        map_message(&serde_json::from_value(json).expect("a message"))
+    }
+
+    #[test]
+    fn a_voice_message_keeps_its_length_and_shape() {
+        let content = read(serde_json::json!({
+            "msgtype": "m.audio",
+            "body": "Voice message.ogg",
+            "url": "mxc://example.org/voice",
+            "info": { "duration": 1000, "mimetype": "audio/ogg", "size": 20 },
+            "org.matrix.msc1767.audio": { "duration": 2500, "waveform": [0, 512, 9000] },
+            "org.matrix.msc3245.voice": {},
+        }));
+        let ItemContent::Voice { size, length, loudness, .. } = content else {
+            panic!("not a voice message: {content:?}");
+        };
+        assert_eq!(size, Some(20));
+        assert_eq!(length, Some(std::time::Duration::from_millis(2500)));
+        assert_eq!(loudness, [0, 512, 1024]);
+    }
+
+    #[test]
+    fn a_song_someone_shared_stays_a_file() {
+        let content = read(serde_json::json!({
+            "msgtype": "m.audio",
+            "body": "song.mp3",
+            "url": "mxc://example.org/song",
+        }));
+        assert!(matches!(content, ItemContent::File { .. }), "{content:?}");
     }
 }

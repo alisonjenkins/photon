@@ -90,6 +90,7 @@ pub(super) struct Shown {
     /// The room list's and the rooms view-model's versions.
     rooms: Seen<(u64, u64)>,
     saved: Seen,
+    scheduled: Seen,
     search: Seen,
     session: Seen,
     sessions: Seen,
@@ -97,6 +98,7 @@ pub(super) struct Shown {
     sign_out: Seen,
     source: Seen,
     space_folders: Seen,
+    space_rooms: Seen,
     status_end: Seen,
     text_file: Seen,
     thread_list: Seen,
@@ -104,6 +106,8 @@ pub(super) struct Shown {
     timeline: Seen<(u64, u64)>,
     vault: Seen,
     voice: Seen,
+    voice_messages: Seen,
+    voice_recording: Seen,
     /// The timeline's version, for the watch party's message cards.
     watch: Seen,
 }
@@ -184,8 +188,10 @@ impl<C: PhotonCore> Shell<C> {
         self.show_ringing();
         self.show_room_files();
         self.show_room_info();
+        self.show_space_rooms();
         self.show_room_menu();
         self.show_rooms();
+        self.show_scheduled();
         self.show_saved();
         self.show_search();
         self.show_session();
@@ -203,6 +209,8 @@ impl<C: PhotonCore> Shell<C> {
         self.show_timeline();
         self.show_vault();
         self.show_voice();
+        self.show_voice_messages();
+        self.show_voice_recording();
         self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
@@ -547,6 +555,16 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_scheduled(&mut self) {
+        let scheduled = self.core.scheduled();
+        if self.shown.scheduled.moved(scheduled.version()) {
+            let scheduled = scheduled.snapshot();
+            self.gui.composer_area().show_waiting(scheduled.summary());
+            self.gui.send_later.show(scheduled);
+            self.look_for_due();
+        }
+    }
+
     fn show_saved(&mut self) {
         let saved = self.core.saved();
         if self.shown.saved.moved(saved.version()) {
@@ -677,6 +695,16 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.room_info.show(panel.snapshot().as_ref().as_ref());
             self.show_room_spaces();
             tracing::debug!(version, "showed the room panel");
+        }
+    }
+
+    fn show_space_rooms(&mut self) {
+        let list = self.core.space_rooms();
+        let version = list.version();
+        if self.shown.space_rooms.moved(version) {
+            self.gui.space_rooms.show(list.snapshot().as_ref().as_ref());
+            self.find_rooms_to_add();
+            tracing::debug!(version, "showed the space's rooms");
         }
     }
 
@@ -838,6 +866,29 @@ impl<C: PhotonCore> Shell<C> {
         let voice = self.core.voice();
         if self.shown.voice.moved(voice.version()) {
             self.gui.voice().show_voice(&voice.snapshot());
+        }
+    }
+
+    fn show_voice_messages(&mut self) {
+        let playing = self.core.voice_playing();
+        let area = &mut self.gui.timeline_area().voice;
+        area.can_play = self.core.plays_voice_messages();
+        if self.shown.voice_messages.moved(playing.version()) {
+            area.show(playing.snapshot().as_ref().as_ref());
+        }
+    }
+
+    fn show_voice_recording(&mut self) {
+        let recording = self.core.voice_recording();
+        let area = &mut self.gui.voice_recording;
+        area.can_record = self.core.records_voice();
+        if self.shown.voice_recording.moved(recording.version()) {
+            area.show(recording.snapshot().as_ref().as_ref());
+        }
+        // The microphone never hears for a chat that is not on screen.
+        if area.hears_for_another(self.gui.composer.draft()) {
+            tracing::info!("another chat is on screen; the recording stops");
+            self.core.stop_voice();
         }
     }
 

@@ -16,6 +16,7 @@ use iced::widget::text;
 use photon_api::mark_all_read::MarkAllReadVm;
 use photon_api::navigation::NavVm;
 use photon_api::navigation::RoomFilter;
+use photon_api::navigation::RoomSection;
 use photon_api::navigation::RoomSort;
 
 use crate::focusable_button::focusable_button;
@@ -33,6 +34,8 @@ pub enum FilterMsg {
     /// Hide the spaces rail, or show it again.
     HideSpaces(bool),
     Sort(RoomSort),
+    /// Fold a section of the list away under its heading, or show it again.
+    Fold(RoomSection, bool),
     /// Mark every room listed read.
     MarkAllRead,
     /// The run that marks them ended.

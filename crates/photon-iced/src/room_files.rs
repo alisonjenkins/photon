@@ -91,7 +91,9 @@ impl RoomFilesArea {
             Attachment::Image { key, .. } => {
                 Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
             }
-            Attachment::Sticker { .. } | Attachment::File { .. } => None,
+            Attachment::File { .. }
+            | Attachment::Sticker { .. }
+            | Attachment::Voice { .. } => None,
         })
     }
 
@@ -156,6 +158,9 @@ fn file_lines<'a>(file: &'a RoomFile, pictures: &Pictures) -> Element<'a, Messag
             (name, key, None)
         }
         Attachment::File {
+            name, key, size, ..
+        }
+        | Attachment::Voice {
             name, key, size, ..
         } => (name, key, *size),
     };

@@ -20,12 +20,14 @@ mod addresses;
 mod ask_for_key;
 mod attachment;
 pub mod auth;
+mod authorities;
 mod bots;
 mod call_alerts;
 mod call_reactions;
 mod call_trust;
 mod call_members;
 mod chat_history;
+mod connection;
 mod create_room;
 mod delete;
 mod create_space;
@@ -62,6 +64,7 @@ mod mentions;
 mod moderation;
 mod new_devices;
 mod notified;
+mod own_certificate;
 mod people;
 mod permalink;
 mod polls;
@@ -83,6 +86,7 @@ pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
+mod scheduled;
 mod saved;
 mod search;
 mod send_queue;
@@ -92,6 +96,7 @@ mod session_watch;
 mod sign_in_refusal;
 mod slow_join;
 mod source;
+mod space_children;
 mod space_rooms;
 mod threads;
 mod timeline;
@@ -102,6 +107,9 @@ mod unsigned_devices;
 mod valid_edit;
 pub mod verification;
 
+pub use authorities::{Authorities, AuthoritiesError, Authority};
+pub use connection::{CertificateProblem, Connection};
+pub use own_certificate::{OwnCertificate, OwnCertificateError};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };
@@ -209,6 +217,12 @@ pub use rooms::{
     RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
+pub use scheduled::KeptScheduledError;
+pub use scheduled::RoomText;
+pub use scheduled::SendToRoomError;
+pub use scheduled::keep_scheduled;
+pub use scheduled::kept_scheduled;
+pub use scheduled::send_to_room;
 pub use saved::{
     MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
 };
@@ -226,13 +240,17 @@ pub use server_page::ServerPageFor;
 pub use server_page::server_page;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
+pub use space_children::{
+    SpaceChild, SpaceChildEdit, SpaceChildren, SpaceChildrenError, edit_space_child,
+    space_children,
+};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::Reactor;
 pub use timeline::Reader;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
-    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason,
+    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason, VoiceNote,
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
     map_sent_in_clear, map_timeline_item, map_trust, map_utd_reason,
 };
@@ -270,7 +288,7 @@ pub async fn build_client(
     homeserver_url: &str,
     store: &StoreLocation,
 ) -> Result<Client, ClientError> {
-    build_client_with_passphrase(homeserver_url, store, None, &ProxyChoice::System).await
+    build_client_with_passphrase(homeserver_url, store, None, &Connection::default()).await
 }
 
 /// Threads every client is built with.
@@ -336,7 +354,8 @@ pub fn store_config(
         .passphrase(passphrase)
 }
 
-/// [`build_client`] with the store encrypted under `passphrase` and requests going through `proxy`.
+/// [`build_client`] with the store encrypted under `passphrase` and requests made over
+/// `connection`.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -348,10 +367,10 @@ pub(crate) async fn build_client_with_passphrase(
     homeserver_url: &str,
     store: &StoreLocation,
     passphrase: Option<&str>,
-    proxy: &ProxyChoice,
+    connection: &Connection,
 ) -> Result<Client, ClientError> {
-    // Before the store is opened, so that a proxy nobody can use leaves no files behind.
-    let builder = proxy::client_builder(proxy)?
+    // Before the store is opened, so that a connection nobody can make leaves no files behind.
+    let builder = proxy::client_builder(connection)?
         .homeserver_url(homeserver_url)
         // Access tokens from an OIDC homeserver expire within minutes; without this the
         // stored refresh token is never used and a restored session ends in `M_UNKNOWN_TOKEN`.

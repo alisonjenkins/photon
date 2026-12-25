@@ -65,6 +65,7 @@ use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
+use crate::scheduled::ScheduledApi;
 use crate::saved::SavedApi;
 use crate::search::SearchApi;
 use crate::server_page::ServerPageApi;
@@ -77,6 +78,7 @@ use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
 use crate::space_folders::SpaceFoldersApi;
+use crate::space_rooms::SpaceRoomsApi;
 use crate::spaces::SpacesApi;
 use crate::spelling::SpellingApi;
 use crate::status_end::StatusEndApi;
@@ -90,6 +92,8 @@ use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::voice_messages::VoiceMessagesApi;
+use crate::voice_recording::VoiceRecordingApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -126,6 +130,7 @@ pub trait PhotonCore:
     + EditsApi
     + SourceApi
     + SpaceFoldersApi
+    + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
     + StatusEndApi
@@ -148,6 +153,7 @@ pub trait PhotonCore:
     + SavedApi
     + ExportApi
     + FindServerApi
+    + ScheduledApi
     + SearchApi
     + ServerPageApi
     + SessionsApi
@@ -164,6 +170,8 @@ pub trait PhotonCore:
     + UnreadableApi
     + VaultApi
     + VoiceApi
+    + VoiceMessagesApi
+    + VoiceRecordingApi
     + JumpApi
     + KeptDraftsApi
     + JumpDateApi
@@ -216,6 +224,7 @@ impl<T> PhotonCore for T where
         + EditsApi
         + SourceApi
         + SpaceFoldersApi
+        + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
         + StatusEndApi
@@ -238,6 +247,7 @@ impl<T> PhotonCore for T where
         + SavedApi
         + ExportApi
         + FindServerApi
+        + ScheduledApi
         + SearchApi
         + ServerPageApi
         + SessionsApi
@@ -254,6 +264,8 @@ impl<T> PhotonCore for T where
         + UnreadableApi
         + VaultApi
     + VoiceApi
+    + VoiceMessagesApi
+    + VoiceRecordingApi
         + JumpApi
         + KeptDraftsApi
         + JumpDateApi

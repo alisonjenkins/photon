@@ -3,7 +3,7 @@
 //! The Camera page sets the backdrop in effect on a [`CameraEffectControl`], which every call
 //! shares; the camera's encode worker holds a [`CameraEffectRunner`] that catches up with it
 //! on each picture and runs the platform's effect in place, just before the encoder. With no
-//! backdrop, and no brightening, the camera takes the path it always did, untouched. An effect that cannot be made
+//! backdrop, no brightening and no softening, the camera takes the path it always did, untouched. An effect that cannot be made
 //! or fails is dropped until the choice or the back-end changes, logged once, and the camera
 //! goes on as captured.
 
@@ -19,6 +19,7 @@ use photon_types::I420Frame;
 
 use crate::call::controls::error_chain;
 use crate::low_light::LowLight;
+use crate::soft_focus::SoftFocus;
 
 type Backends = Arc<dyn CameraEffectBackends + Send + Sync>;
 
@@ -27,6 +28,8 @@ struct Control {
     in_front: InFront,
     /// Brighten the picture when the room is dark.
     brighten: bool,
+    /// Soften skin.
+    soften: bool,
     backends: Backends,
 }
 
@@ -53,6 +56,7 @@ impl Default for CameraEffectControl {
                 backdrop: None,
                 in_front: InFront::default(),
                 brighten: false,
+                soften: false,
                 backends: Arc::new(NoCameraEffects),
             }),
             version: AtomicU64::new(0),
@@ -104,6 +108,26 @@ impl CameraEffectControl {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .brighten
+    }
+
+    /// Soften skin from the next picture on, or stop.
+    pub fn set_soften(&self, soften: bool) {
+        let before = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::replace(&mut state.soften, soften)
+        };
+        if before != soften {
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Whether skin is softened now.
+    #[must_use]
+    pub fn softens(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .soften
     }
 
     /// Make effects with `backends` from the next picture; the one running now is dropped.
@@ -174,6 +198,8 @@ pub struct CameraEffectRunner {
     effect: Option<Box<dyn FrameEffect>>,
     /// Brightens dark pictures, before the effect looks for the person in them.
     low_light: Option<LowLight>,
+    /// Softens skin, once the picture is as bright as it will be.
+    soft_focus: Option<SoftFocus>,
     /// When this worker first ran an effect: the clock for pictures that carry no time.
     started: Option<Instant>,
 }
@@ -195,6 +221,7 @@ impl CameraEffectRunner {
             seen: None,
             effect: None,
             low_light: None,
+            soft_focus: None,
             started: None,
         }
     }
@@ -210,6 +237,10 @@ impl CameraEffectRunner {
                 .control
                 .brightens()
                 .then(|| self.low_light.take().unwrap_or_default());
+            self.soft_focus = self
+                .control
+                .softens()
+                .then(|| self.soft_focus.take().unwrap_or_default());
             self.effect =
                 backdrop.and_then(|backdrop| match backends.effect(&backdrop, in_front) {
                     Ok(effect) => Some(effect),
@@ -223,10 +254,10 @@ impl CameraEffectRunner {
                     }
                 });
         }
-        self.effect.is_some() || self.low_light.is_some()
+        self.effect.is_some() || self.low_light.is_some() || self.soft_focus.is_some()
     }
 
-    /// Brighten `frame` if asked to, and run the effect on `frame`, which reached the worker at `now`, in place. One that fails
+    /// Brighten and soften `frame` if asked to, and run the effect on `frame`, which reached the worker at `now`, in place. One that fails
     /// is dropped until the choice changes, and `frame` goes on as it was.
     ///
     /// A picture decoded or converted on the way here carries no time (0). It is given the
@@ -234,7 +265,7 @@ impl CameraEffectRunner {
     /// every picture at 0 the effect read them all as one moment and never looked for the
     /// person again after the first (seen 2026-12-21: the mask stayed where it started).
     pub fn apply(&mut self, frame: &mut I420Frame, now: Instant) {
-        if self.effect.is_none() && self.low_light.is_none() {
+        if self.effect.is_none() && self.low_light.is_none() && self.soft_focus.is_none() {
             return;
         }
         if frame.timestamp_us() == 0 {
@@ -244,6 +275,9 @@ impl CameraEffectRunner {
         }
         if let Some(low_light) = self.low_light.as_mut() {
             low_light.apply(frame);
+        }
+        if let Some(soft_focus) = self.soft_focus.as_mut() {
+            soft_focus.apply(frame);
         }
         let Some(effect) = self.effect.as_mut() else {
             return;
@@ -417,6 +451,29 @@ mod tests {
         control.set_brighten(false);
         control.set(None);
         assert!(!runner.refresh());
+    }
+
+    #[test]
+    fn skin_is_softened_while_asked_to_and_the_picture_untouched_otherwise() {
+        let control = Arc::new(CameraEffectControl::default());
+        let mut runner = CameraEffectRunner::new(Arc::clone(&control));
+        assert!(!runner.refresh());
+        let y: Vec<u8> = (0..32 * 32_u32)
+            .map(|at| if at % 2 == 0 { 114 } else { 126 })
+            .collect();
+        let textured = I420Frame::from_planes(32, 32, &y, &[108; 256], &[152; 256], 0).unwrap();
+
+        control.set_soften(true);
+        assert!(runner.refresh());
+        let mut picture = textured.clone();
+        runner.apply(&mut picture, Instant::now());
+        assert_ne!(picture.y(), textured.y());
+
+        control.set_soften(false);
+        assert!(!runner.refresh());
+        let mut picture = textured.clone();
+        runner.apply(&mut picture, Instant::now());
+        assert_eq!(picture.y(), textured.y());
     }
 
     #[test]

@@ -10,11 +10,12 @@
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
 use photon_client::CallAccount;
+use photon_client::CertificateProblem;
 use photon_client::SignInRefusal;
 use photon_client::{
     ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
     MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
-    VerificationState,
+    VerificationState, VoiceNote,
 };
 use photon_platform::{BoxError, MaybeSend, MaybeSync};
 
@@ -32,6 +33,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod scheduled;
 mod saved;
 mod search;
 mod server_page;
@@ -50,6 +52,7 @@ pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
 pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
+pub use scheduled::ScheduledPort;
 pub use saved::SavedPort;
 pub use search::IndexState;
 pub use search::SearchPort;
@@ -161,7 +164,15 @@ pub enum ClientPortError {
         #[source]
         source: BoxError,
     },
-    /// The chosen proxy cannot be used, so nothing was sent.
+    /// Something answered, but its certificate is not one Photon trusts.
+    #[error("Photon did not connect to {homeserver}, because {problem}.")]
+    HomeserverCertificate {
+        homeserver: String,
+        problem: CertificateProblem,
+        #[source]
+        source: BoxError,
+    },
+    /// The network settings cannot be used, so nothing was sent.
     #[error("Photon did not connect, because {reason}. Check Settings, then Network.")]
     Proxy {
         reason: String,
@@ -283,6 +294,8 @@ pub struct OutgoingFile {
     pub caption: Option<String>,
     /// The message it answers. One sent to a thread answers none.
     pub in_reply_to: Option<String>,
+    /// It is a voice message, this long and this loud.
+    pub voice: Option<VoiceNote>,
 }
 
 // The file and its caption stay out of logs.
@@ -312,7 +325,7 @@ pub struct OutgoingText {
 /// Everything the UI asks of the Matrix client.
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
-/// [`DraftsPort`], [`MessagesPort`], [`SavedPort`], [`SearchPort`], [`TypingPort`],
+/// [`DraftsPort`], [`MessagesPort`], [`SavedPort`], [`ScheduledPort`], [`SearchPort`], [`TypingPort`],
 /// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
 /// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
@@ -327,6 +340,7 @@ pub trait ClientPort:
     + SessionPort
     + RoomsPort
     + MessagesPort
+    + ScheduledPort
     + SavedPort
     + SearchPort
     + TypingPort
@@ -348,6 +362,7 @@ impl<T> ClientPort for T where
         + SessionPort
         + RoomsPort
         + MessagesPort
+        + ScheduledPort
         + SavedPort
         + SearchPort
         + TypingPort
