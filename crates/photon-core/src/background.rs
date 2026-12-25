@@ -265,7 +265,7 @@ impl BackgroundShared {
         } else {
             row
         };
-        state.settings.show_more(PAGE.id, vec![row]);
+        state.settings.show_more(PAGE.id, "background", vec![row]);
         drop(state);
     }
 

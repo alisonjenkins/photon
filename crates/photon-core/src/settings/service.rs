@@ -103,8 +103,16 @@ impl Entry for Shown {
     }
 }
 
-/// Rows shown beside a page's own, by the page's id.
-type Beside = Mutex<Vec<(&'static str, Vec<Row>)>>;
+/// Rows shown beside a page's own.
+type Beside = Mutex<Vec<MoreRows>>;
+
+/// The rows one feature shows beside a page's own. A page may have them from several.
+struct MoreRows {
+    page: &'static str,
+    /// The feature they are from, which gives them their place among the others.
+    from: &'static str,
+    rows: Vec<Row>,
+}
 
 /// The pages, the values behind them and where they are kept.
 pub struct SettingsService {
@@ -275,24 +283,35 @@ impl SettingsService {
     }
 
     /// Shows `rows`, which the core builds from its other state, below `page`'s own, in place
-    /// of those shown so before. Their edits are handled before the service sees them.
-    pub fn show_more(&self, page: &'static str, rows: Vec<Row>) {
-        self.show_beside(&self.more, page, rows);
+    /// of those the same feature, `from`, showed there before. Their edits are handled before
+    /// the service sees them.
+    pub fn show_more(&self, page: &'static str, from: &'static str, rows: Vec<Row>) {
+        self.show_beside(&self.more, page, from, rows);
     }
 
     /// As [`Self::show_more`], above `page`'s own.
-    pub fn show_above(&self, page: &'static str, rows: Vec<Row>) {
-        self.show_beside(&self.above, page, rows);
+    pub fn show_above(&self, page: &'static str, from: &'static str, rows: Vec<Row>) {
+        self.show_beside(&self.above, page, from, rows);
     }
 
-    fn show_beside(&self, place: &Beside, page: &'static str, rows: Vec<Row>) {
+    fn show_beside(
+        &self,
+        place: &Beside,
+        page: &'static str,
+        from: &'static str,
+        rows: Vec<Row>,
+    ) {
         let entries = self.lock();
         let mut more = place.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = more.iter().position(|(id, _)| *id == page);
-        let before = before.map(|at| more.swap_remove(at).1).unwrap_or_default();
+        let before = more
+            .iter()
+            .position(|shown| shown.page == page && shown.from == from);
+        let before = before.map(|at| more.remove(at).rows).unwrap_or_default();
         let moved = before != rows;
         if !rows.is_empty() {
-            more.push((page, rows));
+            // By name, so the order does not hang on which feature was ready first.
+            let at = more.partition_point(|shown| (shown.page, shown.from) < (page, from));
+            more.insert(at, MoreRows { page, from, rows });
         }
         drop(more);
         if moved {
@@ -377,9 +396,9 @@ impl SettingsService {
             .iter()
             .map(|entry| {
                 let info = entry.info();
-                let beside = |place: &[(&'static str, Vec<Row>)]| {
-                    let rows = place.iter().find(|(id, _)| *id == info.id);
-                    rows.map(|(_, rows)| rows.clone()).unwrap_or_default()
+                let beside = |place: &[MoreRows]| -> Vec<Row> {
+                    let here = place.iter().filter(|shown| shown.page == info.id);
+                    here.flat_map(|shown| shown.rows.iter().cloned()).collect()
                 };
                 let mut rows = beside(&above);
                 rows.extend(entry.rows());
@@ -469,6 +488,28 @@ mod tests {
             },
             rows: vec![Row::value("v", "Value", value)],
         }
+    }
+
+    #[test]
+    fn features_that_add_rows_to_one_page_keep_each_others() {
+        let labels = |service: &SettingsService| -> Vec<&'static str> {
+            let pages = service.vm().snapshot();
+            let rows = pages.pages.iter().flat_map(|page| page.rows.iter());
+            rows.map(|row| row.id).collect()
+        };
+        let row = |id| vec![Row::value(id, "Value", "x")];
+        let service = SettingsService::in_memory(wake);
+        service.show(shown("page", 1, "a"));
+
+        service.show_more("page", "second", row("two"));
+        service.show_more("page", "first", row("one"));
+        service.show_above("page", "third", row("three"));
+        assert_eq!(labels(&service), ["three", "v", "one", "two"]);
+
+        service.show_more("page", "second", row("two, again"));
+        assert_eq!(labels(&service), ["three", "v", "one", "two, again"]);
+        service.show_more("page", "first", Vec::new());
+        assert_eq!(labels(&service), ["three", "v", "two, again"]);
     }
 
     #[test]

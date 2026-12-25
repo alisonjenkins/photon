@@ -231,7 +231,7 @@ impl<P: Clone> Core<P> {
             }
             if state.is_ok() {
                 let KeepHistory { keep } = settings.value().unwrap_or_default();
-                settings.show_above(search_page::PAGE.id, vec![search_page::keep_row(keep)]);
+                settings.show_above(search_page::PAGE.id, "keep", vec![search_page::keep_row(keep)]);
             }
             settings.show(Page {
                 info: search_page::PAGE,

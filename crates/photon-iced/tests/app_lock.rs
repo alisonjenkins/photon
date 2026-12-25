@@ -120,6 +120,16 @@ fn the_card_sets_a_pin_and_says_what_is_wrong_with_one() {
 }
 
 #[test]
+fn the_privacy_page_offers_the_lock_beside_its_other_rows() {
+    let mut shell = signed_in(client());
+    send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+    send(&mut shell, Message::Settings(SettingsMsg::Page("privacy")));
+
+    assert!(shows(&shell, "Lock Photon with a PIN"));
+    assert!(shows(&shell, "Ignored people"));
+}
+
+#[test]
 fn escape_closes_the_card() {
     let mut shell = signed_in(client());
     send(
