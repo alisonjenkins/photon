@@ -432,17 +432,17 @@ impl Inner {
         signed_in: SignedIn,
         place: Place,
     ) -> Result<AccountInfo, ClientPortError> {
-        if let Some(file) = &place.session_file {
-            if let Err(error) = file.save(&signed_in.session.meta) {
-                // Signed in, but the next launch will ask for the password again.
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "session not saved");
-            }
+        if let Some(file) = &place.session_file
+            && let Err(error) = file.save(&signed_in.session.meta)
+        {
+            // Signed in, but the next launch will ask for the password again.
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "session not saved");
         }
-        if let Some(file) = &self.config.session_file {
-            if let Err(error) = file.remember_homeserver(&signed_in.session.meta.homeserver) {
-                // Only the sign-in form's suggestion is lost.
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "homeserver not remembered");
-            }
+        // Beside the first account's file, for the sign-in form to suggest.
+        if let Some(file) = &self.config.session_file
+            && let Err(error) = file.remember_homeserver(&signed_in.session.meta.homeserver)
+        {
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "homeserver not remembered");
         }
         // Before anything talks to the homeserver. A restored access token has often expired,
         // so the first request refreshes it, and the homeserver rotates the refresh token with

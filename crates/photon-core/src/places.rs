@@ -138,6 +138,9 @@ impl Places {
     }
 
     /// Start with the account of `place` next time.
+    ///
+    /// # Errors
+    /// The file that says so cannot be read or written.
     pub fn remember(&self, place: &Place) -> std::io::Result<()> {
         let Some(file) = self.current_file() else {
             return Ok(());
