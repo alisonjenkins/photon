@@ -194,7 +194,7 @@ pub use moderation::{
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
-pub use people::{FindPeopleError, FoundUser, find_people};
+pub use people::{FindPeopleError, FoundUser, chat_partners, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use reacted::{Reacted, ReactedWatch};
 pub use removed::Removed;
@@ -225,7 +225,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_own_section, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, place_room, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
@@ -262,6 +262,7 @@ pub use space_children::{
     space_children,
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::MediaDetails;
 pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;

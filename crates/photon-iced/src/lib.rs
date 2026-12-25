@@ -107,6 +107,7 @@ pub mod room_list;
 pub mod room_menu;
 pub mod saved;
 pub mod saved_line;
+pub mod screen_control;
 pub mod search;
 pub mod selection;
 pub mod send_files;

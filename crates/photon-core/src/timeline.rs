@@ -43,6 +43,7 @@ use crate::client_port::{
 };
 use crate::present::HiddenNotices;
 use crate::photo_details::without_details;
+use crate::sent_details;
 use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
@@ -882,6 +883,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     showing.room.clone(),
                     file.thread_root.map(|id| id.to_string()),
                     OutgoingFile {
+                        details: sent_details::details(&bytes),
                         filename: file.filename,
                         bytes,
                         caption: file.caption.filter(|caption| !caption.trim().is_empty()),
