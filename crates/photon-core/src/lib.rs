@@ -117,6 +117,7 @@ mod snooze;
 mod smaller;
 pub mod sounds;
 mod source;
+mod space_folders;
 pub mod speakers;
 mod spelling;
 pub mod store_lock;
@@ -240,6 +241,7 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
+    space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
@@ -355,6 +357,7 @@ impl<P> Core<P> {
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
+            space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
@@ -451,6 +454,7 @@ impl<P> Core<P> {
         self.rooms.filter(filter);
         self.rooms.sort(sort);
         self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));

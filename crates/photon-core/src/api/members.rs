@@ -37,6 +37,7 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
             .iter()
             .any(|row| row.id == room && row.moderate.is_some())
             .then(|| self.port.banned_members(room.as_str().to_owned()));
+        let bots = self.port.room_bots(room.as_str().to_owned());
         let invited = self.port.invited_members(room.as_str().to_owned());
         let generation = self.members.open(room);
         let own = session.user().user_id.clone();
@@ -50,7 +51,14 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
                         None => Vec::new(),
                     }
                 };
-                let (answer, invited, banned) = futures_util::join!(read, invited, banned);
+                let (answer, bots, invited, banned) =
+                    futures_util::join!(read, bots, invited, banned);
+                let bots = bots.unwrap_or_else(|error| {
+                    tracing::debug!(%error, "bots not read; the list takes them for people");
+                    Vec::new()
+                });
+                let bots = bots.iter().map(|id| UserId::new(id.as_str())).collect();
+                shared.bots_arrived(generation, bots);
                 let mut others = under(MemberGroup::Invited, invited);
                 others.extend(banned);
                 shared.arrived(generation, answer, others, &own);
