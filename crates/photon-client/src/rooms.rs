@@ -480,21 +480,27 @@ impl SyncHandle {
         self.status.clone()
     }
 
-    /// Ask the server for the live timeline of `room_id`. The room list only fetches the latest
-    /// event of each room, so an open room needs its own subscription to receive new messages.
-    /// Idempotent.
+    /// Ask the server for the live timelines of `room_ids`, and of no other room. The room list
+    /// only fetches the latest event of each room, so a room on show needs its own subscription
+    /// to receive every new message. Idempotent.
     ///
     /// # Errors
-    /// Returns [`SyncError::InvalidRoomId`] when `room_id` is not a room id.
-    #[tracing::instrument(name = "room_list.subscribe_room", skip(self), fields(session_id = %self.session_id))]
-    pub async fn subscribe_room(&self, room_id: &str) -> Result<(), SyncError> {
-        let id = RoomId::parse(room_id).map_err(|source| SyncError::InvalidRoomId {
-            room_id: room_id.to_owned(),
-            source,
-        })?;
+    /// Returns [`SyncError::InvalidRoomId`] when one of `room_ids` is not a room id.
+    #[tracing::instrument(name = "room_list.subscribe_rooms", skip(self), fields(session_id = %self.session_id))]
+    pub async fn subscribe_rooms(&self, room_ids: &[&str]) -> Result<(), SyncError> {
+        let ids = room_ids
+            .iter()
+            .map(|room_id| {
+                RoomId::parse(room_id).map_err(|source| SyncError::InvalidRoomId {
+                    room_id: (*room_id).to_owned(),
+                    source,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let ids: Vec<&RoomId> = ids.iter().map(|id| &**id).collect();
         self.service
             .room_list_service()
-            .set_room_subscriptions(&[&*id])
+            .set_room_subscriptions(&ids)
             .await;
         Ok(())
     }

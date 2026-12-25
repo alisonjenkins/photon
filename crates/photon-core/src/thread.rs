@@ -7,6 +7,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use photon_client::Media;
 use photon_client::{TimelineItem, apply_diffs};
 use photon_api::observable::ObservableList;
 use photon_api::rooms::RoomRow;
@@ -141,6 +142,12 @@ impl ThreadShared {
     #[must_use]
     pub fn items(&self) -> Vec<TimelineItem> {
         self.lock().items.clone()
+    }
+
+    /// The media named `key` of a picture or file in the open thread. The room's own timeline
+    /// leaves out what is in its threads.
+    pub fn media_for(&self, key: &str) -> Option<Media> {
+        crate::timeline::media_in(&self.lock().items, key)
     }
 
     /// The root of the open thread, when it is in `room` and has the event `event`.

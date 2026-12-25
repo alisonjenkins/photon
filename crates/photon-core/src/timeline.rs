@@ -74,6 +74,27 @@ pub fn retry_delay(failures: u32) -> Duration {
         .map_or(MAX_RETRY_DELAY, |delay| delay.min(MAX_RETRY_DELAY))
 }
 
+/// The media named `key` of a picture or file among `items`.
+#[must_use]
+pub fn media_in(items: &[TimelineItem], key: &str) -> Option<Media> {
+    items.iter().find_map(|item| match &item.body {
+        ItemBody::Event(event) => match &event.content {
+            ItemContent::Image { media, .. }
+            | ItemContent::Sticker { media, .. }
+            | ItemContent::Voice { media, .. }
+            | ItemContent::Audio { media, .. }
+            | ItemContent::Video { media, .. }
+            | ItemContent::File { media, .. }
+                if media.key() == key =>
+            {
+                Some(media.clone())
+            }
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
 /// The event id of the newest event in `items` that the homeserver knows about.
 #[must_use]
 pub fn latest_remote_event(items: &[TimelineItem]) -> Option<&str> {
@@ -306,22 +327,7 @@ impl TimelineShared {
     /// and the encryption details a bare key lacks.
     #[must_use]
     pub fn media_for(&self, key: &str) -> Option<Media> {
-        self.lock().items.iter().find_map(|item| match &item.body {
-            ItemBody::Event(event) => match &event.content {
-                ItemContent::Image { media, .. }
-                | ItemContent::Sticker { media, .. }
-                | ItemContent::Voice { media, .. }
-                | ItemContent::Audio { media, .. }
-                | ItemContent::Video { media, .. }
-                | ItemContent::File { media, .. }
-                    if media.key() == key =>
-                {
-                    Some(media.clone())
-                }
-                _ => None,
-            },
-            _ => None,
-        })
+        media_in(&self.lock().items, key)
     }
 
     /// Whether the open timeline has had its first `Reset`.
