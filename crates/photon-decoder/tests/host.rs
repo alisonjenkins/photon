@@ -449,3 +449,17 @@ fn a_packet_too_large_for_the_buffer_never_leaves() {
     assert!(matches!(result, Err(SandboxError::PacketTooLarge { .. })));
     assert!(track.decode(&vec![0; room]).is_ok());
 }
+
+#[test]
+fn crashes_and_packets_that_were_not_decoded_are_counted() {
+    let bench = Bench::new();
+    let mut track = bench.track();
+    assert!(shows(&mut track, KEYFRAME));
+    bench.crash(&mut track);
+    assert!(track.decode(DELTA).is_err(), "no keyframe yet");
+    assert!(shows(&mut track, KEYFRAME));
+
+    let stats = bench.host.stats();
+    assert_eq!((stats.children, stats.crashes), (2, 1));
+    assert_eq!((stats.packets, stats.dropped), (4, 2));
+}

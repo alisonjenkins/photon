@@ -2,13 +2,16 @@
 //!
 //! [`format_line`] turns one [`TransportStats`] snapshot into one line of `key=value` text.
 //! It is pure, so a test can read it without a call. Sections are separated by ` | `; every
-//! section starts with its kind (`call`, `video_out`, `audio_out`, `in`), and field names
-//! are the contract's, unchanged.
+//! section starts with its kind (`call`, `video_out`, `audio_out`, `in`, `decoder`), and
+//! field names are the contract's, unchanged.
 
 use std::fmt::Write as _;
 use std::time::Duration;
 
 use photon_platform::AudioScope;
+use photon_platform::DecodedMedia;
+use photon_platform::DecoderLayers;
+use photon_platform::DecoderStats;
 use photon_platform::call_media::{
     AudioTrackSource, CallState, InboundTrackStats, OutboundAudioStats, OutboundVideoStats,
     ParticipantId, TransportStats, VideoTrackSource,
@@ -47,6 +50,10 @@ pub fn format_line(stats: &TransportStats, final_report: bool) -> String {
     for inbound in &stats.inbound {
         line.push_str(" | ");
         write_inbound(&mut line, inbound);
+    }
+    for decoder in &stats.decoders {
+        line.push_str(" | ");
+        write_decoder(&mut line, decoder);
     }
     line
 }
@@ -139,6 +146,44 @@ fn write_inbound(line: &mut String, i: &InboundTrackStats) {
         i.playout_underruns
             .map_or_else(|| UNMEASURED.to_owned(), |n| n.to_string()),
     );
+}
+
+fn write_decoder(line: &mut String, d: &DecoderStats) {
+    let media = match d.media {
+        DecodedMedia::Audio => "audio",
+        DecodedMedia::Video => "video",
+    };
+    let _ = write!(
+        line,
+        "decoder media={media} layers={} children={} crashes={} packets={} packets_dropped={} \
+         round_trip_us={}",
+        d.layers.map_or_else(|| UNMEASURED.to_owned(), layers),
+        d.children,
+        d.crashes,
+        d.packets,
+        d.dropped,
+        d.round_trip_us
+            .map_or_else(|| UNMEASURED.to_owned(), |us| us.to_string()),
+    );
+}
+
+/// The parts of the confinement in force, such as `syscalls+limits+files+network`.
+fn layers(layers: DecoderLayers) -> String {
+    let parts = [
+        (layers.syscalls, "syscalls"),
+        (layers.limits, "limits"),
+        (layers.files, "files"),
+        (layers.network, "network"),
+    ];
+    let named: Vec<&str> = parts
+        .into_iter()
+        .filter_map(|(there, name)| there.then_some(name))
+        .collect();
+    if named.is_empty() {
+        "none".to_owned()
+    } else {
+        named.join("+")
+    }
 }
 
 fn participant(p: &ParticipantId) -> String {

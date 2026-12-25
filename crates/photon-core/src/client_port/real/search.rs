@@ -50,6 +50,7 @@ mod native {
             let inner = Arc::clone(&self.inner);
             Box::pin(async move {
                 let signed_in = inner.signed_in()?;
+                let store = inner.places.current().store;
                 let (handle, registration) = AbortHandle::new_pair();
                 if let Some(live) = inner.live().as_mut() {
                     live.indexing = Some(StopsIndexing(handle));
@@ -57,7 +58,7 @@ mod native {
                 // Stopped when the session ends, so that it does not hold the client open.
                 let reading = async {
                     crate::runtime::sleep(INDEX_AFTER).await;
-                    index_history(&signed_in, &inner.config.store).await;
+                    index_history(&signed_in, &store).await;
                 };
                 let _ = Abortable::new(reading, registration).await;
                 Ok(())
@@ -67,7 +68,7 @@ mod native {
         fn index_state(&self) -> BoxFuture<'static, Result<IndexState, ClientPortError>> {
             let inner = Arc::clone(&self.inner);
             Box::pin(async move {
-                let read = move || index_state(&inner.config.store);
+                let read = move || index_state(&inner.places.current().store);
                 let state = tokio::task::spawn_blocking(read)
                     .await
                     .map_err(|error| failed("Reading the size of the search index", &error))?;
@@ -82,7 +83,7 @@ mod native {
             let inner = Arc::clone(&self.inner);
             Box::pin(async move {
                 let signed_in = inner.signed_in()?;
-                clear_index(&signed_in, &inner.config.store)
+                clear_index(&signed_in, &inner.places.current().store)
                     .await
                     .map_err(|error| failed("Clearing the search index", &error))
             })
