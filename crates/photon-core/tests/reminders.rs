@@ -12,6 +12,7 @@ use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::Event;
+use photon_api::events::EventsApi;
 use photon_api::jump::JumpApi;
 use photon_api::reminders::ReminderFailed;
 use photon_api::reminders::RemindersApi;
