@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 
 use crate::bots::bots_in;
 use crate::rooms::{CallMember, call_member};
+use crate::sticky_members;
 use crate::{CallIntent, SignedIn};
 
 /// The notification's type, as clients send it today and as the spec will name it.
@@ -143,7 +144,8 @@ async fn heard(raw: Raw<AnySyncTimelineEvent>, room: Room, sender: UnboundedSend
     match kind_of_raw(&raw) {
         None => {}
         Some(Kind::Encrypted) => {
-            if room.has_active_room_call() && is_fresh(&raw) {
+            let call = room.has_active_room_call() || !sticky_members::people(&room).is_empty();
+            if call && is_fresh(&raw) {
                 // Not awaited: sync waits for its handlers.
                 matrix_sdk::executor::spawn(read_later(raw, room, sender));
             }
