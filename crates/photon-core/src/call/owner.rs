@@ -217,11 +217,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
             cameras_held: session.cameras_held(),
             share_watchers,
-            deafened,
             unsupported: unsupported
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
+            deafened,
             missing_sfus: session.missing_sfus(),
             minutes: length
                 .lock()
