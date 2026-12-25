@@ -5,6 +5,7 @@
 
 pub mod accent;
 pub mod account_notify;
+pub mod accounts;
 pub mod actions;
 pub mod addresses;
 pub mod call_log;

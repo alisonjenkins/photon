@@ -74,6 +74,7 @@ pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
+pub mod places;
 mod picture_edit;
 pub mod polls;
 mod presence;

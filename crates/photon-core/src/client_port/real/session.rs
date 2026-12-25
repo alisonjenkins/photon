@@ -12,9 +12,12 @@ use photon_client::{
     sign_in_with_phone_through,
 };
 
+use photon_api::accounts::AccountChoice;
+
 use super::*;
 use crate::client_port::SessionPort;
 use crate::client_port::session::phone_failed;
+use crate::places::SavedAccount;
 
 impl SessionPort for RealPort {
     fn find_server(
@@ -49,6 +52,7 @@ impl SessionPort for RealPort {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let proxy = inner.proxy().await?;
+            let place = inner.places.current();
             let credentials = PasswordCredentials {
                 homeserver: &request.homeserver,
                 username: &request.username,
@@ -58,15 +62,15 @@ impl SessionPort for RealPort {
                 &proxy,
                 &credentials,
                 &inner.config.device_name,
-                &*inner.config.secrets,
-                &inner.config.store,
+                &*place.secrets,
+                &place.store,
             )
             .await
             .map_err(|error| through(&proxy, map_sign_in(&error)))?;
             // The password has done its job; zero it before the slower sync start.
             drop(request);
-            inner.carry_over(&signed_in).await;
-            inner.go_live(signed_in).await
+            inner.carry_over(&signed_in, &place).await;
+            inner.go_live(signed_in, place).await
         })
     }
 
@@ -77,6 +81,7 @@ impl SessionPort for RealPort {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let proxy = inner.proxy().await?;
+            let place = inner.places.current();
             let oauth = OAuthSignInRequest {
                 homeserver: &request.homeserver,
                 client_name: photon_types::product::DISPLAY_NAME,
@@ -88,13 +93,13 @@ impl SessionPort for RealPort {
                 &proxy,
                 &oauth,
                 |url| crate::runtime::open_in_browser(url.as_str()).map_err(Into::into),
-                &*inner.config.secrets,
-                &inner.config.store,
+                &*place.secrets,
+                &place.store,
             )
             .await
             .map_err(|error| through(&proxy, map_sso(&error)))?;
-            inner.carry_over(&signed_in).await;
-            inner.go_live(signed_in).await
+            inner.carry_over(&signed_in, &place).await;
+            inner.go_live(signed_in, place).await
         })
     }
 
@@ -107,13 +112,14 @@ impl SessionPort for RealPort {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let proxy = inner.proxy().await?;
+            let place = inner.places.current();
             let request = PhoneSignInRequest {
                 homeserver: &homeserver,
                 client_name: photon_types::product::DISPLAY_NAME,
                 client_uri: CLIENT_URI,
             };
-            let secrets = &*inner.config.secrets;
-            let store = &inner.config.store;
+            let secrets = &*place.secrets;
+            let store = &place.store;
             let signed_in =
                 sign_in_with_phone_through(&proxy, &request, steps, digits, secrets, store)
                     .await
@@ -125,25 +131,30 @@ impl SessionPort for RealPort {
                         );
                         through(&proxy, failed)
                     })?;
-            inner.carry_over(&signed_in).await;
-            inner.go_live(signed_in).await
+            inner.carry_over(&signed_in, &place).await;
+            inner.go_live(signed_in, place).await
         })
     }
 
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let meta = saved_meta(inner.config.session_file.as_ref())?;
+            let place = inner.places.current();
+            if let Some(account) = inner.take_set_aside(place.id) {
+                tracing::info!(account = place.id.get(), "back to an account that was set aside");
+                return inner.sync(account.signed_in, account.watch, place).await;
+            }
+            let meta = saved_meta(place.session_file.as_ref())?;
             let proxy = inner.proxy().await?;
             let signed_in = SignedIn::restore_through(
                 &proxy,
                 meta,
-                &*inner.config.secrets,
-                &inner.config.store,
+                &*place.secrets,
+                &place.store,
             )
             .await
             .map_err(|error| through(&proxy, map_restore(&error)))?;
-            inner.go_live(signed_in).await
+            inner.go_live(signed_in, place).await
         })
     }
 
@@ -153,12 +164,11 @@ impl SessionPort for RealPort {
             guard.as_mut()?.watch.try_ended()?;
             guard.take()?
         };
-        let inner = Arc::clone(&self.inner);
         Some(Box::pin(async move {
             let user_id = live.signed_in.session.meta.user_id.clone();
             // The tokens are dead, so the saved session could only fail the next launch the
             // same way; sign-in starts with a new device, which takes this one's room keys.
-            if let Err(error) = end_live(&inner, live, Ending::EndedByServer).await {
+            if let Err(error) = end_live(live, Ending::EndedByServer).await {
                 tracing::warn!(%error, cause = ?std::error::Error::source(&error), %user_id, "ended session not fully cleared");
             }
         }))
@@ -191,11 +201,10 @@ impl SessionPort for RealPort {
 
     fn sign_out(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let live = self.inner.live().take();
-        let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let live = live.ok_or(ClientPortError::NotSignedIn)?;
             let user_id = live.signed_in.session.meta.user_id.clone();
-            let result = end_live(&inner, live, Ending::SignOut).await;
+            let result = end_live(live, Ending::SignOut).await;
             match &result {
                 Ok(()) => tracing::info!(%user_id, "signed out"),
                 Err(error) => {
@@ -203,6 +212,39 @@ impl SessionPort for RealPort {
                 }
             }
             result
+        })
+    }
+
+    fn keeps_several_accounts(&self) -> bool {
+        self.inner.places.keeps_several()
+    }
+
+    fn saved_accounts(&self) -> Vec<SavedAccount> {
+        self.inner.places.saved()
+    }
+
+    fn choose_account(&self, next: AccountChoice) -> bool {
+        // The place of a live account is the one its searches and its sign-out use.
+        self.inner.live().is_none() && self.inner.places.choose(next)
+    }
+
+    fn set_account_aside(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let live = self.inner.live().take();
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let live = live.ok_or(ClientPortError::NotSignedIn)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let runtime = live.runtime.clone();
+            let (signed_in, watch, place) = stop_live(live).await;
+            tracing::info!(account = place.id.get(), "set the account in use aside");
+            let account = SetAside {
+                signed_in,
+                watch,
+                #[cfg(not(target_arch = "wasm32"))]
+                runtime,
+            };
+            inner.set_aside().insert(place.id, account);
+            Ok(())
         })
     }
 }
