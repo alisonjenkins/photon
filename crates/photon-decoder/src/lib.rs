@@ -15,6 +15,9 @@
 //!   treated as hostile.
 //! - [`linux`]: the Linux child and how it is confined.
 //!
+//! H.264 is decoded on the graphics card where that is known to work, in a child of its own
+//! that is allowed what the card's driver needs, and otherwise in software.
+//!
 //! There is no fallback to decoding in Photon's own process, on any system.
 
 pub mod decoders;
@@ -22,6 +25,7 @@ pub mod host;
 pub mod link;
 #[cfg(target_os = "linux")]
 pub mod linux;
+mod on_card;
 mod tally;
 pub mod wire;
 

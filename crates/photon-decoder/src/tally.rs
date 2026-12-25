@@ -63,6 +63,7 @@ impl Tally {
             media: match kind {
                 MediaKind::Audio => DecodedMedia::Audio,
                 MediaKind::Video => DecodedMedia::Video,
+                MediaKind::VideoOnCard => DecodedMedia::VideoOnCard,
             },
             layers: (children > 0).then(|| DecoderLayers {
                 syscalls: layers.has(Layers::SYSCALLS),

@@ -35,7 +35,7 @@ exclude = ["fuzz", "vendor"]
 unused = { level = "deny", priority = -1 }
 # Memory safety: `unsafe` is refused everywhere except the FFI modules that must call C
 # (the VAAPI/libvpx bindings in photon-codec, the DMA-BUF mapping in photon-media, closing
-# inherited descriptors in photon-decoder's child and
+# inherited descriptors and naming forbidden system calls in photon-decoder's child and
 # glibc's malloc controls in photon-native), which opt in with a scoped `#[allow(unsafe_code)]`. A new `unsafe`
 # anywhere else fails the build instead of slipping in unreviewed.
 unsafe_code = "deny"

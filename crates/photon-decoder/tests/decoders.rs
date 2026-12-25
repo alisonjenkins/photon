@@ -169,6 +169,7 @@ mod files {
             }
             Output::Nothing => None,
             Output::Samples(_) => panic!("sound from a picture"),
+            Output::Lent(_) => panic!("lent though nobody asked"),
         }
     }
 
