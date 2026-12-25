@@ -93,6 +93,35 @@ pub fn planned_call_row(
     }
 }
 
+/// How long before a call its reminder comes.
+const REMIND_BEFORE_MS: u64 = 10 * 60_000;
+
+/// Whether this account goes once it gave `answer`, or took it back.
+#[must_use]
+pub fn will_go(reactions: &[Reaction], answer: Attendance) -> bool {
+    let given = reactions
+        .iter()
+        .any(|reaction| reaction.mine && reaction.key == answer.key());
+    answer == Attendance::Going && !given
+}
+
+/// How to change the reminder of `plan` at `now_ms`, given whether this account goes and when
+/// the one it `has` comes: to a time, or to none. `None` to leave it as it is.
+///
+/// One the user set for a time of their own is never touched.
+#[must_use]
+pub fn reminder(plan: &PlannedCall, goes: bool, has: Option<u64>, now_ms: u64) -> Option<Option<u64>> {
+    let start = plan.starts_ms;
+    let usual = [start.saturating_sub(REMIND_BEFORE_MS), start];
+    if goes {
+        // Less than that before the call, it comes at the start.
+        let at = usual.into_iter().find(|at| *at > now_ms)?;
+        has.is_none().then_some(Some(at))
+    } else {
+        has.is_some_and(|at| usual.contains(&at)).then_some(None)
+    }
+}
+
 /// The reactions to toggle, in order, so that `answer` is this account's only one, or none is
 /// when it was given before.
 #[must_use]
@@ -192,6 +221,30 @@ mod tests {
             words(&plan(15), &Clock::new(zone, false)),
             "\u{1f4c5} Standup\nSaturday 28 March 2026 at 15:30 (Europe/London), for 15 minutes"
         );
+    }
+
+    #[test]
+    fn who_goes_is_reminded_and_a_reminder_of_their_own_stays() {
+        let early = START - REMIND_BEFORE_MS;
+        let plan = plan(30);
+        assert_eq!(reminder(&plan, true, None, early - 1), Some(Some(early)));
+        assert_eq!(reminder(&plan, true, None, early), Some(Some(START)));
+        assert_eq!(reminder(&plan, true, None, START), None, "it has begun");
+        assert_eq!(reminder(&plan, true, Some(5), 0), None);
+
+        assert_eq!(reminder(&plan, false, Some(early), 0), Some(None));
+        assert_eq!(reminder(&plan, false, Some(START), 0), Some(None));
+        assert_eq!(reminder(&plan, false, Some(5), 0), None);
+        assert_eq!(reminder(&plan, false, None, 0), None);
+    }
+
+    #[test]
+    fn only_a_new_going_goes() {
+        let going = [reaction(Attendance::Going, true)];
+        assert!(will_go(&[], Attendance::Going));
+        assert!(!will_go(&going, Attendance::Going), "taken back");
+        assert!(!will_go(&going, Attendance::CannotGo));
+        assert!(!will_go(&[], Attendance::CannotGo));
     }
 
     #[test]

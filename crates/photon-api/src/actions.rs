@@ -113,6 +113,8 @@ user_actions! {
     CopyRoomLink,
     /// Show a link to a room of the list as a code for a phone to scan.
     ShowRoomCode,
+    /// Copy a link to the call this device is in.
+    CopyCallLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.
@@ -255,6 +257,8 @@ user_actions! {
     ToggleDeafen,
     /// Ask someone in the call to mute their microphone.
     AskToMute,
+    /// Take someone out of the call, as a moderator of its room.
+    TakeOutOfCall,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.

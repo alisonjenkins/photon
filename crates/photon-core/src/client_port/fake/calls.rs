@@ -54,6 +54,9 @@ pub enum FakeCallCommand {
     AskToMute {
         user_id: String,
     },
+    TakeOut {
+        user_id: String,
+    },
     /// Say what the call is about.
     Topic(String),
     Camera {
@@ -361,6 +364,22 @@ impl CallsPort for FakePort {
             port.log_request("announce_call");
             lock(&port.calls).announced.push((room_id, intent));
             Ok(())
+        })
+    }
+
+    fn taken_out(
+        &self,
+        room_id: String,
+        mut told: UnboundedReceiver<String>,
+    ) -> BoxFuture<'static, bool> {
+        let client = self.client().clone();
+        Box::pin(async move {
+            while let Some(user) = told.next().await {
+                if client.may_be_removed_by(&room_id, &user) {
+                    return true;
+                }
+            }
+            false
         })
     }
 
@@ -697,6 +716,9 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::AskToMute { user_id }) => {
                 record(FakeCallCommand::AskToMute { user_id });
+            }
+            Input::Request(CallControlRequest::TakeOut { user_id }) => {
+                record(FakeCallCommand::TakeOut { user_id });
             }
             Input::Request(CallControlRequest::DismissMuteAsks) => {
                 detail.mute_asks.clear();

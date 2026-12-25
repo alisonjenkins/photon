@@ -88,6 +88,7 @@ mod spelling;
 mod status_end;
 mod streamer;
 mod strings;
+mod take_out;
 mod text_file;
 mod thread_list;
 mod unread_from;
