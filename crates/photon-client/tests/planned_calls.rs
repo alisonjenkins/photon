@@ -83,6 +83,7 @@ async fn a_plan_is_sent_with_its_field_beside_the_words() {
         .await
         .expect("opens");
     handle
+        .sender()
         .plan_call(&standup(), "Standup, soon")
         .await
         .expect("queued");
