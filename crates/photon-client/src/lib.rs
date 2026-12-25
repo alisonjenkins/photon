@@ -20,12 +20,14 @@ mod addresses;
 mod ask_for_key;
 mod attachment;
 pub mod auth;
+mod authorities;
 mod bots;
 mod call_alerts;
 mod call_reactions;
 mod call_trust;
 mod call_members;
 mod chat_history;
+mod connection;
 mod create_room;
 mod delete;
 mod create_space;
@@ -63,6 +65,7 @@ mod mentions;
 mod moderation;
 mod new_devices;
 mod notified;
+mod own_certificate;
 mod people;
 mod permalink;
 mod polls;
@@ -104,6 +107,9 @@ mod unsigned_devices;
 mod valid_edit;
 pub mod verification;
 
+pub use authorities::{Authorities, AuthoritiesError, Authority};
+pub use connection::{CertificateProblem, Connection};
+pub use own_certificate::{OwnCertificate, OwnCertificateError};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };
@@ -279,7 +285,7 @@ pub async fn build_client(
     homeserver_url: &str,
     store: &StoreLocation,
 ) -> Result<Client, ClientError> {
-    build_client_with_passphrase(homeserver_url, store, None, &ProxyChoice::System).await
+    build_client_with_passphrase(homeserver_url, store, None, &Connection::default()).await
 }
 
 /// Threads every client is built with.
@@ -345,7 +351,8 @@ pub fn store_config(
         .passphrase(passphrase)
 }
 
-/// [`build_client`] with the store encrypted under `passphrase` and requests going through `proxy`.
+/// [`build_client`] with the store encrypted under `passphrase` and requests made over
+/// `connection`.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -357,10 +364,10 @@ pub(crate) async fn build_client_with_passphrase(
     homeserver_url: &str,
     store: &StoreLocation,
     passphrase: Option<&str>,
-    proxy: &ProxyChoice,
+    connection: &Connection,
 ) -> Result<Client, ClientError> {
-    // Before the store is opened, so that a proxy nobody can use leaves no files behind.
-    let builder = proxy::client_builder(proxy)?
+    // Before the store is opened, so that a connection nobody can make leaves no files behind.
+    let builder = proxy::client_builder(connection)?
         .homeserver_url(homeserver_url)
         // Access tokens from an OIDC homeserver expire within minutes; without this the
         // stored refresh token is never used and a restored session ends in `M_UNKNOWN_TOKEN`.

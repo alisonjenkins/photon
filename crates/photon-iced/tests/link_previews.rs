@@ -53,7 +53,7 @@ fn open(shell: &mut Shell<FakeCore>, room: &str) {
 fn a_link_shows_the_page_it_leads_to_except_in_an_encrypted_room() {
     let mut shell = signed_in();
     open(&mut shell, PLAIN);
-    for words in ["A film", "Example films", "Two people and a boat"] {
+    for words in ["A film", "Example films", "Two people and a boat", "example.org"] {
         assert!(shows(&shell, words), "the card does not show {words:?}");
     }
     open(&mut shell, SECRET);
