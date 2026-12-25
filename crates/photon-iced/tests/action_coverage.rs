@@ -740,8 +740,8 @@ impl GuiHarness for Iced {
                 let event = photon_api::EventId::new("$said");
                 let open = RemindMsg::Open { room: None, event };
                 self.send(Message::Remind(open))?;
-                let far = RemindMsg::Pick(SendAt::At(4_102_444_800_000));
-                support::send(self.shell()?, Message::Remind(far));
+                let at = RemindMsg::Pick(SendAt::Typed("23:59".to_owned()));
+                support::send(self.shell()?, Message::Remind(at));
             }
             UserAction::ListSaved => self.click("Saved messages")?,
             UserAction::ExportChat => support::click(self.shell()?, "Export"),
