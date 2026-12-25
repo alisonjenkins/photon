@@ -27,6 +27,7 @@ mod call_alerts;
 mod call_reactions;
 mod call_trust;
 mod call_members;
+mod sticky_members;
 mod chat_history;
 mod connection;
 mod create_room;
@@ -42,6 +43,7 @@ mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
+mod friends;
 mod find_server;
 mod http;
 mod identity_changes;
@@ -103,6 +105,7 @@ mod space_children;
 mod space_rooms;
 mod threads;
 mod timeline;
+mod timeouts;
 mod to_device;
 mod typing;
 mod unsent;
@@ -157,6 +160,7 @@ pub use error::{
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
+pub use friends::{FriendsError, friends, set_friend};
 pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
@@ -164,7 +168,7 @@ pub use identity_changes::{
 pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};
-pub use invites::{InviteError, accept_invite, decline_invite};
+pub use invites::{InviteError, Inviter, accept_invite, decline_invite, inviter};
 pub use bots::room_bots;
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
@@ -183,7 +187,7 @@ pub use mentions::{
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, invited_members,
-    member_powers, moderate,
+    may_be_removed_by, member_powers, moderate,
 };
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;
@@ -255,6 +259,7 @@ pub use space_children::{
     space_children,
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;
 pub use timeline::{

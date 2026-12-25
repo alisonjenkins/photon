@@ -6,7 +6,7 @@
 mod homeserver;
 
 use photon_client::{
-    InviteError, PasswordCredentials, SignedIn, accept_invite, decline_invite,
+    InviteError, Inviter, PasswordCredentials, SignedIn, accept_invite, decline_invite, inviter,
     sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
@@ -58,4 +58,52 @@ async fn declining_a_malformed_room_id_is_refused() {
         matches!(error, InviteError::InvalidRoomId { .. }),
         "{error:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_invite_says_who_sent_it_and_which_rooms_are_shared() {
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk::ruma::{room_id, user_id};
+    use matrix_sdk_test::event_factory::EventFactory;
+    use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (server, session) = signed_in(&dir.path().join("store")).await;
+    let client = &session.client;
+    let bob = user_id!("@bob:example.org");
+    let me = client.user_id().expect("signed in").to_owned();
+    let shared = room_id!("!shared:example.org");
+    let factory = EventFactory::new().room(shared).sender(bob);
+    let joined = JoinedRoomBuilder::new(shared).add_state_event(factory.member(bob));
+    server.sync_room(client, joined).await;
+    let member = |who: &str, content: serde_json::Value| {
+        let event = json!({
+            "type": "m.room.member",
+            "state_key": who,
+            "sender": bob,
+            "content": content,
+        });
+        Raw::from_json(serde_json::value::to_raw_value(&event).expect("json"))
+    };
+    let invite = InvitedRoomBuilder::new(room_id!("!party:example.org"))
+        .add_state_event(member(me.as_str(), json!({ "membership": "invite" })))
+        .add_state_event(member(
+            bob.as_str(),
+            json!({ "membership": "join", "displayname": "Bob" }),
+        ));
+    server.sync_room(client, invite).await;
+
+    let from = inviter(&session, "!party:example.org")
+        .await
+        .expect("the invite is read");
+
+    let expected = Inviter {
+        user_id: "@bob:example.org".to_owned(),
+        name: Some("Bob".to_owned()),
+        shared: vec!["!shared:example.org".to_owned()],
+    };
+    assert_eq!(from, Some(expected));
+    let joined = inviter(&session, "!shared:example.org").await;
+    assert_eq!(joined.expect("the room is known"), None);
 }

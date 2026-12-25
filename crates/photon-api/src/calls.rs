@@ -332,6 +332,8 @@ pub struct CallVm {
     /// The user's own sounds for the soundboard, in order. Set apart from the call: they hold
     /// outside one.
     pub own_sounds: Arc<[OwnSoundVm]>,
+    /// The people the user hears over the others, sorted. Holds outside a call too.
+    pub heard_first: Arc<[UserId]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
     /// What the call is about, as someone in it wrote.
@@ -504,6 +506,10 @@ pub trait CallApi: Sized {
     /// Switch `kind` to the device with id `device`, or the system default for `None`. The
     /// choice shows in [`CallVm::devices`] once it took.
     fn choose_device(&self, call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>);
+
+    /// Play `user` over the others in every call: while they speak, everyone else is quieter
+    /// for this user alone. [`CallVm::heard_first`] has whom.
+    fn hear_first(&self, user: &UserId, first: bool);
 
     /// Play `user`'s devices at `volume`.
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume);

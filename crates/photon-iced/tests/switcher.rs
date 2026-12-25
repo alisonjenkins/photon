@@ -11,6 +11,8 @@ use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frontend::CallView;
 use photon_api::join::JoinApi;
 use photon_api::keymap::{Action, KeymapApi};
+use photon_api::navigation::NavigationApi as _;
+use photon_api::navigation::RailEntry;
 use photon_api::navigation::RoomStep;
 use photon_api::navigation::Visit;
 use photon_api::rooms::RoomsApi as _;
@@ -309,6 +311,19 @@ fn back_and_forward_return_to_the_rooms_opened_before() {
         },
         "a card is open"
     );
+}
+
+#[test]
+fn the_space_shortcuts_move_along_the_rail() {
+    let mut shell = signed_in();
+    let shown = |shell: &Shell<FakeCore>| shell.core().navigation().snapshot().shown.clone();
+    assert_eq!(shown(&shell), RailEntry::Home);
+    let previous = chord_of(&shell, Action::PreviousSpace);
+    send(&mut shell, previous);
+    assert_eq!(shown(&shell), RailEntry::People);
+    let next = chord_of(&shell, Action::NextSpace);
+    send(&mut shell, next);
+    assert_eq!(shown(&shell), RailEntry::Home);
 }
 
 #[test]

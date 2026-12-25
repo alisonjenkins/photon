@@ -12,7 +12,9 @@ use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::addresses::{AddressEdit, AddressFailure, RoomAddresses};
 use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
+use photon_api::invite::AlreadyThere;
 use photon_api::invite::{InviteFailure, InviteState};
+use photon_api::invite::WhoIsThere;
 use photon_api::join_requests::{Answer, JoinRequest};
 use photon_api::room_access::AccessSpace;
 use photon_api::room_access::WhoJoins;
@@ -301,7 +303,33 @@ impl RoomInfoShared {
         let Some(open) = state.open.as_mut() else {
             return;
         };
+        if let InviteState::Sent(user) = &ended {
+            Arc::make_mut(&mut open.vm.there).insert(user.clone(), AlreadyThere::Invited);
+        }
         open.vm.invite = ended;
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+    }
+
+    /// The open panel's generation and room, once the room is read.
+    pub fn read_room(&self) -> Option<(u64, RoomId)> {
+        let state = self.state();
+        let open = state.open.as_ref()?;
+        open.read.as_ref()?;
+        Some((state.generation, open.vm.room.clone()))
+    }
+
+    /// Who is in the room of the panel opened as `generation`, or invited to it.
+    pub fn there_arrived(&self, generation: u64, there: WhoIsThere) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        open.vm.there = Arc::new(there);
         let vm = open.vm.clone();
         drop(state);
         self.vm.publish(Some(vm));

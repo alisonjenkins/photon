@@ -12,6 +12,7 @@ use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::EventId;
+use photon_api::RoomId;
 use photon_api::jump::JumpFailed;
 use photon_api::jump::Past;
 use photon_api::timeline::TimelineVm;
@@ -38,6 +39,8 @@ pub const FINDING: &str = "Looking for the message…";
 /// Something about going to a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JumpMsg {
+    /// An answer written in a notice of `room` was `sent`, or not.
+    Answered { room: RoomId, sent: bool },
     /// The row to bring into view is there.
     Landed,
     /// Load the messages after the newest one shown.

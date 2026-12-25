@@ -32,6 +32,7 @@ use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::invite_block::InviteBlockApi;
 use crate::forward::ForwardApi;
+use crate::friends::FriendsApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::join_requests::JoinRequestsApi;
@@ -53,6 +54,7 @@ use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::mute_ask::MuteAskApi;
 use crate::navigation::NavigationApi;
+use crate::notice_reply::NoticeReplyApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
@@ -60,6 +62,7 @@ use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::planned_calls::PlannedCallsApi;
 use crate::profiles::ProfilesApi;
+use crate::read_aloud::ReadAloudApi;
 use crate::removed::RemovedApi;
 use crate::ring_ask::RingAskApi;
 use crate::ring_in::RingInApi;
@@ -91,6 +94,7 @@ use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::take_out::TakeOutApi;
 use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
@@ -119,6 +123,7 @@ pub trait PhotonCore:
     + SessionApi
     + RoomsApi
     + NavigationApi
+    + NoticeReplyApi
     + TimelineApi
     + UnreadFromApi
     + DraftsApi
@@ -144,6 +149,7 @@ pub trait PhotonCore:
     + StreamerApi
     + StringsApi
     + ForwardApi
+    + FriendsApi
     + JoinApi
     + JoinRequestsApi
     + KeyCheckApi
@@ -157,6 +163,7 @@ pub trait PhotonCore:
     + PhoneSignInApi
     + PinsApi
     + PlannedCallsApi
+    + ReadAloudApi
     + ExploreApi
     + SavedApi
     + ExportApi
@@ -195,6 +202,7 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + TakeOutApi
     + TextFileApi
     + ThreadListApi
     + CommandsApi
@@ -220,6 +228,7 @@ impl<T> PhotonCore for T where
         + SessionApi
         + RoomsApi
         + NavigationApi
+        + NoticeReplyApi
         + TimelineApi
         + UnreadFromApi
         + DraftsApi
@@ -245,6 +254,7 @@ impl<T> PhotonCore for T where
         + StreamerApi
         + StringsApi
         + ForwardApi
+        + FriendsApi
         + JoinApi
         + JoinRequestsApi
         + KeyCheckApi
@@ -258,6 +268,7 @@ impl<T> PhotonCore for T where
         + PhoneSignInApi
         + PinsApi
         + PlannedCallsApi
+        + ReadAloudApi
         + ExploreApi
         + SavedApi
         + ExportApi
@@ -296,6 +307,7 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + TakeOutApi
         + TextFileApi
         + ThreadListApi
         + CommandsApi

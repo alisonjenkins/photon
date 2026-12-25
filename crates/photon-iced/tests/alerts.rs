@@ -14,7 +14,7 @@ use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_core::sounds::synth;
 use photon_core::{Core, FakeCore, FakePort};
-use photon_iced::alerts::{Alerts, Clicked, Notice, Notifier, OnClick, Pressed, SoundPlayer};
+use photon_iced::alerts::{Alerts, Clicked, Notice, Notifier, OnClick, Pressed, REPLY_NOT_SENT, SoundPlayer};
 use photon_iced::jump::SHOW_LATEST;
 use photon_iced::shell::{Message, Shell};
 use support::{client, message_from_bob, room, send, shows};
@@ -248,7 +248,7 @@ fn a_click_is_acted_on_once() {
         body: "Bob mentioned you".to_owned(),
         kind: NotificationKind::Mention,
     };
-    alerts.notify(&notice);
+    alerts.notify(&notice, true);
     desktop.click_first();
     let clicked = Clicked {
         pressed: Pressed::Open,
@@ -286,7 +286,7 @@ fn a_notice_carries_its_room_title_and_body() {
         title: "General".to_owned(),
         body: "Bob mentioned you".to_owned(),
         kind: NotificationKind::Mention,
-    });
+    }, true);
     assert_eq!(
         desktop.notices(),
         vec![Notice {
@@ -294,6 +294,7 @@ fn a_notice_carries_its_room_title_and_body() {
             title: "General".to_owned(),
             body: "Bob mentioned you".to_owned(),
             can_mark_read: true,
+            can_reply: true,
         }]
     );
 }
@@ -313,7 +314,7 @@ fn only_a_notice_about_messages_can_be_marked_read() {
             title: "General".to_owned(),
             body: String::new(),
             kind,
-        });
+        }, true);
     }
     let offered: Vec<bool> = desktop
         .notices()
@@ -333,6 +334,40 @@ fn marking_a_notice_read_leaves_the_open_room_open() {
 
     assert_eq!(port.client().receipts_sent(GENERAL), 1);
     assert!(shows(&shell, "in random"), "the window moved");
+}
+
+#[test]
+fn an_answer_in_a_notice_is_sent_and_leaves_the_open_room_open() {
+    let (mut shell, port, desktop) = told_about("$m4");
+    desktop.press_first(Pressed::Reply("on my way".to_owned()));
+    send(&mut shell, Message::CoreChanged);
+
+    let sent = port.sent_messages();
+    assert_eq!(sent.len(), 1);
+    let sent = sent.first().expect("one message");
+    assert_eq!((&*sent.room_id, &*sent.body), (GENERAL, "on my way"));
+    assert_eq!(port.client().receipts_sent(GENERAL), 1);
+    assert!(shows(&shell, "in random"), "the window moved");
+    assert_eq!(desktop.notices().len(), 1, "it says it was not sent");
+}
+
+#[test]
+fn an_answer_that_could_not_go_is_told_of_and_waits_in_the_room() {
+    let (mut shell, port, desktop) = told_about("$m4");
+    desktop.press_first(Pressed::Reply("/leave".to_owned()));
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(port.sent_messages().is_empty());
+    let titles: Vec<_> = desktop.notices().into_iter().map(|notice| notice.title).collect();
+    assert_eq!(titles.last().map(|title| &**title), Some(REPLY_NOT_SENT));
+    support::click(&mut shell, "General");
+    assert!(shows(&shell, "/leave"), "what was written is lost");
+}
+
+#[test]
+fn what_was_written_in_a_notice_stays_out_of_logs() {
+    let shown = format!("{:?}", Pressed::Reply("a secret".to_owned()));
+    assert_eq!(shown, "Reply");
 }
 
 #[test]

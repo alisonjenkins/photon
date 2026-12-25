@@ -115,7 +115,17 @@ impl<P: CallsPort> CallApi for Core<P> {
         };
         self.calls.start_with(start);
         self.calls.starts_in(self.rooms.is_direct(room.as_str()));
+        let told = self.calls.who_tells_to_leave();
+        let judged = self.port.taken_out(room.as_str().to_owned(), told);
         let shared = Arc::clone(&self.calls);
+        let leaver = Arc::downgrade(&shared);
+        self.calls.spawn(Box::pin(async move {
+            if judged.await
+                && let Some(calls) = leaver.upgrade()
+            {
+                calls.taken_out();
+            }
+        }));
         self.outgoing.over();
         // An answered call, or one with someone else in it, is theirs: the others were told.
         let me = &session.user().user_id;
@@ -216,6 +226,14 @@ impl<P: CallsPort> CallApi for Core<P> {
             // Everything plays through it, so keeping it is all there is to do.
             DeviceKind::Speaker => {}
         }
+    }
+
+    #[tracing::instrument(name = "call.hear_first", skip_all, fields(%user, first))]
+    fn hear_first(&self, user: &UserId, first: bool) {
+        if let Err(error) = self.calls_page.hear_first(user, first) {
+            tracing::warn!(%error, "whom to hear over the others holds until the next start only");
+        }
+        self.calls.heard_first_changed();
     }
 
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]

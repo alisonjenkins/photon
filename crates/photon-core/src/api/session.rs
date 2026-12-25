@@ -39,6 +39,7 @@ impl<P> Core<P> {
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
+        self.friends.clear();
         self.space_rooms.close();
         self.invite_block.clear();
         self.show_media.clear();
@@ -53,11 +54,13 @@ impl<P> Core<P> {
         self.edits.close();
         self.mark_all_read.clear();
         self.source.close();
+        self.read_aloud.stop();
         self.account_notify.clear();
         self.room_menu.close();
         self.explore.close();
         self.saved.clear();
         self.reminders.clear();
+        self.timeouts.clear();
         self.export.close();
         self.search.clear();
         self.link_device.close();

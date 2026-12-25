@@ -346,7 +346,7 @@ impl RoomInfoArea {
                 picked: |user| send(RoomInfoMsg::PickPerson(user)),
                 add: None,
             };
-            lines.push(picker.view(INVITE_FIELD, sends, pictures));
+            lines.push(picker.view_among(INVITE_FIELD, sends, pictures, &panel.there));
             lines.extend(panel.invite_note().map(|note| {
                 text(note)
                     .size(look::size::SMALL)
@@ -673,6 +673,7 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            there: Arc::default(),
             requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,

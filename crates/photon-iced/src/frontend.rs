@@ -558,27 +558,34 @@ impl IcedFrontend {
         if let Some(card) = self.timeline.saved.card() {
             return Some(card);
         }
+        self.lower_card()
+    }
+
+    /// The card in front when none of [`Self::top_card`]'s own is open.
+    fn lower_card(&self) -> Option<Element<'_, Message>> {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
-        if let Some(viewer) = self.viewer.card(&self.pictures) {
-            return Some(viewer);
-        }
-        // Over the encryption panel, which opens it.
-        if let Some(card) = self.identity_reset.card() {
-            return Some(card);
-        }
-        if self.encryption.is_open() {
-            return Some(self.encryption.view(&self.keys, &self.key_check));
-        }
-        self.room_info
-            .card(&self.pictures, &self.space_rooms)
+        self.viewer
+            .card(&self.pictures)
+            // Over the encryption panel, which opens it.
+            .or_else(|| self.identity_reset.card())
+            .or_else(|| {
+                let open = self.encryption.is_open();
+                open.then(|| self.encryption.view(&self.keys, &self.key_check))
+            })
+            .or_else(|| self.room_info.card(&self.pictures, &self.space_rooms))
             .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
             .or_else(|| self.accounts.card())
             .or_else(|| self.profile.ignore.card())
             .or_else(|| self.app_lock.card())
             .or_else(|| self.profile.view(&self.pictures))
+            // Under the profile, which one of its friends opens.
+            .or_else(|| {
+                let chat = &self.room_list.state().start_dm;
+                self.profile.friends.card(chat, &self.pictures)
+            })
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
@@ -617,6 +624,7 @@ impl IcedFrontend {
         wanted.extend(self.explore.wanted_pictures());
         wanted.extend(self.room_files.wanted_pictures());
         wanted.extend(self.profile.wanted_picture());
+        wanted.extend(self.profile.friends.wanted_pictures());
         wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(self.space_rooms.wanted_pictures());
         wanted.extend(
@@ -687,7 +695,13 @@ impl IcedFrontend {
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
-            .unwrap_or_else(|| self.timeline.view(&self.pictures, self.say))
+            .unwrap_or_else(|| {
+                let timeline = self.timeline.view(&self.pictures, self.say);
+                match self.timeline.aloud.bar() {
+                    Some(bar) => column![timeline, bar].spacing(6).boxed(),
+                    None => timeline,
+                }
+            })
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
@@ -945,6 +959,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
         UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
         UserAction::NextMention => WayIn::Shortcut(KeyAction::NextMention),
+        UserAction::NextSpace => WayIn::Shortcut(KeyAction::NextSpace),
+        UserAction::PreviousSpace => WayIn::Shortcut(KeyAction::PreviousSpace),
         UserAction::RoomBack => WayIn::Shortcut(KeyAction::RoomBack),
         UserAction::RoomForward => WayIn::Shortcut(KeyAction::RoomForward),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
@@ -1086,8 +1102,13 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.ask_to_mute"),
         ),
+        UserAction::TakeOutOfCall => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.take_out"),
+        ),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
+        UserAction::CopyCallLink => control("call.copy_link"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
         UserAction::ToggleCamera => control("call_bar.camera"),
@@ -1115,6 +1136,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::HideCallReactions => WayIn::Menu(
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.reactions"),
+        ),
+        UserAction::HearFirst => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.hear_first"),
         ),
         // Manage… beside Your sessions on the settings' account page, then a row's buttons.
         UserAction::ManageSessions => control("settings.sessions"),
@@ -1155,6 +1180,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Room info button above the timeline, and the panel's Close.
         UserAction::MarkUnreadFrom => control("timeline.unread_from"),
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // Read aloud in the message's action menu, and Stop reading under the timeline.
+        UserAction::ReadAloud => control("timeline.read_aloud"),
         UserAction::ExportChat => control("room_info.export"),
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),
@@ -1182,6 +1209,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ModeratePerson => control("moderation.confirm"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
+        UserAction::SetFriend => control("profile.friend"),
+        // The row under Mentions in the room list.
+        UserAction::OpenFriends => control("room_list.friends"),
         UserAction::MutePerson => control("profile.mute_person"),
         UserAction::SetPresence => control("profile.presence"),
         UserAction::TellWhenOnline => control("profile.tell_when_online"),

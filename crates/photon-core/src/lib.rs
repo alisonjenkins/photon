@@ -14,6 +14,7 @@ pub mod authorities;
 pub mod avatars;
 pub mod call;
 mod call_log;
+mod call_overlay;
 mod call_story;
 mod calls;
 pub mod camera_backgrounds;
@@ -21,6 +22,7 @@ pub mod camera_effect;
 pub mod camera_upstream;
 pub mod chat_log;
 pub mod client_port;
+mod clip_file;
 mod clip_in_hand;
 mod colour_filter;
 mod commands;
@@ -39,6 +41,7 @@ pub mod file_uri;
 mod find_server;
 pub mod formatted;
 mod forward;
+mod friends;
 mod ignore;
 mod space_rooms;
 mod invite_block;
@@ -64,6 +67,7 @@ mod members;
 mod mentions;
 mod moderation;
 mod moving;
+mod mp3;
 mod mp4;
 mod navigation;
 mod new_sessions;
@@ -92,6 +96,7 @@ pub mod present;
 mod private_file;
 mod reacted;
 mod reactors;
+mod read_aloud;
 mod readers;
 pub mod profile;
 pub mod profile_book;
@@ -154,6 +159,7 @@ mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
+mod timeouts;
 mod tray;
 mod typing;
 mod unread;
@@ -261,6 +267,7 @@ pub struct Core<P> {
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     reminders: Arc<reminders::RemindersShared>,
+    timeouts: Arc<timeouts::TimeoutsShared>,
     scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -271,6 +278,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
+    read_aloud: Arc<read_aloud::ReadAloudShared>,
     source: Arc<source::SourceShared>,
     text_file: Arc<text_file::TextFileShared>,
     space_folders: space_folders::SpaceFoldersShared,
@@ -279,6 +287,7 @@ pub struct Core<P> {
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
+    friends: Arc<friends::FriendsShared>,
     ignore: Arc<ignore::IgnoreShared>,
     space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
@@ -396,6 +405,7 @@ impl<P> Core<P> {
             watch: watch_calm::WatchShared::default(),
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
+            read_aloud: Arc::new(read_aloud::ReadAloudShared::new()),
             source: Arc::new(source::SourceShared::new()),
             text_file: Arc::new(text_file::TextFileShared::new()),
             space_folders: space_folders::SpaceFoldersShared::new(),
@@ -435,6 +445,7 @@ impl<P> Core<P> {
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             reminders: Arc::new(reminders::RemindersShared::new()),
+            timeouts: Arc::new(timeouts::TimeoutsShared::new()),
             scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
@@ -449,6 +460,7 @@ impl<P> Core<P> {
             find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
+            friends: Arc::new(friends::FriendsShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),
@@ -652,6 +664,11 @@ impl<P> Core<P> {
     /// once they have it.
     pub fn let_other_apps_be(&self) {
         self.calls_page.let_other_apps_be();
+    }
+
+    /// List the people in a call over other windows with `desktop`, and offer to.
+    pub fn use_overlay(&self, desktop: Arc<dyn photon_platform::overlay::Overlay>) {
+        self.calls_page.use_overlay(desktop);
     }
 
     /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a

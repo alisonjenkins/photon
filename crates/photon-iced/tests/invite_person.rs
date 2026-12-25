@@ -98,3 +98,30 @@ fn the_search_says_what_someone_invited_gets_to_read() {
     click(&mut shell, "Invite");
     assert!(shows(&shell, NOTE));
 }
+
+#[test]
+fn someone_already_there_is_said_to_be_and_cannot_be_picked() {
+    let bob = photon_client::RoomMember {
+        user_id: BOB.to_owned(),
+        display_name: Some("Bob".to_owned()),
+        avatar: None,
+        power_level: 0,
+    };
+    let (mut shell, server) = in_general(client().with_members(GENERAL, vec![bob]));
+    click(&mut shell, "Invite");
+    type_person(&mut shell, "bo");
+    assert!(shows(&shell, "In the room"));
+    click(&mut shell, "Bob");
+    assert!(server.invited().is_empty(), "they were invited again");
+}
+
+#[test]
+fn someone_just_invited_is_marked_in_the_next_search() {
+    let (mut shell, _) = in_general(client());
+    click(&mut shell, "Invite");
+    type_person(&mut shell, "bo");
+    assert!(!shows(&shell, "Invited"));
+    click(&mut shell, "Bob");
+    type_person(&mut shell, "bo");
+    assert!(shows(&shell, "Invited"));
+}

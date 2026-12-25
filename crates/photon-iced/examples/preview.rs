@@ -6,6 +6,7 @@
 //! pictures and files).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_TIMEOUT=1` asks how long to time Ada out of General.
 //! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_ACCOUNTS=1` signs a second account in on this device, with something new, and opens the
@@ -23,7 +24,7 @@
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_PLAN=1` ends General with a planned call, and `=card` opens the card that plans one.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
-//! `PREVIEW_VIDEO=clip.mp4` ends General with that video.
+//! `PREVIEW_VIDEO=clip.mp4` ends General with that video, or that song.
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
@@ -39,6 +40,8 @@ use photon_api::RoomId;
 use photon_api::app_lock::AppLockApi;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
+use photon_api::moderation::ModerationStep;
+use photon_api::moderation::TimeoutLength;
 use photon_api::session::Password;
 use photon_client::Poll;
 use photon_client::PollAnswer;
@@ -59,6 +62,7 @@ use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
+use photon_iced::moderation::ModerationMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 use photon_platform::call_media::TrackKind;
@@ -423,17 +427,32 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
-    let video = std::env::var_os("PREVIEW_VIDEO").map(|_| {
+    let video = std::env::var_os("PREVIEW_VIDEO").map(|path| {
         let mut item = message(34, "Linus", "");
+        let song = ["mp3", "m4a", "ogg"].into_iter().any(|kind| {
+            std::path::Path::new(&path).extension().is_some_and(|extension| extension == kind)
+        });
+        let media = photon_client::Media::plain(VIDEO);
+        let caption = Some("From this morning".to_owned());
         if let ItemBody::Event(event) = &mut item.body {
-            event.content = ItemContent::Video {
-                name: "clip.mp4".to_owned(),
-                caption: Some("From this morning".to_owned()),
-                size: None,
-                media: photon_client::Media::plain(VIDEO),
-                width: Some(640),
-                height: Some(360),
-                length: None,
+            event.content = if song {
+                ItemContent::Audio {
+                    name: "song.mp3".to_owned(),
+                    caption,
+                    size: None,
+                    media,
+                    length: None,
+                }
+            } else {
+                ItemContent::Video {
+                    name: "clip.mp4".to_owned(),
+                    caption,
+                    size: None,
+                    media,
+                    width: Some(640),
+                    height: Some(360),
+                    length: None,
+                }
             };
         }
         item
@@ -695,7 +714,11 @@ fn general_members() -> Vec<RoomMember> {
     ]
     .into_iter()
     .map(|(user_id, name)| RoomMember {
-        power_level: 0,
+        power_level: if user_id == USER && std::env::var_os("PREVIEW_TIMEOUT").is_some() {
+            100
+        } else {
+            0
+        },
         user_id: user_id.to_owned(),
         display_name: name.map(ToOwned::to_owned),
         // Grace has a picture, as in the timeline; the others keep their initials.
@@ -875,6 +898,17 @@ fn run() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
                     Task::done(Message::OpenProfile(UserId::new(USER)))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_TIMEOUT").map_or_else(Task::none, |_| {
+                    let ask = ModerationStep::TimeOut(TimeoutLength::Hour);
+                    let ask = Message::Moderation(ModerationMsg::Ask(ask));
+                    Task::done(Message::OpenProfile(UserId::new("@ada:example.org"))).chain(
+                        Task::perform(tokio::time::sleep(Duration::from_secs(5)), move |()| {
+                            ask.clone()
+                        }),
+                    )
                 }),
             )
             .chain(

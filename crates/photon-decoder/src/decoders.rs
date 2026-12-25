@@ -53,6 +53,17 @@ impl SandboxedDecoders {
         let sandbox = NoSandbox;
         Self::new(Arc::new(sandbox))
     }
+
+    /// As [`Self::for_this_system`], for files the user plays: see [`DecoderHost::for_files`].
+    #[must_use]
+    pub fn for_files() -> Self {
+        let decoders = Self::for_this_system();
+        Self {
+            audio: decoders.audio.for_files(),
+            video: decoders.video.for_files(),
+            card: decoders.card,
+        }
+    }
 }
 
 impl SandboxedDecoders {
@@ -62,10 +73,10 @@ impl SandboxedDecoders {
         self.video.track(TrackCodec::H264File)
     }
 
-    /// A decoder for the sound of a video in a file: see [`TrackCodec::Aac`].
+    /// A decoder for the sound of a video or a song in a file, which is in `codec`.
     #[must_use]
-    pub fn file_sound(&self) -> TrackDecoder {
-        self.audio.track(TrackCodec::Aac)
+    pub fn file_sound(&self, codec: TrackCodec) -> TrackDecoder {
+        self.audio.track(codec)
     }
 }
 

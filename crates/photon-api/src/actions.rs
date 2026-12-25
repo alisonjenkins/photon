@@ -81,6 +81,10 @@ user_actions! {
     PickSpace,
     /// Put spaces in folders on the rail.
     ArrangeSpaces,
+    /// Show the space below on the rail.
+    NextSpace,
+    /// Show the space above on the rail.
+    PreviousSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
@@ -107,6 +111,8 @@ user_actions! {
     MarkRoomUnread,
     /// Copy a link to a room of the list.
     CopyRoomLink,
+    /// Copy a link to the call this device is in.
+    CopyCallLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.
@@ -190,7 +196,7 @@ user_actions! {
     TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
-    /// Play a video, pause it, or move to another place in it.
+    /// Play a video or a song, pause it, or move to another place in it.
     PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
@@ -249,6 +255,8 @@ user_actions! {
     ToggleDeafen,
     /// Ask someone in the call to mute their microphone.
     AskToMute,
+    /// Take someone out of the call, as a moderator of its room.
+    TakeOutOfCall,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
@@ -259,6 +267,8 @@ user_actions! {
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
     HideCallReactions,
+    /// Hear a person over the others in calls, or like them again.
+    HearFirst,
     /// Say what the call is about.
     SetCallTopic,
     /// Open the device picker.
@@ -304,6 +314,8 @@ user_actions! {
     MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Hear a message read aloud, or stop it.
+    ReadAloud,
     /// Save a message for later, or take it off the list.
     SaveMessage,
     /// Be reminded of a message later, or not any more.
@@ -338,6 +350,10 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Make someone a friend, or no longer one, from their card.
+    SetFriend,
+    /// See who the friends are, and which of them are around.
+    OpenFriends,
     /// Let nothing someone writes notify, or let it again, from their card.
     MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.

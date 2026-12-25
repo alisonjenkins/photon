@@ -114,6 +114,10 @@ pub enum CallControlRequest {
     AskToMute {
         user_id: String,
     },
+    /// Take `user_id` out of the call. The call owner sends it.
+    TakeOut {
+        user_id: String,
+    },
     /// Let go of the asks to mute without muting. The call owner keeps them.
     DismissMuteAsks,
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
@@ -1141,6 +1145,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             | CallControlRequest::SetTopic(_)
             // The owner's as well: they are between people, not about this device's media.
             | CallControlRequest::AskToMute { .. }
+            | CallControlRequest::TakeOut { .. }
             | CallControlRequest::DismissMuteAsks => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
