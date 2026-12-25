@@ -92,7 +92,7 @@ fn the_other_accounts_have_a_row_once_they_are_read() {
     core.read_accounts();
 
     let rows = account_rows(&core);
-    assert_eq!(rows.get(1).map(|row| &*row.id), Some("accounts"));
+    assert_eq!(rows.get(1).map(|row| row.id), Some("accounts"));
     let opened = photon_core::settings::sections::account::surface_of("open-accounts");
     assert_eq!(opened, Some(Surface::Accounts));
 }
