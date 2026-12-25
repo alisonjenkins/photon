@@ -47,6 +47,7 @@ pub mod ui_wake;
 pub mod upstream;
 pub mod voice;
 pub mod video_player;
+pub mod video_reader;
 pub mod voice_player;
 pub mod voice_places;
 pub mod voice_writer;

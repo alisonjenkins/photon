@@ -18,6 +18,7 @@ use crate::send_files::Place;
 use crate::send_files::ROOM_CHANGED;
 use crate::send_files::SendFilesArea;
 use crate::send_files::SendFilesMsg;
+use crate::send_files::Shrinks;
 
 impl<C: PhotonCore> Shell<C> {
     const fn files_at(&mut self, at: At) -> &mut SendFilesArea {
@@ -40,6 +41,9 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn send_files(&mut self, at: At, message: SendFilesMsg) -> Task<Message> {
         match message {
             SendFilesMsg::Cancel => {
+                if self.files_at(at).shrinking.is_some() {
+                    self.core.stop_shrinking();
+                }
                 self.files_at(at).close();
                 Task::none()
             }
@@ -74,10 +78,14 @@ impl<C: PhotonCore> Shell<C> {
                 self.files_at(at).make_smaller(on);
                 Task::none()
             }
-            SendFilesMsg::Read(Ok(file)) if self.files_at(at).shrinks(&file) => {
-                self.shrink_file(at, file)
+            SendFilesMsg::Read(Ok(file)) => match self.files_at(at).shrinks(&file) {
+                Some(kind) => self.shrink_file(at, kind, file),
+                None => self.send_read_file(at, file),
+            },
+            SendFilesMsg::Shrunk(file) => {
+                self.files_at(at).shrinking = None;
+                self.send_read_file(at, file)
             }
-            SendFilesMsg::Read(Ok(file)) | SendFilesMsg::Shrunk(file) => self.send_read_file(at, file),
             SendFilesMsg::Sent {
                 reply,
                 result: Ok(()),
@@ -152,15 +160,19 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
-    /// Make the picture just read smaller, and go on.
-    fn shrink_file(&self, at: At, file: ChosenFile) -> Task<Message> {
+    /// Make the picture or video just read smaller, and go on.
+    fn shrink_file(&mut self, at: At, kind: Shrinks, file: ChosenFile) -> Task<Message> {
         let ChosenFile { filename, bytes } = file;
-        Task::perform(
-            self.core.smaller_picture(filename, bytes),
-            move |(filename, bytes)| {
-                at.files(SendFilesMsg::Shrunk(ChosenFile { filename, bytes }))
-            },
-        )
+        let smaller = match kind {
+            Shrinks::Picture => self.core.smaller_picture(filename, bytes),
+            Shrinks::Video => {
+                self.files_at(at).shrinking = Some(0);
+                self.core.smaller_video(filename, bytes)
+            }
+        };
+        Task::perform(smaller, move |(filename, bytes)| {
+            at.files(SendFilesMsg::Shrunk(ChosenFile { filename, bytes }))
+        })
     }
 
     /// Send the file just read where the card said it goes.

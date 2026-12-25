@@ -398,6 +398,30 @@ fn h264(mut entry: Bytes<'_>) -> Option<PictureCodec> {
     })
 }
 
+/// What `file` says the numbers of its first H.264 track's pictures mean, in the form of
+/// [`Clip::colours`](crate::share_clip::moments::Clip::colours).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn colours(file: &[u8]) -> Option<[u8; 7]> {
+    let tracks = Bytes(file).find(*b"moov")?.boxes();
+    let mut entries = tracks.filter(|(name, _)| name == b"trak").filter_map(|(_, track)| {
+        let table = track.at(&[b"mdia", b"minf", b"stbl"])?;
+        format_of(table).filter(|(format, _)| format == b"avc1")
+    });
+    let (_, mut entry) = entries.next()?;
+    entry.take(78)?;
+    let mut said = entry.find(*b"colr")?;
+    // `nclc` is the older form, which does not know of a full range.
+    match &said.array()? {
+        b"nclx" => said.array(),
+        b"nclc" => {
+            let mut colours = [0; 7];
+            colours.get_mut(..6)?.copy_from_slice(said.take(6)?);
+            Some(colours)
+        }
+        _ => None,
+    }
+}
+
 /// The next descriptor of an `esds` box: its tag and what it holds.
 fn descriptor<'a>(bytes: &mut Bytes<'a>) -> Option<(u8, Bytes<'a>)> {
     let tag = bytes.u8()?;
