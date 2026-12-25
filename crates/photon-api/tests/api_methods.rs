@@ -169,6 +169,11 @@ const METHODS: &[(&str, &str, By)] = &[
     ("IdentityResetApi", "identity_reset", Gui(SHOWN)),
     ("IgnoreApi", "ignored", Gui(SHOWN)),
     ("IgnoreApi", "read_ignored", Gui(LOOP)),
+    (
+        "IgnoreApi",
+        "refuse_invites_from",
+        User(&[DeclineInvite, IgnorePerson]),
+    ),
     ("IgnoreApi", "set_ignored", User(&[IgnorePerson])),
     ("InviteApi", "invite", User(&[InvitePerson])),
     ("InviteApi", "read_who_is_there", User(&[InvitePerson])),
