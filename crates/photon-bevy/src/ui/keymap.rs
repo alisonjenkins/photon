@@ -307,6 +307,11 @@ mod tests {
                 "Alt+Shift+\u{2193}",
                 "\u{2325}\u{21e7}\u{2193}",
             ),
+            (
+                S::NextMention,
+                "Ctrl+Alt+Shift+\u{2193}",
+                "\u{2325}\u{21e7}\u{2318}\u{2193}",
+            ),
             (S::RoomBack, "Alt+\u{2190}", "\u{2325}\u{2190}"),
             (S::RoomForward, "Alt+\u{2192}", "\u{2325}\u{2192}"),
             (S::ShortcutsHelp, "Ctrl+/", "\u{2318}/"),

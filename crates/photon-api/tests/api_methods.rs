@@ -218,7 +218,13 @@ const METHODS: &[(&str, &str, By)] = &[
     (
         "NavigationApi",
         "step_room",
-        User(&[NextRoom, PreviousRoom, NextUnreadRoom, PreviousUnreadRoom]),
+        User(&[
+            NextRoom,
+            PreviousRoom,
+            NextUnreadRoom,
+            PreviousUnreadRoom,
+            NextMention,
+        ]),
     ),
     ("NavigationApi", "switcher", User(&[OpenSwitcher])),
     ("NavigationApi", "visit_room", User(&[RoomBack, RoomForward])),

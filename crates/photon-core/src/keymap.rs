@@ -158,6 +158,8 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::NextRoom => KeyChord::alt(ArrowDown),
         Action::PreviousUnreadRoom => KeyChord::alt(ArrowUp).with_shift(),
         Action::NextUnreadRoom => KeyChord::alt(ArrowDown).with_shift(),
+        // Discord's "next unread channel with mentions".
+        Action::NextMention => KeyChord::ctrl_shift(ArrowDown).with_alt(),
         // Every browser's back and forward.
         Action::RoomBack => KeyChord::alt(ArrowLeft),
         Action::RoomForward => KeyChord::alt(ArrowRight),
@@ -208,6 +210,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::NextRoom => "Next room",
         Action::PreviousUnreadRoom => "Previous unread room",
         Action::NextUnreadRoom => "Next unread room",
+        Action::NextMention => "Next mention or direct message",
         Action::RoomBack => "Go back to the last room",
         Action::RoomForward => "Go forward again",
         Action::ShortcutsHelp => "Keyboard shortcuts",
@@ -244,6 +247,7 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::NextRoom
         | Action::PreviousUnreadRoom
         | Action::NextUnreadRoom
+        | Action::NextMention
         | Action::RoomBack
         | Action::RoomForward
         | Action::ShortcutsHelp
@@ -582,6 +586,7 @@ mod tests {
         assert_eq!(label(Action::NextRoom), "Alt+\u{2193}");
         assert_eq!(label(Action::PreviousUnreadRoom), "Alt+Shift+\u{2191}");
         assert_eq!(label(Action::NextUnreadRoom), "Alt+Shift+\u{2193}");
+        assert_eq!(label(Action::NextMention), "Ctrl+Alt+Shift+\u{2193}");
         assert_eq!(label(Action::RoomBack), "Alt+\u{2190}");
         assert_eq!(label(Action::RoomForward), "Alt+\u{2192}");
         assert_eq!(label(Action::ShortcutsHelp), "Ctrl+/");
