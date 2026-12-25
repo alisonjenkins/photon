@@ -1147,6 +1147,8 @@ impl TimelineArea {
                 row![self.openers()]
                     .extend(own_window)
                     .spacing(4)
+                    // It goes below them in a narrow window.
+                    .wrap()
                     .boxed(),
             )
             .spacing(4);
