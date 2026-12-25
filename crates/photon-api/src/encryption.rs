@@ -89,22 +89,32 @@ impl BackupStatus {
                     .to_owned()
             }
             Self::Locked { saved } => format!(
-                "Key backup: your server holds {}, but this device needs your recovery key to open them.",
-                keys(saved)
+                "Key backup: your server holds {}, but this device needs your recovery key to open {}.",
+                keys(saved),
+                them(saved)
             ),
             Self::Enabled {
                 left: Some(left @ 1..),
                 ..
             } => format!("Key backup: on, {} still to save.", keys(Some(left))),
             Self::Enabled { saved, .. } => format!(
-                "Key backup: on. Your server holds {}, and only your recovery key opens them.",
-                keys(saved)
+                "Key backup: on. Your server holds {}, and only your recovery key opens {}.",
+                keys(saved),
+                them(saved)
             ),
             Self::Restoring { total } => format!(
                 "Key backup: downloading {}. Older messages open once they are here.",
                 keys(total)
             ),
         }
+    }
+}
+
+/// The word for `count` keys named before.
+const fn them(count: Option<u64>) -> &'static str {
+    match count {
+        Some(1) => "it",
+        _ => "them",
     }
 }
 
@@ -516,6 +526,10 @@ mod tests {
         assert_eq!(
             on(Some(1_234_567), Some(0)),
             "Key backup: on. Your server holds 1,234,567 message keys, and only your recovery key opens them."
+        );
+        assert_eq!(
+            on(Some(1), Some(0)),
+            "Key backup: on. Your server holds 1 message key, and only your recovery key opens it."
         );
         assert_eq!(on(Some(9), Some(1)), "Key backup: on, 1 message key still to save.");
         assert_eq!(
