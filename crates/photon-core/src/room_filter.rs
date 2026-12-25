@@ -53,6 +53,7 @@ struct RoomListChoice {
     sort: SavedSort,
     folded: BTreeSet<SavedSection>,
     spaces_hidden: bool,
+    favourites_everywhere: bool,
 }
 
 impl Setting for RoomListChoice {
@@ -91,6 +92,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
     Arrangement {
         filter,
         sort,
+        favourites_everywhere: kept.favourites_everywhere,
         folded: kept.folded.into_iter().map(section).collect(),
         rail_hidden: kept.spaces_hidden,
     }
@@ -117,6 +119,11 @@ impl<P> Core<P> {
             RoomSort::Name => SavedSort::Name,
         };
         self.keep_choice(|kept| kept.sort = sort);
+    }
+
+    /// Keep whether favourites show in every list for the next launch.
+    pub(crate) fn keep_favourites_everywhere(&self, everywhere: bool) {
+        self.keep_choice(|kept| kept.favourites_everywhere = everywhere);
     }
 
     /// Keep which sections are `folded` for the next launch.

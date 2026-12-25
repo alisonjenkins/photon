@@ -29,10 +29,10 @@ use photon_types::WireMedia;
 
 /// How far ahead of the speaker the sound is handed over: more than the mixer waits for (60
 /// ms) and less than it holds (240 ms), also with the longest packet, of 120 ms, on top.
-const LEAD: Duration = Duration::from_millis(100);
+pub(crate) const LEAD: Duration = Duration::from_millis(100);
 
 /// How often it is told how much was heard.
-const TELL_EVERY: Duration = Duration::from_millis(200);
+pub(crate) const TELL_EVERY: Duration = Duration::from_millis(200);
 
 /// What a decoder is fed before the place to play from, to sound right there (RFC 7845).
 const PREROLL: Duration = Duration::from_millis(80);
@@ -48,6 +48,13 @@ pub struct SandboxedVoicePlayer {
     /// Held by the one that plays. The next waits for it, as two outputs on one device
     /// disturb each other.
     speaker: Arc<Mutex<()>>,
+}
+
+impl SandboxedVoicePlayer {
+    /// What whoever else plays on the same speaker has to hold.
+    pub(crate) fn speaker(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.speaker)
+    }
 }
 
 impl std::fmt::Debug for SandboxedVoicePlayer {
@@ -82,7 +89,9 @@ impl VoicePlayer for SandboxedVoicePlayer {
 
 /// Where the sound goes, and the time it takes. A trait so that a test can stand in for the
 /// speaker.
-trait Speaker {
+pub(crate) trait Speaker {
+    /// Open the speaker, which can take a while. `false` when there is none.
+    fn open(&mut self) -> bool;
     /// Hand over `frame`. `false` when there is no speaker.
     fn play(&mut self, frame: AudioFrame) -> bool;
     /// Wait until `after` has passed since the first call.
@@ -90,7 +99,7 @@ trait Speaker {
 }
 
 #[derive(Default)]
-struct Output {
+pub(crate) struct Output {
     own: Option<AudioPlayer>,
     began: Option<Instant>,
 }
@@ -116,6 +125,10 @@ impl Output {
 }
 
 impl Speaker for Output {
+    fn open(&mut self) -> bool {
+        self.sink().is_some()
+    }
+
     fn play(&mut self, frame: AudioFrame) -> bool {
         let Some(sink) = self.sink() else {
             return false;
@@ -134,7 +147,7 @@ impl Speaker for Output {
 }
 
 /// Silence as long as `lasts`, which the mixer needs behind a sound shorter than it waits for.
-fn silence(lasts: Duration) -> AudioFrame {
+pub(crate) fn silence(lasts: Duration) -> AudioFrame {
     // 96 numbers a millisecond: 48 for each of two channels.
     let numbers = lasts.as_millis().saturating_mul(96);
     AudioFrame {
@@ -245,6 +258,10 @@ mod tests {
     }
 
     impl Speaker for Heard {
+        fn open(&mut self) -> bool {
+            !self.missing
+        }
+
         fn play(&mut self, frame: AudioFrame) -> bool {
             self.frames.extend(frame.data.first());
             !self.missing

@@ -14,10 +14,10 @@ use tracing::Instrument as _;
 
 use crate::Core;
 use crate::client_port::MessagesPort;
+use crate::clip_in_hand::Asked;
+use crate::clip_in_hand::ClipInHand;
 use crate::media::off_thread;
 use crate::ogg_opus;
-use crate::voice_messages::Asked;
-use crate::voice_messages::VoiceMessages;
 
 impl<P> Core<P> {
     /// Play voice messages with `player`. Without one each is a file to save.
@@ -36,8 +36,9 @@ impl<P: MessagesPort> VoiceMessagesApi for Core<P> {
     }
 
     fn play_voice(&self, key: &MediaKey, from: Option<Duration>) -> BoxFuture<()> {
+        self.media.videos.hand.pause();
         let voice = Arc::clone(&self.media.voice);
-        let Asked::Fetch(turn) = VoiceMessages::ask(&voice, key, from) else {
+        let Asked::Fetch(turn) = ClipInHand::ask(&voice, key, from) else {
             return Box::pin(std::future::ready(()));
         };
         let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
@@ -57,7 +58,7 @@ impl<P: MessagesPort> VoiceMessagesApi for Core<P> {
                         None
                     }
                 };
-                VoiceMessages::fetched(&voice, turn, clip);
+                ClipInHand::fetched(&voice, turn, clip);
             }
             .instrument(tracing::info_span!("voice_messages.play")),
         )

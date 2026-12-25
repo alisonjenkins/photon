@@ -20,7 +20,10 @@ impl<C: PhotonCore> Shell<C> {
                 };
                 let read = self.core.open_saved_list(session);
                 self.gui.timeline_area().saved.say(None);
-                Task::perform(read, |()| Message::Saved(SavedMsg::Read))
+                // Another device may have set or given one.
+                let reminders = self.read_reminders();
+                let read = Task::perform(read, |()| Message::Saved(SavedMsg::Read));
+                Task::batch([read, reminders])
             }
             SavedMsg::Close => {
                 self.core.close_saved_list();

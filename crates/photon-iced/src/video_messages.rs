@@ -1,0 +1,281 @@
+//! A video in its row: its picture with a button to play it, and below that a bar to move
+//! through it and its time.
+//!
+//! The core holds what plays ([`photon_api::videos`]) and lends its pictures, which are drawn
+//! as those of a call are.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use iced::Center;
+use iced::Element;
+use iced::Fill;
+use iced::Size;
+use iced::Subscription;
+use iced::Widget as _;
+use iced::widget::column;
+use iced::widget::container;
+use iced::widget::image;
+use iced::widget::row;
+use iced::widget::shader;
+use iced::widget::slider;
+use iced::widget::stack;
+use iced::widget::text;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
+use photon_api::timeline::Attachment;
+use photon_api::videos::VideoPlaying;
+use photon_api::videos::target;
+use photon_api::voice_messages::VoiceState;
+use photon_api::voice_messages::clock;
+
+use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
+use crate::icons::icon;
+use crate::image_viewer::fit_within;
+use crate::look;
+use crate::media::Pictures;
+use crate::media::Shown;
+use crate::shell::Message;
+use crate::tile::VideoTile;
+use crate::timeline::THUMBNAIL_BOX;
+use crate::video::VideoFrames;
+
+/// Said of one that would not play.
+pub const FAILED: &str =
+    "This video can't be played. Save it to watch it elsewhere, or press play to try again.";
+
+/// Said while it is fetched.
+pub const LOADING: &str = "Loading…";
+
+/// The shape of a video whose sender did not say.
+const USUAL: (u32, u32) = (1280, 720);
+/// However odd the shape the sender gave, its button and bar fit.
+const LEAST: Size = Size::new(240.0, 120.0);
+
+/// Moved by the keyboard or the wheel, the bar is never let go. It plays from there after this.
+const SETTLES: Duration = Duration::from_millis(500);
+
+/// As high as the button beside the bar, which comes and goes.
+const BAR_HEIGHT: f32 = 28.0;
+
+/// How far one press of an arrow key moves, in seconds.
+const STEP: f32 = 0.1;
+
+/// What a video reacts to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VideoMsg {
+    /// Play this one, from where it was paused or else from its start.
+    Play(MediaKey),
+    /// What was asked to play does, or cannot.
+    Asked,
+    Pause,
+    /// The bar is moved to this far into this one.
+    Move { key: MediaKey, to: Duration },
+    /// The bar was let go: play from there.
+    Moved,
+}
+
+const fn send(message: VideoMsg) -> Message {
+    Message::Video(message)
+}
+
+/// The videos as the iced GUI draws them.
+#[derive(Debug, Default)]
+pub struct VideosArea {
+    /// They can play here. Otherwise each is drawn as a file.
+    pub can_play: bool,
+    playing: Option<VideoPlaying>,
+    /// Where the bar is held, and of which video.
+    moving: Option<(MediaKey, Duration)>,
+    /// The picture of the one that plays.
+    pub frames: VideoFrames,
+}
+
+impl VideosArea {
+    pub fn show(&mut self, playing: Option<&VideoPlaying>) {
+        self.playing = playing.cloned();
+    }
+
+    /// The bar is held at `to` in the video `key`.
+    pub fn hold(&mut self, key: MediaKey, to: Duration) {
+        self.moving = Some((key, to));
+    }
+
+    /// The bar was let go: where it was held, if it was.
+    pub const fn let_go(&mut self) -> Option<(MediaKey, Duration)> {
+        self.moving.take()
+    }
+
+    /// Lets the bar go once it was held for [`SETTLES`].
+    pub fn subscription(&self) -> Subscription<Message> {
+        if self.moving.is_none() {
+            return Subscription::none();
+        }
+        iced::time::every(SETTLES).map(|_| send(VideoMsg::Moved))
+    }
+
+    /// How the video `key` is doing, if it is the one in hand.
+    fn of(&self, key: &str) -> Option<&VideoPlaying> {
+        self.playing
+            .as_ref()
+            .filter(|playing| playing.key.as_str() == key)
+    }
+
+    /// What the height of the row of `key` hangs on besides its message.
+    #[must_use]
+    pub fn sight(&self, key: &str) -> (bool, bool) {
+        let failed = self
+            .of(key)
+            .is_some_and(|playing| playing.state == VoiceState::Failed);
+        (self.can_play, failed)
+    }
+
+    /// `video` without its name and caption, which the row's text says; `None` for another kind of attachment.
+    #[must_use]
+    pub fn view<'a>(&self, video: &Attachment, pictures: &Pictures) -> Option<Element<'a, Message>> {
+        let Attachment::Video {
+            key,
+            width,
+            height,
+            length,
+            pictured,
+            ..
+        } = video
+        else {
+            return None;
+        };
+        let playing = self.of(key);
+        let state = playing.map(|playing| playing.state);
+        let area = area(width.zip(*height));
+        let key = MediaKey::new(Arc::clone(key));
+        let poster = pictured.then(|| pictures.get(&key, PictureSize::Thumbnail));
+        let under = self.picture(playing.is_some(), poster.flatten(), area);
+        let goes = matches!(state, Some(VoiceState::Playing | VoiceState::Loading));
+        let shown = if goes {
+            under
+        } else {
+            let play = focusable_button(icon(Icon::Play, 28.0, look::TEXT), send(VideoMsg::Play(key.clone())))
+                .padding(14)
+                .style(look::secondary);
+            // Seen on a picture of any colour.
+            let play = container(play).style(look::over_video);
+            stack![under, container(play).center(Fill)]
+                .width(area.width)
+                .height(area.height)
+                .boxed()
+        };
+        let mut lines = column![shown, self.controls(&key, state, *length, area.width)].spacing(4);
+        if state == Some(VoiceState::Failed) {
+            lines = lines.push(
+                text(FAILED)
+                    .size(12)
+                    .color(look::DANGER)
+                    .width(area.width)
+                    .boxed(),
+            );
+        }
+        Some(lines.boxed())
+    }
+
+    /// The newest picture of the one `in_hand`, or else the one its sender gave, on black.
+    fn picture<'a>(
+        &self,
+        in_hand: bool,
+        poster: Option<&Shown>,
+        area: Size,
+    ) -> Element<'a, Message> {
+        let target = target();
+        let newest = self.frames.picture(&target).filter(|_| in_hand);
+        let drawn: Element<'a, Message> = match (newest, poster) {
+            (Some(picture), _) => {
+                let picture = Arc::clone(picture);
+                shader(VideoTile::new(target, picture, self.frames.gpu().clone()))
+                    .width(Fill)
+                    .height(Fill)
+                    .boxed()
+            }
+            (None, Some(Shown::Ready { handle, .. })) => {
+                image(handle.clone()).width(Fill).height(Fill).boxed()
+            }
+            _ => iced::widget::Space::new().boxed(),
+        };
+        container(drawn)
+            .width(area.width)
+            .height(area.height)
+            .style(look::video)
+            .clip(true)
+            .boxed()
+    }
+
+    fn controls<'a>(
+        &self,
+        key: &MediaKey,
+        state: Option<VoiceState>,
+        length: Option<Duration>,
+        width: f32,
+    ) -> Element<'a, Message> {
+        let playing = self.of(key.as_str());
+        let length = playing.and_then(|playing| playing.length).or(length);
+        let held = self.moving.as_ref().filter(|(moving, _)| moving == key);
+        let at = held.map_or_else(
+            || playing.map_or(Duration::ZERO, |playing| playing.at),
+            |(_, to)| *to,
+        );
+        let mut line = row![].spacing(10).align_y(Center).width(width).height(BAR_HEIGHT);
+        if matches!(state, Some(VoiceState::Playing | VoiceState::Loading)) {
+            let pause = focusable_button(icon(Icon::Pause, 14.0, look::TEXT), send(VideoMsg::Pause))
+                .padding(6)
+                .style(look::secondary);
+            line = line.push(pause.boxed());
+        }
+        if let Some(length) = length {
+            let key = key.clone();
+            let bar = slider(0.0..=length.as_secs_f32(), at.as_secs_f32(), move |to| {
+                let to = Duration::try_from_secs_f32(to).unwrap_or_default();
+                send(VideoMsg::Move { key: key.clone(), to })
+            })
+            .step(STEP)
+            .on_release(send(VideoMsg::Moved));
+            line = line.push(bar.boxed());
+        }
+        let time = match (state, length) {
+            (Some(VoiceState::Loading), _) => LOADING.to_owned(),
+            (Some(_), Some(length)) => format!("{} / {}", clock(at), clock(length)),
+            (None, Some(length)) => clock(length),
+            (_, None) => String::new(),
+        };
+        line.push(text(time).size(12).color(look::TEXT_2).boxed())
+            .boxed()
+    }
+}
+
+/// How large a video is drawn whose pictures its sender says are `said` large. The size stays
+/// as it plays, so nothing around it moves.
+fn area(said: Option<(u32, u32)>) -> Size {
+    let fitted = fit_within(said.unwrap_or(USUAL), THUMBNAIL_BOX);
+    Size::new(fitted.width.max(LEAST.width), fitted.height.max(LEAST.height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_video_of_any_shape_has_room_for_its_controls() {
+        assert_eq!(area(None), Size::new(480.0, 270.0));
+        assert_eq!(area(Some((1080, 1920))), Size::new(240.0, 360.0));
+        assert_eq!(area(Some((u32::MAX, 1))), Size::new(480.0, 120.0));
+        assert_eq!(area(Some((0, 0))), LEAST);
+    }
+
+    #[test]
+    fn the_bar_is_let_go_once() {
+        let mut videos = VideosArea::default();
+        let key = MediaKey::new("mxc://example.org/clip");
+        videos.hold(key.clone(), Duration::ZERO);
+        videos.hold(key.clone(), SETTLES);
+        assert_eq!(videos.let_go(), Some((key, SETTLES)));
+        assert_eq!(videos.let_go(), None);
+    }
+}
