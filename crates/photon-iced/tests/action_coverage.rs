@@ -1021,6 +1021,8 @@ impl GuiHarness for Iced {
             | UserAction::PreviewShare
             | UserAction::WatchShare
             | UserAction::DrawOnShare
+            | UserAction::ControlScreen
+            | UserAction::LetControlScreen
             | UserAction::SetParticipantVolume
             | UserAction::HideCallReactions
             | UserAction::HearFirst

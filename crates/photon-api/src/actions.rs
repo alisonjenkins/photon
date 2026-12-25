@@ -299,6 +299,11 @@ user_actions! {
     WatchShare,
     /// Draw on a shared screen, or point at a place on it, for everybody who watches.
     DrawOnShare,
+    /// Use the mouse and keyboard of a screen somebody shares: ask to, do it, or stop.
+    ControlScreen,
+    /// Let somebody use this computer's mouse and keyboard while its screen is shared, say no,
+    /// or take it back.
+    LetControlScreen,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.
