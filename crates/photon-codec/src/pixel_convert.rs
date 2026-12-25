@@ -38,11 +38,11 @@ const fn chroma_dim(n: usize) -> usize {
     n.div_ceil(2)
 }
 
-/// The color conversion standard used throughout this module. Matches the BT.601 full-range
-/// (0-255, not studio-range 16-235/16-240) coefficients the hand-rolled math this module used
-/// to use, so swapping to the `yuv` crate's SIMD-accelerated (AVX2/SSE/NEON, with scalar
-/// fallback) implementation doesn't change output pixel values.
-const RANGE: YuvRange = YuvRange::Full;
+/// The color conversion standard used throughout this module: BT.601 in studio range (16-235 for
+/// luma, 16-240 for chroma). It is what every `WebRTC` receiver takes video for when nothing says
+/// otherwise, and nothing does through an SFU. Full range looks too contrasty there, and other
+/// people's video looks washed out here.
+const RANGE: YuvRange = YuvRange::Limited;
 const MATRIX: YuvStandardMatrix = YuvStandardMatrix::Bt601;
 
 /// Build a same-size zeroed `I420Frame`, used as the fail-safe fallback when a `yuv` crate
@@ -1306,6 +1306,18 @@ mod strided_tests {
             }
         }
         out
+    }
+
+    /// Black is 16 and white 235, as every receiver of a call takes them; in the full range a
+    /// call in Element looked too contrasty.
+    #[test]
+    fn a_picture_is_sent_in_the_studio_range() {
+        for (grey, luma) in [(0, 16), (128, 126), (255, 235)] {
+            let frame = rgba_to_i420(16, 16, &[grey, grey, grey, 255].repeat(256));
+            assert_eq!((frame.y()[0], frame.u()[0], frame.v()[0]), (luma, 128, 128));
+            let back = super::i420_to_rgba(&frame);
+            assert!(back.data[0].abs_diff(grey) <= 1, "{grey} came back as {}", back.data[0]);
+        }
     }
 
     /// YUY2 is already YUV: brightness must come out untouched, colour as the mean of the two
