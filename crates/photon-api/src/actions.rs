@@ -338,6 +338,10 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Make someone a friend, or no longer one, from their card.
+    SetFriend,
+    /// See who the friends are, and which of them are around.
+    OpenFriends,
     /// Let nothing someone writes notify, or let it again, from their card.
     MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.

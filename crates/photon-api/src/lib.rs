@@ -32,6 +32,7 @@ pub mod events;
 pub mod find_server;
 pub mod formatted;
 pub mod forward;
+pub mod friends;
 pub mod frames;
 pub mod explore;
 pub mod export;

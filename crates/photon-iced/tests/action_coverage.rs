@@ -312,6 +312,7 @@ impl GuiHarness for Iced {
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
+            | UserAction::OpenFriends
             | UserAction::ArchiveRoom
             | UserAction::SetOwnSection
             | UserAction::SearchMessages
@@ -566,6 +567,11 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
                 support::click(shell, "Invite");
+            }
+            UserAction::SetFriend => {
+                self.signed_in_shell()?;
+                let bob = photon_api::UserId::new("@bob:example.org");
+                support::send(self.shell()?, Message::OpenProfile(bob));
             }
             UserAction::IgnorePerson | UserAction::MutePerson => {
                 self.signed_in_shell()?;
@@ -852,6 +858,8 @@ impl GuiHarness for Iced {
             }
             UserAction::ModeratePerson => self.click("Remove")?,
             UserAction::IgnorePerson => self.click("Ignore")?,
+            UserAction::SetFriend => self.click("Add friend")?,
+            UserAction::OpenFriends => self.click("Friends")?,
             // Saved by the task it starts, so that has to run.
             UserAction::MutePerson => {
                 support::click(self.shell()?, "Mute notifications from them");
@@ -1104,6 +1112,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "AnswerJoinRequest",
         "ModeratePerson",
         "IgnorePerson",
+        "SetFriend",
+        "OpenFriends",
         "MutePerson",
         "ManageSessions",
         "AcceptSession",

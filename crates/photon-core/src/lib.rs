@@ -39,6 +39,7 @@ pub mod file_uri;
 mod find_server;
 pub mod formatted;
 mod forward;
+mod friends;
 mod ignore;
 mod space_rooms;
 mod invite_block;
@@ -279,6 +280,7 @@ pub struct Core<P> {
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
+    friends: Arc<friends::FriendsShared>,
     ignore: Arc<ignore::IgnoreShared>,
     space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
@@ -449,6 +451,7 @@ impl<P> Core<P> {
             find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
+            friends: Arc::new(friends::FriendsShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),

@@ -102,6 +102,7 @@ use crate::leave::LeaveMsg;
 use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
+use crate::friends::FriendsMsg;
 use crate::ring_ask::RingAskMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
@@ -188,6 +189,7 @@ mod fullscreen;
 mod identity_reset;
 mod idle;
 use idle::IdleNews;
+mod friends;
 mod ignore;
 mod join;
 mod jump;
@@ -365,6 +367,8 @@ pub enum Message {
     FocusPrevious,
     /// Something about sending a message on to other rooms.
     Forward(ForwardMsg),
+    /// Something about the friends.
+    Friends(FriendsMsg),
     /// F11 in a window: its screen goes full screen, or leaves it.
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
@@ -923,6 +927,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
             Message::Forward(message) => self.forward(message),
+            Message::Friends(message) => self.friends(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
             Message::IdentityReset(message) => self.identity_reset(message),
@@ -1586,8 +1591,11 @@ impl<C: PhotonCore> Shell<C> {
             Some(Task::none())
         } else if profile.moderation.is_asking() {
             Some(self.moderate(ModerationMsg::Drop))
+        } else if profile.is_open() {
+            Some(self.profile_changed(true))
         } else {
-            profile.is_open().then(|| self.profile_changed(true))
+            let friends = profile.friends.is_open();
+            friends.then(|| self.friends(FriendsMsg::Close))
         }
     }
 
@@ -2290,7 +2298,13 @@ impl<C: PhotonCore> Shell<C> {
         let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         });
-        Task::batch([fetch, place, self.read_ignored(), self.presence_refresh()])
+        Task::batch([
+            fetch,
+            place,
+            self.read_ignored(),
+            self.read_friends(),
+            self.presence_refresh(),
+        ])
     }
 
     /// Fetch the open card's presence again after a while, so it stays fresh while the card

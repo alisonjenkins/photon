@@ -35,6 +35,7 @@ pub mod focusable_button;
 pub mod focusable_controls;
 pub mod formatted;
 pub mod forward;
+pub mod friends;
 pub mod frontend;
 pub mod gpu;
 pub mod hidden_pictures;
