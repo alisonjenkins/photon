@@ -13,6 +13,8 @@ pub mod awake;
 pub mod camera_effects;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
+mod computer_sound;
+#[cfg(target_os = "linux")]
 mod desktop_entry;
 #[cfg(target_os = "linux")]
 pub mod device_check;

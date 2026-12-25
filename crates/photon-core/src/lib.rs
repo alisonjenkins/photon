@@ -616,6 +616,12 @@ impl<P> Core<P> {
         &self.speakers
     }
 
+    /// The platform hears all that the computer plays while a call's
+    /// [`voice::PlayedReference`] wants it: offer to cancel the echo of other apps too.
+    pub fn offer_all_sound_echo(&self) {
+        self.voice_page.offer_all_sound();
+    }
+
     /// Record calls with `recorder`, and offer to.
     pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
         self.calls.recording().use_recorder(recorder);

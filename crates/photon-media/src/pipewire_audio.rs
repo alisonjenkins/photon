@@ -63,6 +63,15 @@ pub enum AudioSourceKind {
     },
 }
 
+/// What a capture is to be linked to.
+struct Target {
+    /// The node, or `SPA_ID_INVALID` to have the session manager pick by the properties.
+    node_id: u32,
+    kind: AudioSourceKind,
+    /// The name of the sink to pick then; the default one without it.
+    sink: Option<String>,
+}
+
 /// Negotiated format, shared between the format callback and the process callback.
 #[derive(Debug, Clone, Copy, Default)]
 struct Negotiated {
@@ -112,6 +121,21 @@ impl PipewireAudioCapture {
         Self::start_counting(node_id, kind, EventCounter::default())
     }
 
+    /// Hear everything the sink named `sink` plays, or the default one for `None`, also once
+    /// another becomes the default. A sink that is not there is the default one too.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::start`].
+    pub fn start_speakers(sink: Option<&str>) -> Result<Self, PipewireError> {
+        let target = Target {
+            node_id: libspa::sys::SPA_ID_INVALID,
+            kind: AudioSourceKind::SinkMonitor,
+            sink: sink.map(ToOwned::to_owned),
+        };
+        Self::start_on(target, EventCounter::default())
+    }
+
     /// [`Self::start`], counting every buffer dropped because the queue was full into
     /// `overruns`, so a caller can report them without polling [`Self::dropped`].
     ///
@@ -123,6 +147,15 @@ impl PipewireAudioCapture {
         kind: AudioSourceKind,
         overruns: EventCounter,
     ) -> Result<Self, PipewireError> {
+        let target = Target {
+            node_id,
+            kind,
+            sink: None,
+        };
+        Self::start_on(target, overruns)
+    }
+
+    fn start_on(target: Target, overruns: EventCounter) -> Result<Self, PipewireError> {
         let (frame_tx, frame_rx) = mpsc::sync_channel(AUDIO_QUEUE_DEPTH);
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let negotiated = Arc::new(Mutex::new(Negotiated::default()));
@@ -134,11 +167,10 @@ impl PipewireAudioCapture {
         let thread_failed = Arc::clone(&failed);
         let thread_dropped = dropped.clone();
         std::thread::Builder::new()
-            .name(format!("pw-audio-{node_id}"))
+            .name(format!("pw-audio-{}", target.node_id))
             .spawn(move || {
                 run_stream(
-                    node_id,
-                    kind,
+                    &target,
                     &frame_tx,
                     stop_rx,
                     &thread_negotiated,
@@ -170,6 +202,12 @@ impl PipewireAudioCapture {
         self.frame_rx.try_recv().ok()
     }
 
+    /// The next audio buffer, waiting up to `most` for it.
+    #[must_use]
+    pub fn recv_timeout(&self, most: std::time::Duration) -> Option<AudioFrame> {
+        self.frame_rx.recv_timeout(most).ok()
+    }
+
     /// Whether the stream has given up.
     #[must_use]
     pub fn failed(&self) -> bool {
@@ -179,9 +217,13 @@ impl PipewireAudioCapture {
     /// Negotiated `(sample_rate, channels)`, or `(0, 0)` before the format callback has run.
     #[must_use]
     pub fn format(&self) -> (u32, u16) {
-        self.negotiated
-            .lock()
-            .map_or((0, 0), |n| if n.known { (n.rate, n.channels) } else { (0, 0) })
+        self.negotiated.lock().map_or((0, 0), |n| {
+            if n.known {
+                (n.rate, n.channels)
+            } else {
+                (0, 0)
+            }
+        })
     }
 
     /// Buffers dropped so far because the consumer was not keeping up.
@@ -205,8 +247,7 @@ impl Drop for PipewireAudioCapture {
 /// Body of the capture thread: build the stream, run the loop until stopped.
 #[allow(clippy::too_many_arguments)]
 fn run_stream(
-    node_id: u32,
-    kind: AudioSourceKind,
+    target: &Target,
     frame_tx: &mpsc::SyncSender<AudioFrame>,
     stop_rx: mpsc::Receiver<()>,
     negotiated: &Arc<Mutex<Negotiated>>,
@@ -232,7 +273,10 @@ fn run_stream(
         }
     };
 
-    let props = capture_props(kind);
+    let mut props = capture_props(target.kind);
+    if let Some(sink) = &target.sink {
+        props.insert("target.object", sink.as_str());
+    }
     let stream = match pipewire::stream::StreamRc::new(core, "photon-audio-capture", props) {
         Ok(s) => s,
         Err(e) => {
@@ -241,12 +285,19 @@ fn run_stream(
         }
     };
 
-    if let Err(e) = attach_and_connect(&stream, node_id, negotiated, failed, frame_tx, dropped) {
+    if let Err(e) = attach_and_connect(
+        &stream,
+        target.node_id,
+        negotiated,
+        failed,
+        frame_tx,
+        dropped,
+    ) {
         let _ = ready_tx.send(Err(e));
         return;
     }
     let _ = ready_tx.send(Ok(()));
-    run_until_stopped(&mainloop, stop_rx, node_id);
+    run_until_stopped(&mainloop, stop_rx, target.node_id);
 }
 
 /// The properties the capture stream is created with, which decide what the session manager
@@ -450,7 +501,9 @@ fn process_buffer(
     }
 
     let datas = buffer.datas_mut();
-    let Some(data) = datas.first_mut() else { return };
+    let Some(data) = datas.first_mut() else {
+        return;
+    };
     let size = usize::try_from(data.chunk().size()).unwrap_or(0);
     let Some(mapped) = data.data() else { return };
     let bytes = mapped.get(..size.min(mapped.len())).unwrap_or(mapped);

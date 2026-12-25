@@ -15,6 +15,7 @@ pub mod panning;
 pub mod pipewire_audio;
 pub mod pipewire_capture;
 pub mod pipewire_nodes;
+pub mod computer_sound;
 pub mod playback_tap;
 pub mod sound_effects;
 pub mod speakers;
