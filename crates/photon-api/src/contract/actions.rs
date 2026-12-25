@@ -92,6 +92,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RecordCall => Ok("tell_call"),
         UserAction::ReactInCall => Ok("send_call_reaction"),
         UserAction::RetrySend => Ok("retry_send"),
+        UserAction::SendLater => Ok("send_to_room"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
         UserAction::VotePoll => Ok("vote_poll"),
@@ -137,6 +138,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CancelSignIn
         | UserAction::CloseRoom
         | UserAction::CheckDevices
+        | UserAction::SharePart
         | UserAction::ToggleDeafen
         | UserAction::SetCallTopic
         | UserAction::OpenSettings
@@ -147,6 +149,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickCommand
         | UserAction::PauseShare
         | UserAction::PickEmoji
+        | UserAction::PickMessage
         | UserAction::FixSpelling
         | UserAction::LearnWord
         | UserAction::PickSpace
@@ -154,6 +157,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ArrangeSpaces
         | UserAction::FilterRooms
         | UserAction::SortRooms
+        | UserAction::FoldSection
         | UserAction::HideSpaces
         | UserAction::PushToTalk
         | UserAction::CopyCode
@@ -408,6 +412,7 @@ mod tests {
                 UserAction::Forward,
                 UserAction::JoinRoom,
                 UserAction::AskToJoin,
+                UserAction::SendLater,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
                 UserAction::VotePoll,

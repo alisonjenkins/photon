@@ -89,6 +89,7 @@ pub(super) struct Shown {
     /// The room list's and the rooms view-model's versions.
     rooms: Seen<(u64, u64)>,
     saved: Seen,
+    scheduled: Seen,
     search: Seen,
     session: Seen,
     sessions: Seen,
@@ -187,6 +188,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_room_info();
         self.show_room_menu();
         self.show_rooms();
+        self.show_scheduled();
         self.show_saved();
         self.show_search();
         self.show_session();
@@ -533,6 +535,16 @@ impl<C: PhotonCore> Shell<C> {
         let end = self.core.status_end();
         if self.shown.status_end.moved(end.version()) {
             self.gui.profile.show_status_end(&end.snapshot());
+        }
+    }
+
+    fn show_scheduled(&mut self) {
+        let scheduled = self.core.scheduled();
+        if self.shown.scheduled.moved(scheduled.version()) {
+            let scheduled = scheduled.snapshot();
+            self.gui.composer_area().show_waiting(scheduled.summary());
+            self.gui.send_later.show(scheduled);
+            self.look_for_due();
         }
     }
 

@@ -128,9 +128,11 @@ use crate::saved_line;
 use crate::search::SearchMsg;
 use crate::selection::SelectionMsg;
 use crate::send_files::SendFilesMsg;
+use crate::send_later::SendLaterMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
+use crate::share_part::SharePartMsg;
 use crate::share_zoom::ZoomMsg;
 use crate::share_zoom::zoom_key;
 use crate::shortcuts::Pressed;
@@ -189,6 +191,7 @@ mod leave;
 mod link_device;
 mod links;
 mod members;
+mod message_keys;
 mod moderation;
 mod own_picture;
 mod past_calls;
@@ -221,8 +224,10 @@ mod saved;
 mod search;
 mod selection;
 mod send_files;
+mod send_later;
 mod server_page;
 mod sessions;
+mod share_part;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -446,6 +451,8 @@ pub enum Message {
     Selection(SelectionMsg),
     /// Something about files to send.
     SendFiles(SendFilesMsg),
+    /// Messages to send later.
+    SendLater(SendLaterMsg),
     /// The homeserver said where its own account page is, or why it has none.
     ServerPageFound(Result<Arc<str>, ServerPageFailed>),
     /// Something on the list of the account's sessions.
@@ -456,6 +463,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// The card on which a part of the share is marked.
+    SharePart(SharePartMsg),
     /// Shift went down or up.
     ShiftHeld(bool),
     /// Something on the shortcuts card.
@@ -630,6 +639,8 @@ pub struct Shell<C> {
     receipt_due: Option<Millis>,
     /// A draft changed since the drafts were last kept.
     drafts_changed: bool,
+    /// How long until a message to send later may be due; `None` while none waits.
+    send_check: Option<std::time::Duration>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// The message of a clicked notice, to go to once its room is open.
@@ -769,6 +780,7 @@ impl<C: PhotonCore> Shell<C> {
             focused: true,
             receipt_due: None,
             drafts_changed: false,
+            send_check: None,
             alerts: Alerts::default(),
             going_to: None,
             desktop_idle: None,
@@ -932,11 +944,13 @@ impl<C: PhotonCore> Shell<C> {
             Message::Search(message) => self.search(message),
             Message::Selection(message) => self.selection(message),
             Message::SendFiles(message) => self.send_files(message),
+            Message::SendLater(message) => self.send_later(message),
             Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
+            Message::SharePart(message) => self.share_part(message),
             Message::ShiftHeld(held) => self.shift_held(held),
             Message::Shortcuts(message) => self.shortcuts(message),
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
@@ -1235,6 +1249,9 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_profile(profile);
             }
+            CallBarMsg::ShareAll => return self.share_part(SharePartMsg::Send(None)),
+            CallBarMsg::SharePart => return self.share_part(SharePartMsg::Open),
+            CallBarMsg::ToggleShare => self.gui.call_area().close_bar_menu(),
             CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
             CallBarMsg::React(emoji) => {
                 self.gui.call_area().close_bar_menu();
@@ -1260,7 +1277,6 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
-            | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
             | CallBarMsg::TogglePauseShare
             | CallBarMsg::ToggleFollowTab
@@ -1316,6 +1332,8 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::Background(_)
             | CallBarMsg::Join
             | CallBarMsg::Leave
+            | CallBarMsg::ShareAll
+            | CallBarMsg::SharePart
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
@@ -1491,6 +1509,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.close_switcher();
         } else if self.gui.device_check.is_open() {
             return self.device_check(DeviceCheckMsg::Cancel);
+        } else if crate::share_part::is_open(self.gui.call.vm()) {
+            return self.share_part(SharePartMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.picture_edit.is_open() {
@@ -1507,6 +1527,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.report(ReportMsg::Close);
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
+        } else if self.gui.send_later.is_open() {
+            self.gui.send_later.close();
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
         } else if self.gui.edits.is_open() {
@@ -2039,6 +2061,7 @@ impl<C: PhotonCore> Shell<C> {
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
             self.read_kept_drafts(),
+            self.read_scheduled(),
             self.read_ignored(),
             self.read_saved(),
             self.read_invite_block(),
@@ -2407,6 +2430,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.drafts_due(),
+            self.scheduled_due(),
             self.talk_subscription(),
         ])
     }

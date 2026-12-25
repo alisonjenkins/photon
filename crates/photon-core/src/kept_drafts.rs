@@ -16,9 +16,13 @@ use photon_api::drafts::MentionCandidate;
 use photon_api::drafts::MentionTarget;
 use photon_api::drafts::ReplyVm;
 use photon_api::kept_drafts::DraftedRooms;
+use photon_api::timeline::OutgoingMessage;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::commands;
+use crate::drafts;
+use crate::mentions::mentions_in;
 use crate::request_ui_wake;
 
 /// One draft as it is written down.
@@ -99,6 +103,14 @@ impl KeptDraft {
                 })
                 .collect(),
         })
+    }
+
+    /// The message to send for it; `None` when it holds no text.
+    pub fn outgoing(&self) -> Option<OutgoingMessage> {
+        let mentions = mentions_in(&self.text, &self.people());
+        let mut message = commands::written(drafts::outgoing(&self.id(), &self.text, mentions)?);
+        message.in_reply_to = self.reply().map(|reply| reply.event);
+        Some(message)
     }
 
     pub fn id(&self) -> DraftId {
