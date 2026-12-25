@@ -15,6 +15,7 @@ use photon_api::show_media::ShowMedia;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::hidden_words::HiddenWords;
 use crate::invite_block::InviteBlock;
 use crate::invite_block::InviteBlockShared;
 use crate::invite_block::Offer;
@@ -67,6 +68,9 @@ const BLOCKS: &str = "Your homeserver refuses every new invite, on all your devi
 /// The choice of which pictures show without asking.
 pub const SHOW_MEDIA: &str = "show-media";
 
+/// The words that hide a message.
+pub const HIDDEN_WORDS: &str = "hidden-words";
+
 /// What the rows past the page's own are built from, to show them again as any part changes.
 #[derive(Debug)]
 pub struct MoreRows {
@@ -80,7 +84,11 @@ impl MoreRows {
     pub fn show(&self) {
         self.settings.show_more(
             PAGE.id,
-            more_rows(&self.invites.shown(), &self.pictures.choice()),
+            more_rows(
+                &self.invites.shown(),
+                &self.pictures.choice(),
+                &self.settings.value().unwrap_or_default(),
+            ),
         );
     }
 }
@@ -95,11 +103,23 @@ pub fn picked(edit: &Edit) -> Option<ShowMedia> {
 }
 
 /// The choice of pictures as `pictures` stands, the switch that refuses invites as `invites`
-/// does, and the row of ignored people, for a GUI that has their card.
-fn more_rows(invites: &InviteBlock, pictures: &Choice) -> Vec<Row> {
+/// does, the `words` that hide a message, and the row of ignored people, for a GUI that has their
+/// card.
+fn more_rows(invites: &InviteBlock, pictures: &Choice, words: &HiddenWords) -> Vec<Row> {
     vec![
         show_media(pictures),
         block_invites(invites),
+        Row::text(
+            HIDDEN_WORDS,
+            "Hide messages with these words",
+            words.words.join(", "),
+            "None",
+        )
+        .hint(
+            "Put commas between them. What others write with one of them is covered until you \
+             press Show. Search and lists such as pinned messages still show it. The words stay \
+             on this computer.",
+        ),
         Row::note("ignored", "Ignored people")
             .hint("You see none of their messages or invites. Ignore someone from their profile.")
             .action(OPEN_IGNORED, "Manage…"),

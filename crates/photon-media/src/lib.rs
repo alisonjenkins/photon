@@ -23,3 +23,4 @@ pub mod speakers;
 pub mod stream_config;
 pub mod upstream;
 pub mod video_source;
+pub mod voice_tap;

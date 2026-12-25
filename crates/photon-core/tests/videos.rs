@@ -16,6 +16,7 @@ use photon_api::frames::GpuImport;
 use photon_api::frames::GpuRefusal;
 use photon_api::media::MediaKey;
 use photon_api::timeline::Attachment;
+use photon_api::timeline::FileToSend;
 use photon_api::timeline::TimelineApi;
 use photon_api::videos::VideosApi;
 use photon_api::videos::target;
@@ -69,6 +70,16 @@ impl VideoPlayer for Recorder {
             stopped: Box::new(run.stopped()),
         });
         run
+    }
+
+    /// A wide grey picture, for a clip that has any.
+    fn still(&self, clip: &VideoClip) -> Option<VideoFrame> {
+        (!clip.pictures.is_empty()).then(|| VideoFrame {
+            width: 1600,
+            height: 900,
+            data: vec![90; 1600 * 900 * 4],
+            timestamp_us: 0,
+        })
     }
 }
 
@@ -269,4 +280,49 @@ fn a_voice_message_pauses_it() {
     assert!(player.stopped(0));
     assert_eq!(now(&core).map(|now| now.0), Some(VoiceState::Paused));
     drop(voice);
+}
+
+/// Send `file` as `name` from an account that can play videos, and give what its room shows.
+fn sent(name: &str, file: &[u8], plays: bool) -> ItemContent {
+    let client = fake_client().with_room(room_summary(ROOM), Vec::new());
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    if plays {
+        core.use_video_player(Arc::new(Recorder::default()));
+    }
+    block_on(core.port().open_room(ROOM.to_owned())).expect("the room opens");
+    core.show_room(Some(ROOM));
+    core.pump();
+    let file = FileToSend {
+        in_reply_to: None,
+        filename: name.to_owned(),
+        bytes: file.to_vec(),
+        caption: None,
+        thread_root: None,
+    };
+    block_on(core.send_file(&session, file)).expect("sent");
+    let items = block_on(client.open_timeline(ROOM)).expect("the room");
+    match items.last().map(|item| item.body.clone()) {
+        Some(ItemBody::Event(event)) => event.content,
+        other => panic!("no message: {other:?}"),
+    }
+}
+
+#[test]
+fn a_video_is_sent_with_a_still_its_size_and_its_length() {
+    for plays in [true, false] {
+        let ItemContent::Video { media, width, height, length, .. } = sent("trip.mp4", FILE, plays)
+        else {
+            panic!("not a video");
+        };
+        assert_eq!(media.has_thumbnail(), plays);
+        // The size it says it has, whatever the still's.
+        assert_eq!((width, height), (Some(128), Some(72)));
+        assert_eq!(length, Some(Duration::from_millis(1200)));
+    }
+    let broken = sent("trip.mp4", b"not one", true);
+    let ItemContent::Video { media, length: None, .. } = broken else {
+        panic!("it is sent as it is: {broken:?}");
+    };
+    assert!(!media.has_thumbnail());
 }

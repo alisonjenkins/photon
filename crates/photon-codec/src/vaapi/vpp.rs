@@ -21,8 +21,10 @@
 use std::sync::Arc;
 
 use libva_sys::va_display_drm as va;
+use photon_types::I420Frame;
 
 use super::display::Display;
+use super::image::{SurfaceDownload, SurfaceUpload};
 use super::resource::{Buffer, Config, Context, SurfaceId, SurfacePool};
 use super::status::{Status, check};
 
@@ -74,6 +76,36 @@ pub fn check_scale(source: (u32, u32), output: (u32, u32)) -> Result<(), ScaleRe
         return Err(ScaleRefusal::Enlarging);
     }
     Ok(())
+}
+
+/// `VA_SOURCE_RANGE_FULL` and `VA_SOURCE_RANGE_REDUCED`, as the byte the parameters take.
+const SOURCE_FULL: u8 = 2;
+const SOURCE_REDUCED: u8 = 1;
+
+/// Whether this driver turns the full range of a JPEG into the studio range of video.
+///
+/// Drivers may ignore the range they are asked for, and say nothing. One white picture tells.
+///
+/// # Errors
+///
+/// [`Status`] when there is no post-processor, or it refuses the picture.
+pub fn narrows_the_range(display: &Arc<Display>) -> Result<bool, Status> {
+    const SIDE: u32 = 128;
+    const LUMA: usize = 128 * 128;
+    let pool = SurfacePool::new_nv12(display, SIDE, SIDE, 1)?;
+    let source = pool
+        .surfaces()
+        .first()
+        .copied()
+        .ok_or(Status::detected("no surface for the white picture"))?;
+    let grey = [128_u8; LUMA / 4];
+    let white = I420Frame::from_planes(SIDE, SIDE, &[255; LUMA], &grey, &grey, 0)
+        .ok_or(Status::detected("the white picture has no planes"))?;
+    SurfaceUpload::new(display, SIDE, SIDE)?.upload(&white, source)?;
+    let output = Converter::new_to_nv12(display, SIDE, SIDE)?.to_nv12(source)?;
+    let mut download = SurfaceDownload::new(display, SIDE, SIDE)?;
+    let back = download.read_i420(output, SIDE, SIDE)?;
+    Ok(back.y().first().is_some_and(|luma| luma.abs_diff(235) <= 2))
 }
 
 impl Converter {
@@ -181,6 +213,10 @@ impl Converter {
         // fault that gets reported as "the picture looks a bit off".
         pipeline.surface_color_standard = va::_VAProcColorStandardType_VAProcColorStandardBT601;
         pipeline.output_color_standard = va::_VAProcColorStandardType_VAProcColorStandardBT601;
+        // A JPEG uses the full range of a byte, video the studio range. A driver may ignore
+        // this, which `narrows_the_range` finds out.
+        pipeline.input_color_properties.color_range = SOURCE_FULL;
+        pipeline.output_color_properties.color_range = SOURCE_REDUCED;
         pipeline.filter_flags = va::VA_FRAME_PICTURE;
 
         let buffer = Buffer::new(
@@ -248,7 +284,7 @@ mod tests {
     use super::super::display::Display;
     use super::super::image::{SurfaceDownload, SurfaceUpload};
     use super::super::resource::SurfacePool;
-    use super::{Converter, ScaleRefusal, check_scale};
+    use super::{Converter, ScaleRefusal, check_scale, narrows_the_range};
     use photon_types::I420Frame;
 
     const W: u32 = 640;
@@ -256,7 +292,17 @@ mod tests {
     const WIDTH: usize = 640;
     const HEIGHT: usize = 480;
 
-    /// Converting NV12 to NV12 must leave the picture alone.
+    /// What a full-range `luma` becomes in the studio range, or itself on a driver that ignores
+    /// the range (its camera pictures are then decoded on the CPU).
+    fn studio(narrows: bool, luma: u8) -> u8 {
+        if narrows {
+            u8::try_from((u32::from(luma) * 219 + 127) / 255 + 16).expect("at most 235")
+        } else {
+            luma
+        }
+    }
+
+    /// Converting NV12 to NV12 must change nothing but the range.
     ///
     /// A weaker check than converting from 4:2:2, and the one that can be built without a
     /// decoder: it still exercises the whole pipeline -- config, context, parameter buffer,
@@ -302,6 +348,7 @@ mod tests {
             return; // No post-processor on this machine.
         };
         let output = converter.to_nv12(source).expect("convert");
+        let narrows = narrows_the_range(&display).expect("a post-processor that just worked");
 
         let mut download = SurfaceDownload::new(&display, W, H).expect("download image");
         let bytes = download.read(output).expect("read back");
@@ -310,19 +357,16 @@ mod tests {
         for row in [0, 50, 120, 300, HEIGHT - 1] {
             for col in [0, 200, WIDTH - 1] {
                 let got = bytes[layout.luma_offset + row * layout.luma_pitch + col];
-                let want = luma[row * WIDTH + col];
+                let want = studio(narrows, luma[row * WIDTH + col]);
                 assert!(
                     got.abs_diff(want) <= 2,
                     "luma at {row},{col} came back {got}, was {want}"
                 );
             }
         }
-        assert_eq!(bytes[layout.chroma_offset], 90, "U survived the conversion");
-        assert_eq!(
-            bytes[layout.chroma_offset + 1],
-            240,
-            "V survived the conversion"
-        );
+        let (u, v) = if narrows { (95, 226) } else { (90, 240) };
+        assert!(bytes[layout.chroma_offset].abs_diff(u) <= 2, "U survived the conversion");
+        assert!(bytes[layout.chroma_offset + 1].abs_diff(v) <= 2, "V survived the conversion");
     }
 
     /// The converter must exist before anything relies on it, and a machine without a
@@ -410,15 +454,17 @@ mod tests {
             return; // No post-processor on this machine.
         };
         let output = converter.to_nv12(source).expect("scale");
+        let narrows = narrows_the_range(&display).expect("a post-processor that just worked");
+        let (dark, bright) = (studio(narrows, 40), studio(narrows, 220));
         let mut download = SurfaceDownload::new(&display, OUT_W, OUT_H).expect("download image");
         let bytes = download.read(output).expect("read back");
         let layout = download.layout().expect("two planes");
         let at = |row: usize| bytes[layout.luma_offset + row * layout.luma_pitch + 160];
         for row in [0, 50, 90, 150, 200, 239] {
-            assert!(at(row).abs_diff(40) <= 8, "row {row} should be background, got {}", at(row));
+            assert!(at(row).abs_diff(dark) <= 8, "row {row} should be background, got {}", at(row));
         }
         for row in [104, 120, 136] {
-            assert!(at(row).abs_diff(220) <= 8, "row {row} should be the band, got {}", at(row));
+            assert!(at(row).abs_diff(bright) <= 8, "row {row} should be the band, got {}", at(row));
         }
     }
 }

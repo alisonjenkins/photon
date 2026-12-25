@@ -12,10 +12,13 @@ pub enum CallKey {
     Mute,
     /// Hear nobody and mute the microphone, or undo it.
     Deafen,
+    /// Save the last moments of the own screen share.
+    SaveClip,
 }
 
 impl CallShared {
-    /// `key` was pressed somewhere outside Photon. False when no call is up for it to act on.
+    /// `key` was pressed somewhere outside Photon. False when there is nothing for it to act
+    /// on: no call, or no share to save.
     #[tracing::instrument(name = "call.outside_key", skip(self))]
     pub fn press(&self, key: CallKey) -> bool {
         let (_, detail) = self.detail();
@@ -26,10 +29,15 @@ impl CallShared {
             tracing::info!("ignored: no call is up");
             return false;
         }
-        self.send(match key {
-            CallKey::Mute => CallControlRequest::SetMuted(detail.controls.microphone_live),
-            CallKey::Deafen => CallControlRequest::SetDeafened(!detail.controls.deafened),
-        });
+        match key {
+            CallKey::Mute => {
+                self.send(CallControlRequest::SetMuted(detail.controls.microphone_live));
+            }
+            CallKey::Deafen => {
+                self.send(CallControlRequest::SetDeafened(!detail.controls.deafened));
+            }
+            CallKey::SaveClip => return self.save_clip(),
+        }
         true
     }
 }

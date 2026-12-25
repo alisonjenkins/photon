@@ -41,8 +41,11 @@ use crate::client_port::{
     ClientPortError, MessagesPort, OutgoingFile, OutgoingText, ReceiptsPort, ThreadsPort,
     TimelineUpdate, TypingPort, TypingUpdate,
 };
+use crate::hidden_words::Covers;
+use crate::hidden_words::HiddenWords;
 use crate::present::HiddenNotices;
 use crate::photo_details::without_details;
+use crate::poster::with_poster;
 use crate::sent_details;
 use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
@@ -149,6 +152,8 @@ struct State {
     outgoing: OutgoingStatus,
     /// What links to rooms read as.
     names: LinkNames,
+    /// What is hidden for a word in it.
+    covers: Covers,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
     /// How the rows tell the time.
@@ -230,12 +235,29 @@ impl TimelineShared {
         }
     }
 
+    /// Hide messages with `words` from now on, among the rows shown already too.
+    pub fn hide_words(&self, words: &HiddenWords) {
+        let mut state = self.lock();
+        if state.covers.hide(words) {
+            self.publish(&mut state);
+        }
+    }
+
+    /// Show the message `event`.
+    pub fn uncover(&self, event: &EventId) {
+        let mut state = self.lock();
+        if state.covers.uncover(event) {
+            self.publish(&mut state);
+        }
+    }
+
     fn publish(&self, state: &mut State) {
         let clock = state.time.clock();
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         state.names.tell(&mut rows);
+        state.covers.cover(&mut rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new, unless the user marked the
         // room unread from a message in it.
@@ -320,6 +342,7 @@ impl TimelineShared {
             asked: state.asked.saturating_add(1),
             names: std::mem::take(&mut state.names),
             time: std::mem::take(&mut state.time),
+            covers: std::mem::take(&mut state.covers),
             hidden: state.hidden,
             ..State::default()
         };
@@ -869,6 +892,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         tracing::debug!(bytes = file.bytes.len(), "sending a file");
         let port = self.port.clone();
         let strip = self.strips_photo_details();
+        let player = self.media.videos.hand.player();
         Box::pin(
             async move {
                 let bytes = if strip {
@@ -879,13 +903,16 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 } else {
                     file.bytes
                 };
+                let details = sent_details::details(&bytes);
+                let bytes = Arc::new(bytes);
+                let details = with_poster(player, &bytes, details).await;
                 let sent = port.send_file(
                     showing.room.clone(),
                     file.thread_root.map(|id| id.to_string()),
                     OutgoingFile {
-                        details: sent_details::details(&bytes),
+                        details,
                         filename: file.filename,
-                        bytes,
+                        bytes: Arc::unwrap_or_clone(bytes),
                         caption: file.caption.filter(|caption| !caption.trim().is_empty()),
                         in_reply_to: file.in_reply_to.map(|id| id.to_string()),
                         voice: None,

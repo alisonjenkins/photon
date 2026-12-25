@@ -54,10 +54,9 @@ use libva_sys::va_display_drm as va;
 use super::display::Display;
 use super::image::{SurfaceDownload, SurfaceUpload};
 use super::jpeg::JpegDecoder;
-use super::jpeg_headers::Subsampling;
 use super::resource::{Buffer, Config, Context, SurfaceId, SurfacePool};
 use super::status::{Status, check};
-use super::vpp::Converter;
+use super::vpp::{Converter, narrows_the_range};
 use crate::codec_error::{Codec, CodecError, CodecErrorKind};
 use crate::video::{EncodedFrame, PixelLayout, VideoCodec, VideoEncoder};
 
@@ -276,16 +275,13 @@ impl H264Encoder {
 /// Decoding JPEG on the GPU and getting the result into a surface the encoder reads.
 struct MjpegPath {
     decoder: JpegDecoder,
-    /// Only present when the decoded picture is not already what the encoder reads.
-    ///
-    /// A 4:2:0 JPEG at the encoder's size decodes straight into NV12 and needs nothing
-    /// further; 4:2:2, which is what most UVC webcams emit, or a camera capturing larger
-    /// than the call sends, needs a pass through the post-processor.
-    converter: Option<Converter>,
+    /// Makes the decoded picture what the encoder reads: NV12, of the call's size, in the studio
+    /// range of video.
+    converter: Converter,
     /// The size of the JPEGs this path decodes. A camera that changes size gets a new path.
     source: (u32, u32),
-    /// The surface holding the last JPEG at the encoder's size. It belongs to `decoder` or
-    /// `converter`, so it lives as long as they do, and the next decode replaces it.
+    /// The surface holding the last JPEG at the encoder's size. It belongs to `converter`, so it
+    /// lives as long as that does, and the next decode replaces it.
     decoded: Option<SurfaceId>,
     /// Reads `decoded` back. Made the first time somebody asks for the pixels.
     download: Option<SurfaceDownload>,
@@ -294,9 +290,8 @@ struct MjpegPath {
 /// How a camera's JPEG gets to the encoder's surface without leaving the GPU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MjpegRoute {
-    /// A 4:2:0 JPEG at the encoder's size decodes straight into what the encoder reads.
-    Direct,
-    /// Same size, other subsampling: the post-processor converts to NV12.
+    /// Same size: the post-processor converts to NV12, and to the studio range of video. A 4:2:0
+    /// JPEG needs that too, as a JPEG uses the full range.
     Convert,
     /// Larger than the encoder: the post-processor converts and shrinks in one pass.
     Scale,
@@ -310,13 +305,9 @@ enum MjpegRoute {
 fn mjpeg_route(
     source: (u32, u32),
     encoder: (u32, u32),
-    subsampling: Subsampling,
 ) -> Result<MjpegRoute, &'static str> {
     if source == encoder {
-        return Ok(match subsampling {
-            Subsampling::Yuv420 => MjpegRoute::Direct,
-            Subsampling::Yuv422 | Subsampling::Yuv444 => MjpegRoute::Convert,
-        });
+        return Ok(MjpegRoute::Convert);
     }
     match super::vpp::check_scale(source, encoder) {
         Ok(()) => Ok(MjpegRoute::Scale),
@@ -454,18 +445,20 @@ impl H264Encoder {
     ) -> Result<MjpegPath, Status> {
         let source = (u32::from(headers.width), u32::from(headers.height));
         let subsampling = headers.subsampling().ok_or(Status::detected("unrecognised chroma subsampling"))?;
-        let route = mjpeg_route(source, (self.width, self.height), subsampling).map_err(Status::detected)?;
+        let route = mjpeg_route(source, (self.width, self.height)).map_err(Status::detected)?;
 
         let display = self.context.display();
+        if !narrows_the_range(display)? {
+            return Err(Status::detected("the post-processor ignores the range of the colours"));
+        }
         let decoder = JpegDecoder::with_display(display, source.0, source.1, subsampling)?;
         let converter = match route {
-            MjpegRoute::Direct => None,
-            MjpegRoute::Convert => Some(Converter::new_to_nv12(display, self.width, self.height)?),
-            MjpegRoute::Scale => Some(Converter::new_scaling_to_nv12(
+            MjpegRoute::Convert => Converter::new_to_nv12(display, self.width, self.height)?,
+            MjpegRoute::Scale => Converter::new_scaling_to_nv12(
                 display,
                 source,
                 (self.width, self.height),
-            )?),
+            )?,
         };
         tracing::info!(
             jpeg_width = source.0,
@@ -500,12 +493,7 @@ impl H264Encoder {
         // Forgotten first: after a failure there is no telling which picture it holds.
         path.decoded = None;
         let decoded = path.decoder.decode(jpeg)?;
-        // 4:2:0 decodes straight into what the encoder reads; anything else needs the
-        // post-processor.
-        let surface = match path.converter.as_mut() {
-            Some(converter) => converter.to_nv12(decoded)?,
-            None => decoded,
-        };
+        let surface = path.converter.to_nv12(decoded)?;
         path.decoded = Some(surface);
         Ok(surface)
     }
@@ -1058,7 +1046,6 @@ struct RateControlBuffer {
 )]
 mod tests {
     use super::{H264Encoder, MjpegRoute, coded_buffer_size, mjpeg_route};
-    use crate::vaapi::jpeg_headers::Subsampling;
     use crate::video::{VideoCodec, VideoEncoder};
     use photon_types::I420Frame;
 
@@ -1299,8 +1286,8 @@ mod tests {
     /// ordinary memory. Every stage reports success independently while producing a black
     /// or shifted picture, so the only check worth making is what a decoder reconstructs.
     ///
-    /// Run for both 4:2:0 and 4:2:2 because they take different routes: the first decodes
-    /// straight into NV12, the second needs the post-processor. A camera emits one or the
+    /// Run for both 4:2:0 and 4:2:2 because the decoder writes a different
+    /// layout for each, which the post-processor has to read. A camera emits one or the
     /// other and we do not get to choose.
     #[test]
     fn a_jpeg_encodes_without_being_decoded_on_the_cpu() {
@@ -1444,40 +1431,24 @@ mod tests {
         );
     }
 
-    /// A camera at the call's size: 4:2:0 goes straight in, anything else is converted.
+    /// A camera at the call's size is converted, for the range of its colours at the least.
     #[test]
-    fn a_jpeg_at_the_encoder_size_is_decoded_or_converted() {
-        assert_eq!(
-            mjpeg_route((1280, 720), (1280, 720), Subsampling::Yuv420),
-            Ok(MjpegRoute::Direct)
-        );
-        assert_eq!(
-            mjpeg_route((1280, 720), (1280, 720), Subsampling::Yuv422),
-            Ok(MjpegRoute::Convert)
-        );
-        assert_eq!(
-            mjpeg_route((1280, 720), (1280, 720), Subsampling::Yuv444),
-            Ok(MjpegRoute::Convert)
-        );
+    fn a_jpeg_at_the_encoder_size_is_converted() {
+        assert_eq!(mjpeg_route((1280, 720), (1280, 720)), Ok(MjpegRoute::Convert));
     }
 
-    /// A 1080p camera in a 720p call is shrunk on the GPU, whatever its subsampling, so the
+    /// A 1080p camera in a 720p call is shrunk on the GPU, so the
     /// picture never comes back to the CPU to be scaled.
     #[test]
     fn a_larger_jpeg_is_scaled_on_the_gpu() {
-        for subsampling in [Subsampling::Yuv420, Subsampling::Yuv422, Subsampling::Yuv444] {
-            assert_eq!(
-                mjpeg_route((1920, 1080), (1280, 720), subsampling),
-                Ok(MjpegRoute::Scale)
-            );
-        }
+        assert_eq!(mjpeg_route((1920, 1080), (1280, 720)), Ok(MjpegRoute::Scale));
     }
 
     /// A JPEG smaller than the encoder means the camera changed under it; that frame goes
     /// to the CPU rather than being enlarged.
     #[test]
     fn a_smaller_jpeg_is_refused() {
-        assert!(mjpeg_route((640, 480), (1280, 720), Subsampling::Yuv420).is_err());
+        assert!(mjpeg_route((640, 480), (1280, 720)).is_err());
     }
 
     /// The accelerated path at a camera larger than the call: a 4:2:2 JPEG at twice the

@@ -50,6 +50,7 @@ use crate::room_filter::FilterMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_menu;
 use crate::room_menu::OpenMenu;
+use crate::room_menu::RoomCode;
 use crate::room_menu::RoomMenuMsg;
 use crate::past_calls::CALLS;
 use crate::past_calls::PastCallsMsg;
@@ -179,11 +180,10 @@ impl RoomListArea {
     /// Take the core's room menu: `None` while it is closed.
     pub fn show_menu(&mut self, menu: Option<RoomMenuVm>) {
         let before = self.menu.take();
-        self.menu = menu.map(|vm| OpenMenu {
-            section: before
-                .filter(|before| before.vm.room == vm.room)
-                .and_then(|before| before.section),
-            vm,
+        self.menu = menu.map(|vm| {
+            let before = before.filter(|before| before.vm.room == vm.room);
+            let (section, code) = before.map_or((None, None), |menu| (menu.section, menu.code));
+            OpenMenu { vm, section, code }
         });
     }
 
@@ -207,6 +207,21 @@ impl RoomListArea {
         if let Some(menu) = &mut self.menu {
             menu.section = typed;
         }
+    }
+
+    /// Show the code page in the open menu, or the rest of the menu.
+    pub fn show_code(&mut self, code: Option<RoomCode>) {
+        if let Some(menu) = &mut self.menu {
+            menu.code = code;
+        }
+    }
+
+    /// Whether the menu of `room` waits for its code.
+    #[must_use]
+    pub fn awaits_code(&self, room: &RoomId) -> bool {
+        self.menu
+            .as_ref()
+            .is_some_and(|menu| menu.vm.room == *room && menu.code == Some(RoomCode::Making))
     }
 
     /// Keep the core's rail, which picks the rows to show. Shared, not copied.

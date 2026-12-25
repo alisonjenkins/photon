@@ -6,9 +6,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use photon_matrixrtc::call_lock::CallLock;
 use photon_matrixrtc::membership_send::{JoinParams, join_content};
 use photon_platform::BoxFuture;
 use photon_platform::call_media::ParticipantId;
+use photon_core::call::door::Door;
 use photon_core::call::participants::{CallMemberSource, SyncParticipants, participants_from};
 use photon_core::call::participants::{Joined, ParticipantsPort};
 use serde_json::{Value, json};
@@ -487,4 +489,61 @@ async fn a_membership_replaced_by_a_new_join_of_the_same_device_wakes_the_feed()
 
     assert_eq!(ids(&found), [id(amy, "A1")]);
     assert_ne!(found, known);
+}
+
+/// The lock on the room's call, made while a device that joined at `join` was in it.
+fn lock_event(admitted: &[&str], join: u64) -> Value {
+    let admitted = admitted.iter().map(|user| (*user).to_owned()).collect();
+    json!({
+        "type": photon_matrixrtc::call_lock::event_type(),
+        "state_key": "",
+        "sender": "@amy:example.test",
+        "origin_server_ts": 1,
+        "content": CallLock::new(admitted, [join].into()).to_content(),
+    })
+}
+
+/// How `own` stands to each of the others in the call these `events` make.
+fn doors(events: &[Value], own: &str) -> Vec<(String, Door)> {
+    let found = participants_from(events, 2_000, &id(own, "MINE"));
+    let joined = found.joined.into_iter();
+    joined
+        .map(|joined| (joined.participant.user_id, joined.door))
+        .collect()
+}
+
+/// Amy joined at 1000, Bob at 1500.
+fn amy_and_bob() -> Vec<Value> {
+    [("@amy:example.test", 1_000), ("@bob:example.test", 1_500)]
+        .map(|(user, at)| member_sent_at(user, "D", at, user, None, 14_400_000))
+        .into()
+}
+
+#[test]
+fn a_lock_keeps_those_it_does_not_admit_waiting() {
+    let mut events = amy_and_bob();
+    events.push(lock_event(&["@amy:example.test", "@me:example.test"], 1_000));
+    assert_eq!(
+        doors(&events, "@me:example.test"),
+        [
+            ("@amy:example.test".to_owned(), Door::Inside),
+            ("@bob:example.test".to_owned(), Door::Waits),
+        ]
+    );
+}
+
+#[test]
+fn a_lock_from_an_earlier_call_keeps_nobody_out() {
+    let mut events = amy_and_bob();
+    events.push(lock_event(&["@amy:example.test"], 900));
+    let doors = doors(&events, "@me:example.test");
+    assert!(doors.iter().all(|(_, door)| *door == Door::Open), "{doors:?}");
+}
+
+#[test]
+fn a_user_the_lock_does_not_admit_is_kept_from_everybody() {
+    let mut events = amy_and_bob();
+    events.push(lock_event(&["@amy:example.test"], 1_000));
+    let doors = doors(&events, "@me:example.test");
+    assert!(doors.iter().all(|(_, door)| !door.lets_through()), "{doors:?}");
 }

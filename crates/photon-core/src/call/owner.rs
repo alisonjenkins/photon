@@ -51,6 +51,7 @@ use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::locked_media::LockedMedia;
 use super::mute_asks::{self, MuteAsks};
+use super::door::DoorState;
 use super::taken_out;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
@@ -198,6 +199,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut look_for_own_until = None;
     let mute_asks = Mutex::new(MuteAsks::default());
     let told_to_leave = Mutex::new(None);
+    let door = Mutex::new(DoorState::default());
     let length = Mutex::new(CallLength::default());
     let marks = Mutex::new(ShareMarks::default());
     let control = Mutex::new(control);
@@ -261,6 +263,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             paused: session.paused_media(),
             deafened,
             mute_asks,
+            door: door.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             told_to_leave: told_to_leave
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -370,8 +373,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         told_sharers.forget(participant);
                         told_deafened.forget(participant);
                     }
+                    let let_in = let_in(&joined, &now_joined);
                     joined = now_joined;
-                    status.topic().heard(&joined, &own, unix_now_ms());
+                    see_door(&participants, &door).await;
+                    status.topic().heard(&inside(&joined), &own, unix_now_ms());
                     *music.lock().unwrap_or_else(PoisonError::into_inner) = joined
                         .iter()
                         .filter(|join| join.music)
@@ -397,7 +402,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         second_device.store(true, Ordering::Relaxed);
                     }
                     session.set_participant_identities(participants.identities().await);
-                    session.set_participant_sfus(sfus_of(&joined));
+                    session.set_participant_sfus(sfus_of(&inside(&joined)));
                     keys.follow_participants(&session, &now_in_call);
                     // Media before keys: the key sends are one homeserver request per device,
                     // and a slow one must not hold back the newcomers' tiles.
@@ -411,7 +416,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     )
                     .await;
                     report(&session, &controls);
-                    keys.participants_changed(&before, &known).await;
+                    keys.participants_let_in(&before, &known, &let_in).await;
                     continue;
                 }
                 Heard::Key(Some(event)) => {
@@ -534,6 +539,21 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         if let CallControlRequest::SetTopic(text) = &request {
             // The next tick sends the membership again with it.
             status.topic().set(text, unix_now_ms());
+            report(&session, &controls);
+            continue;
+        }
+        if let CallControlRequest::ChangeDoor(change) = &request {
+            let changing = participants.change_door(change.clone());
+            let done = match select(changing, keys.wait(DOOR_PATIENCE)).await {
+                Either::Left((done, _)) => done,
+                Either::Right(((), _)) => Err("the homeserver took too long".to_owned()),
+            };
+            // With nobody else in the call, nothing else would tell of it.
+            see_door(&participants, &door).await;
+            if let Err(error) = done {
+                tracing::warn!(%error, "the call's lock was not changed");
+                door.lock().unwrap_or_else(PoisonError::into_inner).refused = true;
+            }
             report(&session, &controls);
             continue;
         }
@@ -996,6 +1016,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        door: DoorState::default(),
         told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
@@ -1093,6 +1114,46 @@ where
         waiting.retain(|participant| *participant != member.participant);
     }
     now.iter()
+        .filter(|member| member.door.lets_through())
+        .map(|member| member.participant.clone())
+        .collect()
+}
+
+/// How long the homeserver may take over a change of the call's lock. The call waits for it.
+const DOOR_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Takes in the call's lock as it is now.
+async fn see_door<P: ParticipantsPort>(participants: &P, door: &Mutex<DoorState>) {
+    let now = participants.door().await;
+    let mut door = door.lock().unwrap_or_else(PoisonError::into_inner);
+    if now.locked != door.locked || now.held_out != door.held_out {
+        tracing::info!(
+            locked = now.locked,
+            held_out = now.held_out,
+            "the call's lock changed"
+        );
+    }
+    *door = now;
+}
+
+/// Those of `joined` whom the call's lock does not keep apart from this device.
+fn inside(joined: &[Joined]) -> Vec<Joined> {
+    joined
+        .iter()
+        .filter(|member| member.door.lets_through())
+        .cloned()
+        .collect()
+}
+
+/// Those the call's lock kept apart from this device in `before`, and does not in `now`.
+fn let_in(before: &[Joined], now: &[Joined]) -> Vec<ParticipantId> {
+    now.iter()
+        .filter(|member| member.door.lets_through())
+        .filter(|member| {
+            before
+                .iter()
+                .any(|old| old.participant == member.participant && !old.door.lets_through())
+        })
         .map(|member| member.participant.clone())
         .collect()
 }
@@ -1310,6 +1371,7 @@ pub async fn fail_until_left(
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        door: DoorState::default(),
         told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
@@ -1342,6 +1404,7 @@ pub async fn fail_until_left(
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        door: DoorState::default(),
         told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),

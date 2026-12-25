@@ -79,7 +79,7 @@ fn an_rgba_picture_is_drawn_in_its_own_colours() {
 }
 
 #[test]
-fn an_i420_picture_is_converted_with_bt601_full_range() {
+fn an_i420_picture_is_converted_with_bt601_studio_range() {
     let Some(gpu) = Gpu::new() else { return };
     let (luma, cb, cr) = (160u8, 100u8, 150u8);
     let frame = I420Frame::from_planes(2, 2, &[luma; 4], &[cb], &[cr], 0).expect("a valid frame");
@@ -209,9 +209,9 @@ fn assert_fits(got: [f32; 2], want: [f32; 2]) {
 
 fn bt601(y: u8, u: u8, v: u8) -> [u8; 4] {
     let (y, cb, cr) = (
-        f32::from(y) / 255.0,
-        f32::from(u) / 255.0 - 0.5,
-        f32::from(v) / 255.0 - 0.5,
+        (f32::from(y) - 16.0) / 219.0,
+        (f32::from(u) - 128.0) / 224.0,
+        (f32::from(v) - 128.0) / 224.0,
     );
     let to_byte = |c: f32| {
         let scaled = (c.clamp(0.0, 1.0) * 255.0).round();
