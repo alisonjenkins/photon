@@ -13,6 +13,7 @@ use photon_api::camera_effects::{
 use photon_api::ids::UserId;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
+use photon_api::captions::CaptionsVm;
 use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
@@ -76,6 +77,8 @@ pub enum CallBarMsg {
     React(CallEmoji),
     /// Play this sound into the call.
     PlaySound(BoardSound),
+    /// Show captions, or stop.
+    Captions(bool),
     /// Start recording the call, or stop.
     Record(bool),
     /// Put away what the last recording came to.
@@ -101,6 +104,8 @@ pub enum BarMenu {
     Share,
     /// The sounds to play into the call.
     Soundboard,
+    /// What captions need, and the button that fetches it.
+    Captions,
     /// What recording the call does, and the button that starts it.
     Recording,
 }
@@ -413,7 +418,7 @@ pub fn view<'a>(
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
-    recording: &RecordingVm,
+    (recording, captions): (&RecordingVm, &CaptionsVm),
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
@@ -477,6 +482,7 @@ pub fn view<'a>(
             call.mute.microphone_muted,
             &call.own_sounds,
         ))
+        .extend(crate::captions::button(captions, menu == Some(BarMenu::Captions)))
         .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(key_tip(
             icon_button(
@@ -635,7 +641,7 @@ fn open_card<'a>(
         (true, BarMenu::Background) => camera.map(backgrounds),
         // Each opens from its own control; see `call_reactions`, `recording`, `second_device`,
         // `share_part` and `soundboard`.
-        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
+        (_, BarMenu::Captions | BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -819,7 +825,12 @@ pub(crate) enum Style {
 }
 
 /// A control: its icon over a caption of `label`, which is also what it does.
-pub(crate) fn control(icon: Icon, label: &str, message: CallBarMsg, style: Style) -> Element<'_, Message> {
+pub(crate) fn control<'a>(
+    icon: Icon,
+    label: impl text::IntoFragment<'a>,
+    message: CallBarMsg,
+    style: Style,
+) -> Element<'a, Message> {
     icon_button(
         icon,
         label,
@@ -833,12 +844,12 @@ pub(crate) fn control(icon: Icon, label: &str, message: CallBarMsg, style: Style
     )
 }
 
-fn icon_button(
+fn icon_button<'a>(
     icon: Icon,
-    label: &str,
+    label: impl text::IntoFragment<'a>,
     message: Message,
     style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let face = column![
         // In the colour of the words beside it, as the button's own colour differs by look.
         icons::tinted(icon, ICON_SIZE, move |theme| {
