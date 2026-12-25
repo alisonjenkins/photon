@@ -23,7 +23,7 @@
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_PLAN=1` ends General with a planned call, and `=card` opens the card that plans one.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
-//! `PREVIEW_VIDEO=clip.mp4` ends General with that video.
+//! `PREVIEW_VIDEO=clip.mp4` ends General with that video, or that song.
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_LOOK=1` draws in the second look on the appearance page, and so on.
@@ -426,17 +426,32 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
-    let video = std::env::var_os("PREVIEW_VIDEO").map(|_| {
+    let video = std::env::var_os("PREVIEW_VIDEO").map(|path| {
         let mut item = message(34, "Linus", "");
+        let song = ["mp3", "m4a", "ogg"].into_iter().any(|kind| {
+            std::path::Path::new(&path).extension().is_some_and(|extension| extension == kind)
+        });
+        let media = photon_client::Media::plain(VIDEO);
+        let caption = Some("From this morning".to_owned());
         if let ItemBody::Event(event) = &mut item.body {
-            event.content = ItemContent::Video {
-                name: "clip.mp4".to_owned(),
-                caption: Some("From this morning".to_owned()),
-                size: None,
-                media: photon_client::Media::plain(VIDEO),
-                width: Some(640),
-                height: Some(360),
-                length: None,
+            event.content = if song {
+                ItemContent::Audio {
+                    name: "song.mp3".to_owned(),
+                    caption,
+                    size: None,
+                    media,
+                    length: None,
+                }
+            } else {
+                ItemContent::Video {
+                    name: "clip.mp4".to_owned(),
+                    caption,
+                    size: None,
+                    media,
+                    width: Some(640),
+                    height: Some(360),
+                    length: None,
+                }
             };
         }
         item

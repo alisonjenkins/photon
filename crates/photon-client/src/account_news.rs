@@ -1,8 +1,8 @@
 //! What is new for an account that is signed in on this device and not in use.
 //!
 //! Nothing of such an account is shown, so its room list is not read. [`AccountNewsWatch`]
-//! hears the messages and invites the account's push rules notify about, and passes on that
-//! there is one and in which room. Never who wrote it, or a word of it.
+//! hears the messages and invites the account's push rules notify about, and the calls that ask
+//! for the account, and passes on that there is one and in which room. Never who wrote it, or a word of it.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -17,6 +17,8 @@ use matrix_sdk::sync::Notification;
 use photon_platform::ui_wake;
 use serde_json::Value;
 
+use crate::call_alerts::CallAlert;
+use crate::call_alerts::CallAlerts;
 use crate::notified::MESSAGE_TYPES;
 
 /// What kind of thing is new.
@@ -25,6 +27,8 @@ pub enum NewsKind {
     Message,
     Mention,
     Invite,
+    /// Someone started a call; `ring` when it would ring in the account in use.
+    Call { ring: bool },
 }
 
 /// Something new for an account that is not in use.
@@ -41,11 +45,13 @@ pub struct AccountNews {
 #[derive(Debug)]
 pub struct AccountNewsWatch {
     news: UnboundedReceiver<AccountNews>,
+    calls: CallAlerts,
 }
 
 impl AccountNewsWatch {
     /// Listen to every room of `client`. Start it before the account syncs.
     pub async fn start(client: &matrix_sdk::Client) -> Self {
+        let calls = CallAlerts::start(client);
         let (sender, news) = unbounded();
         // The homeserver sends an open invite again each time sync starts afresh.
         let invited = client.invited_rooms().into_iter();
@@ -77,12 +83,27 @@ impl AccountNewsWatch {
                 std::future::ready(())
             })
             .await;
-        Self { news }
+        Self { news, calls }
     }
 
     /// The next one, or `None` when nothing is waiting. Never blocks.
     pub fn try_next(&mut self) -> Option<AccountNews> {
-        self.news.try_recv().ok()
+        if let Ok(news) = self.news.try_recv() {
+            return Some(news);
+        }
+        // A call of the past and an answer to one are for the account's own list of calls.
+        while let Some(alert) = self.calls.try_next() {
+            if let CallAlert::Started(call) = alert {
+                let kind = NewsKind::Call { ring: call.rings() };
+                return Some(AccountNews {
+                    room_id: call.room_id,
+                    room_name: call.room_name,
+                    kind,
+                    age_ms: Some(0),
+                });
+            }
+        }
+        None
     }
 }
 

@@ -5,6 +5,7 @@
 //! connection through [`CallMediaBackend`]. Every outcome goes back to the machine as an event.
 //! A plain async driver: no Bevy, and time is passed in by the caller.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -25,6 +26,7 @@ use thiserror::Error;
 use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
+use super::heard_first::Quieted;
 use super::remote::{RemotePlayback, gain_of};
 use super::share_pause::SharePause;
 use crate::voice::VoiceControl;
@@ -401,6 +403,8 @@ pub struct CallSession<M, G, S> {
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
     share_pause: SharePause,
+    /// Who plays quieter while someone else is heard first.
+    quieted: Quieted,
 }
 
 /// When our live membership lapses and when the call next tries to renew it, on the call's
@@ -452,6 +456,7 @@ where
             told_views: Vec::new(),
             renewal: None,
             share_pause: SharePause::default(),
+            quieted: Quieted::default(),
         }
     }
 
@@ -679,8 +684,32 @@ where
         let percent = self.playback.set_volume(user_id, percent);
         tracing::info!(call_id = %self.call_id, user_id, percent, "remote volume set");
         if let Some(media) = self.media.as_ref() {
-            media.set_volume(user_id, gain_of(percent));
+            media.set_volume(user_id, gain_of(self.quieted.percent(user_id, percent)));
         }
+    }
+
+    /// Plays everyone but `first` quieter while one of `first` speaks. `present` are the
+    /// others in the call.
+    pub fn hear_first(
+        &mut self,
+        first: &BTreeSet<String>,
+        present: &[ParticipantId],
+        now: Duration,
+    ) {
+        let speaking = self.active_speakers();
+        let changed = self.quieted.follow(first, &speaking, present, now);
+        let Some(media) = self.media.as_ref().filter(|_| !changed.is_empty()) else {
+            return;
+        };
+        for user_id in &changed {
+            let percent = self.playback.volume(user_id);
+            media.set_volume(user_id, gain_of(self.quieted.percent(user_id, percent)));
+        }
+        tracing::debug!(
+            call_id = %self.call_id,
+            quiet = self.quieted.people().count(),
+            "the others play quieter, or as before"
+        );
     }
 
     /// Plays `user_id`'s screen-share audio at `percent` of its level, apart from their
@@ -927,6 +956,10 @@ where
             return;
         };
         for (user_id, percent) in self.playback.volumes() {
+            media.set_volume(user_id, gain_of(self.quieted.percent(user_id, percent)));
+        }
+        for user_id in self.quieted.people() {
+            let percent = self.quieted.percent(user_id, self.playback.volume(user_id));
             media.set_volume(user_id, gain_of(percent));
         }
         for (user_id, percent) in self.playback.share_volumes() {

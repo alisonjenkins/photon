@@ -15,6 +15,7 @@ use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
+use photon_api::sounds::SoundId;
 use photon_client::AccountNews;
 use photon_client::NewsKind;
 use photon_core::FakeCore;
@@ -100,6 +101,23 @@ fn a_mention_names_the_room_and_the_account_and_marks_the_account() {
 
     assert_eq!(world.told(), ["Office (@work:example.org): Mentioned you"]);
     assert!(world.has_news());
+}
+
+#[test]
+fn a_call_is_told_and_rings_once_when_the_caller_asks_to_ring() {
+    let world = World::new();
+    world.hear("!office:example.org", NewsKind::Message, Some(0));
+    world.hear("!office:example.org", NewsKind::Call { ring: true }, Some(0));
+
+    assert_eq!(
+        world.told().last().map(String::as_str),
+        Some("Office (@work:example.org): Started a call")
+    );
+    let events = world.recorder.events().into_iter();
+    let rings = events.filter(|event| {
+        matches!(event, Event::PlaySound { sound, .. } if *sound == SoundId::Ring)
+    });
+    assert_eq!(rings.count(), 1);
 }
 
 #[test]

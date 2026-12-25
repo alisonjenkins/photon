@@ -136,6 +136,7 @@ mod files {
     //! A video from a file, as `photon-core` reads its packets out of one.
 
     use photon_decoder::host::{Output, SandboxError, TrackDecoder};
+    use photon_decoder::wire::TrackCodec;
 
     use super::decoders;
 
@@ -191,7 +192,7 @@ mod files {
 
     #[test]
     fn sound_comes_out_in_stereo_and_a_broken_packet_is_refused() {
-        let mut decoder = decoders().file_sound();
+        let mut decoder = decoders().file_sound(TrackCodec::Aac);
         let broken = decoder.decode(&[1, 2, 3]);
         assert!(matches!(broken, Err(SandboxError::Refused(_))), "{broken:?}");
         // Stereo with nothing in it but its end.
@@ -200,5 +201,18 @@ mod files {
             panic!("no sound");
         };
         assert_eq!(samples.len(), 2048);
+    }
+
+    #[test]
+    fn a_song_comes_out_in_stereo() {
+        let mut decoder = decoders().file_sound(TrackCodec::Mp3);
+        assert!(decoder.decode(&[1, 2, 3]).is_err());
+        // A stereo packet of 32 kbit and 32 kHz with nothing in it.
+        let mut silent = vec![0xff, 0xfb, 0x18, 0x00];
+        silent.resize(144, 0);
+        let Output::Samples(samples) = decoder.decode(&silent).expect("silence") else {
+            panic!("no sound");
+        };
+        assert_eq!(samples.len(), 2 * 1152);
     }
 }

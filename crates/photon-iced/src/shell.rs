@@ -102,6 +102,7 @@ use crate::leave::LeaveMsg;
 use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
+use crate::friends::FriendsMsg;
 use crate::ring_ask::RingAskMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
@@ -188,6 +189,7 @@ mod fullscreen;
 mod identity_reset;
 mod idle;
 use idle::IdleNews;
+mod friends;
 mod ignore;
 mod join;
 mod jump;
@@ -365,6 +367,8 @@ pub enum Message {
     FocusPrevious,
     /// Something about sending a message on to other rooms.
     Forward(ForwardMsg),
+    /// Something about the friends.
+    Friends(FriendsMsg),
     /// F11 in a window: its screen goes full screen, or leaves it.
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
@@ -405,6 +409,10 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something about the open card's person's place in the room.
     Moderation(ModerationMsg),
+    /// Show the space above or below on the rail.
+    MoveRail {
+        down: bool,
+    },
     /// Let nothing someone writes notify, or let it again.
     MutePerson { user: UserId, muted: bool },
     /// Open the open room's member list.
@@ -928,6 +936,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
             Message::Forward(message) => self.forward(message),
+            Message::Friends(message) => self.friends(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
             Message::IdentityReset(message) => self.identity_reset(message),
@@ -948,6 +957,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
             Message::Moderation(message) => self.moderate(message),
+            Message::MoveRail { down } => self.move_rail(down),
             Message::MutePerson { user, muted } => self.mute_person(user, muted),
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
@@ -1037,6 +1047,13 @@ impl<C: PhotonCore> Shell<C> {
     fn presence_refreshed(&mut self) -> Task<Message> {
         let _ = self.profile_changed(false);
         self.presence_refresh()
+    }
+
+    /// Show the rail entry above or below the shown one.
+    fn move_rail(&mut self, down: bool) -> Task<Message> {
+        self.core.move_rail(down);
+        self.refresh();
+        Task::none()
     }
 
     fn show_rail_entry(&mut self, entry: RailEntry) -> Task<Message> {
@@ -1569,7 +1586,7 @@ impl<C: PhotonCore> Shell<C> {
                 Event::Quit => tasks.push(self.quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::NewSession(words) => self.alerts.notify_new_session(words),
-                Event::Notify(notice) => self.alerts.notify(&notice),
+                Event::Notify(notice) => self.alerts.notify(&notice, !self.is_covered()),
                 Event::NotifyOther { account, notice } => {
                     self.alerts.notify_other(account, notice);
                 }
@@ -1592,8 +1609,11 @@ impl<C: PhotonCore> Shell<C> {
             Some(Task::none())
         } else if profile.moderation.is_asking() {
             Some(self.moderate(ModerationMsg::Drop))
+        } else if profile.is_open() {
+            Some(self.profile_changed(true))
         } else {
-            profile.is_open().then(|| self.profile_changed(true))
+            let friends = profile.friends.is_open();
+            friends.then(|| self.friends(FriendsMsg::Close))
         }
     }
 
@@ -2101,6 +2121,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
             }
+            StageMsg::HearFirst(user, first) => {
+                self.core.hear_first(&user, first);
+                return Task::none();
+            }
             StageMsg::CallWindow => return self.gui.call_area().toggle_call_window(),
             StageMsg::Focused(id) => return self.gui.call_area().free_call_window(id),
             StageMsg::AskToMute(ref user) => {
@@ -2296,7 +2320,13 @@ impl<C: PhotonCore> Shell<C> {
         let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         });
-        Task::batch([fetch, place, self.read_ignored(), self.presence_refresh()])
+        Task::batch([
+            fetch,
+            place,
+            self.read_ignored(),
+            self.read_friends(),
+            self.presence_refresh(),
+        ])
     }
 
     /// Fetch the open card's presence again after a while, so it stays fresh while the card

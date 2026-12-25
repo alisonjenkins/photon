@@ -1,5 +1,5 @@
 //! A video in its row: its picture with a button to play it, and below that a bar to move
-//! through it and its time.
+//! through it and its time. A song has just the button, the bar and the time.
 //!
 //! The core holds what plays ([`photon_api::videos`]) and lends its pictures, which are drawn
 //! as those of a call are.
@@ -44,7 +44,7 @@ use crate::video::VideoFrames;
 
 /// Said of one that would not play.
 pub const FAILED: &str =
-    "This video can't be played. Save it to watch it elsewhere, or press play to try again.";
+    "This can't be played here. Save it to open it elsewhere, or press play to try again.";
 
 /// Said while it is fetched.
 pub const LOADING: &str = "Loading…";
@@ -59,6 +59,9 @@ const SETTLES: Duration = Duration::from_millis(500);
 
 /// As high as the button beside the bar, which comes and goes.
 const BAR_HEIGHT: f32 = 28.0;
+
+/// How wide the bar of a song is, with its button and time.
+const SONG_WIDTH: f32 = 360.0;
 
 /// How far one press of an arrow key moves, in seconds.
 const STEP: f32 = 0.1;
@@ -132,9 +135,15 @@ impl VideosArea {
         (self.can_play, failed)
     }
 
-    /// `video` without its name and caption, which the row's text says; `None` for another kind of attachment.
+    /// `video`, or a song, without its name and caption, which the row's text says; `None` for another kind of attachment.
     #[must_use]
     pub fn view<'a>(&self, video: &Attachment, pictures: &Pictures) -> Option<Element<'a, Message>> {
+        if let Attachment::Audio { key, length, .. } = video {
+            let state = self.of(key).map(|playing| playing.state);
+            let key = MediaKey::new(Arc::clone(key));
+            let line = self.controls(&key, state, *length, SONG_WIDTH, true);
+            return Some(with_failure(line, state, SONG_WIDTH));
+        }
         let Attachment::Video {
             key,
             width,
@@ -166,17 +175,9 @@ impl VideosArea {
                 .height(area.height)
                 .boxed()
         };
-        let mut lines = column![shown, self.controls(&key, state, *length, area.width)].spacing(4);
-        if state == Some(VoiceState::Failed) {
-            lines = lines.push(
-                text(FAILED)
-                    .size(12)
-                    .style(look::alarm_text)
-                    .width(area.width)
-                    .boxed(),
-            );
-        }
-        Some(lines.boxed())
+        let controls = self.controls(&key, state, *length, area.width, false);
+        let lines = column![shown, controls].spacing(4).boxed();
+        Some(with_failure(lines, state, area.width))
     }
 
     /// The newest picture of the one `in_hand`, or else the one its sender gave, on black.
@@ -215,6 +216,7 @@ impl VideosArea {
         state: Option<VoiceState>,
         length: Option<Duration>,
         width: f32,
+        song: bool,
     ) -> Element<'a, Message> {
         let playing = self.of(key.as_str());
         let length = playing.and_then(|playing| playing.length).or(length);
@@ -224,11 +226,18 @@ impl VideosArea {
             |(_, to)| *to,
         );
         let mut line = row![].spacing(10).align_y(Center).width(width).height(BAR_HEIGHT);
-        if matches!(state, Some(VoiceState::Playing | VoiceState::Loading)) {
-            let pause = focusable_button(tinted(Icon::Pause, 14.0, look::main), send(VideoMsg::Pause))
+        let goes = matches!(state, Some(VoiceState::Playing | VoiceState::Loading));
+        // A video has the button to play it on its picture.
+        let button = match (goes, song) {
+            (true, _) => Some((Icon::Pause, VideoMsg::Pause)),
+            (false, true) => Some((Icon::Play, VideoMsg::Play(key.clone()))),
+            (false, false) => None,
+        };
+        if let Some((sign, press)) = button {
+            let button = focusable_button(tinted(sign, 14.0, look::main), send(press))
                 .padding(6)
                 .style(look::secondary);
-            line = line.push(pause.boxed());
+            line = line.push(button.boxed());
         }
         if let Some(length) = length {
             let key = key.clone();
@@ -249,6 +258,19 @@ impl VideosArea {
         line.push(text(time).size(12).style(look::quiet_text).boxed())
             .boxed()
     }
+}
+
+/// `lines`, with what to say of one that would not play.
+fn with_failure(
+    lines: Element<'_, Message>,
+    state: Option<VoiceState>,
+    width: f32,
+) -> Element<'_, Message> {
+    if state != Some(VoiceState::Failed) {
+        return lines;
+    }
+    let failed = text(FAILED).size(12).style(look::alarm_text).width(width);
+    column![lines, failed].spacing(4).boxed()
 }
 
 /// How large a video is drawn whose pictures its sender says are `said` large. The size stays
