@@ -45,14 +45,13 @@ pub(super) fn open_links(
     };
     for request in requests.read() {
         let (room, event) = match client.core().classify_link(&request.href) {
-            None => continue,
+            // The VR GUI does not write bots' commands.
+            None | Some(LinkGo::Write(_)) => continue,
             // The VR GUI has no join card; the browser shows the room.
             Some(LinkGo::Outside(href) | LinkGo::Join(href)) => {
                 open_outside(&opener, &href);
                 continue;
             }
-            // It is typed there.
-            Some(LinkGo::Write(_)) => continue,
             // Nor does it find someone's card without a room they are in.
             Some(LinkGo::Person(_)) => {
                 open_outside(&opener, &request.href);
