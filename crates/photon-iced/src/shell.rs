@@ -61,6 +61,7 @@ use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
+use crate::accounts::AccountsMsg;
 use crate::alerts::Alerts;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
@@ -160,6 +161,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod accounts;
 mod addresses;
 mod asked;
 mod attach;
@@ -271,6 +273,8 @@ use zoom::zoom_key_pressed;
 #[derive(Debug, Clone, PartialEq)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub enum Message {
+    /// Something about the accounts signed in on this device.
+    Accounts(AccountsMsg),
     /// Join the call that rings in a room.
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
@@ -852,6 +856,7 @@ impl<C: PhotonCore> Shell<C> {
     #[allow(clippy::too_many_lines, reason = "one line for each message")]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let done = match message {
+            Message::Accounts(message) => self.accounts(message),
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::CallBack(kind) => self.call_back(kind),
@@ -1455,6 +1460,10 @@ impl<C: PhotonCore> Shell<C> {
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
                 }
+                Event::Open(Surface::Accounts) => {
+                    tracing::info!("opening the card of accounts");
+                    tasks.push(self.accounts(AccountsMsg::Open));
+                }
                 Event::Open(Surface::IgnoredPeople) => {
                     tracing::info!("opening the card of ignored people");
                     tasks.push(self.ignore(IgnoreMsg::Open));
@@ -1565,6 +1574,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.link_device(LinkMsg::Close);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
+        } else if self.gui.accounts.is_open() {
+            return self.accounts(AccountsMsg::Close);
         } else if self.gui.profile_area().ignore.is_open() {
             return self.ignore(IgnoreMsg::Close);
         } else if self.gui.profile_area().is_editing() {

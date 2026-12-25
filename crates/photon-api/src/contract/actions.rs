@@ -396,6 +396,8 @@ mod tests {
                 UserAction::SignInSso,
                 UserAction::SignInWithPhone,
                 UserAction::SignOut,
+                UserAction::SwitchAccount,
+                UserAction::AddAccount,
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,
                 UserAction::ReportMessage,

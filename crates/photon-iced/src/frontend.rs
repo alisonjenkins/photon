@@ -64,6 +64,7 @@ use crate::jump_date::JumpDateArea;
 use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::accounts::AccountsArea;
 use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
 use crate::past_calls::PastCallsArea;
@@ -140,6 +141,7 @@ pub struct IcedFrontend {
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
+    pub(crate) accounts: AccountsArea,
     pub(crate) link_device: LinkDeviceArea,
     pub(crate) link_warning: LinkWarning,
     pub(crate) members: MembersArea,
@@ -221,6 +223,7 @@ impl IcedFrontend {
             key_check: KeyCheckArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            accounts: AccountsArea::default(),
             link_device: LinkDeviceArea::default(),
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
@@ -361,7 +364,7 @@ impl IcedFrontend {
                 self.key_check.line(),
             ]
             .boxed(),
-            sign_in: self.sign_in.view(),
+            sign_in: self.sign_in.view(self.accounts.instead()),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
@@ -562,6 +565,7 @@ impl IcedFrontend {
             .card(&self.pictures)
             .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
+            .or_else(|| self.accounts.card())
             .or_else(|| self.profile.ignore.card())
             .or_else(|| self.profile.view(&self.pictures))
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
@@ -1081,6 +1085,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         // Show code… beside Link another device on the settings' account page.
+        UserAction::SwitchAccount => control("accounts.use"),
+        UserAction::AddAccount => control("accounts.add"),
         UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
