@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use iced::time::{Duration, Instant};
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size, mouse, wgpu};
 use photon_api::frames::FrameTarget;
@@ -30,6 +31,10 @@ pub const SHADER: &str = include_str!("tile.wgsl");
 const QUAD_VERTICES: u32 = 4;
 /// `Tile` in tile.wgsl: `scale: vec2<f32>`, `mode: u32`, `srgb_target: u32`, `view: vec4<f32>`.
 const UNIFORM_BYTES: u64 = 32;
+/// How long a track's textures outlive its last draw. Every window shares them and each one
+/// trims after it draws, so without this a tile in one window would lose its textures, and
+/// upload its picture afresh, whenever another window drew.
+const KEPT_UNDRAWN: Duration = Duration::from_secs(1);
 const MODE_RGBA: u32 = 0;
 const MODE_I420: u32 = 1;
 const MODE_GPU: u32 = 2;
@@ -78,6 +83,7 @@ pub struct VideoTile {
     gpu: GpuSlot,
     mirrored: bool,
     sights: Option<TileSights>,
+    aside: bool,
 }
 
 impl VideoTile {
@@ -90,6 +96,7 @@ impl VideoTile {
             gpu,
             mirrored: false,
             sights: None,
+            aside: false,
         }
     }
 
@@ -97,6 +104,14 @@ impl VideoTile {
     #[must_use]
     pub fn seen_by(mut self, sights: &TileSights) -> Self {
         self.sights = Some(sights.clone());
+        self
+    }
+
+    /// Drawn in the small call window, beside its place in the main one: see
+    /// [`TileSights::drawn_aside`].
+    #[must_use]
+    pub const fn aside(mut self) -> Self {
+        self.aside = true;
         self
     }
 
@@ -126,6 +141,7 @@ impl<Message> shader::Program<Message> for VideoTile {
             self.gpu.clone(),
         );
         primitive.sights.clone_from(&self.sights);
+        primitive.aside = self.aside;
         if self.mirrored {
             primitive.with_view(MIRRORED)
         } else {
@@ -201,6 +217,7 @@ pub struct TilePrimitive {
     gpu: GpuSlot,
     view: View,
     sights: Option<TileSights>,
+    aside: bool,
 }
 
 impl TilePrimitive {
@@ -214,6 +231,7 @@ impl TilePrimitive {
             gpu,
             view: View::WHOLE,
             sights: None,
+            aside: false,
         }
     }
 
@@ -244,7 +262,11 @@ impl Primitive for TilePrimitive {
         }
         if let Some(sights) = &self.sights {
             let (width, height) = drawn_size(scale, bounds.size(), viewport.scale_factor());
-            sights.drawn(&self.target, width, height);
+            if self.aside {
+                sights.drawn_aside(&self.target, width, height);
+            } else {
+                sights.drawn(&self.target, width, height);
+            }
         }
         // The converted texture the slot keeps; the next frame overwrites it in place.
         let gpu = match picture.format {
@@ -279,7 +301,7 @@ impl Primitive for TilePrimitive {
         if tile.generation != Some(picture.generation) {
             tile.upload(queue, picture);
         }
-        tile.seen = true;
+        tile.last_drawn = Instant::now();
         queue.write_buffer(
             &tile.uniform,
             0,
@@ -420,7 +442,9 @@ impl Pipeline for TilePipeline {
     }
 
     fn trim(&mut self) {
-        self.tiles.retain(|_, tile| std::mem::take(&mut tile.seen));
+        let now = Instant::now();
+        self.tiles
+            .retain(|_, tile| now.saturating_duration_since(tile.last_drawn) < KEPT_UNDRAWN);
     }
 }
 
@@ -433,7 +457,7 @@ struct Textures {
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     generation: Option<u64>,
-    seen: bool,
+    last_drawn: Instant,
 }
 
 impl Textures {
@@ -528,7 +552,7 @@ impl Textures {
             uniform,
             bind_group,
             generation: None,
-            seen: false,
+            last_drawn: Instant::now(),
         }
     }
 

@@ -37,6 +37,7 @@ fn member(user: &str, device: &str) -> Value {
         livekit_alias: "!room:example.test",
         intent: "video",
         expires_ms: LIFETIME_MS,
+        topic: None,
         music: false,
     });
     let now = u64::try_from(

@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::capabilities::{CanEdit, CanRedact};
 use crate::drafts::MentionSpan;
@@ -16,6 +17,7 @@ use crate::readers::ReadersRow;
 use crate::polls::PollRow;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::voice_messages::Loudness;
 use crate::unreadable::Unlock;
 
 /// What to say of a deleted message whose edits may still be there.
@@ -342,6 +344,8 @@ pub enum MessageStyle {
     Markdown,
     /// As it is written.
     Plain,
+    /// With its Markdown as formatting, and without notifying anyone, mentioned or not.
+    Silent,
 }
 
 impl OutgoingMessage {
@@ -558,7 +562,19 @@ pub enum Attachment {
         /// or says that it is still.
         moves: bool,
     },
-    /// A file to name. Video and audio show as files until they can play.
+    /// A voice message, which [`VoiceMessagesApi`](crate::voice_messages::VoiceMessagesApi)
+    /// plays where it can; elsewhere it is a file to save.
+    Voice {
+        name: Arc<str>,
+        size: Option<u64>,
+        key: Arc<str>,
+        /// How long it plays, if the sender said.
+        length: Option<Duration>,
+        /// How loud it is from start to end, each from 0 to 1. Empty when the sender did not
+        /// say.
+        loudness: Arc<[Loudness]>,
+    },
+    /// A file to name. Video and other sound show as files until they can play.
     File {
         name: Arc<str>,
         size: Option<u64>,

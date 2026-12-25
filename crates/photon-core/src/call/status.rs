@@ -50,10 +50,19 @@ pub struct CallDetail {
     /// Who is sending music (spec 020), as their membership says; this user as the Voice
     /// page says.
     pub music: Vec<String>,
+    /// What the call is about, as its people say.
+    pub topic: Option<String>,
     pub remote: RemoteMedia,
+    /// Low bandwidth mode holds back the others' cameras.
+    pub cameras_held: bool,
     /// Who watches this device's own share, by their own word: user ids, sorted. Empty
     /// while nothing is shared.
     pub share_watchers: Vec<String>,
+    /// This device joined silent, because its user is in the call on another one, and still is.
+    pub second_device: bool,
+    /// Which of the others hear nobody, on every device they are in the call with: user ids,
+    /// sorted, by their own word.
+    pub deafened: Vec<String>,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
     /// The others' tracks not received for now, because they kept crashing the decoder.

@@ -10,6 +10,7 @@ use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, C
 use photon_api::ids::UserId;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
+use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::ShareFlow;
@@ -38,6 +39,10 @@ pub enum CallBarMsg {
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
+    /// Send all of the live share again.
+    ShareAll,
+    /// Mark a part of the live share, or start a share of a part.
+    SharePart,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
     /// Pause the own share, or go on with it.
@@ -58,6 +63,10 @@ pub enum CallBarMsg {
     React(CallEmoji),
     /// Play this sound into the call.
     PlaySound(BoardSound),
+    /// Start recording the call, or stop.
+    Record(bool),
+    /// Put away what the last recording came to.
+    ForgetRecording,
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -73,14 +82,22 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// Why this device is silent: it is the user's second one in the call. Opens by itself.
+    SecondDevice,
+    /// How much of a screen to share.
+    Share,
     /// The sounds to play into the call.
     Soundboard,
+    /// What recording the call does, and the button that starts it.
+    Recording,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
 pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
+/// The ▾ beside the share button, which opens how much of a screen to share.
+pub const SHARE_MENU: &str = "call-bar-share-menu";
 
 /// What the camera's background menu calls [`BackgroundPick::Brighten`].
 pub const BRIGHTEN: &str = "Brighten when dark";
@@ -126,7 +143,7 @@ impl BackgroundPick {
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
 /// nothing in the bar can act.
-const fn is_up(status: &CallStatus) -> bool {
+pub(crate) const fn is_up(status: &CallStatus) -> bool {
     matches!(
         status,
         CallStatus::Connected | CallStatus::Reconnecting { .. }
@@ -329,12 +346,17 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
 /// comes once the core has shown `voice`, the background menu once it has shown `camera`;
 /// `menu` is the one open above the bar, if any.
 #[must_use]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one thing the bar shows"
+)]
 pub fn view<'a>(
     call: &CallVm,
     open: Option<&RoomRow>,
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
+    recording: &RecordingVm,
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
@@ -343,6 +365,7 @@ pub fn view<'a>(
     if !up && let Some(line) = open.and_then(presence_line) {
         bar = bar.push(quiet(line));
     }
+    bar = bar.extend(crate::recording::outcome(recording));
     if let Some(room) = open
         && can_join(&call.status)
     {
@@ -360,7 +383,10 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
-    controls = controls.push(deafen(call, keys));
+    controls = controls.push(crate::second_device::over(
+        deafen(call, keys),
+        menu == Some(BarMenu::SecondDevice),
+    ));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -373,22 +399,12 @@ pub fn view<'a>(
         } else {
             control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
         };
-        controls = controls.push(key_tip(share, keys, Action::ToggleScreenShare));
+        let share = key_tip(share, keys, Action::ToggleScreenShare);
+        let card = (menu == Some(BarMenu::Share))
+            .then(|| menu_card("Share", crate::share_part::menu(call)));
+        controls = controls.push(with_menu(share, Some((BarMenu::Share, SHARE_MENU)), card));
     }
-    if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
-        let style = if stream { Style::On } else { Style::Quiet };
-        let button = control(
-            Icon::Radio,
-            obs_label(call),
-            CallBarMsg::ToggleObsShare,
-            style,
-        );
-        // Where to point OBS shows on hover, not as a line of its own over the bar.
-        controls = controls.push(match &call.obs_endpoint {
-            Some(endpoint) if call.local_share.is_none() => tip(button, obs_line(endpoint)),
-            _ => button,
-        });
-    }
+    controls = controls.extend(obs_share(call, stream));
     controls = controls.extend(call.local_share.iter().flat_map(share_controls));
     if call.local_share.is_some() {
         controls = controls.push(watchers(&call.share_watchers));
@@ -400,6 +416,7 @@ pub fn view<'a>(
             menu == Some(BarMenu::Soundboard),
             call.mute.microphone_muted,
         ))
+        .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(key_tip(
             icon_button(
                 Icon::Sliders,
@@ -439,6 +456,22 @@ pub fn view<'a>(
     .boxed()
 }
 
+/// The controls the small call window keeps: the microphone, the camera and Leave.
+pub(crate) fn small<'a>(
+    call: &CallVm,
+    voice: Option<&VoiceVm>,
+    keys: &KeymapVm,
+) -> Element<'a, Message> {
+    let leave = control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End);
+    row![
+        mic(call, voice, keys),
+        camera_control(call, keys),
+        key_tip(leave, keys, Action::JoinOrLeaveCall),
+    ]
+    .spacing(6)
+    .boxed()
+}
+
 /// While another room is on screen, the way back to the chat of the room the call is in.
 fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Message>> {
     let room = call
@@ -452,6 +485,22 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
         look::secondary,
     );
     Some(tip(button, "Go to the room this call is in"))
+}
+
+/// The control that shares from OBS, once that is set up and unless a screen is shared.
+fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
+    let endpoint = call.obs_endpoint.as_ref()?;
+    if !stream && call.local_share.is_some() {
+        return None;
+    }
+    let style = if stream { Style::On } else { Style::Quiet };
+    let button = control(Icon::Radio, obs_label(call), CallBarMsg::ToggleObsShare, style);
+    // Where to point OBS shows on hover, not as a line of its own over the bar.
+    Some(if call.local_share.is_none() {
+        tip(button, obs_line(endpoint))
+    } else {
+        button
+    })
 }
 
 /// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
@@ -513,8 +562,9 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Each opens from its own control; see `call_reactions::react` and `soundboard::board`.
-        (_, BarMenu::Reactions | BarMenu::Soundboard) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions`, `recording`, `second_device`,
+        // `share_part` and `soundboard`.
+        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -736,6 +786,7 @@ mod tests {
     use std::sync::Arc;
 
     use photon_api::share::SharedAudio;
+    use photon_api::share_cut::ShareCut;
 
     use super::*;
 
@@ -757,6 +808,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            cut: ShareCut::default(),
             flow: ShareFlow::Running,
         }
     }
