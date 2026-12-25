@@ -91,6 +91,13 @@ impl SavedArea {
         self.vm.open
     }
 
+    /// What to say of the reminder of `event`, while one waits.
+    #[must_use]
+    pub fn reminder(&self, event: &EventId) -> Option<&str> {
+        let row = self.reminders.of(event).filter(|row| row.waits)?;
+        Some(&row.line)
+    }
+
     /// The line that saves `event` or takes it off the list, for its menu.
     #[must_use]
     pub fn offer(&self, event: &EventId) -> (&'static str, Message) {

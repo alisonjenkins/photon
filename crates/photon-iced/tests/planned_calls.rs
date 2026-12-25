@@ -78,6 +78,28 @@ fn a_press_answers_and_another_changes_or_takes_back_the_answer() {
 }
 
 #[test]
+fn who_is_going_is_reminded_until_they_are_not() {
+    let mut item = planned_call("plan", "Standup");
+    if let ItemBody::Event(event) = &mut item.body
+        && let ItemContent::PlannedCall(plan) = &mut event.content
+    {
+        // An hour after what the support clock says: 2026-07-01 13:34:56 UTC.
+        plan.starts_ms = 1_782_912_896_000;
+    }
+    let (mut shell, client) = opened(vec![item]);
+    let line = "Reminder on Wednesday 1 July 2026 at 13:24";
+    click(&mut shell, "Going 0");
+    assert!(shows(&shell, line));
+    click(&mut shell, "Can't go 0");
+    assert!(shows(&shell, "Can't go 1") && !shows(&shell, line));
+
+    client.fail_next(Operation::SetSaved, "no");
+    click(&mut shell, "Going 0");
+    assert!(shows(&shell, "Going 1"), "the answer counts without a reminder");
+    assert!(!shows(&shell, line));
+}
+
+#[test]
 fn a_call_whose_time_passed_cannot_be_answered_or_joined_from_its_card() {
     let mut item = planned_call("plan", "Standup");
     if let ItemBody::Event(event) = &mut item.body

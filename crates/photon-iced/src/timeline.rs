@@ -2161,7 +2161,8 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
-        self.push(planned_calls::planned_call(call, self.event));
+        let reminder = self.event.and_then(|event| self.look.saved.reminder(event));
+        self.push(planned_calls::planned_call(call, self.event, reminder));
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
