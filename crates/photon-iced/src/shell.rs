@@ -666,6 +666,8 @@ pub struct Shell<C> {
     send_check: Option<std::time::Duration>,
     /// How long until a reminder may be due; `None` while none waits.
     remind_check: Option<std::time::Duration>,
+    /// How long until a timeout the user gave someone may be over.
+    timeout_check: Option<std::time::Duration>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// The message of a clicked notice, to go to once its room is open.
@@ -807,6 +809,7 @@ impl<C: PhotonCore> Shell<C> {
             drafts_changed: false,
             send_check: None,
             remind_check: None,
+            timeout_check: None,
             alerts: Alerts::default(),
             going_to: None,
             desktop_idle: None,
@@ -2178,6 +2181,7 @@ impl<C: PhotonCore> Shell<C> {
             self.read_scheduled(),
             self.read_ignored(),
             self.read_reminders(),
+            self.read_timeouts(),
             self.read_saved(),
             self.read_invite_block(),
             self.wait_status_end(),
@@ -2554,6 +2558,7 @@ impl<C: PhotonCore> Shell<C> {
             self.receipt_retry(),
             self.drafts_due(),
             self.reminders_due(),
+            self.timeouts_due(),
             self.scheduled_due(),
             self.talk_subscription(),
         ])

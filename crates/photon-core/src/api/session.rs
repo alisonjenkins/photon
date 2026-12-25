@@ -57,6 +57,7 @@ impl<P> Core<P> {
         self.explore.close();
         self.saved.clear();
         self.reminders.clear();
+        self.timeouts.clear();
         self.export.close();
         self.search.clear();
         self.link_device.close();

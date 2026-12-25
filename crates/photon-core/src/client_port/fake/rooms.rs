@@ -15,6 +15,7 @@ use photon_client::Invited;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
@@ -157,6 +158,31 @@ impl RoomsPort for FakePort {
                 .invited_members(&room_id)
                 .await
                 .map_err(|error| map_error("Reading who is invited", error))
+        })
+    }
+
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.log_request("timeouts");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .timeouts()
+                .await
+                .map_err(|error| map_error("Reading who is timed out", error))
+        })
+    }
+
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.log_request("end_due_timeouts");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .end_due_timeouts(now)
+                .await
+                .map_err(|error| map_error("Ending a timeout", error))
         })
     }
 

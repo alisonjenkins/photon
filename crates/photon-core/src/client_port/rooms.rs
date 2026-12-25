@@ -17,6 +17,7 @@ use photon_client::Invited;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
@@ -369,6 +370,29 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing their place in the room",
+            })
+        })
+    }
+
+    /// Everyone this account timed out, in any room.
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who is timed out",
+            })
+        })
+    }
+
+    /// End the timeouts that are over at `now`, in milliseconds since the Unix epoch, and
+    /// return those left.
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        let _ = now;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Ending a timeout",
             })
         })
     }
@@ -1001,6 +1025,17 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         moderation: Moderation,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).moderate(room_id, user_id, moderation)
+    }
+
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        (**self).timeouts()
+    }
+
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        (**self).end_due_timeouts(now)
     }
 
     fn invite_user(

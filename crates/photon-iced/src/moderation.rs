@@ -9,7 +9,7 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::{column, row, text, text_input};
 use photon_api::UserId;
-use photon_api::moderation::{ModerationStep, ModerationVm};
+use photon_api::moderation::{ModerationStep, ModerationVm, TimeoutLength};
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -30,6 +30,10 @@ pub enum ModerationMsg {
     Drop,
     /// The step ended; the core has published how.
     Done,
+    /// Look whether a timeout is over.
+    Look,
+    /// The core has asked about the timeouts, and published what changed.
+    Looked,
 }
 
 const REASON_HINT: &str = "Why? (optional, others can read it)";
@@ -87,6 +91,9 @@ impl ModerationArea {
             text(vm.standing.to_string()).size(12)
         ]
         .spacing(4);
+        if let Some(until) = &vm.timed_out {
+            lines = lines.push(text(format!("Timed out until {until}")).size(12).boxed());
+        }
         if !vm.steps.is_empty() {
             let buttons = vm.steps.iter().fold(row![].spacing(6), |buttons, &step| {
                 buttons.push(focusable_button(
@@ -109,6 +116,22 @@ impl ModerationArea {
         if let Some(warning) = asking.warning {
             lines = lines.push(text(warning.text()).boxed());
         }
+        if let ModerationStep::TimeOut(asked) = asking.step
+            && !asking.busy
+        {
+            let lengths = TimeoutLength::ALL.into_iter().fold(row![].spacing(6), |row, length| {
+                let button = focusable_button(
+                    text(length.name()).size(12),
+                    send(ModerationMsg::Ask(ModerationStep::TimeOut(length))),
+                );
+                row.push(if length == asked {
+                    button.style(iced::widget::button::primary)
+                } else {
+                    button.style(iced::widget::button::secondary)
+                })
+            });
+            lines = lines.push(lengths.wrap().boxed());
+        }
         if let Some(failure) = &asking.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
@@ -126,7 +149,8 @@ impl ModerationArea {
         }
         let yes = focusable_button(text(asking.step.yes()), send(ModerationMsg::Confirm));
         let yes = match asking.step {
-            ModerationStep::Remove
+            ModerationStep::TimeOut(_)
+            | ModerationStep::Remove
             | ModerationStep::Ban
             | ModerationStep::DeleteMessages => yes.style(look::danger),
             _ => yes,
@@ -159,6 +183,7 @@ mod tests {
             room_name: Arc::from("Books"),
             user: bob(),
             standing: RoomStanding::Role(RoomRole::Member),
+            timed_out: None,
             steps: Arc::new([ModerationStep::Remove, ModerationStep::Ban]),
             messages: 0,
             asking,

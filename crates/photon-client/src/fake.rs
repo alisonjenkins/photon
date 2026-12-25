@@ -28,6 +28,7 @@ mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod reminders;
 mod search;
+mod timeouts;
 mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -207,6 +208,7 @@ pub enum Operation {
     EventNear,
     PaginateForward,
     SearchMessages,
+    Timeouts,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -362,6 +364,7 @@ struct State {
     identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
     reminders: Vec<crate::Reminder>,
+    timeouts: Vec<crate::Timeout>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -526,6 +529,7 @@ impl FakeClient {
                 no_invites: Vec::new(),
                 threads_read: HashMap::new(),
                 reminders: Vec::new(),
+                timeouts: Vec::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -1595,6 +1599,17 @@ impl FakeClient {
         state
             .moderated
             .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
+        match moderation {
+            Moderation::TimeOut { until } => {
+                timeouts::start(&mut state, room_id, user_id, until);
+                return Ok(());
+            }
+            Moderation::EndTimeout => {
+                timeouts::end(&mut state, room_id, user_id);
+                return Ok(());
+            }
+            _ => {}
+        }
         let State {
             asking,
             invited,
@@ -1620,6 +1635,7 @@ impl FakeClient {
                     member.power_level = level;
                 }
             }
+            Moderation::TimeOut { .. } | Moderation::EndTimeout => {}
         }
         Ok(())
     }
