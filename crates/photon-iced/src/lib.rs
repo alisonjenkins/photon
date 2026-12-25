@@ -112,6 +112,7 @@ pub mod settings;
 pub mod share;
 pub mod share_marks;
 pub mod share_sound;
+pub mod share_camera;
 pub mod share_part;
 pub mod share_window;
 pub mod share_zoom;

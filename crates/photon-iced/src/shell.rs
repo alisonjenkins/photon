@@ -237,6 +237,7 @@ mod remind;
 mod send_later;
 mod server_page;
 mod sessions;
+mod share_camera;
 mod share_sound;
 mod share_part;
 mod shortcuts;
@@ -249,6 +250,7 @@ mod spelling;
 mod status_end;
 mod suggestions;
 mod switcher;
+mod sync;
 mod text_file;
 mod thread_list;
 mod typed;
@@ -1072,7 +1074,10 @@ impl<C: PhotonCore> Shell<C> {
         match slot.take() {
             Some(SessionSlot::SignedIn(session)) => {
                 tracing::info!("restored the saved session");
-                return self.signed_in(session);
+                let entered = self.signed_in(session);
+                let room = self.gui.accounts.take_room();
+                let opened = room.map_or_else(Task::none, |room| self.open_room(room));
+                return Task::batch([entered, opened]);
             }
             Some(SessionSlot::SignedOut(session)) => {
                 tracing::info!("no session restored; showing the sign-in form");
@@ -1186,12 +1191,15 @@ impl<C: PhotonCore> Shell<C> {
 
     /// [`Self::core_changed`], once the wake that asked for it has been taken.
     fn copy_core(&mut self) -> Task<Message> {
+        let ended = self.follow_session_end();
         self.drain();
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
         let trust = self.poll_call_trust();
+        let restart = self.poll_sync();
         self.refresh();
         let check_sessions = self.alerts.take_new_session_clicked();
+        let other_account = self.alerts.take_other_clicked();
         let mut tasks: Vec<_> = self
             .alerts
             .take_clicked()
@@ -1201,10 +1209,16 @@ impl<C: PhotonCore> Shell<C> {
         if check_sessions {
             tasks.push(self.sessions(SessionsMsg::Open));
         }
+        if let Some((account, room)) = other_account {
+            tasks.push(self.open_with(account, room));
+        }
         tasks.push(ringing);
         tasks.push(reactions);
         tasks.push(trust);
+        tasks.push(restart);
+        tasks.push(ended);
         tasks.push(self.poll_account_notify());
+        tasks.push(self.poll_other_accounts());
         tasks.push(self.take_events());
         tasks.push(self.follow_app_lock());
         tasks.push(self.go_on_copying());
@@ -1278,6 +1292,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             CallBarMsg::Menu(menu) => {
                 self.gui.call_area().toggle_bar_menu(menu);
+                self.list_share_cameras(menu);
                 self.list_share_sounds(menu);
                 return Task::none();
             }
@@ -1289,6 +1304,11 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::SharePart => return self.share_part(SharePartMsg::Open),
             CallBarMsg::ToggleShare => self.gui.call_area().close_bar_menu(),
             CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::ShareCamera(place) => {
+                self.gui.call_area().close_bar_menu();
+                self.share_camera(place);
+                return Task::none();
+            }
             CallBarMsg::ShareSound(place) => {
                 self.gui.call_area().close_bar_menu();
                 self.share_sound(place);
@@ -1382,6 +1402,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::Record(_)
             | CallBarMsg::ForgetRecording
+            | CallBarMsg::ShareCamera(_)
             | CallBarMsg::ShareSound(_)
             | CallBarMsg::React(_)
             | CallBarMsg::PlaySound(_)
@@ -1544,6 +1565,9 @@ impl<C: PhotonCore> Shell<C> {
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::NewSession(words) => self.alerts.notify_new_session(words),
                 Event::Notify(notice) => self.alerts.notify(&notice),
+                Event::NotifyOther { account, notice } => {
+                    self.alerts.notify_other(account, notice);
+                }
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
                 Event::SignInFailed(_) | Event::Toast(_) => {
                     tracing::trace!("core event iced does not act on yet");

@@ -59,12 +59,7 @@ impl TopicControl {
 
     /// What the memberships of the `others` say at `now_ms`. `own` is this device.
     pub fn heard(&self, others: &[Joined], own: &ParticipantId, now_ms: u64) {
-        let latest = now_ms.saturating_add(millis(CLOCK_SLACK));
-        let said = others
-            .iter()
-            .filter_map(|join| join.topic.as_ref())
-            .filter(|topic| topic.at_ms() <= latest)
-            .max_by_key(|topic| topic.at_ms());
+        let said = newest_of(others, now_ms);
         let mut topics = self.lock();
         let known = topics.newest.as_ref().map(CallTopic::at_ms);
         if let Some(said) = said
@@ -117,6 +112,24 @@ impl TopicControl {
             .map(|topic| topic.text().to_owned())
             .filter(|text| !text.is_empty())
     }
+}
+
+/// The newest topic the memberships of `joined` say at `now_ms`.
+fn newest_of(joined: &[Joined], now_ms: u64) -> Option<&CallTopic> {
+    let latest = now_ms.saturating_add(millis(CLOCK_SLACK));
+    joined
+        .iter()
+        .filter_map(|join| join.topic.as_ref())
+        .filter(|topic| topic.at_ms() <= latest)
+        .max_by_key(|topic| topic.at_ms())
+}
+
+/// What a call with `joined` in it is about at `now_ms`, for someone who is not in it.
+#[must_use]
+pub fn topic_of(joined: &[Joined], now_ms: u64) -> Option<String> {
+    newest_of(joined, now_ms)
+        .map(|topic| topic.text().to_owned())
+        .filter(|text| !text.is_empty())
 }
 
 fn millis(time: Duration) -> u64 {

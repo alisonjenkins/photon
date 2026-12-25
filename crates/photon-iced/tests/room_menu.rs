@@ -234,3 +234,21 @@ fn the_open_room_closes_from_its_menu_and_opens_again() {
     click(&mut shell, "Games");
     assert!(!shows(&shell, "Pick a room."));
 }
+
+#[test]
+fn a_room_goes_under_a_new_heading_and_out_of_it() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::OWN_SECTION);
+    assert!(!shows(&shell, room_menu::FAVOURITE), "both pages show");
+    let typed = RoomMenuMsg::NewSection("Play".to_owned());
+    send(&mut shell, Message::RoomMenu(typed));
+    click(&mut shell, room_menu::ADD_SECTION);
+    assert!(shows(&shell, "Play"), "no heading");
+    assert!(!shows(&shell, room_menu::ADD_SECTION), "the menu stayed open");
+
+    right_click(&mut shell, "Games");
+    click(&mut shell, room_menu::OWN_SECTION);
+    click(&mut shell, room_menu::NO_SECTION);
+    assert!(!shows(&shell, "Play"));
+}

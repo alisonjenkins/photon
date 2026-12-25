@@ -13,6 +13,7 @@ use photon_client::PhoneStep;
 use photon_platform::BoxFuture;
 
 use super::*;
+use crate::places::OtherNews;
 use crate::places::SavedAccount;
 
 /// What the port says of a sign-in with a phone that failed with `error`.
@@ -149,6 +150,23 @@ pub trait SessionPort {
             })
         })
     }
+
+    /// Have the accounts that are not in use sync, for [`Self::poll_other_account`]. One that
+    /// does already goes on.
+    fn follow_other_accounts(&self) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+
+    /// Stop what [`Self::follow_other_accounts`] started.
+    fn leave_other_accounts(&self) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+
+    /// Something new for an account that is not in use; `None` when nothing is waiting. Never
+    /// blocks.
+    fn poll_other_account(&self) -> Option<OtherNews> {
+        None
+    }
 }
 
 impl<T: SessionPort + ?Sized> SessionPort for std::sync::Arc<T> {
@@ -220,5 +238,17 @@ impl<T: SessionPort + ?Sized> SessionPort for std::sync::Arc<T> {
 
     fn set_account_aside(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).set_account_aside()
+    }
+
+    fn follow_other_accounts(&self) -> BoxFuture<'static, ()> {
+        (**self).follow_other_accounts()
+    }
+
+    fn leave_other_accounts(&self) -> BoxFuture<'static, ()> {
+        (**self).leave_other_accounts()
+    }
+
+    fn poll_other_account(&self) -> Option<OtherNews> {
+        (**self).poll_other_account()
     }
 }

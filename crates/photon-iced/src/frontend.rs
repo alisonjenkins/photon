@@ -973,6 +973,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),
         UserAction::ArchiveRoom => control("room_menu.archive"),
+        UserAction::SetOwnSection => control("room_menu.own_section"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
@@ -1091,6 +1092,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
         UserAction::SharePart => control("call_bar.share_part"),
+        UserAction::ShareCamera => control("call_bar.share_camera"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),

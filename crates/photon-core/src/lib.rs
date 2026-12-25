@@ -635,9 +635,15 @@ impl<P> Core<P> {
         self.calls_page.use_stay_awake(desktop);
     }
 
-    /// Offer to read messages aloud with `speech`.
-    pub fn use_speech(&self, speech: Arc<dyn photon_platform::speech::Speech>) {
-        self.read_aloud.use_speech(speech);
+    /// Turn down what `apps` play while people in a call speak, and offer to.
+    pub fn use_other_apps(&self, apps: Arc<dyn photon_platform::other_apps::OtherApps>) {
+        self.calls_page.use_other_apps(apps);
+    }
+
+    /// Give other apps their own volume back for good, as Photon is about to quit. Returns
+    /// once they have it.
+    pub fn let_other_apps_be(&self) {
+        self.calls_page.let_other_apps_be();
     }
 
     /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a

@@ -382,6 +382,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
+            | UserAction::SetOwnSection
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -462,6 +463,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ChangeRecoveryKey
             | UserAction::CheckRecoveryKey
             | UserAction::PutOffKeyCheck
+            | UserAction::ShareCamera
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys

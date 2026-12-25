@@ -1,0 +1,146 @@
+//! Notices for the accounts that are signed in here and not in use (backlog row B125).
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used)]
+
+mod support;
+
+use std::sync::Arc;
+
+use photon_api::accounts::AccountId;
+use photon_api::accounts::AccountsApi;
+use photon_api::contract::events::Recorder;
+use photon_api::events::Event;
+use photon_api::events::EventsApi;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi;
+use photon_client::AccountNews;
+use photon_client::NewsKind;
+use photon_core::FakeCore;
+use support::block_on;
+use support::fake_client;
+use support::signed_in_core;
+
+const WORK: AccountId = AccountId::new(2);
+
+struct World {
+    core: FakeCore,
+    session: Session<SignedIn>,
+    recorder: Arc<Recorder>,
+}
+
+impl World {
+    fn new() -> Self {
+        let client = fake_client().with_other_account("@work:example.org");
+        let (core, session) = signed_in_core(&client);
+        core.read_accounts();
+        let recorder = Arc::new(Recorder::default());
+        core.attach_events(recorder.clone());
+        Self {
+            core,
+            session,
+            recorder,
+        }
+    }
+
+    fn poll(&self) {
+        if let Some(work) = self.core.poll_other_accounts(&self.session) {
+            block_on(work);
+        }
+    }
+
+    fn hear(&self, room: &str, kind: NewsKind, age_ms: Option<u64>) {
+        let news = AccountNews {
+            room_id: room.to_owned(),
+            room_name: "Office".to_owned(),
+            kind,
+            age_ms,
+        };
+        self.core.port().deliver_other_news(WORK, news);
+        self.poll();
+    }
+
+    fn told(&self) -> Vec<String> {
+        let events = self.recorder.events().into_iter();
+        events
+            .filter_map(|event| match event {
+                Event::NotifyOther { account, notice } => {
+                    assert_eq!(account, WORK);
+                    Some(format!("{}: {}", notice.title, notice.body))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn has_news(&self) -> bool {
+        let accounts = self.core.accounts().snapshot();
+        accounts.others().any(|account| account.has_news)
+    }
+
+    fn asked(&self) -> Vec<&'static str> {
+        let asked = self.core.port().take_requests().into_iter();
+        asked.filter(|name| name.ends_with("_other_accounts")).collect()
+    }
+
+    fn set(&self, on: bool) {
+        self.core
+            .edit_setting("notifications", "other-accounts", Edit::Toggle(on))
+            .expect("the row takes the edit");
+    }
+}
+
+#[test]
+fn a_mention_names_the_room_and_the_account_and_marks_the_account() {
+    let world = World::new();
+    assert!(!world.has_news());
+
+    world.hear("!office:example.org", NewsKind::Mention, Some(0));
+
+    assert_eq!(world.told(), ["Office (@work:example.org): Mentioned you"]);
+    assert!(world.has_news());
+}
+
+#[test]
+fn a_busy_room_tells_once_in_a_while_but_every_mention() {
+    let world = World::new();
+    world.hear("!office:example.org", NewsKind::Message, Some(0));
+    world.hear("!office:example.org", NewsKind::Message, Some(0));
+    assert_eq!(world.told().len(), 1);
+
+    world.hear("!office:example.org", NewsKind::Mention, Some(0));
+    world.hear("!lunch:example.org", NewsKind::Message, Some(0));
+    assert_eq!(world.told().len(), 3);
+}
+
+#[test]
+fn what_came_in_while_photon_was_closed_only_marks_the_account() {
+    let world = World::new();
+    world.hear("!office:example.org", NewsKind::Mention, Some(3_600_000));
+    assert!(world.told().is_empty());
+    assert!(world.has_news());
+}
+
+#[test]
+fn the_others_sync_once_and_stop_when_switched_off() {
+    let world = World::new();
+    world.poll();
+    world.poll();
+    assert_eq!(world.asked(), ["follow_other_accounts"]);
+
+    world.set(false);
+    world.poll();
+    world.poll();
+    assert_eq!(world.asked(), ["leave_other_accounts"]);
+    world.set(true);
+    world.poll();
+    assert_eq!(world.asked(), ["follow_other_accounts"]);
+}
+
+#[test]
+fn one_account_alone_asks_for_nothing() {
+    let (core, session) = signed_in_core(&fake_client());
+    core.read_accounts();
+    assert!(core.poll_other_accounts(&session).is_none());
+}

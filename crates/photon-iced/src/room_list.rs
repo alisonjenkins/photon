@@ -48,6 +48,7 @@ use crate::removed;
 use crate::room_filter::FilterMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_menu;
+use crate::room_menu::OpenMenu;
 use crate::room_menu::RoomMenuMsg;
 use crate::past_calls::CALLS;
 use crate::past_calls::PastCallsMsg;
@@ -80,7 +81,7 @@ pub struct RoomListArea {
     versions: Vec<u64>,
     counter: Versions,
     /// The menu open on one of the rows.
-    menu: Option<RoomMenuVm>,
+    menu: Option<OpenMenu>,
     /// The rooms the user was removed from.
     removed: Vec<RemovedVm>,
     /// The menu of the filter is open.
@@ -176,7 +177,13 @@ impl RoomListArea {
 
     /// Take the core's room menu: `None` while it is closed.
     pub fn show_menu(&mut self, menu: Option<RoomMenuVm>) {
-        self.menu = menu;
+        let before = self.menu.take();
+        self.menu = menu.map(|vm| OpenMenu {
+            section: before
+                .filter(|before| before.vm.room == vm.room)
+                .and_then(|before| before.section),
+            vm,
+        });
     }
 
     /// The room on screen.
@@ -189,8 +196,16 @@ impl RoomListArea {
 
     /// The menu open on one of the rows.
     #[must_use]
-    pub const fn menu(&self) -> Option<&RoomMenuVm> {
-        self.menu.as_ref()
+    pub fn menu(&self) -> Option<&RoomMenuVm> {
+        self.menu.as_ref().map(|menu| &menu.vm)
+    }
+
+    /// Show the headings of the user's own in the open menu, with `typed` as the name of a new
+    /// one; or the rest of the menu.
+    pub fn pick_section(&mut self, typed: Option<String>) {
+        if let Some(menu) = &mut self.menu {
+            menu.section = typed;
+        }
     }
 
     /// Keep the core's rail, which picks the rows to show. Shared, not copied.
@@ -454,7 +469,7 @@ impl RowPieces {
     fn view<'a>(
         self,
         pictures: &Pictures,
-        menu: Option<&RoomMenuVm>,
+        menu: Option<&'a OpenMenu>,
         open: Option<&RoomId>,
     ) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
