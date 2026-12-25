@@ -20,7 +20,12 @@ use photon_iced::stage::{
 
 fn area(names: &[&str]) -> CallArea {
     let mut area = CallArea::default();
-    area.show_call(&CallVm {
+    area.show_call(&call(names));
+    area
+}
+
+fn call(names: &[&str]) -> CallVm {
+    CallVm {
         status: CallStatus::Connected,
         participants: names
             .iter()
@@ -34,8 +39,7 @@ fn area(names: &[&str]) -> CallArea {
             })
             .collect::<Arc<[_]>>(),
         ..CallVm::default()
-    });
-    area
+    }
 }
 
 fn click(area: &CallArea, label: &str) -> Vec<Message> {
