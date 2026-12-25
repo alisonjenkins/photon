@@ -325,6 +325,39 @@ fn a_space_shows_the_rooms_of_the_spaces_inside_it_under_their_names() {
 }
 
 #[test]
+fn favourites_show_in_every_list_when_asked_but_not_through_a_filter() {
+    let (core, _session) = started(&rooms());
+    assert!(!listed(&core).contains(&CLUB_ROOM.to_owned()));
+    core.show_favourites_everywhere(true);
+    assert_eq!(listed(&core), [INVITE, CLUB_ROOM, PLAIN, UNREAD]);
+    assert!(core.navigation().snapshot().favourites_everywhere);
+
+    core.show_rail_entry(RailEntry::Space(RoomId::new(CLUB)));
+    assert_eq!(listed(&core), [CLUB_ROOM], "it is listed twice");
+    core.show_rail_entry(RailEntry::People);
+    assert_eq!(listed(&core), [BOB]);
+}
+
+#[test]
+fn an_archived_favourite_is_not_added_to_the_other_lists() {
+    let marks = RoomMarks {
+        tag: RoomTag::Favourite,
+        archived: true,
+        ..RoomMarks::default()
+    };
+    let club = RoomKind::Space {
+        children: vec!["!old:example.org".to_owned()],
+    };
+    let client = fake_client()
+        .with_room(room_summary(PLAIN), Vec::new())
+        .with_room(RoomSummary { marks, ..room_summary("!old:example.org") }, Vec::new())
+        .with_room(RoomSummary { kind: club, ..room_summary(CLUB) }, Vec::new());
+    let (core, _session) = started(&client);
+    core.show_favourites_everywhere(true);
+    assert_eq!(listed(&core), [PLAIN]);
+}
+
+#[test]
 fn the_next_mention_is_found_in_any_space_and_through_any_filter() {
     let (core, _) = started(&rooms());
     core.filter_rooms(RoomFilter::People);

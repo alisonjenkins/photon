@@ -2041,6 +2041,12 @@ impl<C: PhotonCore> Shell<C> {
             StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
             StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            StageMsg::Mark(target, line) => {
+                if let Some(call) = &self.joined {
+                    self.core.mark_share(call, &target, &line);
+                }
+                return Task::none();
+            }
             StageMsg::RetryPaused(user, track) => {
                 if let Some(call) = &self.joined {
                     self.core.retry_paused(call, &user, track);

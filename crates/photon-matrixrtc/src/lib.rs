@@ -17,6 +17,7 @@ pub mod namespace;
 pub mod peer_word;
 pub mod sfu_grant;
 pub mod sfu_plan;
+pub mod share_mark;
 pub mod to_device;
 pub mod topic;
 pub mod transports;
