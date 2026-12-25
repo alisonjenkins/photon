@@ -435,6 +435,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SyncApi", "poll_sync", Gui(LOOP)),
     ("SyncApi", "restart_sync", Gui("the core restarts sync itself; no GUI needs to ask")),
     ("SyncApi", "sync", Gui(SHOWN)),
+    ("TakeOutApi", "may_take_out", Gui(SHOWN)),
+    ("TakeOutApi", "take_out", User(&[TakeOutOfCall])),
     ("TextFileApi", "close_text_file", Gui(CLOSES)),
     ("TextFileApi", "open_text_file", User(&[ReadFile])),
     ("TextFileApi", "text_file", Gui(SHOWN)),

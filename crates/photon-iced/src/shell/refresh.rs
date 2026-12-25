@@ -668,6 +668,9 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.call_trust.moved(trust.version()) {
             self.gui.call().show_call_trust(&trust.snapshot());
         }
+        // After a new call cleared the stage, too.
+        let may = self.core.may_take_out();
+        self.gui.call_area().show_may_take_out(may);
     }
 
     fn show_recording(&mut self) {

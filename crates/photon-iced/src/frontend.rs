@@ -1078,6 +1078,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.ask_to_mute"),
         ),
+        UserAction::TakeOutOfCall => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.take_out"),
+        ),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),

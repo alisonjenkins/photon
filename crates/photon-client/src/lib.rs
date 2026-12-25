@@ -180,7 +180,7 @@ pub use mentions::{
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, invited_members,
-    member_powers, moderate,
+    may_be_removed_by, member_powers, moderate,
 };
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;

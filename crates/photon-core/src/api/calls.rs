@@ -115,7 +115,17 @@ impl<P: CallsPort> CallApi for Core<P> {
         };
         self.calls.start_with(start);
         self.calls.starts_in(self.rooms.is_direct(room.as_str()));
+        let told = self.calls.who_tells_to_leave();
+        let judged = self.port.taken_out(room.as_str().to_owned(), told);
         let shared = Arc::clone(&self.calls);
+        let leaver = Arc::downgrade(&shared);
+        self.calls.spawn(Box::pin(async move {
+            if judged.await
+                && let Some(calls) = leaver.upgrade()
+            {
+                calls.taken_out();
+            }
+        }));
         self.outgoing.over();
         // An answered call, or one with someone else in it, is theirs: the others were told.
         let me = &session.user().user_id;

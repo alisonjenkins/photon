@@ -14,6 +14,7 @@ pub mod media_pipeline;
 pub mod left_alone;
 pub mod members;
 pub mod mute_asks;
+mod taken_out;
 pub mod mic_muted;
 pub mod missing_servers;
 pub mod multi_sfu;

@@ -1490,6 +1490,21 @@ impl FakeClient {
         self.state().moderated.clone()
     }
 
+    /// Whether `user_id` may remove the account from the room `room_id`, by the levels of its
+    /// members.
+    #[must_use]
+    pub fn may_be_removed_by(&self, room_id: &str, user_id: &str) -> bool {
+        let state = self.state();
+        let own = state.session.as_ref().map(|session| session.user_id.clone());
+        let level = |user: &str| {
+            let people = state.members.get(room_id)?;
+            let found = people.iter().find(|member| member.user_id == user)?;
+            Some(found.power_level)
+        };
+        let theirs = level(user_id).unwrap_or(0);
+        theirs >= 50 && theirs > own.and_then(|own| level(&own)).unwrap_or(0)
+    }
+
     /// `user_id`'s place in `room_id`: their level is the one [`Self::with_members`] gave them,
     /// and a room takes level 50 to remove or ban and 100 to change a level, as rooms start out.
     ///
