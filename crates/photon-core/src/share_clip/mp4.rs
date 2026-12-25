@@ -259,8 +259,12 @@ pub fn write(clip: &Clip, parameters: &Parameters) -> Vec<u8> {
                 let packet = Duration::from_secs(1_024).checked_div(rate);
                 (aac_entry(rate_index, channels, rate), rate, packet.unwrap_or(PACKET))
             }
-            // Nothing makes a clip with MP3.
-            SoundCodec::Opus | SoundCodec::Mp3 { .. } => (opus_entry(), SOUND_SCALE, PACKET),
+            // Nothing makes a clip with any other.
+            SoundCodec::Opus
+            | SoundCodec::Mp3 { .. }
+            | SoundCodec::Flac { .. }
+            | SoundCodec::Vorbis { .. }
+            | SoundCodec::Plain { .. } => (opus_entry(), SOUND_SCALE, PACKET),
         };
         tracks.push(Track {
             id: 2,

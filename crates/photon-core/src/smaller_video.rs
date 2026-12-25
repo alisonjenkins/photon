@@ -163,9 +163,9 @@ fn smaller(
     if !on(0) || clip.pictures.is_empty() {
         return None;
     }
-    let sound_codec = clip.sound.as_ref().map_or(SoundCodec::Opus, |sound| sound.codec);
-    if matches!(sound_codec, SoundCodec::Mp3 { .. }) {
-        tracing::info!("a video is sent as it is: its sound is MP3");
+    let sound_codec = clip.sound.as_ref().map_or(SoundCodec::Opus, |sound| sound.codec.clone());
+    if !matches!(sound_codec, SoundCodec::Aac { .. } | SoundCodec::Opus) {
+        tracing::info!("a video is sent as it is: its sound does not go in an MP4 file here");
         return None;
     }
     // A little less is not worth what encoding it again takes from it.
