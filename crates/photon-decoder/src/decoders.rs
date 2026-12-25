@@ -62,10 +62,10 @@ impl SandboxedDecoders {
         self.video.track(TrackCodec::H264File)
     }
 
-    /// A decoder for the sound of a video in a file: see [`TrackCodec::Aac`].
+    /// A decoder for the sound of a video or a song in a file, which is in `codec`.
     #[must_use]
-    pub fn file_sound(&self) -> TrackDecoder {
-        self.audio.track(TrackCodec::Aac)
+    pub fn file_sound(&self, codec: TrackCodec) -> TrackDecoder {
+        self.audio.track(codec)
     }
 }
 

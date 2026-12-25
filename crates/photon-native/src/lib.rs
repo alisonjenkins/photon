@@ -53,6 +53,8 @@ pub mod other_apps;
 #[cfg(target_os = "linux")]
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
+pub mod overlay;
+#[cfg(target_os = "linux")]
 pub mod real;
 #[cfg(target_os = "linux")]
 pub mod recorder;

@@ -467,6 +467,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     keys.retry_unsent().await;
                     status.topic().tick(unix_now_ms());
                     session.renew_membership(keys.now()).await;
+                    session.hear_first(&status.heard_first(), &known, keys.now());
                     let mut changed = speakers_changed(&session, &mut speaking);
                     changed |= weak_links.follow(&session);
                     changed |= microphones_changed(&session, &mut microphones);

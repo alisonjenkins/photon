@@ -653,7 +653,7 @@ pub fn snapshot(world: &World) -> StateSnapshot {
                         | ItemContent::Notice { body }
                         | ItemContent::Emote { body } => body.clone(),
                         ItemContent::Image { body, .. } => format!("[image: {body}]"),
-                        ItemContent::Video { name, .. } | ItemContent::Voice { name, .. } | ItemContent::File { name, .. } => format!("[file: {name}]"),
+                        ItemContent::Audio { name, .. } | ItemContent::Video { name, .. } | ItemContent::Voice { name, .. } | ItemContent::File { name, .. } => format!("[file: {name}]"),
                         ItemContent::Sticker { body, .. } => format!("[sticker: {body}]"),
                         ItemContent::Poll(poll) => format!("[poll: {}]", poll.question),
                         ItemContent::CallNotice { intent, .. } => format!("[call notice: {intent:?}]"),

@@ -24,6 +24,7 @@ use photon_api::status_end::StatusEndVm;
 use photon_api::streamer::HIDDEN;
 
 use crate::focusable_button::focusable_button;
+use crate::friends::FriendsArea;
 use crate::ignore::IgnoreArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -44,6 +45,8 @@ pub struct ProfileArea {
     draft: Option<Draft>,
     /// Their place in the room the card was opened from.
     pub(crate) moderation: ModerationArea,
+    /// The friends, for the card to say and change, and their list.
+    pub(crate) friends: FriendsArea,
     /// Who is ignored, for the card to say and change.
     pub(crate) ignore: IgnoreArea,
     /// Who is muted, for the card to say and change.
@@ -234,6 +237,11 @@ impl ProfileArea {
         }
         if let Some(presence) = card.presence {
             lines = lines.push(text(presence.line()).size(12).boxed());
+        }
+        if !card.is_me
+            && let Some(friend) = self.friends.section(&card.user)
+        {
+            lines = lines.push(friend);
         }
         if let Some(waiting) = card.tell_when_online {
             lines = lines.push(tell_when_online(card, waiting));

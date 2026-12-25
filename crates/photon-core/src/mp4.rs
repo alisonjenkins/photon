@@ -10,6 +10,7 @@ use std::time::Duration;
 use photon_platform::video_player::ClipSound;
 use photon_platform::video_player::PictureCodec;
 use photon_platform::video_player::Piece;
+use photon_platform::video_player::SoundCodec;
 use photon_platform::video_player::Turn;
 use photon_platform::video_player::VideoClip;
 
@@ -21,8 +22,8 @@ const MOST_PIECES: usize = 1_000_000;
 pub enum Unreadable {
     #[error("the file is not MP4, or has no index")]
     NotMp4,
-    #[error("the file holds no pictures")]
-    NoPictures,
+    #[error("the file holds neither pictures nor sound")]
+    Empty,
     #[error("the pictures are in a format this can't play")]
     UnknownFormat,
     #[error("the file is damaged")]
@@ -393,7 +394,7 @@ fn aac(mut entry: Bytes<'_>) -> Option<(u8, u8)> {
     (rate_index <= 12 && matches!(channels, 1 | 2)).then_some((rate_index, channels))
 }
 
-/// The video in `file`.
+/// The video or song in `file`.
 ///
 /// # Errors
 /// [`Unreadable`] when it holds none this can play.
@@ -432,19 +433,23 @@ pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
                 .zip(placed())
                 .map(|((rate_index, channels), packets)| ClipSound {
                     packets: packets.into(),
-                    rate_index,
-                    channels,
+                    codec: SoundCodec::Aac {
+                        rate_index,
+                        channels,
+                    },
                 });
             if sound.is_none() {
                 tracing::info!("the sound of a video is in a format this can't play");
             }
         }
     }
-    let Some((codec, pictures, turn)) = pictures else {
+    // Sound alone is a song.
+    let song = (!unknown && sound.is_some()).then(|| (PictureCodec::None, Vec::new(), Turn::None));
+    let Some((codec, pictures, turn)) = pictures.or(song) else {
         return Err(if unknown {
             Unreadable::UnknownFormat
         } else {
-            Unreadable::NoPictures
+            Unreadable::Empty
         });
     };
     let packets = sound.iter().flat_map(|sound: &ClipSound| sound.packets.iter());
@@ -492,7 +497,8 @@ mod tests {
     fn it_finds_the_sound_and_leaves_out_what_only_warms_the_decoder() {
         let clip = read(SMALL.to_vec()).expect("a video");
         let sound = clip.sound.as_ref().expect("its sound");
-        assert_eq!((sound.rate_index, sound.channels), (7, 1));
+        let codec = SoundCodec::Aac { rate_index: 7, channels: 1 };
+        assert_eq!(sound.codec, codec);
         assert_eq!(millis(&sound.packets)[..4], [0, 0, 46, 92]);
         assert_eq!((sound.packets[1].start, sound.packets[1].len), (1550, 131));
         assert!(clip.length >= Duration::from_millis(1100));

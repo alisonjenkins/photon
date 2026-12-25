@@ -81,6 +81,10 @@ user_actions! {
     PickSpace,
     /// Put spaces in folders on the rail.
     ArrangeSpaces,
+    /// Show the space below on the rail.
+    NextSpace,
+    /// Show the space above on the rail.
+    PreviousSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
@@ -190,7 +194,7 @@ user_actions! {
     TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
-    /// Play a video, pause it, or move to another place in it.
+    /// Play a video or a song, pause it, or move to another place in it.
     PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
@@ -259,6 +263,8 @@ user_actions! {
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
     HideCallReactions,
+    /// Hear a person over the others in calls, or like them again.
+    HearFirst,
     /// Say what the call is about.
     SetCallTopic,
     /// Open the device picker.
@@ -343,6 +349,10 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Make someone a friend, or no longer one, from their card.
+    SetFriend,
+    /// See who the friends are, and which of them are around.
+    OpenFriends,
     /// Let nothing someone writes notify, or let it again, from their card.
     MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.

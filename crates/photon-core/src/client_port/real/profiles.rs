@@ -6,7 +6,7 @@
 )]
 
 use photon_client::{
-    IgnoreError, MutualRoomsError, OwnPresence, PresenceError, ProfileError, RoomNameError,
+    FriendsError, IgnoreError, MutualRoomsError, OwnPresence, PresenceError, ProfileError, RoomNameError,
     SaveProfileError, SeenPresence, block_invites, fetch_presence, fetch_profile, find_people,
     ignored_people, invites_blocked, mutual_rooms, room_name_of, save_own_profile_field,
     set_ignored, set_own_picture, set_own_presence,
@@ -172,6 +172,30 @@ impl ProfilesPort for RealPort {
         })
     }
 
+    fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::friends(&signed_in)
+                .await
+                .map_err(|error| friends_error(&error, "Reading your friends"))
+        })
+    }
+
+    fn set_friend(
+        &self,
+        user_id: String,
+        friend: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_friend(&signed_in, &user_id, friend)
+                .await
+                .map_err(|error| friends_error(&error, "Changing your friends"))
+        })
+    }
+
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -252,6 +276,19 @@ impl ProfilesPort for RealPort {
                     source: cause(&error),
                 })
         })
+    }
+}
+
+fn friends_error(error: &FriendsError, operation: &'static str) -> ClientPortError {
+    match error {
+        FriendsError::InvalidUserId { user_id } => ClientPortError::InvalidUserId {
+            user_id: user_id.clone(),
+        },
+        FriendsError::OwnUserId => ClientPortError::OwnUserId,
+        FriendsError::Request(_) | FriendsError::Unreadable => ClientPortError::Failed {
+            operation,
+            source: cause(error),
+        },
     }
 }
 
