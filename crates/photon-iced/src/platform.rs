@@ -22,6 +22,7 @@ use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
 use photon_core::call::presence_feed::ClientPresence;
 use photon_core::client_port::RealPort;
+use photon_core::proxy::ProxySettings;
 use photon_core::runtime::Executor;
 use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
@@ -98,8 +99,12 @@ pub fn open_at(
     executor: &Executor,
 ) -> Result<RealAccount, WireError> {
     let alerts = Alerts::default();
-    let wired =
-        photon_native::wire::wire_at(options(&alerts, Some(passphrase)), store, session_file)?;
+    let wired = photon_native::wire::wire_at(
+        options(&alerts, Some(passphrase)),
+        store,
+        session_file,
+        kept.clone(),
+    )?;
     Ok(assemble(wired, alerts, executor, obs_secrets, kept))
 }
 
@@ -120,7 +125,7 @@ fn assemble(
 ) -> RealAccount {
     let Wired {
         port,
-        secrets: _,
+        secrets,
         sounds,
         notifier,
         network,
@@ -132,6 +137,8 @@ fn assemble(
     let (core, signed_out) = Core::new(port);
     // The settings and recent emoji hold between starts, in the files Photon always kept.
     let recent_emoji = kept.as_ref().map(|dir| dir.join("recent_emoji.json"));
+    // The page writes the choice where the port reads it.
+    let proxy = ProxySettings::kept_in(Arc::new(FsStorage), kept.clone());
     let core = core.with_settings(SettingsService::new(
         Arc::new(FsStorage),
         kept,
@@ -152,11 +159,16 @@ fn assemble(
     core.use_sound_files(Arc::new(sound_files));
     core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
+    core.network_page()
+        .start(proxy, secrets, executor.spawner());
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
+        photon_native::files::downloads_dir(),
+    )));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     // Mute and deafen from a key the desktop binds, while another window has the keyboard.
     let keyed_core = Arc::clone(&core);
