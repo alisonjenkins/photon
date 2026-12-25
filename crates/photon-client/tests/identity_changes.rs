@@ -15,7 +15,9 @@ use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::JoinedRoomBuilder;
 use photon_api::call_trust::CallTrust;
 use photon_client::{
-    ChangedIdentity, IdentityWatch, TrustWatch, UnsignedDevices, accept_identity, call_device_trust,
+    AccountSession, AuthKind, ChangedIdentity, CorrelationId, DirectFileError, IdentityWatch,
+    PushRules, SessionMeta, SessionSecrets, SignedIn, TrustWatch, UnsignedDevices,
+    accept_identity, call_device_trust, direct_peer,
 };
 
 const BOB: &str = "@bob:example.org";
@@ -122,6 +124,17 @@ impl Pair {
         self.alice_hears_of_bob().await;
     }
 
+    /// Alice's account notes the room as her chat with Bob.
+    async fn chat_is_direct(&self) {
+        let direct = EventFactory::new().direct();
+        self.server
+            .mock_sync()
+            .ok_and_run(&self.alice, |sync| {
+                sync.add_global_account_data(direct.add_user(user_id!("@bob:example.org"), room_id()));
+            })
+            .await;
+    }
+
     async fn reset_bob(&self) {
         let asked = self.bob.encryption().reset_cross_signing().await;
         assert!(asked.expect("a new identity").is_none(), "no password asked");
@@ -188,6 +201,28 @@ impl Pair {
                 _ => {}
             }
         }
+    }
+}
+
+fn signed_in(client: matrix_sdk::Client) -> SignedIn {
+    SignedIn {
+        session: AccountSession::new(
+            SessionMeta {
+                user_id: "@alice:example.org".into(),
+                device_id: "4L1C3".into(),
+                homeserver: "https://example.org".into(),
+                auth_kind: AuthKind::Password,
+                oauth_client_id: None,
+            },
+            SessionSecrets {
+                access_token: "token".into(),
+                refresh_token: None,
+                store_passphrase: Vec::new(),
+            },
+        ),
+        client,
+        session_id: CorrelationId::new(),
+        push_rules: PushRules::default(),
     }
 }
 
@@ -293,6 +328,23 @@ async fn a_call_knows_who_is_verified_and_whose_device_or_identity_needs_a_look(
     pair.reset_bob().await;
     changed(&mut watch).await;
     assert_eq!(trust("B0B0B0B0B").await, Some(CallTrust::IdentityChanged));
+}
+
+#[tokio::test]
+async fn a_file_is_handed_to_nobody_whose_identity_changed_after_they_were_verified() {
+    let pair = Pair::new().await;
+    pair.verify_bob().await;
+    pair.chat_is_direct().await;
+    let signed_in = signed_in(pair.alice.clone());
+    let peer = async || direct_peer(&signed_in, room_id().as_str()).await;
+    let bob = peer().await.expect("his device");
+    assert_eq!((&*bob.user_id, &*bob.devices), (BOB, &["B0B0B0B0B".to_owned()][..]));
+
+    pair.reset_bob().await;
+    assert!(matches!(peer().await, Err(DirectFileError::IdentityChanged)));
+
+    accept_identity(&pair.alice, BOB).await.expect("accepted");
+    assert!(peer().await.is_ok());
 }
 
 /// Wait until `watch` tells of a change.

@@ -31,6 +31,8 @@ pub enum DirectFileError {
     NotDirect,
     #[error("none of their devices is known and signed by them")]
     NoDevice,
+    #[error("they were verified, and their identity changed since")]
+    IdentityChanged,
     #[error("their devices could not be looked up")]
     Lookup(#[from] matrix_sdk::Error),
 }
@@ -52,11 +54,14 @@ pub struct HeardDirectWord {
     pub word: DirectWord,
 }
 
-/// The person `room_id` is with, and those of their devices that they vouch for: one a
-/// homeserver added by itself is sent nothing.
+/// The person `room_id` is with, and those of their devices that they vouch for.
+///
+/// A device that a homeserver added by itself is sent nothing. Nor is anybody whom the user
+/// verified and whose identity changed since, until the user accepts that, as with messages.
 ///
 /// # Errors
-/// [`DirectFileError`] when the chat is not with one person, or no device of theirs is known.
+/// [`DirectFileError`] when the chat is not with one person, no device of theirs is known, or
+/// their identity changed.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -71,7 +76,10 @@ pub async fn direct_peer(
     let client = &signed_in.client;
     let user = direct_target(client, room_id).map_err(|_| DirectFileError::NotDirect)?;
     // One they signed in on since the last message would be missing.
-    client.encryption().request_user_identity(&user).await?;
+    let identity = client.encryption().request_user_identity(&user).await?;
+    if identity.is_some_and(|identity| identity.has_verification_violation()) {
+        return Err(DirectFileError::IdentityChanged);
+    }
     let known = client.encryption().get_user_devices(&user).await?;
     let devices: Vec<_> = known
         .devices()
