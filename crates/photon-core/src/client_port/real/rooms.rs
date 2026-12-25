@@ -1056,7 +1056,7 @@ fn groups_error(error: GroupsError, room_id: String) -> ClientPortError {
     }
 }
 
-fn moderation_error(
+pub(super) fn moderation_error(
     error: &ModerationError,
     operation: &'static str,
     room_id: String,

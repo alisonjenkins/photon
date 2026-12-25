@@ -64,6 +64,7 @@ pub(super) struct Shown {
     explore: Seen,
     export: Seen,
     find_server: Seen,
+    forum: Seen,
     forward: Seen,
     friends: Seen,
     groups: Seen,
@@ -176,6 +177,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_explore();
         self.show_export();
         self.show_find_server();
+        self.show_forum();
         self.show_forward();
         self.show_identity_reset();
         self.show_friends();
@@ -416,6 +418,13 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.find_server.moved(version) {
             self.gui.sign_in_area().show_server(&found.snapshot());
             tracing::debug!(version, "showed where finding the server stands");
+        }
+    }
+
+    fn show_forum(&mut self) {
+        let forum = self.core.forum();
+        if self.shown.forum.moved(forum.version()) {
+            self.gui.forum.show(forum.snapshot().as_ref().as_ref());
         }
     }
 

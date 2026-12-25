@@ -13,6 +13,7 @@ use matrix_sdk::attachment::BaseAudioInfo;
 use matrix_sdk::attachment::BaseFileInfo;
 use matrix_sdk::attachment::BaseImageInfo;
 use matrix_sdk::attachment::BaseVideoInfo;
+use matrix_sdk::attachment::Thumbnail;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -704,18 +705,50 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
 /// The most steps of loudness kept of a voice message; other clients send about a hundred.
 const MOST_LOUDNESS: usize = 256;
 
+/// A still picture sent along with a video.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Poster {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+// The picture stays out of logs.
+impl std::fmt::Debug for Poster {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Poster")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a file says about itself, sent along so that others know it before they load it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MediaDetails {
     /// How wide and high its pictures are.
     pub size: Option<(u32, u32)>,
     /// How long it plays.
     pub length: Option<std::time::Duration>,
+    /// What to show of it until it plays.
+    pub poster: Option<Poster>,
 }
 
 impl MediaDetails {
+    /// The still, taken out of these, as the SDK uploads it.
+    fn thumbnail(&mut self) -> Option<Thumbnail> {
+        let poster = self.poster.take()?;
+        Some(Thumbnail {
+            size: UInt::try_from(poster.jpeg.len()).ok()?,
+            data: poster.jpeg,
+            content_type: mime::IMAGE_JPEG,
+            height: poster.height.into(),
+            width: poster.width.into(),
+        })
+    }
+
     /// These, for a file of `bytes` bytes of the kind `mime`.
-    fn info(self, mime: &mime::Mime, bytes: usize) -> AttachmentInfo {
+    fn info(&self, mime: &mime::Mime, bytes: usize) -> AttachmentInfo {
         let size = UInt::try_from(bytes).ok();
         let (width, height) = self.size.unzip();
         let (width, height) = (width.map(UInt::from), height.map(UInt::from));
@@ -1621,11 +1654,12 @@ impl TimelineSender {
         &self,
         filename: &str,
         bytes: Vec<u8>,
-        details: MediaDetails,
+        mut details: MediaDetails,
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
         let config = AttachmentConfig {
+            thumbnail: details.thumbnail(),
             info: Some(details.info(&mime_type(filename), bytes.len())),
             caption: caption.map(TextMessageEventContent::plain),
             ..AttachmentConfig::default()

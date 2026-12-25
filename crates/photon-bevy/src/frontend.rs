@@ -444,6 +444,7 @@ impl Frontend for BevyFrontend {
             | UserAction::AskForKey
             | UserAction::UncoverMessage
             | UserAction::EditRoom
+            | UserAction::SetForum
             | UserAction::SharePart
             | UserAction::ToggleDeafen
             | UserAction::ChangeAddresses

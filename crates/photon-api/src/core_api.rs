@@ -33,6 +33,7 @@ use crate::hidden_words::HiddenWordsApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::invite_block::InviteBlockApi;
+use crate::forum::ForumApi;
 use crate::forward::ForwardApi;
 use crate::friends::FriendsApi;
 use crate::groups::GroupsApi;
@@ -157,6 +158,7 @@ pub trait PhotonCore:
     + StatusEndApi
     + StreamerApi
     + StringsApi
+    + ForumApi
     + ForwardApi
     + FriendsApi
     + GroupsApi
@@ -269,6 +271,7 @@ impl<T> PhotonCore for T where
         + StatusEndApi
         + StreamerApi
         + StringsApi
+        + ForumApi
         + ForwardApi
         + FriendsApi
         + GroupsApi
