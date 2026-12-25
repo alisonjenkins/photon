@@ -88,8 +88,8 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
-| D1 | Text size | Fixed | S | 2 | 015 US10 | done (#1109) |
-| D2 | Light, high-contrast and compact looks | Dark only | M | 3 | 015 US17; S14 (light, compact) | done (#1182 compact, #1274 accent colour, #1469 and #1530 light and high contrast) |
+| D1 | Text size | Fixed | S | 2 | 015 US10 | done (#1109, #1626 for messages alone) |
+| D2 | Light, high-contrast and compact looks | Dark only | M | 3 | 015 US17; S14 (light, compact) | done (#1182 compact, #1274 accent colour, #1469 and #1530 light and high contrast, #1619 own messages stand out) |
 | D3 | Screen reader support | None | L | 3 | 015 US10 | – |
 | D4 | Tray icon, start at login, unread count on the taskbar | None | M | 3 | 015 US8; S13 (tray, login) | part (#1148 login, #1180 tray) |
 | D5 | Open Matrix links from other apps, automatic updates, spell check | None | M | 3 | S13 | part (#1161 and #1386 links, #1196 spell check) |
