@@ -111,8 +111,8 @@ impl fmt::Display for CallFailure {
                 f.write_str("The room was not told you are joining. Try again.")
             }
             Self::NotAllowed => f.write_str(
-                "This room does not let you join calls. Someone who runs it can change \
-                 \"Join calls\" in its settings.",
+                "This room does not let you join calls. An admin can change that in Room info, \
+                 under What each role may do.",
             ),
             Self::TokenRefused => f.write_str("The call service refused to let you in."),
             Self::MediaServerUnreachable => {
