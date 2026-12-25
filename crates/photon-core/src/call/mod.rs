@@ -26,7 +26,7 @@ pub mod remote;
 pub mod running_time;
 pub mod session;
 pub mod share_cut;
-pub pub mod share_marks;
+pub mod share_marks;
 mod share_pause;
 pub mod sights;
 pub mod state;
