@@ -8,6 +8,9 @@ use photon_api::RoomId;
 use photon_api::edit_room::EditRoomApi;
 use photon_api::edit_room::RoomEdit;
 use photon_api::edit_room::RoomEditFailure;
+use photon_api::profiles::ProfileEdit;
+use photon_api::profiles::ProfileSaveFailure;
+use photon_api::profiles::ProfilesApi;
 use photon_api::room_info::RoomInfoApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::settings::Edit;
@@ -105,4 +108,27 @@ fn a_room_picture_goes_without_its_place_or_not_at_all() {
     let panel = panel.as_ref().as_ref().expect("the panel is open");
     assert_eq!(panel.save_failure, Some(RoomEditFailure::DetailsNotRemoved));
     assert_eq!(client.uploads().len(), 1, "a picture was sent");
+}
+
+#[test]
+fn an_own_picture_goes_without_its_place_or_not_at_all() {
+    let client = client();
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    let save = |parts: &[&[u8]]| {
+        block_on(core.save_profile(&session, ProfileEdit::Picture(parts.concat())))
+    };
+
+    assert_eq!(save(&[START, PLACE, END]), Ok(()));
+    assert_eq!(client.uploads(), [[START, END].concat()]);
+    assert_eq!(
+        save(&[START, PLACE]),
+        Err(ProfileSaveFailure::DetailsNotRemoved)
+    );
+    assert_eq!(client.uploads().len(), 1, "a picture was sent");
+
+    core.edit_setting("privacy", "strip_photo_details", Edit::Toggle(false))
+        .expect("the page takes it");
+    assert_eq!(save(&[START, PLACE, END]), Ok(()));
+    assert_eq!(client.uploads().last(), Some(&[START, PLACE, END].concat()));
 }

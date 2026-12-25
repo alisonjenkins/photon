@@ -13,6 +13,7 @@ mod send;
 mod overhear;
 mod silent;
 mod talk;
+mod tape;
 mod upstream;
 
 pub use board::CallSounds;
@@ -23,4 +24,5 @@ pub use send::{MicVoice, VoiceControl, VoiceProcessor};
 pub use overhear::{OverhearChoice, Overheard};
 pub use silent::SilentMic;
 pub use talk::TalkGate;
+pub use tape::CallTape;
 pub use upstream::{UpstreamFinding, in_effect, upstream_note, upstream_vm};
