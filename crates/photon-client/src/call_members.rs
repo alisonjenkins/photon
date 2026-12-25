@@ -9,13 +9,13 @@
 //! still stands in the room's state. The member list is fetched once if the store's is not
 //! complete; nothing else is asked of the homeserver.
 //!
-//! Known gap: a sticky `org.matrix.msc4143.rtc.member` event is not room state, so it reaches
-//! neither the store's state nor this reader. The homeserver's room state, read before this
-//! existed, had the same gap.
+//! Matrix 2.0 clients keep their membership in sticky events instead of the room's state; those
+//! are read and followed too, see [`crate::sticky_members`].
 
 use photon_matrixrtc::membership::MEMBERSHIP_EVENT_TYPES;
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt;
+use futures_util::future::{Either, select};
 use matrix_sdk::Client;
 use matrix_sdk::Room;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
@@ -27,6 +27,9 @@ use matrix_sdk::ruma::{OwnedRoomId, RoomId, UserId};
 use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::Mutex;
+
+use crate::sticky_members;
+use crate::sticky_members::StickyWatch;
 
 /// Why the call memberships could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -46,6 +49,7 @@ pub struct CallMemberWatch {
     client: Client,
     room_id: Result<OwnedRoomId, CallMemberReadError>,
     wakes: Mutex<UnboundedReceiver<()>>,
+    sticky: StickyWatch,
     _handler: Option<EventHandlerDropGuard>,
 }
 
@@ -78,15 +82,27 @@ impl CallMemberWatch {
                 });
             client.event_handler_drop_guard(handle)
         });
-        Self {
+        let watch = Self {
             client: client.clone(),
             room_id,
             wakes: Mutex::new(wakes),
+            sticky: StickyWatch::default(),
             _handler: handler,
+        };
+        watch.follow_sticky();
+        watch
+    }
+
+    /// Follow the room's sticky events once the client knows the room.
+    fn follow_sticky(&self) {
+        let room = self.room_id.as_ref().ok();
+        if let Some(room) = room.and_then(|room_id| self.client.get_room(room_id)) {
+            self.sticky.follow(&room);
         }
     }
 
-    /// The room's call membership state events in the store, as JSON (`type`, `state_key`,
+    /// The room's call membership events, from its state in the store and its sticky events, as
+    /// JSON (`type`, `state_key`,
     /// `sender`, `origin_server_ts`, `content`), of people joined to the room. A room the client
     /// does not know has none.
     ///
@@ -94,6 +110,8 @@ impl CallMemberWatch {
     /// [`CallMemberReadError`] when the room id is not valid or the store cannot be read.
     pub async fn events(&self) -> Result<Vec<Value>, CallMemberReadError> {
         let room_id = self.room_id.as_ref().map_err(Clone::clone)?;
+        // Before the reading, so that nothing comes between the two unheard.
+        self.follow_sticky();
         let Some(room) = self.client.get_room(room_id) else {
             return Ok(Vec::new());
         };
@@ -105,7 +123,15 @@ impl CallMemberWatch {
     /// arrived since the last call count as one. `false` once no more can come.
     pub async fn changed(&self) -> bool {
         let mut wakes = self.wakes.lock().await;
-        if wakes.next().await.is_none() {
+        let woken = {
+            let state = std::pin::pin!(wakes.next());
+            let sticky = std::pin::pin!(self.sticky.changed());
+            match select(state, sticky).await {
+                Either::Left((woken, _)) => woken.is_some(),
+                Either::Right(((), _)) => true,
+            }
+        };
+        if !woken {
             return false;
         }
         while wakes.try_recv().is_ok() {}
@@ -113,7 +139,7 @@ impl CallMemberWatch {
     }
 }
 
-/// The call membership state events of `room` in the store whose senders are joined to it, as
+/// The call membership events of `room`, from its state in the store and its sticky events, whose senders are joined to it, as
 /// JSON; see [`CallMemberWatch::events`].
 pub async fn room_memberships(room: &Room) -> Result<Vec<Value>, CallMemberReadError> {
     let mut events = Vec::new();
@@ -124,6 +150,7 @@ pub async fn room_memberships(room: &Room) -> Result<Vec<Value>, CallMemberReadE
             .map_err(|error| CallMemberReadError::Store(error.to_string()))?;
         events.extend(stored.iter().filter_map(as_json));
     }
+    events.extend(sticky_members::standing(room));
     only_joined(room, &mut events).await?;
     Ok(events)
 }

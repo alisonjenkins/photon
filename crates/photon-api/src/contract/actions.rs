@@ -151,6 +151,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::SharePart
         | UserAction::ToggleDeafen
         | UserAction::SetCallTopic
+        | UserAction::CopyCallLink
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -173,9 +174,11 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PreviewShare
         | UserAction::PushToTalk
         | UserAction::AskToMute
+        | UserAction::TakeOutOfCall
         | UserAction::DismissMuteAsk
         | UserAction::CopyCode
         | UserAction::CopyMessages
+        | UserAction::ReadAloud
         | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck
@@ -404,6 +407,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn every_action_is_reported_once_in_order() {
         let Ok(coverage) = run(Stub::new) else {
             panic!("a harness that logs each expected request passes");

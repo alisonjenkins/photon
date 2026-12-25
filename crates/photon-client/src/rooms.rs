@@ -300,7 +300,8 @@ const fn call_intent(consensus: &CallIntentConsensus) -> CallIntent {
 async fn call_members(room: &Room) -> Vec<CallMember> {
     let mut seen = std::collections::HashSet::new();
     let mut members = Vec::new();
-    for user_id in room.active_room_call_participants() {
+    let by_state = room.active_room_call_participants();
+    for user_id in by_state.into_iter().chain(crate::sticky_members::people(room)) {
         if !seen.insert(user_id.clone()) {
             continue;
         }
