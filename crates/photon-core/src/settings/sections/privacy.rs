@@ -19,6 +19,7 @@ use crate::hidden_words::HiddenWords;
 use crate::invite_block::InviteBlock;
 use crate::invite_block::InviteBlockShared;
 use crate::invite_block::Offer;
+use crate::keep_received;
 use crate::settings::Applied;
 use crate::settings::Setting;
 use crate::settings::SettingsPage;
@@ -77,19 +78,20 @@ pub struct MoreRows {
     pub settings: Arc<SettingsService>,
     pub invites: Arc<InviteBlockShared>,
     pub pictures: Arc<ShowMediaShared>,
+    /// Files can be saved on this device.
+    pub saves: bool,
 }
 
 impl MoreRows {
     /// Show the rows as things now stand.
     pub fn show(&self) {
-        self.settings.show_more(
-            PAGE.id,
-            more_rows(
-                &self.invites.shown(),
-                &self.pictures.choice(),
-                &self.settings.value().unwrap_or_default(),
-            ),
-        );
+        let mut rows = vec![show_media(&self.pictures.choice())];
+        rows.extend(self.saves.then(|| keep_received::row(&self.settings)));
+        rows.extend(more_rows(
+            &self.invites.shown(),
+            &self.settings.value().unwrap_or_default(),
+        ));
+        self.settings.show_more(PAGE.id, rows);
     }
 }
 
@@ -102,12 +104,10 @@ pub fn picked(edit: &Edit) -> Option<ShowMedia> {
     }
 }
 
-/// The choice of pictures as `pictures` stands, the switch that refuses invites as `invites`
-/// does, the `words` that hide a message, and the row of ignored people, for a GUI that has their
-/// card.
-fn more_rows(invites: &InviteBlock, pictures: &Choice, words: &HiddenWords) -> Vec<Row> {
+/// The switch that refuses invites as `invites` stands, the `words` that hide a message, and the
+/// row of ignored people, for a GUI that has their card.
+fn more_rows(invites: &InviteBlock, words: &HiddenWords) -> Vec<Row> {
     vec![
-        show_media(pictures),
         block_invites(invites),
         Row::text(
             HIDDEN_WORDS,

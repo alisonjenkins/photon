@@ -47,6 +47,15 @@ impl HiddenWords {
         }
         Self { words }
     }
+
+    /// Whether any of `texts` has one of the words in it.
+    pub fn hide_any<'a>(&self, mut texts: impl Iterator<Item = &'a str>) -> bool {
+        let words: Vec<String> = self.words.iter().map(|word| lower(word)).collect();
+        texts.any(|text| {
+            let text = lower(text);
+            words.iter().any(|word| has_word(&text, word))
+        })
+    }
 }
 
 /// The covers over the rows of one list.

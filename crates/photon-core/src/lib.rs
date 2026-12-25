@@ -50,6 +50,7 @@ mod space_rooms;
 mod invite_block;
 mod join;
 mod keep_awake;
+mod keep_received;
 mod kept_drafts;
 mod identity_reset;
 mod key_check;
@@ -213,6 +214,8 @@ fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::streamer::StreamerPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
+    settings.keep::<HiddenWords>();
+    settings.keep::<keep_received::KeptReceived>();
     settings.show(telemetry_page::page(None));
 }
 
@@ -250,6 +253,7 @@ pub struct Core<P> {
     thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
+    keep_received: Arc<keep_received::KeepReceived>,
     reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
     call_trust: Arc<call_trust::CallTrustShared>,
@@ -428,6 +432,7 @@ impl<P> Core<P> {
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            keep_received: Arc::default(),
             reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             call_trust: Arc::default(),
@@ -545,7 +550,6 @@ impl<P> Core<P> {
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
-        settings.keep::<HiddenWords>();
         self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));

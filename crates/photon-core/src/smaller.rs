@@ -1,4 +1,5 @@
-//! Making a picture smaller before it is sent: see [`photon_api::smaller`].
+//! Making a picture smaller before it is sent: see [`photon_api::smaller`]. The same steps make a
+//! copy that has nothing of the file it was made from but the picture.
 
 use std::io::Cursor;
 
@@ -21,6 +22,8 @@ const MOST_BYTES: u64 = 200 * 1024 * 1024;
 
 /// How good a JPEG stays, of 100: no difference to see at arm's length.
 const QUALITY: u8 = 85;
+/// The same for a copy that is kept.
+const COPY_QUALITY: u8 = 95;
 
 /// A picture made smaller.
 pub struct Smaller {
@@ -43,7 +46,12 @@ impl Smaller {
 /// The picture in `file` made smaller. `None` for a file that is no still picture, is too
 /// large to read, or would hardly get smaller.
 pub fn smaller(file: &[u8]) -> Option<Smaller> {
-    let made = match shrunk(file) {
+    let how = How {
+        side: SMALLER_SIDE,
+        quality: QUALITY,
+        colours: true,
+    };
+    let made = match remade(file, &how) {
         Ok(made) => made?,
         Err(error) => {
             tracing::info!(%error, "a picture is sent as it is");
@@ -55,7 +63,32 @@ pub fn smaller(file: &[u8]) -> Option<Smaller> {
     (made.bytes.len() < worth_it).then_some(made)
 }
 
-fn shrunk(file: &[u8]) -> ImageResult<Option<Smaller>> {
+/// A copy of the still picture in `file`, written by Photon from its pixels alone, so that nothing
+/// else a stranger put in the file is in it. `None` for any other file.
+///
+/// The colour profile stays behind as well, being a part of the file that programs read.
+pub fn copied(file: &[u8]) -> Option<Smaller> {
+    let how = How {
+        side: u32::MAX,
+        quality: COPY_QUALITY,
+        colours: false,
+    };
+    remade(file, &how)
+        .inspect_err(|error| tracing::info!(%error, "a picture is not copied"))
+        .ok()?
+}
+
+/// How a picture is written again.
+struct How {
+    /// The longest side it keeps.
+    side: u32,
+    /// How good a JPEG stays, of 100.
+    quality: u8,
+    /// The colour profile goes along.
+    colours: bool,
+}
+
+fn remade(file: &[u8], how: &How) -> ImageResult<Option<Smaller>> {
     let format = image::guess_format(file)?;
     let Some(mut decoder) = still(file, format)? else {
         return Ok(None);
@@ -65,12 +98,12 @@ fn shrunk(file: &[u8]) -> ImageResult<Option<Smaller>> {
     }
     let way_up = decoder.orientation()?;
     // Without it, the colours of a phone's photo would come out dull.
-    let colours = decoder.icc_profile()?;
+    let colours = if how.colours { decoder.icc_profile()? } else { None };
     let mut picture = DynamicImage::from_decoder(decoder)?;
-    if picture.width().max(picture.height()) > SMALLER_SIDE {
+    if picture.width().max(picture.height()) > how.side {
         picture = picture.resize(
-            SMALLER_SIDE,
-            SMALLER_SIDE,
+            how.side,
+            how.side,
             image::imageops::FilterType::CatmullRom,
         );
     }
@@ -87,7 +120,7 @@ fn shrunk(file: &[u8]) -> ImageResult<Option<Smaller>> {
         );
         write(encoder, &picture, colours)?;
     } else {
-        let encoder = JpegEncoder::new_with_quality(&mut bytes, QUALITY);
+        let encoder = JpegEncoder::new_with_quality(&mut bytes, how.quality);
         write(encoder, &DynamicImage::from(picture.into_rgb8()), colours)?;
     }
     let ending = match format {

@@ -22,6 +22,7 @@ use photon_client::MemberPowers;
 use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
+use photon_client::ReceivedPicture;
 use photon_client::Removed;
 use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
@@ -450,6 +451,11 @@ pub trait RoomsPort {
     /// The next reaction by someone else to a message of this account, in a room that is not
     /// muted. `None` when nothing waits. Never blocks.
     fn poll_reacted(&self) -> Option<Reacted> {
+        None
+    }
+
+    /// The next picture that someone else sent. `None` when nothing waits. Never blocks.
+    fn poll_received(&self) -> Option<ReceivedPicture> {
         None
     }
 
@@ -1023,6 +1029,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn poll_reacted(&self) -> Option<Reacted> {
         (**self).poll_reacted()
+    }
+
+    fn poll_received(&self) -> Option<ReceivedPicture> {
+        (**self).poll_received()
     }
 
     fn poll_removed(&self) -> Option<Removed> {

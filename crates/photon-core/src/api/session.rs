@@ -72,6 +72,7 @@ impl<P> Core<P> {
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
         self.reacted.clear();
+        self.keep_received.clear();
         self.removed.clear();
         self.accounts.changed_hands();
         // No room is open once signed out, so no room's call is watched.

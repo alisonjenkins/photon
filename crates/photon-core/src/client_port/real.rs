@@ -131,6 +131,7 @@ struct Live {
     call_reactions: photon_client::CallReactionWatch,
     /// Reactions to this account's messages, from the first sync on.
     reacted: photon_client::ReactedWatch,
+    received: photon_client::ReceivedWatch,
     /// Says when a device or an identity changed, for who is verified in a call.
     trust: photon_client::TrustWatch,
     /// Being removed from a room by someone else, from the first sync on.
@@ -290,6 +291,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         call_alerts,
         call_reactions,
         reacted,
+        received,
         trust,
         removed,
         notified: _,
@@ -314,6 +316,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         call_alerts,
         call_reactions,
         reacted,
+        received,
         trust,
         removed,
     ));
@@ -547,6 +550,7 @@ impl Inner {
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
         let reacted = photon_client::ReactedWatch::start(&signed_in.client, &signed_in.push_rules);
+        let received = photon_client::ReceivedWatch::start(&signed_in.client);
         let trust = photon_client::TrustWatch::start(&signed_in.client);
         let removed = photon_client::RemovedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
@@ -588,6 +592,7 @@ impl Inner {
             call_alerts,
             call_reactions,
             reacted,
+            received,
             trust,
             removed,
             notified,

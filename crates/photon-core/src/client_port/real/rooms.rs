@@ -112,6 +112,10 @@ impl RoomsPort for RealPort {
             .message(room_id, mention)
     }
 
+    fn poll_received(&self) -> Option<photon_client::ReceivedPicture> {
+        self.inner.live().as_mut()?.received.try_next()
+    }
+
     fn poll_reacted(&self) -> Option<photon_client::Reacted> {
         self.inner.live().as_mut()?.reacted.try_next()
     }

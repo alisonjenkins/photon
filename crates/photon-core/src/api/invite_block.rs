@@ -57,6 +57,7 @@ impl<P> Core<P> {
             settings: Arc::clone(&self.settings),
             invites: Arc::clone(&self.invite_block),
             pictures: Arc::clone(&self.show_media),
+            saves: self.media.downloads().is_some(),
         }
     }
 }

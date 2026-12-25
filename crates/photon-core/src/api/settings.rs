@@ -4,6 +4,7 @@ use crate::Core;
 use crate::app_lock::LockAfter;
 use crate::background::BackgroundShared;
 use crate::hidden_words::HiddenWords;
+use crate::keep_received;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::backup as backup_page;
@@ -53,6 +54,10 @@ impl<P> Core<P> {
                     return false;
                 };
                 self.events.push(Event::ShowMedia(choice));
+            }
+            Edit::Toggle(on) if row == keep_received::ROW => {
+                keep_received::turn(&self.settings, *on);
+                self.privacy_page().show();
             }
             Edit::Text(text) if row == privacy_page::HIDDEN_WORDS => {
                 let words = HiddenWords::read(text);

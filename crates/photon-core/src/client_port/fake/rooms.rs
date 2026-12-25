@@ -20,6 +20,7 @@ use photon_client::MemberPowers;
 use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
+use photon_client::ReceivedPicture;
 use photon_client::Removed;
 use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
@@ -38,6 +39,14 @@ impl FakePort {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push_back(reacted);
+    }
+
+    /// Deliver `picture` with the next poll, as sync does when someone sends one.
+    pub fn deliver_received(&self, picture: ReceivedPicture) {
+        self.received
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(picture);
     }
 
     /// Deliver `removed` with the next poll, as sync does when someone removes the account.
@@ -408,6 +417,13 @@ impl RoomsPort for FakePort {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         self.client.notified_message(room_id, mention)
+    }
+
+    fn poll_received(&self) -> Option<ReceivedPicture> {
+        self.received
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
     }
 
     fn poll_reacted(&self) -> Option<Reacted> {
