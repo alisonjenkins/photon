@@ -412,12 +412,12 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);
                     changed |= paused_changed(&session, &mut paused);
-                    changed |= length_changed(&length, &joined, &members_of(&session, &own));
-                    changed |= notices_changed(&session, &unsupported);
                     changed |= marks
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .fade(keys.now());
+                    changed |= length_changed(&length, &joined, &members_of(&session, &own));
+                    changed |= notices_changed(&session, &unsupported);
                     if changed {
                         report(&session, &controls);
                     }
