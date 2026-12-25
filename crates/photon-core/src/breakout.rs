@@ -38,6 +38,8 @@ struct Held {
     hosting: bool,
     /// Stops hearing of the groups.
     follows: Option<AbortHandle>,
+    /// Counts the calls, so that what was asked for in one is not sent in the next.
+    call: u64,
 }
 
 impl Held {
@@ -133,8 +135,14 @@ impl BreakoutShared {
 
     /// The call is over, and its groups with it.
     pub fn over(&self) {
-        let held = std::mem::take(&mut *self.held());
-        if let Some(follows) = held.follows {
+        let mut held = self.held();
+        let next = Held {
+            call: held.call.wrapping_add(1),
+            ..Held::default()
+        };
+        let before = std::mem::replace(&mut *held, next);
+        drop(held);
+        if let Some(follows) = before.follows {
             follows.abort();
         }
         self.show(0);
@@ -178,6 +186,11 @@ impl BreakoutShared {
     /// The groups as last asked for.
     pub fn asked(&self) -> CallGroups {
         self.held().groups.clone()
+    }
+
+    /// The number of the call that runs now, or of none after the last one.
+    pub fn call(&self) -> u64 {
+        self.held().call
     }
 
     /// Whom this user hears at `now`.

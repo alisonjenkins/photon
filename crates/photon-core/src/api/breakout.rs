@@ -158,16 +158,22 @@ fn regroup(calls: &CallShared, heard: Option<CallGroups>) {
 }
 
 impl<P: CallsPort + Clone + Send + 'static> Core<P> {
-    /// Tell the room the groups as they were last asked for.
+    /// Tell the room the groups as they were last asked for, unless the call ends before its
+    /// turn comes: what is held then is not about this call.
     fn send_groups(&self, call: &Call<Joined>, span: tracing::Span) -> BoxFuture<()> {
         let room = call.room().to_string();
         let port = self.port.clone();
         let calls = Arc::clone(&self.calls);
+        let asked_in = calls.groups().call();
         Box::pin(
             async move {
                 let sending = Arc::clone(calls.groups().sending());
                 let _turn = sending.lock().await;
                 let groups = calls.groups().asked();
+                if calls.groups().call() != asked_in {
+                    tracing::info!("the call is over, and the groups stay as they were");
+                    return;
+                }
                 if let Err(error) = port.set_call_groups(room, groups).await {
                     tracing::warn!(%error, "the groups were not changed");
                     calls.groups().not_sent(unix_now_ms());
