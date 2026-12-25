@@ -66,7 +66,7 @@ impl EditsArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
         let shown: Element<'_, Message> = match &card.state {
-            EditsState::Loading => text("Loading…").color(look::TEXT_2).boxed(),
+            EditsState::Loading => text("Loading…").style(look::quiet_text).boxed(),
             EditsState::Failed => text(FAILED).style(text::danger).boxed(),
             EditsState::Ready(versions) => {
                 let first = versions.len().saturating_sub(1);
@@ -100,11 +100,11 @@ fn drawn(version: &MessageVersion, first: bool) -> Element<'_, Message> {
         when.push_str(FIRST);
     }
     let said = version.text.as_ref().map_or_else(
-        || text(UNREADABLE).color(look::TEXT_3),
+        || text(UNREADABLE).style(look::faint_text),
         |said| text(said.to_string()),
     );
     column![
-        text(when).size(look::size::SMALL).color(look::TEXT_2),
+        text(when).size(look::size::SMALL).style(look::quiet_text),
         said
     ]
     .spacing(2)

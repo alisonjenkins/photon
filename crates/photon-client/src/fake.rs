@@ -204,6 +204,8 @@ pub enum Operation {
     SetIgnored,
     InvitesBlocked,
     BlockInvites,
+    ShowMedia,
+    SetShowMedia,
     EventContext,
     EventNear,
     PaginateForward,
@@ -349,6 +351,8 @@ struct State {
     ignored: BTreeSet<String>,
     /// Whether every invite is refused; `None` for a homeserver that cannot.
     invites_blocked: Option<bool>,
+    /// Which pictures show without asking.
+    show_media: crate::ShowMedia,
     /// Who is banned from each room, by room id.
     banned: HashMap<String, Vec<RoomMember>>,
     /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
@@ -514,6 +518,7 @@ impl FakeClient {
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
                 invites_blocked: Some(false),
+                show_media: crate::ShowMedia::default(),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),
@@ -689,6 +694,38 @@ impl FakeClient {
         Self::check(&mut state, Operation::BlockInvites)?;
         Self::signed_in(&state, Operation::BlockInvites)?;
         state.invites_blocked = Some(block);
+        Ok(())
+    }
+
+    /// Have chosen which pictures show already.
+    #[must_use]
+    pub fn with_show_media(self, choice: crate::ShowMedia) -> Self {
+        self.state().show_media = choice;
+        self
+    }
+
+    /// Which pictures show without asking.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn show_media(&self) -> Result<crate::ShowMedia, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ShowMedia)?;
+        Self::signed_in(&state, Operation::ShowMedia)?;
+        Ok(state.show_media)
+    }
+
+    /// Choose which pictures show without asking.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_show_media(&self, choice: crate::ShowMedia) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetShowMedia)?;
+        Self::signed_in(&state, Operation::SetShowMedia)?;
+        state.show_media = choice;
         Ok(())
     }
 
@@ -1250,12 +1287,7 @@ impl FakeClient {
                 ItemBody::Event(event) => Some(event),
                 _ => None,
             })
-            .filter(|event| {
-                matches!(
-                    event.content,
-                    ItemContent::Image { .. } | ItemContent::File { .. }
-                )
-            })
+            .filter(|event| crate::room_files::is_file(&event.content))
             .filter_map(|event| {
                 Some(SentFile {
                     event_id: remote_id(event)?.to_owned(),
@@ -2395,6 +2427,19 @@ impl FakeClient {
         self.mark(Operation::TagRoom, room_id, |marks| marks.archived = archived)
     }
 
+    /// Put `room_id` under the heading `section`, or under none.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_own_section(
+        &self,
+        room_id: &str,
+        section: Option<String>,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
+    }
+
     fn mark(
         &self,
         operation: Operation,
@@ -2950,6 +2995,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             versions: crate::RoomVersions::default(),
+            public: false,
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,
@@ -3189,6 +3235,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             versions: crate::RoomVersions::default(),
+            public: false,
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,
@@ -3297,6 +3344,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             versions: crate::RoomVersions::default(),
+            public: false,
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,

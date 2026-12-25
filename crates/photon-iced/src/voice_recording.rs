@@ -134,7 +134,7 @@ impl RecordingArea {
 fn note<'a>(line: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_2)
+        .style(look::quiet_text)
         .boxed()
 }
 

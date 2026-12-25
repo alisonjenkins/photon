@@ -205,6 +205,7 @@ pub fn indicator_line(share: &ShareVm) -> String {
         SharedVideo::SoundOnly => "sound".to_owned(),
         SharedVideo::Monitor { name } => format!("monitor {name}"),
         SharedVideo::Window { title } => format!("window {title}"),
+        SharedVideo::Camera { name } => format!("camera {name}"),
         SharedVideo::Stream { name } => format!("stream {name}"),
     };
     let audio = match &share.audio {

@@ -748,6 +748,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             PortTag::LowPriority => RoomTag::LowPriority,
         },
         archived: summary.marks.archived,
+        own_section: summary.marks.own_section.as_deref().map(Arc::from),
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {
@@ -760,6 +761,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),
         edit_room: summary.powers.edit_room.then(CanEditRoom::granted),
+        public: summary.public,
     }
 }
 

@@ -237,6 +237,7 @@ mod remind;
 mod send_later;
 mod server_page;
 mod sessions;
+mod share_camera;
 mod share_sound;
 mod share_part;
 mod shortcuts;
@@ -249,6 +250,7 @@ mod spelling;
 mod status_end;
 mod suggestions;
 mod switcher;
+mod sync;
 mod text_file;
 mod thread_list;
 mod typed;
@@ -1072,7 +1074,10 @@ impl<C: PhotonCore> Shell<C> {
         match slot.take() {
             Some(SessionSlot::SignedIn(session)) => {
                 tracing::info!("restored the saved session");
-                return self.signed_in(session);
+                let entered = self.signed_in(session);
+                let room = self.gui.accounts.take_room();
+                let opened = room.map_or_else(Task::none, |room| self.open_room(room));
+                return Task::batch([entered, opened]);
             }
             Some(SessionSlot::SignedOut(session)) => {
                 tracing::info!("no session restored; showing the sign-in form");
@@ -1128,6 +1133,7 @@ impl<C: PhotonCore> Shell<C> {
             Task::batch([
                 self.search_index(C::read_search_index),
                 self.read_invite_block(),
+                self.read_show_media(true),
             ])
         } else {
             Task::none()
@@ -1186,12 +1192,15 @@ impl<C: PhotonCore> Shell<C> {
 
     /// [`Self::core_changed`], once the wake that asked for it has been taken.
     fn copy_core(&mut self) -> Task<Message> {
+        let ended = self.follow_session_end();
         self.drain();
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
         let trust = self.poll_call_trust();
+        let restart = self.poll_sync();
         self.refresh();
         let check_sessions = self.alerts.take_new_session_clicked();
+        let other_account = self.alerts.take_other_clicked();
         let mut tasks: Vec<_> = self
             .alerts
             .take_clicked()
@@ -1201,10 +1210,16 @@ impl<C: PhotonCore> Shell<C> {
         if check_sessions {
             tasks.push(self.sessions(SessionsMsg::Open));
         }
+        if let Some((account, room)) = other_account {
+            tasks.push(self.open_with(account, room));
+        }
         tasks.push(ringing);
         tasks.push(reactions);
         tasks.push(trust);
+        tasks.push(restart);
+        tasks.push(ended);
         tasks.push(self.poll_account_notify());
+        tasks.push(self.poll_other_accounts());
         tasks.push(self.take_events());
         tasks.push(self.follow_app_lock());
         tasks.push(self.go_on_copying());
@@ -1278,6 +1293,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             CallBarMsg::Menu(menu) => {
                 self.gui.call_area().toggle_bar_menu(menu);
+                self.list_share_cameras(menu);
                 self.list_share_sounds(menu);
                 return Task::none();
             }
@@ -1289,6 +1305,11 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::SharePart => return self.share_part(SharePartMsg::Open),
             CallBarMsg::ToggleShare => self.gui.call_area().close_bar_menu(),
             CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::ShareCamera(place) => {
+                self.gui.call_area().close_bar_menu();
+                self.share_camera(place);
+                return Task::none();
+            }
             CallBarMsg::ShareSound(place) => {
                 self.gui.call_area().close_bar_menu();
                 self.share_sound(place);
@@ -1382,6 +1403,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::Record(_)
             | CallBarMsg::ForgetRecording
+            | CallBarMsg::ShareCamera(_)
             | CallBarMsg::ShareSound(_)
             | CallBarMsg::React(_)
             | CallBarMsg::PlaySound(_)
@@ -1536,6 +1558,7 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 Event::BlockInvites(block) => tasks.push(self.block_invites(block)),
                 Event::OpenServerPage(what) => tasks.push(self.find_server_page(what)),
+                Event::ShowMedia(choice) => tasks.push(self.set_show_media(choice)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
@@ -1544,6 +1567,9 @@ impl<C: PhotonCore> Shell<C> {
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::NewSession(words) => self.alerts.notify_new_session(words),
                 Event::Notify(notice) => self.alerts.notify(&notice),
+                Event::NotifyOther { account, notice } => {
+                    self.alerts.notify_other(account, notice);
+                }
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
                 Event::SignInFailed(_) | Event::Toast(_) => {
                     tracing::trace!("core event iced does not act on yet");
@@ -1950,7 +1976,7 @@ impl<C: PhotonCore> Shell<C> {
             // frames or drops them.
             None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
-            Some(TimelineRequest::Pictures) => return self.load_pictures(),
+            Some(TimelineRequest::Pictures) => return self.picture_covered(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
                     return Task::none();
@@ -1992,6 +2018,10 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("opening a thread");
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
+            }
+            Some(TimelineRequest::ShowPicture { key }) => {
+                self.core.show_picture(key);
+                return self.picture_covered();
             }
             Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
             Some(TimelineRequest::CopyPermalink { room, event }) => {
@@ -2164,6 +2194,7 @@ impl<C: PhotonCore> Shell<C> {
             self.read_saved(),
             self.read_invite_block(),
             self.wait_status_end(),
+            self.read_show_media(false),
         ])
     }
 
@@ -2228,7 +2259,13 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
         let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
-        Task::batch([opened, self.follow_side(), self.follow_pins()])
+        // Asked for at sign-in, when the homeserver may have been out of reach.
+        let pictures = if self.core.show_media().snapshot().choice.is_none() {
+            self.read_show_media(false)
+        } else {
+            Task::none()
+        };
+        Task::batch([opened, self.follow_side(), self.follow_pins(), pictures])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.
@@ -2456,7 +2493,7 @@ impl<C: PhotonCore> Shell<C> {
             .padding(GAP);
         // Signed in, the islands need no heading: the window's title names the app.
         if !matches!(self.session, Held::SignedIn(_)) {
-            lines = lines.push(text("Photon").size(look::size::DISPLAY).color(look::TEXT).boxed());
+            lines = lines.push(text("Photon").size(look::size::DISPLAY).style(look::main_text).boxed());
         }
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());

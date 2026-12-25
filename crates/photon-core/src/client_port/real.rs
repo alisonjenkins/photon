@@ -148,11 +148,19 @@ struct Live {
 /// An account that is not in use, kept as it was. Its client stays: a second one on the same
 /// store would harm its keys. Its watch still saves a token that a last request refreshed.
 struct SetAside {
+    /// Its sync, while the user wants to hear what is new for it.
+    following: Option<Following>,
     signed_in: SignedIn,
     watch: SessionWatch,
     /// As [`Live::runtime`].
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<tokio::runtime::Handle>,
+}
+
+/// The sync of an account that is not in use.
+struct Following {
+    sync: Arc<SyncHandle>,
+    news: photon_client::AccountNewsWatch,
 }
 
 struct Inner {
@@ -161,6 +169,9 @@ struct Inner {
     live: Mutex<Option<Live>>,
     /// The accounts that were in use since the start and are not now.
     set_aside: Mutex<HashMap<AccountId, SetAside>>,
+    /// Held while an account's client is opened or changes hands, so that no store ever gets a
+    /// second one.
+    opening: futures_util::lock::Mutex<()>,
     /// Which `open_room` call is the newest: rooms open at very different speeds, and only
     /// the newest may install its timeline.
     room_opens: LatestWins,
@@ -211,6 +222,7 @@ impl RealPort {
                 places,
                 live: Mutex::new(None),
                 set_aside: Mutex::default(),
+                opening: futures_util::lock::Mutex::default(),
                 room_opens: LatestWins::default(),
                 thread_opens: LatestWins::default(),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -396,6 +408,64 @@ impl Inner {
 
     fn take_set_aside(&self, id: AccountId) -> Option<SetAside> {
         self.set_aside().remove(&id)
+    }
+
+    /// The syncs of the accounts that are not in use.
+    fn other_syncs(&self) -> Vec<Arc<SyncHandle>> {
+        self.set_aside()
+            .values()
+            .filter_map(|account| Some(Arc::clone(&account.following.as_ref()?.sync)))
+            .collect()
+    }
+
+    /// Have the account at `place`, which is not in use, sync and say what is new. The caller
+    /// holds [`Self::opening`].
+    async fn follow(&self, place: Place) -> Result<(), ClientPortError> {
+        let id = place.id;
+        let open = self
+            .set_aside()
+            .get(&id)
+            .map(|account| (account.signed_in.clone(), account.following.is_some()));
+        let signed_in = match open {
+            Some((_, true)) => return Ok(()),
+            Some((signed_in, false)) => signed_in,
+            None => self.open_aside(place).await?,
+        };
+        let news = photon_client::AccountNewsWatch::start(&signed_in.client).await;
+        let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
+            .await
+            .map_err(|source| ClientPortError::Failed {
+                operation: "Starting sync",
+                source: cause(&source),
+            })?;
+        sync.start().await;
+        let sync = Arc::new(sync);
+        if let Some(account) = self.set_aside().get_mut(&id) {
+            account.following = Some(Following { sync, news });
+        }
+        Ok(())
+    }
+
+    /// Open the client of the account at `place`, which was not in use since the start, and
+    /// keep it set aside.
+    async fn open_aside(&self, place: Place) -> Result<SignedIn, ClientPortError> {
+        let meta = saved_meta(place.session_file.as_ref())?;
+        let connection = self.connection().await?;
+        let signed_in =
+            SignedIn::restore_through(&connection, meta, &*place.secrets, &place.store)
+                .await
+                .map_err(|error| over(&connection, &error, map_restore(&error)))?;
+        // As in `go_live`: before anything talks to the homeserver.
+        let watch = SessionWatch::start(&signed_in, Arc::clone(&place.secrets));
+        let account = SetAside {
+            following: None,
+            signed_in: signed_in.clone(),
+            watch,
+            #[cfg(not(target_arch = "wasm32"))]
+            runtime: tokio::runtime::Handle::try_current().ok(),
+        };
+        self.set_aside().insert(place.id, account);
+        Ok(signed_in)
     }
 
     /// Follow `handle`, a flow we started, as the running verification.
@@ -719,6 +789,8 @@ fn map_invite(operation: &'static str, error: InviteError) -> ClientPortError {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    use futures_util::FutureExt as _;
+    use crate::client_port::SessionPort as _;
     use super::*;
     use photon_client::AuthKind;
 
@@ -756,6 +828,23 @@ mod tests {
 
         drop(first);
         assert!(port_over(&store).is_ok(), "the store stayed locked");
+    }
+
+    #[test]
+    fn a_restore_waits_while_another_account_is_opened() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let port = port_over(&dir.path().join("store")).expect("the port");
+        let opening = port.inner.opening.try_lock().expect("nothing is opened");
+        let mut restoring = port.restore_session();
+
+        assert!(
+            (&mut restoring).now_or_never().is_none(),
+            "it could open a store that is being opened"
+        );
+
+        drop(opening);
+        let restored = restoring.now_or_never().expect("there is nothing to restore");
+        assert!(matches!(restored, Err(ClientPortError::NoSavedSession)));
     }
 
     /// Hands work to a blocking thread when dropped, as the store's connection pool does.

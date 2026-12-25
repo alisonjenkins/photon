@@ -91,7 +91,7 @@ pub fn view<'a>(
     }
     let shown = focus.map_or_else(
         || {
-            container(text("Nobody else is here yet.").color(look::TEXT_3))
+            container(text("Nobody else is here yet.").style(look::faint_text))
                 .center(Fill)
                 .boxed()
         },

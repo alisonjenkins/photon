@@ -26,7 +26,7 @@ fn bar<'a>(percent: u8) -> Element<'a, Message> {
 /// "uploading 42%" and the bar for it.
 pub fn upload<'a>(label: String, percent: u8) -> Element<'a, Message> {
     row![
-        text(label).size(look::size::SMALL).color(look::TEXT_3).boxed(),
+        text(label).size(look::size::SMALL).style(look::faint_text).boxed(),
         bar(percent),
     ]
     .spacing(8)

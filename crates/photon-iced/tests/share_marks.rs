@@ -21,7 +21,7 @@ use photon_iced::share_marks::{DRAW, STOP_DRAWING};
 use photon_iced::shell::Message;
 use photon_iced::stage::StageMsg;
 use photon_iced::tile_chrome::Faces;
-use support::{click, client, room, send, settle_shows, shell_with_port};
+use support::{click, client, room, send, settle_shows, settle_until, shell_with_port};
 
 fn share() -> FrameTarget {
     FrameTarget {
@@ -160,6 +160,9 @@ fn a_line_drawn_on_a_share_goes_to_the_call() {
         FakeCallCommand::MarkShare(mark) => Some(mark.line.clone()),
         _ => None,
     };
-    let drawn: Vec<_> = port.call_commands().iter().filter_map(asked).collect();
+    let drawn = || -> Vec<_> { port.call_commands().iter().filter_map(asked).collect() };
+    // The call runs beside the window, so it hears of the line a moment later.
+    settle_until(&mut shell, "the call has the line", |_| !drawn().is_empty());
+    let drawn = drawn();
     assert_eq!(drawn, [vec![(2_500, 5_000), (7_500, 5_000)]]);
 }

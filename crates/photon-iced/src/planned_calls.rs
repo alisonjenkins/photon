@@ -314,7 +314,7 @@ pub fn planned_call<'a>(
     lines = lines.push(foot.boxed());
     if let Some(reminder) = reminder {
         let line = text(reminder.to_owned()).size(look::size::SMALL);
-        lines = lines.push(line.color(look::TEXT_2).boxed());
+        lines = lines.push(line.style(look::quiet_text).boxed());
     }
     container(lines)
         .padding(12)

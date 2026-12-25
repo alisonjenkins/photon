@@ -198,7 +198,7 @@ impl SessionsArea {
         let header = row![
             text("Your sessions")
                 .size(look::size::TITLE)
-                .color(look::TEXT),
+                .style(look::main_text),
             Space::new().width(Fill),
             small_button("Refresh", SessionsMsg::Open),
             small_button("Close sessions", SessionsMsg::Close),
@@ -255,7 +255,7 @@ impl SessionsArea {
         let mut words = column![
             text(session.name.to_string())
                 .size(look::size::BODY)
-                .color(look::TEXT),
+                .style(look::main_text),
             trust_line(session),
         ]
         .spacing(2)
@@ -406,17 +406,17 @@ fn rename_row(name: &str) -> Element<'_, Message> {
 }
 
 fn trust_line(session: &SessionRow) -> Element<'static, Message> {
-    let color = match session.trust {
-        SessionTrust::Verified => look::LIVE,
-        SessionTrust::Unverified => look::DANGER,
-        SessionTrust::Unknown | SessionTrust::NoKeys => look::TEXT_3,
+    let color: fn(&iced::Theme) -> iced::Color = match session.trust {
+        SessionTrust::Verified => look::live,
+        SessionTrust::Unverified => look::alarm,
+        SessionTrust::Unknown | SessionTrust::NoKeys => look::faint,
     };
     let words = if session.current {
         format!("This session · {}", session.trust.text())
     } else {
         session.trust.text().to_owned()
     };
-    text(words).size(look::size::SMALL).color(color).boxed()
+    text(words).size(look::size::SMALL).style(look::in_colour(color)).boxed()
 }
 
 fn small_button(label: &'static str, message: SessionsMsg) -> Element<'static, Message> {
@@ -429,13 +429,13 @@ fn small_button(label: &'static str, message: SessionsMsg) -> Element<'static, M
 fn quiet(line: String) -> Element<'static, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_3)
+        .style(look::faint_text)
         .boxed()
 }
 
 fn failure(line: String) -> Element<'static, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::DANGER)
+        .style(look::alarm_text)
         .boxed()
 }

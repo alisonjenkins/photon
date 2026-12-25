@@ -15,6 +15,7 @@ use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
+mod account_news;
 mod account_notify;
 mod addresses;
 mod ask_for_key;
@@ -56,6 +57,7 @@ mod link_preview;
 mod link_device;
 mod markdown;
 mod media;
+mod media_previews;
 mod mention_names;
 mod join;
 mod join_requests;
@@ -111,6 +113,7 @@ pub mod verification;
 pub use authorities::{Authorities, AuthoritiesError, Authority};
 pub use connection::{CertificateProblem, Connection};
 pub use own_certificate::{OwnCertificate, OwnCertificateError};
+pub use account_news::{AccountNews, AccountNewsWatch, NewsKind};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };
@@ -168,6 +171,7 @@ pub use leave::{LeaveError, leave_room};
 pub use link_preview::{LinkPreviewError, LinkedPage, link_preview};
 pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
+pub use media_previews::{ShowMedia, ShowMediaError, set_show_media, show_media};
 pub use forward::forwarded_content;
 pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
 pub use join_requests::JoinRequest;
@@ -214,7 +218,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{

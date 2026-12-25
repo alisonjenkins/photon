@@ -197,7 +197,8 @@ pub trait RoomRowParts {
 
 impl RoomRow {
     /// Hand each piece of this row that is present to `parts`. The list is already in order,
-    /// so `order_key` is not handed over.
+    /// so `order_key` is not handed over. Nor is `public`, which decides which pictures are
+    /// covered and is not drawn.
     pub fn draw(&self, parts: &mut impl RoomRowParts) {
         let Self {
             id,
@@ -209,6 +210,8 @@ impl RoomRow {
             tag,
             // Only the menu says it; the row looks the same.
             archived: _,
+            // The heading over the row says it.
+            own_section: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
@@ -219,6 +222,7 @@ impl RoomRow {
             replaced: _,
             moderate,
             edit_room,
+            public: _,
         } = self;
         parts.room(id, kind, *membership);
         parts.name(name);

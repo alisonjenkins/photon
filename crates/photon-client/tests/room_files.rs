@@ -100,6 +100,8 @@ fn names(part: &RoomFilesPart) -> Vec<(&str, &str)> {
         .map(|file| match &file.content {
             ItemContent::Image { body, .. } => ("image", body.as_str()),
             ItemContent::File { name, .. } => ("file", name.as_str()),
+            ItemContent::Video { name, .. } => ("video", name.as_str()),
+            ItemContent::Voice { name, .. } => ("voice", name.as_str()),
             other => panic!("not a file: {other:?}"),
         })
         .collect()
@@ -109,6 +111,8 @@ fn names(part: &RoomFilesPart) -> Vec<(&str, &str)> {
 async fn files_are_gathered_newest_first_to_the_start_of_the_room() {
     let store = tempfile::tempdir().unwrap();
     let (alice, server) = alice(&store).await;
+    let mut hello = upload("m.audio", "hello.ogg");
+    hello["org.matrix.msc3245.voice"] = json!({});
     let mut edit = upload("m.image", "cat.png");
     edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": "$3" });
     edit["m.new_content"] = upload("m.image", "cat.png");
@@ -129,16 +133,20 @@ async fn files_are_gathered_newest_first_to_the_start_of_the_room() {
         vec![
             event("$2", 2, &upload("m.video", "trip.mp4")),
             event("$1", 1, &upload("m.file", "notes.txt")),
+            event("$0", 0, &hello),
         ],
         None,
     )
     .await;
 
     let part = room_files(&alice, ROOM, None).await.expect("read");
-    assert_eq!(
-        names(&part),
-        [("image", "cat.png"), ("file", "trip.mp4"), ("file", "notes.txt")]
-    );
+    let all = [
+        ("image", "cat.png"),
+        ("video", "trip.mp4"),
+        ("file", "notes.txt"),
+        ("voice", "hello.ogg"),
+    ];
+    assert_eq!(names(&part), all);
     assert_eq!(part.next, None);
     let first = &part.files[0];
     assert_eq!((first.event_id.as_str(), first.timestamp_ms), ("$3", 3));

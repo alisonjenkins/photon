@@ -36,6 +36,10 @@ impl<C: PhotonCore> Shell<C> {
                 };
                 self.show_message(room, &event)
             }
+            RoomFilesMsg::Uncover(key) => {
+                self.core.show_picture(key);
+                self.picture_covered()
+            }
         }
     }
 

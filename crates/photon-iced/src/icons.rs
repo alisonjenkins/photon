@@ -6,7 +6,7 @@
 use std::sync::LazyLock;
 
 use iced::widget::svg::{self, Handle, Svg};
-use iced::{Color, Length};
+use iced::{Color, Length, Theme};
 
 /// An icon in the set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -195,12 +195,18 @@ pub fn icon<'a>(icon: Icon, size: f32, color: Color) -> Svg<'a> {
         .style(move |_, _| svg::Style { color: Some(color) })
 }
 
+/// `icon` in the colour that `pick` finds in the theme.
+#[must_use]
+pub fn tinted<'a>(icon: Icon, size: f32, pick: fn(&Theme) -> Color) -> Svg<'a> {
+    self::icon(icon, size, Color::TRANSPARENT).style(move |theme, _| svg::Style {
+        color: Some(pick(theme)),
+    })
+}
+
 /// `icon` in the accent.
 #[must_use]
 pub fn accented<'a>(icon: Icon, size: f32) -> Svg<'a> {
-    self::icon(icon, size, Color::TRANSPARENT).style(|theme, _| svg::Style {
-        color: Some(crate::look::accent(theme)),
-    })
+    tinted(icon, size, crate::look::accent)
 }
 
 #[cfg(test)]

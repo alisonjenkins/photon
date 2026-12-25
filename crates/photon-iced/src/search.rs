@@ -149,7 +149,7 @@ const fn send(message: SearchMsg) -> Message {
 fn quiet(line: &str) -> Element<'_, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_2)
+        .style(look::quiet_text)
         .boxed()
 }
 
@@ -198,7 +198,7 @@ fn scopes<'a>(chosen: SearchScope, room: &str) -> Element<'a, Message> {
             SearchScope::Everywhere => "In every room you are in".to_owned(),
         })
         .size(look::size::SMALL)
-        .color(look::TEXT_2),
+        .style(look::quiet_text),
     ]
     .spacing(4)
     .boxed()
@@ -209,7 +209,7 @@ fn suggestion(offered: &Suggestion) -> Element<'_, Message> {
         text(offered.label.as_ref()).size(look::size::BODY),
         text(offered.hint.as_ref())
             .size(look::size::SMALL)
-            .color(look::TEXT_2),
+            .style(look::quiet_text),
     ]
     .spacing(8)
     .align_y(iced::Center);
@@ -239,9 +239,9 @@ fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
     let words = hit.text.iter().map(|piece| {
         let words = span(piece.text.to_string());
         if piece.matched {
-            words.font(bold)
+            words.font(bold).background(look::SHADE_STRONG)
         } else {
-            words.color(look::TEXT_2)
+            words
         }
     });
     let words: Vec<iced::widget::text::Span<'a, ()>> = words.collect();
@@ -249,13 +249,13 @@ fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
         text(hit.who()).size(look::size::BODY),
         text(hit.sent.as_ref())
             .size(look::size::SMALL)
-            .color(look::TEXT_2),
+            .style(look::quiet_text),
     ];
     if !place.is_empty() {
         lines = lines.push(
             text(place)
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed(),
         );
     }

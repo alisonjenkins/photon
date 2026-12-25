@@ -200,7 +200,7 @@ impl SignInArea {
             .spacing(8)
             .width(Fit.max(360));
         if let Some(failure) = failure {
-            form = form.push(text(failure).color(look::DANGER).boxed());
+            form = form.push(text(failure).style(look::alarm_text).boxed());
         }
         if let Some(instead) = instead {
             form = form.push(instead);
@@ -229,7 +229,7 @@ impl SignInArea {
             FindServerVm::Finding => lines.push(text("Looking for your server…").boxed()),
             FindServerVm::Failed(why) => {
                 lines.push(wide("Continue", find).style(look::primary).boxed());
-                lines.push(text(why.to_string()).color(look::DANGER).boxed());
+                lines.push(text(why.to_string()).style(look::alarm_text).boxed());
             }
             FindServerVm::Asking | FindServerVm::Found(_) => {
                 lines.push(wide("Continue", find).style(look::primary).boxed());
@@ -304,7 +304,7 @@ impl SignInArea {
 fn title<'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(words)
         .size(look::size::TITLE)
-        .color(look::TEXT_2)
+        .style(look::quiet_text)
         .boxed()
 }
 
@@ -317,5 +317,5 @@ fn wide(words: &'static str, press: Message) -> FocusableButton<'static, Message
 
 /// A field's label over it.
 fn label(words: &str) -> iced::widget::Text<'_> {
-    text(words).size(look::size::SMALL).color(look::TEXT_2)
+    text(words).size(look::size::SMALL).style(look::quiet_text)
 }

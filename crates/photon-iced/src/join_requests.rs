@@ -101,7 +101,7 @@ fn small<'a>(words: String) -> Element<'a, Message> {
 fn quiet<'a>(words: String) -> Element<'a, Message> {
     text(words)
         .size(look::size::SMALL)
-        .color(look::TEXT_2)
+        .style(look::quiet_text)
         .width(Fill)
         .boxed()
 }
