@@ -18,11 +18,11 @@ use photon_decoder::host::Output as Decoded;
 use photon_decoder::host::SandboxError;
 use photon_decoder::host::TrackDecoder;
 use photon_decoder::wire::TrackCodec;
+use photon_media::upright::turned;
 use photon_platform::FrameSlot;
 use photon_platform::video_player::PictureCodec;
 use photon_platform::video_player::Piece;
 use photon_platform::video_player::SoundCodec;
-use photon_platform::video_player::Turn;
 use photon_platform::video_player::VideoClip;
 use photon_platform::video_player::VideoPlayer;
 use photon_platform::voice_player::TellVoice;
@@ -523,64 +523,6 @@ enum Run {
     GoOnFrom(usize),
 }
 
-/// `picture` turned by `turn`.
-#[must_use]
-pub fn turned(picture: I420Frame, turn: Turn) -> I420Frame {
-    if turn == Turn::None {
-        return picture;
-    }
-    let (width, height) = (picture.width(), picture.height());
-    let sideways = turn != Turn::Half;
-    let (to_width, to_height) = if sideways { (height, width) } else { (width, height) };
-    let plane = |data: &[u8], stride: usize, width: u32, height: u32| {
-        turned_plane(data, stride, width, height, turn)
-    };
-    let (half_width, half_height) = (width.div_ceil(2), height.div_ceil(2));
-    let made = I420Frame::from_planes(
-        to_width,
-        to_height,
-        &plane(picture.y(), picture.y_stride(), width, height),
-        &plane(picture.u(), picture.uv_stride(), half_width, half_height),
-        &plane(picture.v(), picture.uv_stride(), half_width, half_height),
-        0,
-    );
-    // Lying on its side is better than not there; the sizes above always fit, though.
-    made.unwrap_or(picture)
-}
-
-fn turned_plane(data: &[u8], stride: usize, width: u32, height: u32, turn: Turn) -> Vec<u8> {
-    let side = |side: u32| usize::try_from(side).unwrap_or(0);
-    let (width, height) = (side(width), side(height));
-    let mut out = Vec::with_capacity(width.saturating_mul(height));
-    if stride == 0 {
-        return out;
-    }
-    let rows: Vec<&[u8]> = data
-        .chunks(stride)
-        .take(height)
-        .map(|row| row.get(..width).unwrap_or(row))
-        .collect();
-    match turn {
-        Turn::None => rows.iter().for_each(|row| out.extend_from_slice(row)),
-        Turn::Half => {
-            for row in rows.iter().rev() {
-                out.extend(row.iter().rev());
-            }
-        }
-        Turn::Quarter => {
-            for column in 0..width {
-                out.extend(rows.iter().rev().filter_map(|row| row.get(column)));
-            }
-        }
-        Turn::ThreeQuarters => {
-            for column in (0..width).rev() {
-                out.extend(rows.iter().filter_map(|row| row.get(column)));
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 #[allow(clippy::arithmetic_side_effects, clippy::expect_used)]
 mod tests {
@@ -588,6 +530,7 @@ mod tests {
 
     use photon_decoder::wire::Refusal;
     use photon_platform::video_player::ClipSound;
+    use photon_platform::video_player::Turn;
 
     use super::*;
 
@@ -840,22 +783,5 @@ mod tests {
         assert_eq!(grey(&[7]), Some(7), "the only one");
         assert_eq!(grey(&[255, 8]), None);
         assert!(first_picture(&song(&[9; 4]), &mut Late::default()).is_none());
-    }
-
-    #[test]
-    fn a_picture_is_turned_upright() {
-        // 3x2, with an odd width whose colour planes are 2x1.
-        let lying = || {
-            I420Frame::from_planes(3, 2, &[1, 2, 3, 4, 5, 6], &[7, 8], &[9, 10], 0).expect("fits")
-        };
-        let seen = |turn| {
-            let picture = turned(lying(), turn);
-            let size = (picture.width(), picture.height());
-            (size, picture.y().to_vec(), picture.u().to_vec())
-        };
-        assert_eq!(seen(Turn::None), ((3, 2), vec![1, 2, 3, 4, 5, 6], vec![7, 8]));
-        assert_eq!(seen(Turn::Quarter), ((2, 3), vec![4, 1, 5, 2, 6, 3], vec![7, 8]));
-        assert_eq!(seen(Turn::Half), ((3, 2), vec![6, 5, 4, 3, 2, 1], vec![8, 7]));
-        assert_eq!(seen(Turn::ThreeQuarters), ((2, 3), vec![3, 6, 2, 5, 1, 4], vec![8, 7]));
     }
 }
