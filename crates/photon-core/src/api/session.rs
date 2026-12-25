@@ -47,6 +47,7 @@ impl<P> Core<P> {
         self.thread_list.close();
         self.kept_thread.close();
         self.pins.close();
+        self.forum.close();
         self.forward.close();
         self.text_file.close();
         self.join.close();

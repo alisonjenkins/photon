@@ -446,6 +446,7 @@ impl Frontend for BevyFrontend {
             | UserAction::AskForKey
             | UserAction::UncoverMessage
             | UserAction::EditRoom
+            | UserAction::SetForum
             | UserAction::SharePart
             | UserAction::ToggleDeafen
             | UserAction::ChangeAddresses
@@ -464,6 +465,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PreviewShare
             | UserAction::ManageSessions
             | UserAction::PauseShare
+            | UserAction::SaveClip
             | UserAction::AcceptSession
             | UserAction::DrawOnShare
             | UserAction::ControlScreen

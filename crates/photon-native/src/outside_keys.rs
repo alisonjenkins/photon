@@ -22,7 +22,7 @@ pub type Press = Arc<dyn Fn(CallKey) -> bool + Send + Sync>;
 pub enum SendError {
     #[error("Photon is not running, or did not answer")]
     NotRunning(#[from] zbus::Error),
-    #[error("Photon is not in a call")]
+    #[error("Photon is not in a call, or has no share to save")]
     NoCall,
 }
 
@@ -36,6 +36,10 @@ impl CallKeys {
 
     fn toggle_deafen(&self) -> bool {
         (self.0)(CallKey::Deafen)
+    }
+
+    fn save_clip(&self) -> bool {
+        (self.0)(CallKey::SaveClip)
     }
 }
 
@@ -74,6 +78,7 @@ async fn press_on(desktop: &Connection, key: CallKey) -> Result<(), SendError> {
     let method = match key {
         CallKey::Mute => "ToggleMute",
         CallKey::Deafen => "ToggleDeafen",
+        CallKey::SaveClip => "SaveClip",
     };
     let reply = desktop
         .call_method(Some(APP_ID), PATH, Some(INTERFACE), method, &())

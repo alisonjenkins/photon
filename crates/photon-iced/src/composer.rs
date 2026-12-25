@@ -541,10 +541,11 @@ impl ComposerArea {
     }
 
     /// The field alone, known as `id`, for a window that has nothing but it to write with.
+    /// `suggesting` says a suggestion list is open above it and takes its keys.
     #[must_use]
-    pub fn bare_view(&self, id: &'static str, hint: String) -> Element<'_, Message> {
+    pub fn bare_view(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
         Column::new()
-            .push(self.field(id, false, hint))
+            .push(self.field(id, suggesting, hint))
             .extend(self.how_it_went())
             .spacing(4)
             .boxed()

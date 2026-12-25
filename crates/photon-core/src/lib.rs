@@ -41,6 +41,7 @@ pub mod export_file;
 pub mod file_uri;
 mod find_server;
 pub mod formatted;
+mod forum;
 mod forward;
 mod friends;
 mod hidden_words;
@@ -94,6 +95,7 @@ mod picture_edit;
 pub mod planned_calls;
 pub mod polls;
 mod presence;
+mod poster;
 pub mod present;
 mod private_file;
 mod reacted;
@@ -145,6 +147,7 @@ mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
+pub mod share_clip;
 mod show_media;
 pub mod sign_out;
 mod snooze;
@@ -294,6 +297,7 @@ pub struct Core<P> {
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
+    forum: Arc<forum::ForumShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     friends: Arc<friends::FriendsShared>,
@@ -468,6 +472,7 @@ impl<P> Core<P> {
             explore: Arc::new(explore::ExploreShared::new()),
             export: Arc::new(export::ExportShared::new()),
             find_server: Arc::new(find_server::FindServerShared::new()),
+            forum: Arc::new(forum::ForumShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             friends: Arc::new(friends::FriendsShared::new()),
@@ -576,6 +581,7 @@ impl<P> Core<P> {
         self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
+        self.forum.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }
@@ -670,6 +676,11 @@ impl<P> Core<P> {
     /// [`voice::PlayedReference`] wants it: offer to cancel the echo of other apps too.
     pub fn offer_all_sound_echo(&self) {
         self.voice_page.offer_all_sound();
+    }
+
+    /// Offer to save the last moments of the own screen share, to `folder`.
+    pub fn offer_clips(&self, folder: std::path::PathBuf) {
+        self.calls_page.offer_clips(folder);
     }
 
     /// Record calls with `recorder`, and offer to.

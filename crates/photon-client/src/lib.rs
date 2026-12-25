@@ -45,6 +45,7 @@ mod error;
 mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
+mod forum;
 mod forward;
 mod friends;
 mod find_server;
@@ -213,6 +214,7 @@ pub use polls::Poll;
 pub use polls::PollAnswer;
 pub use polls::map_poll;
 pub use polls::poll_content;
+pub use forum::{ForumError, RoomForum, forum_event_type, room_forum, set_forum};
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
@@ -229,7 +231,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, file_of, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, place_room, set_own_section, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, order_space, place_room, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
@@ -267,6 +269,7 @@ pub use space_children::{
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::MediaDetails;
+pub use timeline::Poster;
 pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;

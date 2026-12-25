@@ -289,6 +289,8 @@ user_actions! {
     PickDevice,
     /// Share a screen or window, or stop.
     ToggleScreenShare,
+    /// Save the last moments of the own share as a video.
+    SaveClip,
     /// Share only a part of a screen or window, or mark another part of the live share.
     SharePart,
     /// Share a second camera beside the user's own, as a screen is shared.
@@ -357,6 +359,8 @@ user_actions! {
     EditRoom,
     /// Add, remove or choose the open room's addresses, or list it for anyone to find.
     ChangeAddresses,
+    /// Make the open room a forum, where each message starts a post, or a chat again.
+    SetForum,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
     /// Add, remove or move a room of a space.

@@ -48,6 +48,14 @@ impl FileBackend {
             fs::create_dir_all(parent)?;
         }
 
+        // Held while the file is made: two that make it at once would each keep the key of
+        // their own salt, and only one of the files stays.
+        let _making = if path.exists() {
+            None
+        } else {
+            Some(lock_beside(&path)?)
+        };
+
         // If file exists, derive key from existing salt. Otherwise generate new salt.
         let key = if path.exists() {
             let data = fs::read(&path)?;
@@ -111,6 +119,15 @@ impl FileBackend {
 
         let map: HashMap<String, String> = serde_json::from_slice(&plaintext)?;
         Ok(map)
+    }
+
+    /// Change the map and write it back, with every other writer of the file kept out from the
+    /// read to the write, or the later write would undo the earlier one.
+    fn update(&self, change: impl FnOnce(&mut HashMap<String, String>)) -> Result<()> {
+        let _lock = lock_beside(&self.path)?;
+        let mut map = self.read_map()?;
+        change(&mut map);
+        self.write_map(&map)
     }
 
     fn write_map(&self, map: &HashMap<String, String>) -> Result<()> {
@@ -187,15 +204,15 @@ impl SecretStore for FileBackend {
     }
 
     fn set(&self, key: &str, value: &str) -> Result<()> {
-        let mut map = self.read_map()?;
-        map.insert(key.to_string(), value.to_string());
-        self.write_map(&map)
+        self.update(|map| {
+            map.insert(key.to_string(), value.to_string());
+        })
     }
 
     fn delete(&self, key: &str) -> Result<()> {
-        let mut map = self.read_map()?;
-        map.remove(key);
-        self.write_map(&map)
+        self.update(|map| {
+            map.remove(key);
+        })
     }
 
     fn get_all(&self) -> Result<HashMap<String, String>> {
@@ -205,6 +222,33 @@ impl SecretStore for FileBackend {
             .filter(|(k, _)| SENSITIVE_KEYS.contains(&k.as_str()))
             .collect())
     }
+}
+
+/// Wait until no other writer, in this process or another, holds the secrets file at `path`,
+/// and hold it until the returned file is dropped.
+///
+/// The lock is on an empty file of its own, as each write puts a new file in place of the old.
+/// That file stays: deleting it would let two writers lock two different ones.
+fn lock_beside(path: &Path) -> Result<fs::File> {
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(".lock");
+    let beside = PathBuf::from(beside);
+    ensure_safe_secrets_path(&beside)?;
+    let file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&beside)?;
+    // Another user who could open it could hold it too, and stop every save.
+    set_owner_only(&beside)?;
+    match file.lock() {
+        // Better a small risk of a lost change than secrets that cannot be kept at all.
+        Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+            tracing::warn!(%error, "the secrets file cannot be locked here");
+        }
+        locked => locked?,
+    }
+    Ok(file)
 }
 
 fn derive_key(password: &str, salt: &[u8]) -> Result<zeroize::Zeroizing<[u8; KEY_LEN]>> {
@@ -424,6 +468,43 @@ mod tests {
             Err(SecretStoreError::Io(std::io::Error::other(
                 "the secret did not survive a reopen",
             )))
+        }
+    }
+
+    /// As when two processes share the file: each writer has a backend of its own.
+    #[test]
+    fn writers_at_the_same_time_do_not_undo_each_other() {
+        const WRITERS: usize = 8;
+        const EACH: usize = 20;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("secrets.enc");
+        let start = std::sync::Barrier::new(WRITERS);
+        let (start, path) = (&start, &path);
+
+        std::thread::scope(|threads| {
+            for writer in 0..WRITERS {
+                threads.spawn(move || {
+                    start.wait();
+                    let backend = FileBackend::open_at(path.clone(), "pw").expect("open");
+                    for at in 0..EACH {
+                        backend.set(&format!("{writer}-{at}"), "kept").expect("set");
+                        backend.set("shared", "gone").expect("set");
+                    }
+                    for at in (0..EACH).step_by(2) {
+                        backend.delete(&format!("{writer}-{at}")).expect("delete");
+                    }
+                });
+            }
+        });
+
+        let map = FileBackend::open_at(path.clone(), "pw")
+            .and_then(|backend| backend.read_map())
+            .expect("read");
+        for writer in 0..WRITERS {
+            for at in 0..EACH {
+                let key = format!("{writer}-{at}");
+                assert_eq!(map.contains_key(&key), !at.is_multiple_of(2), "{key}");
+            }
         }
     }
 
