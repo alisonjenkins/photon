@@ -2023,6 +2023,8 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.composer_area().sending();
         // What was sent shows among the newest messages, unless it is in the open thread.
         let latest = if self.gui.timeline_area().thread_root().is_none() {
+            // A post just written shows, whatever its tag.
+            self.gui.forum.show_tag(None);
             self.show_latest()
         } else {
             Task::none()
