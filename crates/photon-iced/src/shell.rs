@@ -259,6 +259,7 @@ mod watch;
 mod woken;
 mod zoom;
 
+pub use commands::COMPOSER_IN_USE;
 pub use fullscreen::input_event;
 pub use fullscreen::window_key;
 pub use jump::MESSAGE_NOT_FOUND;
