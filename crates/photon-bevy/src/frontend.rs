@@ -473,6 +473,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PreviewShare
             | UserAction::ManageSessions
             | UserAction::PauseShare
+            | UserAction::HandOverFile
             | UserAction::SaveClip
             | UserAction::AcceptSession
             | UserAction::DrawOnShare

@@ -10,6 +10,7 @@
 
 pub mod call_lock;
 pub mod delayed_leave;
+pub mod direct_word;
 pub mod http;
 pub mod keys;
 pub mod membership;

@@ -18,6 +18,7 @@ use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailUnread, RoomSection, SectionVm};
 use photon_api::parts::RoomRowParts;
 use photon_api::mark_all_read::MarkAllReadVm;
+use photon_api::direct_files::DirectFileVm;
 use photon_api::removed::RemovedVm;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
@@ -47,6 +48,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_filter;
+use crate::direct_files;
 use crate::removed;
 use crate::room_filter::FilterMsg;
 use crate::room_info::RoomInfoMsg;
@@ -88,6 +90,8 @@ pub struct RoomListArea {
     menu: Option<OpenMenu>,
     /// What is dragged now, also when the list takes none of it.
     dragged: Option<Dragged>,
+    /// The files handed straight to somebody.
+    direct_files: Arc<[DirectFileVm]>,
     /// The rooms the user was removed from.
     removed: Vec<RemovedVm>,
     /// The menu of the filter is open.
@@ -136,6 +140,7 @@ impl RoomListArea {
             counter: Versions::default(),
             menu: None,
             dragged: None,
+            direct_files: Arc::default(),
             removed: Vec::new(),
             picking_filter: false,
             drafted: Arc::default(),
@@ -175,6 +180,11 @@ impl RoomListArea {
     /// message box shows the draft itself.
     fn says_draft(&self, room: &RoomId) -> bool {
         self.drafted.contains(room) && !matches!(&self.state.open, RoomOpenState::Open { room: open } if open == room)
+    }
+
+    /// Show the files handed straight to somebody.
+    pub fn show_direct_files(&mut self, files: Arc<[DirectFileVm]>) {
+        self.direct_files = files;
     }
 
     /// Show the rooms the user was removed from.
@@ -370,6 +380,9 @@ impl RoomListArea {
             ))
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
+        if let Some(files) = direct_files::view(&self.direct_files) {
+            list = list.push(files);
+        }
         if let Some(removed) = removed::view(&self.removed) {
             list = list.push(removed);
         }

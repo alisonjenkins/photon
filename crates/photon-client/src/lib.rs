@@ -38,6 +38,7 @@ mod delete;
 mod create_space;
 mod devices;
 mod diff;
+mod direct_files;
 mod dm;
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
@@ -164,6 +165,15 @@ pub use devices::{
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 #[cfg(not(target_arch = "wasm32"))]
 pub use download::{DownloadError, download};
+// What the devices say to each other, for whoever takes it from the port.
+pub use photon_matrixrtc::direct_word::DirectStep;
+pub use photon_matrixrtc::direct_word::DirectWord;
+pub use direct_files::DirectFileError;
+pub use direct_files::DirectFileWatch;
+pub use direct_files::DirectPeer;
+pub use direct_files::HeardDirectWord;
+pub use direct_files::address_servers;
+pub use direct_files::direct_peer;
 pub use dm::{StartDmError, dm_target, start_dm, start_group_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};

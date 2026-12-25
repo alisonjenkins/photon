@@ -1053,6 +1053,8 @@ impl GuiHarness for Iced {
             | UserAction::LockCall
             | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
+            // tests/direct_files.rs drives this: it goes on until the file is there.
+            | UserAction::HandOverFile
             // tests/watch_together.rs drives these: they are said between the call's devices.
             | UserAction::ShowVideoToCall
             | UserAction::WatchTogether
