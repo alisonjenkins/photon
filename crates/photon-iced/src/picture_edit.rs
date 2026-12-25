@@ -13,6 +13,7 @@ use iced::Element;
 use iced::Fill;
 use iced::Point;
 use iced::Size;
+use iced::Theme;
 use iced::Widget as _;
 use iced::mouse;
 use iced::widget::Stack;
@@ -471,15 +472,15 @@ impl View {
     fn over<'a>(self, edit: &PictureEdit) -> Vec<Element<'a, Message>> {
         match edit {
             PictureEdit::Draw { through, ink } => self.line(through, *ink),
-            PictureEdit::Cover(part) => vec![self.block(*part, Color::BLACK, Color::BLACK)],
+            PictureEdit::Cover(part) => vec![self.block(*part, Color::BLACK, |_| Color::BLACK)],
             PictureEdit::Crop(part) => {
-                vec![self.block(*part, Color::TRANSPARENT, look::ACCENT)]
+                vec![self.block(*part, Color::TRANSPARENT, look::accent)]
             }
             PictureEdit::Turn => Vec::new(),
         }
     }
 
-    fn block<'a>(self, part: Part, fill: Color, edge: Color) -> Element<'a, Message> {
+    fn block<'a>(self, part: Part, fill: Color, edge: fn(&Theme) -> Color) -> Element<'a, Message> {
         let from = self.at(Spot {
             x: part.left,
             y: part.top,
@@ -491,9 +492,9 @@ impl View {
         let block = container(text(""))
             .width((to.x - from.x).max(1.0))
             .height((to.y - from.y).max(1.0))
-            .style(move |_| container::Style {
+            .style(move |theme| container::Style {
                 background: Some(fill.into()),
-                border: iced::border::width(2).color(edge),
+                border: iced::border::width(2).color(edge(theme)),
                 ..container::Style::default()
             });
         pin(block).position(from).boxed()

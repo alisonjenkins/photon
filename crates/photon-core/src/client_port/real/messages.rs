@@ -193,17 +193,19 @@ impl MessagesPort for RealPort {
         Box::pin(async move {
             // The thread's own timeline marks what it sends as in the thread.
             let sender = live_sender(inner.live().as_ref(), &room_id, thread_root.as_deref())?;
-            sender
-                .send_file(
-                    &file.filename,
-                    file.bytes,
-                    file.caption.as_deref(),
-                    // In a thread its root says what a file belongs to.
-                    file.in_reply_to
-                        .as_deref()
-                        .filter(|_| thread_root.is_none()),
-                )
-                .await
+            // In a thread its root says what a file belongs to.
+            let in_reply_to = file.in_reply_to.as_deref().filter(|_| thread_root.is_none());
+            let sent = if let Some(note) = file.voice {
+                sender
+                    .send_voice(&file.filename, file.bytes, note, in_reply_to)
+                    .await
+            } else {
+                let caption = file.caption.as_deref();
+                sender
+                    .send_file(&file.filename, file.bytes, caption, in_reply_to)
+                    .await
+            };
+            sent
                 .map_err(|error| map_timeline("Sending a file", &room_id, &error))
         })
     }
