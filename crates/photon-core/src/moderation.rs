@@ -50,6 +50,8 @@ pub struct Person {
     pub is_me: bool,
     /// Their messages the user may delete, of those loaded in the room.
     pub messages: Vec<EventId>,
+    /// The other rooms of the same spaces that the user moderates.
+    pub elsewhere: Vec<RoomId>,
     /// The timeout the user gave them.
     pub timeout: Option<TimedOut>,
 }
@@ -78,6 +80,8 @@ pub struct Confirmed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Work {
     Moderate(Moderation),
+    /// Do it here and then in these rooms, one after another.
+    Everywhere(Moderation, Vec<RoomId>),
     /// Delete these messages, one after another.
     Delete(Vec<EventId>),
 }
@@ -92,6 +96,16 @@ impl Open {
         }
         if !self.person.is_me && !self.person.messages.is_empty() {
             steps.push(ModerationStep::DeleteMessages);
+        }
+        if !self.person.elsewhere.is_empty() {
+            for (here, everywhere) in [
+                (ModerationStep::Ban, ModerationStep::BanEverywhere),
+                (ModerationStep::Unban, ModerationStep::UnbanEverywhere),
+            ] {
+                if let Some(at) = steps.iter().position(|step| *step == here) {
+                    steps.insert(at.saturating_add(1), everywhere);
+                }
+            }
         }
         steps
     }
@@ -120,6 +134,7 @@ impl State {
             timed_out: open.timeout(powers).map(|timeout| Arc::clone(&timeout.until)),
             steps: open.steps(powers).into(),
             messages: open.person.messages.len(),
+            elsewhere: open.person.elsewhere.len(),
             asking: open.asking.clone(),
         })
     }
@@ -220,7 +235,12 @@ impl ModerationShared {
         let asking = open.asking.as_mut().filter(|asking| !asking.busy)?;
         let work = moderation(asking.step, powers, reason, now).map_or_else(
             || Work::Delete(open.person.messages.clone()),
-            Work::Moderate,
+            |moderation| match asking.step {
+                ModerationStep::BanEverywhere | ModerationStep::UnbanEverywhere => {
+                    Work::Everywhere(moderation, open.person.elsewhere.clone())
+                }
+                _ => Work::Moderate(moderation),
+            },
         );
         asking.busy = true;
         asking.failure = None;
@@ -251,6 +271,22 @@ impl ModerationShared {
         self.vm.publish(shown);
     }
 
+    /// The step of `confirmed` was done in the room shown, and goes on in others.
+    pub fn done_here(&self, confirmed: &Confirmed, moderation: &Moderation) {
+        let mut state = self.state();
+        if state.generation != confirmed.generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        let is_me = open.person.is_me;
+        open.powers = open.powers.map(|powers| after(powers, is_me, moderation));
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+    }
+
     /// `confirmed` ended: the person's place changes, or the question says why it did not.
     pub fn ended(&self, confirmed: &Confirmed, failure: Option<RoomsFailure>) {
         let mut state = self.state();
@@ -268,7 +304,7 @@ impl ModerationShared {
         } else {
             open.asking = None;
             let is_me = open.person.is_me;
-            if let Work::Moderate(moderation) = &confirmed.work {
+            if let Work::Moderate(moderation) | Work::Everywhere(moderation, _) = &confirmed.work {
                 open.powers = open.powers.map(|powers| after(powers, is_me, moderation));
             }
         }
@@ -460,8 +496,8 @@ fn moderation(
         ModerationStep::EndTimeout => Moderation::EndTimeout,
         ModerationStep::Remove => Moderation::Remove { reason },
         ModerationStep::TakeBackInvite => Moderation::Remove { reason: None },
-        ModerationStep::Ban => Moderation::Ban { reason },
-        ModerationStep::Unban => Moderation::Unban,
+        ModerationStep::Ban | ModerationStep::BanEverywhere => Moderation::Ban { reason },
+        ModerationStep::Unban | ModerationStep::UnbanEverywhere => Moderation::Unban,
         ModerationStep::DeleteMessages => return None,
     })
 }
@@ -503,7 +539,9 @@ const fn after(powers: MemberPowers, is_me: bool, moderation: &Moderation) -> Me
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
-    use ModerationStep::{Ban, Remove, SetRole, TakeBackInvite, Unban};
+    use ModerationStep::{
+        Ban, BanEverywhere, Remove, SetRole, TakeBackInvite, Unban, UnbanEverywhere,
+    };
     use RoomRole::{Admin, Member, Moderator};
 
     use super::*;
@@ -540,6 +578,7 @@ mod tests {
             user: UserId::new(user),
             is_me: false,
             messages: Vec::new(),
+            elsewhere: Vec::new(),
             timeout: None,
         }
     }
@@ -680,6 +719,28 @@ mod tests {
         shared.ask(Ban);
         assert_eq!(vm(&shared).asking, None);
         assert!(shared.confirm("", 0).is_none());
+    }
+
+    #[test]
+    fn the_whole_space_is_offered_beside_the_room_when_there_is_more_of_it() {
+        let shared = ModerationShared::new();
+        let elsewhere = vec![RoomId::new("!b:example.org")];
+        let bob = Person {
+            elsewhere: elsewhere.clone(),
+            ..person("@bob:example.org")
+        };
+        let generation = shared.open(bob).unwrap_or_default();
+        shared.arrived(generation, all(100, 100));
+        let steps = vm(&shared).steps;
+        assert!(steps.ends_with(&[Remove, Ban, BanEverywhere]), "{steps:?}");
+        let ban = confirmed(&shared, BanEverywhere, "spam");
+        let reason = Some("spam".to_owned());
+        assert_eq!(
+            ban.work,
+            Work::Everywhere(Moderation::Ban { reason }, elsewhere)
+        );
+        shared.ended(&ban, None);
+        assert_eq!(*vm(&shared).steps, [Unban, UnbanEverywhere]);
     }
 
     #[test]

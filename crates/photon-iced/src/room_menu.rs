@@ -19,6 +19,7 @@ use iced::widget::text;
 use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::room_menu::RoomMenuVm;
+use photon_api::room_menu::RoomMove;
 use photon_api::room_menu::RoomTag;
 use photon_api::room_menu::Snooze;
 
@@ -48,6 +49,8 @@ pub enum RoomMenuMsg {
     MarkUnread,
     /// Mute its room, or let it notify again.
     Mute(bool),
+    /// Move its room one up or down under its heading.
+    Move(RoomMove),
     /// Open the menu of a room, with the pointer.
     Open(RoomId),
     /// Open the menu of a room with the keyboard, which moves into it.
@@ -71,6 +74,8 @@ pub const FIRST_LINE: &str = "room-menu-first";
 
 pub const MARK_READ: &str = "Mark as read";
 pub const MARK_UNREAD: &str = "Mark as unread";
+pub const MOVE_UP: &str = "Move up";
+pub const MOVE_DOWN: &str = "Move down";
 pub const FAVOURITE: &str = "Add to favourites";
 pub const NOT_FAVOURITE: &str = "Remove from favourites";
 pub const LOW_PRIORITY: &str = "Make low priority";
@@ -162,6 +167,13 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
         .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
         .push(line(OWN_SECTION, Message::RoomMenu(RoomMenuMsg::PickSection)).boxed())
         .push(line(archive, Message::RoomMenu(RoomMenuMsg::Archive(!menu.archived))).boxed());
+    if menu.may_move_up {
+        lines = lines.push(line(MOVE_UP, Message::RoomMenu(RoomMenuMsg::Move(RoomMove::Up))).boxed());
+    }
+    if menu.may_move_down {
+        let down = RoomMenuMsg::Move(RoomMove::Down);
+        lines = lines.push(line(MOVE_DOWN, Message::RoomMenu(down)).boxed());
+    }
     // A room that is muted has nothing to hold back.
     if !menu.muted {
         let snooze = |snooze| Message::RoomMenu(RoomMenuMsg::Snooze(snooze));

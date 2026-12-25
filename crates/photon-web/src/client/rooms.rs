@@ -8,6 +8,7 @@
 use photon_client::{SpaceChildEdit, SpaceChildren};
 use super::*;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
 use photon_client::AddressChange;
 use photon_client::AddressEdit;
@@ -455,6 +456,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the room in the list", move |port| {
+            port.place_room(room_id, place)
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }
@@ -523,6 +534,12 @@ impl ProfilesPort for WebClientPort {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         self.forward("Finding people", move |port| port.find_people(term, limit))
+    }
+
+    fn chat_partners(
+        &self,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        self.forward("Reading who you chat with", |port| port.chat_partners())
     }
 
     fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {

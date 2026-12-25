@@ -16,6 +16,7 @@ use std::sync::Arc;
 use photon_api::RoomId;
 use photon_api::navigation::{RoomFilter, RoomSection, RoomSort};
 pub use photon_api::navigation::{RailEntry, RailUnread};
+use photon_api::room_menu::Place;
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{Membership, RoomKind, RoomRow};
 use photon_api::strings::MessageId;
@@ -257,14 +258,22 @@ impl<'a> Inside<'a> {
 }
 
 /// Put `rows`, which are in room-list order, in their sections, each in the order of `sort`.
+/// The rooms the user put in order by hand come first in theirs.
 pub fn in_order(rows: &mut [&RoomRow], inside: &Inside<'_>, sort: RoomSort) {
     match sort {
         // Stable, so each section keeps the list's order.
-        RoomSort::Newest => rows.sort_by_cached_key(|row| inside.rank(row)),
+        RoomSort::Newest => rows.sort_by_cached_key(|row| (inside.rank(row), by_hand(row))),
         RoomSort::Name => {
-            rows.sort_by_cached_key(|row| (inside.rank(row), row.name.to_lowercase()));
+            rows.sort_by_cached_key(|row| {
+                (inside.rank(row), by_hand(row), row.name.to_lowercase())
+            });
         }
     }
+}
+
+/// Where `row` comes in its section by hand: after every room that has a place when it has none.
+const fn by_hand(row: &RoomRow) -> (bool, Option<Place>) {
+    (row.place.is_none(), row.place)
 }
 
 fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
