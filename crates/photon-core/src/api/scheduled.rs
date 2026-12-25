@@ -79,7 +79,12 @@ async fn send<P: ScheduledPort + Sync>(
 ) {
     // Written down first: if the app ends half way, the next launch asks rather than sending
     // it twice.
-    let sent = write_down(shared, port, session).await
+    let kept = write_down(shared, port, session).await;
+    if shared.session() != session {
+        // Another account may be in use by now, and this is not its message.
+        return;
+    }
+    let sent = kept
         && match (room_of(&message.id()), message.outgoing()) {
             (Some(room), Some(outgoing)) => {
                 let outgoing = outgoing_text(room.to_string(), outgoing);
