@@ -127,7 +127,7 @@ fn a_reminder_comes_once_at_its_time_and_leads_to_the_message() {
         body: REMINDED.to_owned(),
         kind: NotificationKind::Reminder,
     };
-    assert_eq!(world.notices(), [notice.clone()]);
+    assert_eq!(world.notices(), std::slice::from_ref(&notice));
     assert_eq!(world.notices(), [notice], "it came twice");
     assert_eq!(world.core.next_reminder(), None);
     let line = "You were reminded on Saturday 28 March 2026 at 15:50";
