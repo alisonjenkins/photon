@@ -101,7 +101,6 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::EndPoll => Ok("end_poll"),
         UserAction::CreatePoll => Ok("create_poll"),
         UserAction::PlanCall => Ok("plan_call"),
-        UserAction::AnswerPlannedCall => Ok("toggle_reaction"),
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
         UserAction::JoinRoom | UserAction::JoinListedRooms => Ok("join_room"),
@@ -200,6 +199,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::Edit
         | UserAction::Delete
         | UserAction::React
+        | UserAction::AnswerPlannedCall
         | UserAction::OpenThread
         | UserAction::AttachFile
         | UserAction::PastePicture
@@ -432,7 +432,6 @@ mod tests {
                 UserAction::EndPoll,
                 UserAction::CreatePoll,
                 UserAction::PlanCall,
-                UserAction::AnswerPlannedCall,
                 UserAction::PlayVoice,
                 UserAction::ReadFile,
                 UserAction::ShowMessage,
