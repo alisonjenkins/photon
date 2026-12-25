@@ -3,6 +3,7 @@
 //! It opens in the side panel ([`crate::side`]) from the timeline's Room info button, and
 //! leads to the member list.
 
+use iced::Center;
 use iced::Element;
 use iced::Fill;
 use iced::Widget as _;
@@ -20,7 +21,9 @@ use photon_api::navigation::RailEntry;
 use photon_api::navigation::RailItem;
 use photon_api::people::PeopleVm;
 use photon_api::room_info::RoomInfoVm;
+use photon_api::room_notify::AlertSound;
 use photon_api::room_notify::NotifyMode;
+use photon_api::room_notify::RoomAlerts;
 
 use crate::attach::Chosen;
 use crate::export::ExportArea;
@@ -46,6 +49,13 @@ pub const NAME_FIELD: &str = "room-info-name";
 /// The invite search's field, which takes focus when it opens.
 pub const INVITE_FIELD: &str = "room-info-invite";
 
+/// Shows how this device tells about the room.
+pub const ON_THIS_COMPUTER: &str = "On this computer…";
+
+/// Its choices for pop-ups.
+pub const POP_UPS: &str = "Show";
+pub const NO_POP_UPS: &str = "Don't show";
+
 /// How big a space's panel is as a card.
 const CARD: iced::Size = iced::Size::new(380.0, 520.0);
 
@@ -63,6 +73,10 @@ pub enum RoomInfoMsg {
     Close,
     /// A read of the room ended; `true` when the panel goes on following it.
     Read(bool),
+    /// Tell about its messages like this on this device.
+    Alerts(RoomAlerts),
+    /// Show those choices, or put them away.
+    ShowAlerts,
     /// Start changing the name and topic.
     Edit,
     /// Text typed into the name.
@@ -124,6 +138,8 @@ pub struct RoomInfoArea {
     form: Option<Form>,
     /// The search for someone to invite, while it is open.
     invite: Option<PeoplePicker>,
+    /// The choices for this device are shown.
+    alerts: bool,
     /// Why no picture was chosen.
     choose_failure: Option<String>,
     /// The spaces the room is in, and the entry the room list shows.
@@ -141,11 +157,17 @@ impl RoomInfoArea {
         if room(panel) != room(self.panel.as_ref()) {
             self.form = None;
             self.invite = None;
+            self.alerts = false;
             self.choose_failure = None;
             self.access = AccessArea::default();
             self.rules = RulesArea::default();
         }
         self.panel = panel.cloned();
+    }
+
+    /// Show the choices for this device, or put them away.
+    pub const fn toggle_alerts(&mut self) {
+        self.alerts = !self.alerts;
     }
 
     /// Whether the panel about to open is a space's.
@@ -394,6 +416,7 @@ impl RoomInfoArea {
         // Nobody writes in a space, so nothing in it notifies and there is no chat to export.
         if !self.space {
             lines = lines.extend(notify_lines(panel));
+            lines = lines.extend(alert_lines(panel, self.alerts));
         }
         let (title, close, leave) = if self.space {
             ("Space settings", "Close", "Leave space")
@@ -453,22 +476,22 @@ fn notify_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
         return Vec::new();
     };
     let words = |words| text(words).size(look::size::SMALL).width(Fill).boxed();
-    let mut lines = vec![words("Notifications")];
+    // The button is beside the heading, so that leaving stays in view in a low window.
+    let mut heading = row![words("Notifications")].align_y(Center);
+    if notify.mode() != NotifyMode::Mute {
+        let words = text(ON_THIS_COMPUTER).size(look::size::SMALL);
+        heading = heading.push(
+            focusable_button(words, send(RoomInfoMsg::ShowAlerts))
+                .padding([0, 6])
+                .style(look::ghost)
+                .boxed(),
+        );
+    }
+    let mut lines = vec![heading.boxed()];
     let choices = std::iter::once((None, notify.default_label()))
         .chain(NotifyMode::ALL.map(|mode| (Some(mode), mode.label())));
     let rows = choices.map(|(choice, label)| {
-        focusable_button(
-            text(label).size(look::size::BODY),
-            send(RoomInfoMsg::Notify(choice)),
-        )
-        .width(Fill)
-        .padding([5, 10])
-        .style(if notify.chosen == choice {
-            look::selected_row
-        } else {
-            look::plain_row
-        })
-        .boxed()
+        choice_row(label, notify.chosen == choice, RoomInfoMsg::Notify(choice))
     });
     lines.push(Column::with_children(rows).spacing(2).boxed());
     if panel.notify_failed {
@@ -477,6 +500,43 @@ fn notify_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
         ));
     }
     lines
+}
+
+/// Whether this device pops up and sounds for them, once asked for; nothing for a room that
+/// never notifies.
+fn alert_lines(panel: &RoomInfoVm, open: bool) -> Vec<Element<'_, Message>> {
+    if !open || panel.notify.is_none_or(|notify| notify.mode() == NotifyMode::Mute) {
+        return Vec::new();
+    }
+    let alerts = panel.alerts;
+    let words = |words| text(words).size(look::size::SMALL).width(Fill).boxed();
+    let pop_ups = [(true, POP_UPS), (false, NO_POP_UPS)].map(|(pop_ups, label)| {
+        let choice = RoomInfoMsg::Alerts(RoomAlerts { pop_ups, ..alerts });
+        choice_row(label, alerts.pop_ups == pop_ups, choice)
+    });
+    let sounds = AlertSound::ALL.map(|sound| {
+        let choice = RoomInfoMsg::Alerts(RoomAlerts { sound, ..alerts });
+        choice_row(sound.label(), alerts.sound == sound, choice)
+    });
+    vec![
+        words("Pop-ups"),
+        Column::with_children(pop_ups).spacing(2).boxed(),
+        words("Sound"),
+        Column::with_children(sounds).spacing(2).boxed(),
+    ]
+}
+
+/// One choice of several, lit while `chosen`.
+fn choice_row<'a>(label: &'static str, chosen: bool, choice: RoomInfoMsg) -> Element<'a, Message> {
+    focusable_button(text(label).size(look::size::BODY), send(choice))
+        .width(Fill)
+        .padding([5, 10])
+        .style(if chosen {
+            look::selected_row
+        } else {
+            look::plain_row
+        })
+        .boxed()
 }
 
 /// Change and Remove under the picture, for an account that may.
@@ -586,7 +646,52 @@ mod tests {
             notify: None,
             notify_saving: false,
             notify_failed: false,
+            alerts: RoomAlerts::default(),
         }
+    }
+
+    #[test]
+    fn pop_ups_and_sound_are_offered_unless_the_room_is_muted() {
+        let notifies = |chosen| RoomInfoVm {
+            notify: Some(photon_api::room_notify::RoomNotify {
+                chosen,
+                usual: NotifyMode::All,
+            }),
+            ..panel()
+        };
+        let pressed = |panel: &RoomInfoVm, words: &str| {
+            let mut area = RoomInfoArea::default();
+            area.show(Some(panel));
+            area.toggle_alerts();
+            let pictures = Pictures::default();
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                (270.0, 2000.0),
+                area.view(&pictures)?,
+            );
+            ui.click(words).ok()?;
+            ui.into_messages().find_map(|message| match message {
+                Message::RoomInfo(RoomInfoMsg::Alerts(alerts)) => Some(alerts),
+                _ => None,
+            })
+        };
+        let usual = RoomAlerts::default();
+        let all = notifies(None);
+        assert_eq!(
+            pressed(&all, NO_POP_UPS),
+            Some(RoomAlerts {
+                pop_ups: false,
+                ..usual
+            })
+        );
+        assert_eq!(
+            pressed(&all, AlertSound::Never.label()),
+            Some(RoomAlerts {
+                sound: AlertSound::Never,
+                ..usual
+            })
+        );
+        assert_eq!(pressed(&notifies(Some(NotifyMode::Mute)), NO_POP_UPS), None);
     }
 
     fn shows(panel: &RoomInfoVm, words: &str) -> bool {

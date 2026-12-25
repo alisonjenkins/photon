@@ -7,6 +7,7 @@ use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
 use photon_api::join_requests::Answer;
 use photon_api::room_notify::NotifyMode;
+use photon_api::room_notify::RoomAlerts;
 
 use super::Held;
 use super::Message;
@@ -53,17 +54,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
-            RoomInfoMsg::ChoosePicture => {
-                let Some(room) = self.gui.room_info.room().cloned() else {
-                    return Task::none();
-                };
-                self.attachments.choose().map_or_else(Task::none, |choose| {
-                    tracing::info!("choosing a room picture");
-                    Task::perform(choose, move |chosen| {
-                        Message::RoomInfo(RoomInfoMsg::Chosen(room, chosen))
-                    })
-                })
-            }
+            RoomInfoMsg::ChoosePicture => self.choose_room_picture(),
             RoomInfoMsg::Chosen(room, chosen) => self.room_picture_chosen(&room, chosen),
             RoomInfoMsg::RemovePicture => {
                 self.save_room(vec![RoomEdit::NoPicture], |_| RoomInfoMsg::PanelSaved)
@@ -104,6 +95,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
+            RoomInfoMsg::Alerts(alerts) => self.set_room_alerts(alerts),
+            RoomInfoMsg::ShowAlerts => {
+                self.gui.room_info.toggle_alerts();
+                Task::none()
+            }
             RoomInfoMsg::Notify(choice) => self.set_room_notify(choice),
             RoomInfoMsg::PanelSaved | RoomInfoMsg::NotifySaved => {
                 self.refresh();
@@ -118,6 +114,26 @@ impl<C: PhotonCore> Shell<C> {
                 }
             }
         }
+    }
+
+    fn set_room_alerts(&mut self, alerts: RoomAlerts) -> Task<Message> {
+        if let Some(room) = self.gui.room_info.room() {
+            self.core.set_room_alerts(room, alerts);
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    fn choose_room_picture(&mut self) -> Task<Message> {
+        let Some(room) = self.gui.room_info.room().cloned() else {
+            return Task::none();
+        };
+        self.attachments.choose().map_or_else(Task::none, |choose| {
+            tracing::info!("choosing a room picture");
+            Task::perform(choose, move |chosen| {
+                Message::RoomInfo(RoomInfoMsg::Chosen(room, chosen))
+            })
+        })
     }
 
     fn room_picture_chosen(&mut self, room: &RoomId, chosen: Chosen) -> Task<Message> {

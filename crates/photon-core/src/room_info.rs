@@ -17,6 +17,7 @@ use photon_api::room_access::AccessSpace;
 use photon_api::room_access::WhoJoins;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
+use photon_api::room_notify::RoomAlerts;
 use photon_api::rooms::Membership;
 use photon_api::rooms::RoomKind;
 use photon_api::rooms::RoomRow;
@@ -233,6 +234,18 @@ impl RoomInfoShared {
         drop(state);
         self.vm.publish(Some(vm));
         Some(NotifyTicket(Some(generation)))
+    }
+
+    /// This device tells about `room` as `alerts` now: show it if `room`'s panel is open.
+    pub fn show_alerts(&self, room: &RoomId, alerts: RoomAlerts) {
+        let mut state = self.state();
+        let Some(open) = state.open.as_mut().filter(|open| open.vm.room == *room) else {
+            return;
+        };
+        open.vm.alerts = alerts;
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
     }
 
     /// The choice started with `ticket` was saved, or not: then the panel shows what the room

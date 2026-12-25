@@ -2,6 +2,7 @@
 
 use crate::Core;
 use crate::client_port::RoomsPort;
+use crate::room_alerts;
 use crate::room_info::Follow;
 use futures_util::future::Abortable;
 use photon_api::Observable;
@@ -53,6 +54,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             notify: None,
             notify_saving: false,
             notify_failed: false,
+            alerts: room_alerts::of(&self.settings, &room),
             room,
         });
         let shared = Arc::clone(&self.room_info);
