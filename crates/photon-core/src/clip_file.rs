@@ -14,12 +14,18 @@ use photon_platform::voice_player::VoiceClip;
 use crate::mp3;
 use crate::mp4;
 use crate::ogg_opus;
+use crate::webm;
+
+/// How a `WebM` file starts.
+const EBML: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
 
 /// Why a file cannot be played.
 #[derive(Debug, thiserror::Error)]
 pub enum Unreadable {
     #[error("the Ogg file is not readable")]
     Ogg(#[from] ogg_opus::Unreadable),
+    #[error("the WebM file is not readable")]
+    WebM(#[from] webm::Unreadable),
     #[error("the file is no MP4 or MP3 that is readable")]
     Other(#[from] mp4::Unreadable),
 }
@@ -31,6 +37,9 @@ pub enum Unreadable {
 pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
     if file.starts_with(b"OggS") {
         return Ok(song(&ogg_opus::read(&file)?));
+    }
+    if file.starts_with(&EBML) {
+        return Ok(webm::read(file)?);
     }
     if file.get(4..8) == Some(b"ftyp") {
         return Ok(mp4::read(file)?);
@@ -83,10 +92,11 @@ mod tests {
     const SONG: &[u8] = include_bytes!("../tests/data/song.mp3");
     const VIDEO: &[u8] = include_bytes!("../tests/data/small.mp4");
     const QUICK_TIME: &[u8] = include_bytes!("../tests/data/turned.mov");
+    const WEBM: &[u8] = include_bytes!("../tests/data/small.webm");
 
     #[test]
     fn it_tells_the_kinds_of_file_apart() {
-        for file in [VIDEO, QUICK_TIME] {
+        for file in [VIDEO, QUICK_TIME, WEBM] {
             assert!(!read(file.to_vec()).expect("a video").pictures.is_empty());
         }
         let song = read(SONG.to_vec()).expect("a song");

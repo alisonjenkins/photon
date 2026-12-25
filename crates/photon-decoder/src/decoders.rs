@@ -67,10 +67,10 @@ impl SandboxedDecoders {
 }
 
 impl SandboxedDecoders {
-    /// A decoder for the pictures of a video in a file: see [`TrackCodec::H264File`].
+    /// A decoder for the pictures of a video in a file, which are in `codec`.
     #[must_use]
-    pub fn file_pictures(&self) -> TrackDecoder {
-        self.video.track(TrackCodec::H264File)
+    pub fn file_pictures(&self, codec: TrackCodec) -> TrackDecoder {
+        self.video.track(codec)
     }
 
     /// A decoder for the sound of a video or a song in a file, which is in `codec`.
