@@ -40,6 +40,7 @@ use support::block_on;
 use support::fake_client;
 use support::fake_core;
 use support::fresh_signed_in;
+use support::lock_photon;
 use support::message_from_other;
 use support::room_summary;
 
@@ -349,4 +350,14 @@ fn a_video_is_sent_with_a_still_its_size_and_its_length() {
         panic!("it is sent as it is: {broken:?}");
     };
     assert!(!media.has_thumbnail());
+}
+
+#[test]
+fn locking_photon_pauses_it() {
+    let (core, player) = opened();
+    play(&core, CLIP, None);
+    player.tell(0, VoiceProgress::At(ms(400)));
+    lock_photon(&core);
+    assert!(player.stopped(0));
+    assert_eq!(now(&core), Some((VoiceState::Paused, ms(400))));
 }

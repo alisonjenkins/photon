@@ -539,17 +539,20 @@ impl<P> Core<P> {
     }
 
     /// What goes on outside the windows the lock covers stops with it: a message read aloud,
-    /// the list of the people in the call, and somebody else's use of the mouse and keyboard.
+    /// the voice message or video that plays, what is being recorded for a chat, the list of the
+    /// people in the call, and somebody else's use of the mouse and keyboard.
     fn go_quiet_while_locked(&self) {
         let read_aloud = Arc::clone(&self.read_aloud);
         let page = Arc::clone(&self.calls_page);
         let calls = Arc::clone(&self.calls);
+        let rest = self.media.rest();
         self.events.lock().tell(Box::new(move |locked| {
             page.locked(locked);
             if locked {
                 // The card that takes it back is behind the lock.
                 calls.take_back_control();
                 read_aloud.stop();
+                rest(calls.together().keeps());
             }
         }));
     }

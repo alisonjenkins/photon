@@ -45,6 +45,7 @@ use support::block_on;
 use support::fake_client;
 use support::fake_core;
 use support::fresh_signed_in;
+use support::lock_photon;
 use support::message_from_other;
 use support::room_summary;
 
@@ -329,4 +330,14 @@ fn signing_out_lets_go_of_it() {
     )));
     assert_eq!(*seen.snapshot(), None);
     assert_eq!(microphone.open.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn locking_photon_stops_the_microphone_and_keeps_the_recording() {
+    let world = World::new();
+    world.record(&composer(ROOM));
+    world.hears(0.5);
+    lock_photon(&world.core);
+    assert_eq!(world.open_now(), 0);
+    assert_eq!(world.state(), Some(RecordingState::Stopped));
 }

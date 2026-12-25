@@ -10,6 +10,9 @@ use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
+use photon_api::app_lock::AppLockApi;
+use photon_api::app_lock::PinChange;
+use photon_api::app_lock::PinEntry;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
@@ -18,6 +21,7 @@ use photon_client::{
 use photon_api::session::{
     Password, PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn, SignedOut,
 };
+use photon_platform::fake::FakeSecretStore;
 use photon_core::{CallSpawn, Core, FakeCore, FakePort};
 
 pub const USER: &str = "@alice:example.org";
@@ -238,4 +242,17 @@ impl photon_core::runtime::KeyClock for StillClock {
 /// [`fake_core`] whose sounds are never throttled.
 pub fn unthrottled_core(client: &FakeClient) -> FakeCore {
     fake_core(client).with_clock(Arc::new(SteppingClock::default()))
+}
+
+/// Set a PIN on `core`, and lock it.
+pub fn lock_photon(core: &FakeCore) {
+    core.use_lock_store(Arc::new(FakeSecretStore::default()));
+    core.ask_pin(PinChange::Set);
+    let entry = PinEntry {
+        current: Password::new(String::new()),
+        new: Password::new("2468".to_owned()),
+        repeat: Password::new("2468".to_owned()),
+    };
+    block_on(core.save_pin(entry).expect("the PIN is taken"));
+    assert!(core.lock_app());
 }
