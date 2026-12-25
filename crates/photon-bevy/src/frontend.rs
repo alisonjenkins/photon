@@ -367,6 +367,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SignInWithPhone
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
+            | UserAction::ArrangeSpaces
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::FoldSection
@@ -384,6 +385,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VotePoll
             | UserAction::EndPoll
             | UserAction::CreatePoll
+            | UserAction::TakeScreenshot
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ShowPastCalls
