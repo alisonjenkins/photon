@@ -66,6 +66,7 @@ use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
+use crate::call_lock::CallLockMsg;
 use crate::call_topic::CallTopicMsg;
 use crate::cards::CardsMsg;
 use crate::composer;
@@ -226,6 +227,7 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_link;
+mod call_lock;
 mod call_reactions;
 mod call_trust;
 mod recording;
@@ -314,6 +316,8 @@ pub enum Message {
     CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
     /// A leave ended, and the idle call is back.
     CallLeft(Handoff<Call<Idle>>),
+    /// The call's lock: see [`CallLockMsg`].
+    CallLock(CallLockMsg),
     /// Writing what the call is about.
     CallTopic(CallTopicMsg),
     /// Stop a single sign-on that waits on the browser.
@@ -922,6 +926,10 @@ impl<C: PhotonCore> Shell<C> {
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
+            Message::CallLock(message) => {
+                self.call_lock(&message);
+                Task::none()
+            }
             Message::CallTopic(message) => self.call_topic(message),
             Message::CancelSso => self.cancel_sso(),
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),

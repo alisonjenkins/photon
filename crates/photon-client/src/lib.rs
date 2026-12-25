@@ -24,6 +24,7 @@ pub mod auth;
 mod authorities;
 mod bots;
 mod call_alerts;
+mod call_lock;
 mod call_reactions;
 mod call_trust;
 mod call_members;
@@ -144,6 +145,7 @@ pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
     decline_call, ring_person, tell_call, RINGS_FOR,
 };
+pub use call_lock::CallLockError;
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};

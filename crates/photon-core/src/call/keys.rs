@@ -218,20 +218,32 @@ impl<T: ToDevicePort> KeyState<T> {
         known: &[ParticipantId],
         now_in_call: &[ParticipantId],
     ) {
+        self.participants_let_in(known, now_in_call, &[]).await;
+    }
+
+    /// As [`Self::participants_changed`], where the joiners in `let_in` waited at the door of a locked call, where the media server may
+    /// have handed them our media already. They get a new key, like everyone, and never the one
+    /// of that time.
+    pub async fn participants_let_in(
+        &mut self,
+        known: &[ParticipantId],
+        now_in_call: &[ParticipantId],
+        let_in: &[ParticipantId],
+    ) {
         let left: Vec<&ParticipantId> = known
             .iter()
             .filter(|participant| !now_in_call.contains(participant))
             .collect();
         let joined: Vec<Recipient> = now_in_call
             .iter()
-            .filter(|participant| !known.contains(participant))
+            .filter(|participant| !known.contains(participant) && !let_in.contains(participant))
             .map(recipient)
             .collect();
         for participant in &left {
             self.ring.stop_sending_to(&recipient(participant));
         }
         let port = Timed::new(&*self.port, &*self.clock);
-        let rotated = !left.is_empty();
+        let rotated = !left.is_empty() || !let_in.is_empty();
         if rotated {
             let remaining: Vec<Recipient> = now_in_call.iter().map(recipient).collect();
             let now_ms = self.clock.now_ms();

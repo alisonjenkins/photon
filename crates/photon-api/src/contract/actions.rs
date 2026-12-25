@@ -176,6 +176,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PreviewShare
         | UserAction::PushToTalk
         | UserAction::AskToMute
+        | UserAction::LockCall
+        | UserAction::LetIntoCall
         | UserAction::TakeOutOfCall
         | UserAction::DismissMuteAsk
         | UserAction::CopyCode
