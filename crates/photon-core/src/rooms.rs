@@ -178,6 +178,13 @@ impl RoomsShared {
             .unwrap_or_default()
     }
 
+    /// Who a call that `me` starts in `room` rings: the name of a chat between two people,
+    /// while nobody but `me` is in its call.
+    pub fn rung_by_call(&self, room: &str, me: &str) -> Option<Arc<str>> {
+        let alone = self.people_in_call(room).iter().all(|user| user == me);
+        (alone && self.is_direct(room)).then(|| self.name_of(room)).flatten()
+    }
+
     /// Show the rooms of `space`, now or once it is on the rail, unless another entry is picked
     /// first.
     pub fn show_space_once_listed(&self, space: RoomId) {

@@ -46,8 +46,6 @@ use photon_native::share::control::{AppShare, ScreenBackends, ShareControlsExt};
 use photon_core::call::controls::{CallControlRequest, CallControls};
 use photon_core::call::keys::KeyExchange;
 use photon_core::CallShared;
-use photon_core::device_check::CallStart;
-use photon_core::voice::VoiceControl;
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::delayed_leave::HeldLeave;
@@ -170,8 +168,7 @@ async fn run_on_client(
         &room_id,
         &service_url.livekit_service_url,
         &capture,
-        Arc::clone(status.voice()),
-        &status.call_start(),
+        &status,
     );
     parts.session = parts.session.with_volumes(status.call_start().volumes);
     capture.prepare().await;
@@ -202,9 +199,10 @@ fn assemble(
     room_id: &str,
     livekit_service_url: &str,
     capture: &CallCapture,
-    voice: Arc<VoiceControl>,
-    start: &CallStart,
+    status: &CallShared,
 ) -> Parts {
+    let start = status.call_start();
+    let voice = Arc::clone(status.voice());
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
     let members = account.member_watch(room_id);
     let CallAccount {
@@ -257,6 +255,7 @@ fn assemble(
         sent: SentJoin::default(),
         held: HeldLeave::default(),
         voice,
+        topic: Arc::clone(status.topic()),
     };
     let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {

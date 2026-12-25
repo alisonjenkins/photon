@@ -26,6 +26,7 @@ fn area(names: &[&str]) -> CallArea {
                 user: UserId::new(format!("@{name}:example.org")),
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })
@@ -132,6 +133,7 @@ fn a_tile_says_why_its_person_has_no_picture_or_sound() {
                 user,
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })
@@ -293,6 +295,7 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
         user: alice(),
         speaking: false,
         microphone_muted: true,
+        deafened: false,
         music: false,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -301,11 +304,26 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
 }
 
 #[test]
+fn a_deafened_person_wears_that_badge_in_place_of_muted() {
+    let deafened = call_with(ParticipantRow {
+        user: alice(),
+        speaking: false,
+        microphone_muted: true,
+        deafened: true,
+        music: false,
+        connection: photon_api::calls::LinkQuality::Fine,
+    });
+    assert!(shows(&deafened, "Deafened"));
+    assert!(!shows(&deafened, "Muted"));
+}
+
+#[test]
 fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
     let music = call_with(ParticipantRow {
         user: alice(),
         speaking: false,
         microphone_muted: false,
+        deafened: false,
         music: true,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -319,6 +337,7 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         user: alice(),
         speaking: true,
         microphone_muted: false,
+        deafened: false,
         music: false,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -353,4 +372,20 @@ fn people_without_video_leave_the_stage_when_the_setting_says_so() {
     });
     assert!(!shows(&area, "alice"));
     assert!(shows(&area, "bob"));
+}
+
+#[test]
+fn a_tile_moves_past_the_one_beside_it_from_its_card() {
+    use photon_iced::tile_order::{EARLIER, LATER};
+
+    let mut area = area(&["alice", "bob"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(!shows(&area, EARLIER), "the first tile has nobody before it");
+    let pressed = click(&area, LATER);
+    let moved = pressed.into_iter().find_map(|message| match message {
+        Message::Stage(moved) => Some(moved),
+        _ => None,
+    });
+    area.stage_update(moved.expect("the button moves the tile"));
+    assert!(shows(&area, EARLIER) && !shows(&area, LATER));
 }
