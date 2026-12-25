@@ -72,6 +72,7 @@ use photon_core::call::door::DoorState;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakeCore, FakePort};
 use photon_iced::planned_calls::PlannedCallMsg;
+use photon_iced::translations::TranslationMsg;
 use photon_iced::app_lock::AppLockMsg;
 use photon_iced::call_bar::CallBarMsg;
 use photon_iced::composer::ComposerMsg;
@@ -502,6 +503,7 @@ fn conversation() -> Vec<TimelineItem> {
         let lines: Vec<String> = (1..=70).map(|n| format!("Line {n} of the log")).collect();
         message(36, "Linus", &lines.join("\n"))
     });
+    let foreign = std::env::var("PREVIEW_TRANSLATE").ok().map(|said| message(38, "Linus", &said));
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
@@ -514,6 +516,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(linked)
         .chain(unsent)
         .chain(long)
+        .chain(foreign)
         .collect()
 }
 
@@ -581,6 +584,23 @@ const MANY_ROOMS: [&str; 10] = [
 
 fn many_room_id(name: &str) -> String {
     format!("!{}:example.org", name.to_lowercase().replace(' ', "-"))
+}
+
+/// What Ada offers to send straight from her computer, for `PREVIEW_DIRECT_FILE`.
+fn offered_file() -> photon_client::HeardDirectWord {
+    photon_client::HeardDirectWord {
+        user_id: "@ada:example.org".to_owned(),
+        device_id: "ADA".to_owned(),
+        name: "Ada".to_owned(),
+        word: photon_client::DirectWord {
+            id: "one".to_owned(),
+            room_id: "!general:example.org".to_owned(),
+            step: photon_client::DirectStep::Offer {
+                name: "Holiday film, the long cut.mkv".to_owned(),
+                bytes: 2_400_000_000,
+            },
+        },
+    }
 }
 
 /// Set the PIN 2468, for `PREVIEW_LOCK`.
@@ -925,7 +945,15 @@ fn run() -> iced::Result {
         port.deliver_other_news(photon_api::accounts::AccountId::new(2), news);
     }
     let calls_of = port.call_builder();
+    if std::env::var_os("PREVIEW_DIRECT_FILE").is_some() {
+        port.deliver_direct_word(offered_file());
+    }
     let (core, signed_out) = Core::new(port);
+    // Languages fetched by the app are found; nothing is fetched here.
+    if let Some(translator) = photon_native::translator::ModelTranslator::for_user() {
+        core.use_translator(Arc::new(translator));
+    }
+    core.use_direct_links(std::sync::Arc::new(photon_native::direct::DirectConnections::default()));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
         .ok()
         .and_then(|rate| rate.parse().ok())
@@ -994,6 +1022,15 @@ fn run() -> iced::Result {
                 tokio::time::sleep(Duration::from_secs(2)),
                 move |()| Message::OpenRoom(room),
             ))
+            .chain(std::env::var_os("PREVIEW_TRANSLATE").map_or_else(Task::none, |_| {
+                let wait = tokio::time::sleep(Duration::from_secs(3));
+                Task::perform(wait, |()| {
+                    Message::Translation(TranslationMsg::Ask(
+                        photon_api::EventId::new("$preview38"),
+                        photon_api::translations::TranslationAsk::default(),
+                    ))
+                })
+            }))
             .chain(std::env::var("PREVIEW_CALL_LOCK").map_or_else(
                 |_| Task::none(),
                 |way| {

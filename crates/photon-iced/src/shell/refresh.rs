@@ -62,6 +62,7 @@ pub(super) struct Shown {
     /// The choice of pictures, the room list, the timeline and the files page.
     covers: Seen<(u64, u64, u64, u64, u64)>,
     device_check: Seen,
+    direct_files: Seen,
     drafted_rooms: Seen,
     edits: Seen,
     encryption: Seen,
@@ -129,6 +130,7 @@ pub(super) struct Shown {
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     together: Seen,
+    translations: Seen,
     vault: Seen,
     video_recording: Seen,
     videos: Seen,
@@ -182,6 +184,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_camera_effects();
         self.show_connection();
         self.show_device_check();
+        self.show_direct_files();
         self.show_drafted_rooms();
         self.show_encryption();
         self.show_explore();
@@ -219,6 +222,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_stage();
         self.show_call_trust();
         self.show_read_aloud();
+        self.show_translations();
         self.show_captions();
         self.show_recording();
         self.show_share_clip();
@@ -764,6 +768,14 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_translations(&mut self) {
+        let vm = self.core.translations();
+        if self.shown.translations.moved(vm.version()) {
+            let vm = vm.snapshot();
+            self.gui.timeline_area().translations.show(vm.as_ref().clone());
+        }
+    }
+
     fn show_read_aloud(&mut self) {
         let vm = self.core.read_aloud();
         if self.shown.read_aloud.moved(vm.version()) {
@@ -871,6 +883,14 @@ impl<C: PhotonCore> Shell<C> {
             self.gui
                 .room_list
                 .show_marking(marking.snapshot().as_ref().clone());
+        }
+    }
+
+    fn show_direct_files(&mut self) {
+        let files = self.core.direct_files();
+        if self.shown.direct_files.moved(files.version()) {
+            let files = files.snapshot();
+            self.gui.room_list.show_direct_files(files.as_ref().clone());
         }
     }
 

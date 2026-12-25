@@ -228,8 +228,23 @@ fn exactly<const N: usize>(out: TVec<TValue>) -> Result<[TValue; N], SpeechError
         .map_err(|_| failed(format!("the model gave {count} outputs and not {N}")))
 }
 
+/// Keeps tract from Intel's AMX instructions, which only server processors have.
+///
+/// With them the app crashes (a segmentation fault in `avx512amx_mmm_i32_8x8`, tract-linalg
+/// 0.23.12) while a voice message is written out. This has to come before anything else asks
+/// tract for a model, because it looks at the processor once.
+#[cfg(target_arch = "x86_64")]
+fn leave_out_amx() {
+    // It only fails for a name tract does not know, and the test below knows of that.
+    let _ = tract_onnx::tract_core::knobs::set_app_global("TRACT_CPU_ISA", "-amx-int8");
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+const fn leave_out_amx() {}
+
 /// Reads one part, for inputs of just these shapes.
 fn plan(bytes: &[u8], inputs: &[(DatumType, &[usize])]) -> TractResult<Plan> {
+    leave_out_amx();
     // The files name sizes that are fixed here; what they say of them is left out so that
     // the two do not disagree.
     let mut model = tract_onnx::onnx()
@@ -240,4 +255,18 @@ fn plan(bytes: &[u8], inputs: &[(DatumType, &[usize])]) -> TractResult<Plan> {
         model = model.with_input_fact(at, InferenceFact::dt_shape(*kind, *shape))?;
     }
     model.into_optimized()?.into_runnable()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn tract_does_not_use_amx() {
+        assert!(plan(b"no model", &[]).is_err());
+        let knobs = tract_onnx::tract_core::knobs::all();
+        let isa = knobs.iter().find(|knob| knob.name == "TRACT_CPU_ISA");
+        assert!(isa.is_some_and(|isa| (isa.current)().contains("-amx-int8")));
+    }
 }

@@ -64,7 +64,7 @@ pub fn core() -> Result<(TestAccountCore, Session<SignedOut>), TestAccountError>
         secrets: Arc::new(secrets),
         store,
         proxy: ProxySettings::kept_in(Arc::new(FsStorage), paths::default_settings_dir()),
-        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::SESSION_NAME.to_owned(),
         session_file: paths::default_session_meta_path().map(SessionMetaFile::new),
     })?;
     tracing::info!("opened the test account's secrets file");

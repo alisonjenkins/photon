@@ -27,6 +27,19 @@ fn a_signed_out_window_asks_for_an_account() {
 }
 
 #[test]
+fn the_form_stands_alone_until_somebody_is_signed_in() {
+    let mut shell = shell(client());
+    for label in ["Hide rooms", "Home", "Pick a room.", "Not in a call."] {
+        assert!(!shows(&shell, label), "{label:?} shows with nobody signed in");
+    }
+    assert!(shows(&shell, "Settings"), "a proxy cannot be set");
+
+    support::sign_in(&mut shell);
+
+    assert!(shows(&shell, "Hide rooms") && shows(&shell, "Pick a room."));
+}
+
+#[test]
 fn the_right_password_signs_in_and_names_the_account() {
     let mut shell = shell(client());
     support::sign_in(&mut shell);

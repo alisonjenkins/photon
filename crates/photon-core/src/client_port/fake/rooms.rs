@@ -285,12 +285,13 @@ impl RoomsPort for FakePort {
         &self,
         room_id: String,
         user_id: String,
+        message: Option<String>,
     ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
         self.log_request("invite_user");
         let client = self.client.clone();
         Box::pin(async move {
             client
-                .invite_user(&room_id, &user_id)
+                .invite_user(&room_id, &user_id, message.as_deref())
                 .await
                 .map_err(|error| map_error("Inviting someone", error))
         })

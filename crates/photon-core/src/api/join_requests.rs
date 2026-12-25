@@ -31,7 +31,7 @@ impl<P: RoomsPort + Clone + Send + 'static> JoinRequestsApi for Core<P> {
                 let taken = match answer {
                     // Someone who is there by now needs no invite.
                     Answer::LetIn => port
-                        .invite_user(room, person)
+                        .invite_user(room, person, None)
                         .await
                         .map(|invited| invited != Invited::Banned),
                     Answer::Refuse => {

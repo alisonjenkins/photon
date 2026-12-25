@@ -42,6 +42,7 @@ impl<P> Core<P> {
         self.media.stop_playing();
         self.media.recorder.discard();
         self.media.texts.clear();
+        self.translations.clear();
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();
@@ -81,6 +82,7 @@ impl<P> Core<P> {
         self.sync.reset();
         self.reacted.clear();
         self.removed.clear();
+        self.direct_files.clear();
         self.accounts.changed_hands();
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);

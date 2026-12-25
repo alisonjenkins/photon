@@ -43,6 +43,10 @@ pub enum EncryptionMsg {
     SetUp,
     /// Restore from the key or passphrase typed.
     Restore,
+    /// Copy the new key.
+    CopyKey,
+    /// The new key is on the clipboard, or could not be put there.
+    KeyCopied(bool),
     /// The new key is written down: stop showing it.
     KeyWrittenDown,
     /// Ask this account's other sessions to verify this one.
@@ -68,6 +72,8 @@ pub enum EncryptionRequest {
     Refresh,
     SetUp(Option<RecoveryKey>),
     Restore(RecoveryKey),
+    /// Put this new key on the clipboard.
+    Copy(RecoveryKey),
     Verify(VerifyWith),
     /// Verify the other person in a direct message.
     VerifyUser(DirectPerson),
@@ -87,6 +93,8 @@ pub struct EncryptionArea {
     typed: RecoveryKey,
     /// A key a set-up just made, shown until the user says it is written down.
     new_key: Option<RecoveryKey>,
+    /// Whether that key was copied, once the user asked for it.
+    copied: Option<bool>,
     /// Streamer mode hides the new key.
     pub(crate) hidden: bool,
     /// The panel has opened by itself for missing keys since the last sign-in.
@@ -105,12 +113,20 @@ impl EncryptionArea {
             open: false,
             typed: empty_key(),
             new_key: None,
+            copied: None,
             hidden: false,
             prompted: false,
             person: None,
         }
     }
 }
+
+/// Under a new key that was copied.
+pub const COPIED: &str = "Copied. Paste it somewhere safe, such as a password manager.";
+/// Under a new key that the clipboard did not take.
+pub const NOT_COPIED: &str = "It could not be copied. Write it down instead.";
+/// What the card says of a session that the account's own identity vouches for.
+pub const VERIFIED: &str = "This session is verified.";
 
 fn empty_key() -> RecoveryKey {
     RecoveryKey::new(String::new())
@@ -122,6 +138,9 @@ impl EncryptionView for EncryptionArea {
         if self.vm.status.is_none() {
             // Signed out, or not read yet: the next missing-keys finding may prompt again.
             self.prompted = false;
+            // A key of the account that left is not for the next one to see.
+            self.new_key = None;
+            self.copied = None;
         }
         let keys_missing = self
             .vm
@@ -202,8 +221,19 @@ impl EncryptionArea {
                     typed.expose().trim().to_owned(),
                 )))
             }
+            EncryptionMsg::CopyKey => {
+                let key = self.new_key.as_ref()?;
+                Some(EncryptionRequest::Copy(RecoveryKey::new(
+                    key.expose().to_owned(),
+                )))
+            }
+            EncryptionMsg::KeyCopied(copied) => {
+                self.copied = Some(copied);
+                None
+            }
             EncryptionMsg::KeyWrittenDown => {
                 self.new_key = None;
+                self.copied = None;
                 None
             }
             EncryptionMsg::VerifyPerson => {
@@ -231,6 +261,7 @@ impl EncryptionArea {
             EncryptionMsg::SetUpFinished(key) => {
                 if let Some(Some(key)) = key.take() {
                     self.new_key = Some(key);
+                    self.copied = None;
                 }
                 None
             }
@@ -312,6 +343,9 @@ impl EncryptionArea {
         if let Some(key) = &self.new_key {
             let shown = if self.hidden { HIDDEN } else { key.expose() };
             panel = panel.push(text(shown).size(18).boxed());
+        }
+        if let Some(copied) = self.copied {
+            panel = panel.push(text(if copied { COPIED } else { NOT_COPIED }).boxed());
         }
         if let Some(error) = &self.vm.recovery.error {
             panel = panel.push(text(error.to_string()).boxed());
@@ -434,6 +468,15 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
     use VerificationAction::{Accept, Cancel, CompareEmoji, Match, NoMatch, Start};
     let verification = &vm.verification;
     let Some(session) = &verification.session else {
+        if vm.session_verified == Some(true) {
+            return (
+                vec![
+                    VERIFIED.to_owned(),
+                    "To verify another of your sessions, start here and accept there.".to_owned(),
+                ],
+                vec![Start],
+            );
+        }
         return (
             vec![
                 "Verify this session so your other sessions trust it.".to_owned(),
@@ -449,7 +492,11 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
                 (vec![format!("Waiting for {who} to accept.")], vec![Cancel])
             }
             VerificationState::Requested => (
-                vec![format!("{who} wants to verify with you.")],
+                vec![if session.is_self {
+                    "Your other session wants to verify with you.".to_owned()
+                } else {
+                    format!("{who} wants to verify with you.")
+                }],
                 vec![Accept, Cancel],
             ),
             VerificationState::Ready { sas: true, .. } => (
@@ -502,7 +549,7 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
                 (vec![format!("Waiting for {who} to confirm.")], vec![Cancel])
             }
             VerificationState::Done if session.is_self => {
-                (vec!["This session is verified.".to_owned()], vec![Start])
+                (vec![VERIFIED.to_owned()], vec![Start])
             }
             VerificationState::Done => (vec![format!("{who} is verified.")], vec![Start]),
             VerificationState::Cancelled { reason, by_us } => (
@@ -522,6 +569,7 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
 pub enum RecoveryAction {
     SetUp,
     Restore,
+    CopyKey,
     KeyWrittenDown,
 }
 
@@ -531,6 +579,7 @@ impl RecoveryAction {
         match self {
             Self::SetUp => say(MessageId::SetUpBackup),
             Self::Restore => say(MessageId::RestoreFromKey),
+            Self::CopyKey => say(MessageId::CopyKey),
             Self::KeyWrittenDown => say(MessageId::KeyWrittenDown),
         }
     }
@@ -539,6 +588,7 @@ impl RecoveryAction {
         match self {
             Self::SetUp => EncryptionMsg::SetUp,
             Self::Restore => EncryptionMsg::Restore,
+            Self::CopyKey => EncryptionMsg::CopyKey,
             Self::KeyWrittenDown => EncryptionMsg::KeyWrittenDown,
         }
     }
@@ -576,7 +626,7 @@ pub fn recovery_view(say: Words, vm: &EncryptionVm, showing_key: bool) -> Recove
             headline,
             lines,
             input: false,
-            actions: vec![RecoveryAction::KeyWrittenDown],
+            actions: vec![RecoveryAction::CopyKey, RecoveryAction::KeyWrittenDown],
         };
     }
     let actions = if vm.recovery.busy.is_some() {

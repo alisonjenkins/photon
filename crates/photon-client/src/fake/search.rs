@@ -63,6 +63,7 @@ fn hit(room_id: &str, event: &EventItem, query: &SearchQuery) -> Option<SearchHi
     let matches = query.words.iter().all(|words| words.are_in(text))
         && (query.senders.is_empty() || query.senders.contains(&event.sender.user_id))
         && (query.mentions.is_empty() || mentions_any(event, &query.mentions))
+        && answers(event, &query.replied_to)
         && query.has.iter().all(holds)
         && (!query.in_thread || event.thread_root.is_some())
         && query.from_ms.is_none_or(|from| event.timestamp_ms >= from)
@@ -106,6 +107,15 @@ fn reactions(room_id: &str, event: &EventItem, query: &SearchQuery) -> Vec<Searc
             ..message.clone()
         })
         .collect()
+}
+
+/// Whether `event` answers a message by someone of `users`, or there are none.
+fn answers(event: &EventItem, users: &[String]) -> bool {
+    let quoted = event.in_reply_to.as_ref().and_then(|quote| quote.quoted.as_ref());
+    users.is_empty()
+        || quoted.is_some_and(|quoted| {
+            quoted.sender.user_id != event.sender.user_id && users.contains(&quoted.sender.user_id)
+        })
 }
 
 fn mentions_any(event: &EventItem, users: &[String]) -> bool {

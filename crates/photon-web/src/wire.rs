@@ -95,7 +95,7 @@ pub fn wire(options: Options) -> Result<Wired, WireError> {
         secrets: Arc::clone(&secrets),
         store,
         proxy: ProxySettings::system(),
-        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::SESSION_NAME.to_owned(),
         session_file,
     })?;
     let port = WebClientPort::start(real);

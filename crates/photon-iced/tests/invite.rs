@@ -8,6 +8,7 @@ use photon_client::fake::FakeClient;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_iced::ignore::IgnoreMsg;
+use photon_iced::room_list::INVITE;
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
 use support::{click, client, message_from_bob, room, send, shell, shows};
@@ -36,6 +37,19 @@ fn opening_an_invited_room_shows_the_invite_card() {
     assert!(shows(&shell, NOTICE), "the invite notice is not shown");
     assert!(shows(&shell, "Accept"), "there is no Accept button");
     assert!(shows(&shell, "Decline"), "there is no Decline button");
+}
+
+#[test]
+fn the_list_marks_an_invite_until_it_is_accepted() {
+    let mut shell = shell(invited_to_party());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, INVITE), "the invite looks like any other room");
+
+    click(&mut shell, "Party");
+    click(&mut shell, "Accept");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, INVITE), "a joined room is marked as an invite");
 }
 
 #[test]
@@ -160,6 +174,18 @@ fn the_card_says_who_sent_the_invite_and_that_they_may_be_a_stranger() {
         &shell,
         "No rooms you share with them were found. They may be a stranger."
     ));
+}
+
+#[test]
+fn the_card_shows_what_was_written_with_the_invite() {
+    let client = invited_to_party()
+        .with_inviter(PARTY, "@bob:example.org", None)
+        .with_invite_message(PARTY, "Bring cake");
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Party");
+    assert!(shows(&shell, "They wrote: Bring cake"));
 }
 
 #[test]

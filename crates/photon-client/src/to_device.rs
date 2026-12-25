@@ -284,7 +284,7 @@ fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option
 }
 
 /// Whether the owner of the device vouches for it, and is who they were.
-const fn is_vouched_for(state: &VerificationState) -> bool {
+pub const fn is_vouched_for(state: &VerificationState) -> bool {
     matches!(
         state,
         VerificationState::Verified

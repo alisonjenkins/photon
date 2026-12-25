@@ -72,15 +72,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.save_picked(edit)
             }
             RoomInfoMsg::Addresses(message) => self.addresses(message),
-            RoomInfoMsg::Invite => {
-                self.core.forget_people();
-                if self.gui.room_info.is_inviting() {
-                    self.gui.room_info.stop_inviting();
-                    return Task::none();
-                }
-                self.gui.room_info.start_inviting();
-                let focus = iced::widget::operation::focus(INVITE_FIELD);
-                Task::batch([focus, self.read_who_is_there()])
+            RoomInfoMsg::Invite => self.toggle_inviting(),
+            RoomInfoMsg::InviteMessage(typed) => {
+                self.gui.room_info.type_invite_message(&typed);
+                Task::none()
             }
             RoomInfoMsg::Person(typed) => {
                 self.gui.room_info.type_person(typed.clone());
@@ -174,12 +169,25 @@ impl<C: PhotonCore> Shell<C> {
             })
     }
 
+    /// Open the search for someone to invite, or close it.
+    fn toggle_inviting(&mut self) -> Task<Message> {
+        self.core.forget_people();
+        if self.gui.room_info.is_inviting() {
+            self.gui.room_info.stop_inviting();
+            return Task::none();
+        }
+        self.gui.room_info.start_inviting();
+        let focus = iced::widget::operation::focus(INVITE_FIELD);
+        Task::batch([focus, self.read_who_is_there()])
+    }
+
     fn invite(&mut self, person: UserId) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("invite ignored: nobody is signed in");
             return Task::none();
         };
-        let invite = self.core.invite(session, person);
+        let message = self.gui.room_info.invite_message();
+        let invite = self.core.invite(session, person, message);
         self.refresh();
         invite.map_or_else(Task::none, |invite| {
             Task::perform(invite, |sent| Message::RoomInfo(RoomInfoMsg::Invited(sent)))

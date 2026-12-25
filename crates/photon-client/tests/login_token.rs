@@ -42,7 +42,7 @@ async fn homeserver(flows: Value) -> MatrixMockServer {
         .and(body_partial_json(json!({
             "type": "m.login.token",
             "token": "once",
-            "initial_device_display_name": "Photon",
+            "initial_device_display_name": photon_types::product::SESSION_NAME,
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "access_token": "1234",

@@ -443,6 +443,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RemindMe
             | UserAction::ListSaved
             | UserAction::SeeEdits
+            | UserAction::TranslateMessage
             | UserAction::ViewSource
             | UserAction::PlayVideo
             | UserAction::WriteOutVoice
@@ -473,6 +474,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PreviewShare
             | UserAction::ManageSessions
             | UserAction::PauseShare
+            | UserAction::HandOverFile
             | UserAction::SaveClip
             | UserAction::AcceptSession
             | UserAction::DrawOnShare

@@ -67,11 +67,7 @@ impl Dictionaries for Hunspell {
     }
 
     fn own_language(&self) -> Option<String> {
-        ["LC_ALL", "LC_MESSAGES", "LANG"]
-            .into_iter()
-            .filter_map(|name| env::var(name).ok())
-            .find(|value| !value.is_empty())
-            .and_then(|locale| language_of(&locale))
+        desktop_language()
     }
 
     fn read(&self, language: &str) -> io::Result<DictionaryFiles> {
@@ -86,6 +82,15 @@ impl Dictionaries for Hunspell {
             words: decode(fs::read(path.with_extension("dic"))?, &encoding)?,
         })
     }
+}
+
+/// The language the desktop is set to, such as `en_GB`.
+pub(crate) fn desktop_language() -> Option<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| env::var(name).ok())
+        .find(|value| !value.is_empty())
+        .and_then(|locale| language_of(&locale))
 }
 
 /// The language of `locale`, such as `en_GB` of `en_GB.UTF-8`.
