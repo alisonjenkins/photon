@@ -67,6 +67,7 @@ use crate::source::SourceMsg;
 use crate::hidden_pictures::HIDE;
 use crate::hidden_pictures::HiddenPictures;
 use crate::hidden_pictures::show_label;
+use crate::hidden_words;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
 use crate::jump_date::JumpDateMsg;
@@ -998,6 +999,32 @@ impl TimelineArea {
         self.keys.clone_from(keymap);
     }
 
+    /// The buttons over the messages, which open the side panel's pages.
+    #[must_use]
+    pub fn openers(&self) -> Element<'static, Message> {
+        row![
+            opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
+            opener("Members", Message::OpenMembers),
+            opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
+            self.search_opener(),
+            opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
+        ]
+        .spacing(4)
+        .boxed()
+    }
+
+    /// The open room's messages.
+    #[must_use]
+    pub const fn messages(&self) -> &TimelineVm {
+        &self.timeline
+    }
+
+    /// A thread is on show in place of the room's messages.
+    #[must_use]
+    pub fn shows_thread(&self) -> bool {
+        self.thread_root().is_some()
+    }
+
     /// The button that opens the search of messages.
     fn search_opener(&self) -> Element<'static, Message> {
         let button = opener("Search", Message::Search(SearchMsg::Open));
@@ -1059,15 +1086,7 @@ impl TimelineArea {
         }
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(
-                row![
-                    opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
-                    opener("Members", Message::OpenMembers),
-                    opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
-                    self.search_opener(),
-                    opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
-                ]
-                .spacing(4)
-                .boxed(),
+                self.openers(),
             )
             .spacing(4);
         if let Some(line) = self.older_line() {
@@ -2424,6 +2443,9 @@ impl RowParts for RowLines<'_> {
     fn actions(&mut self, actions: RowActions<'_>) {
         if let (Some(unlock), Some(event)) = (actions.acts.unlock, actions.event_id) {
             self.push(unreadable::button(unlock, event));
+        }
+        if let (true, Some(event)) = (actions.acts.uncover, actions.event_id) {
+            self.push(hidden_words::button(event));
         }
         // No bar on a notice or a local echo, nor in a thread, where `event` is left out.
         if self.kind != RowKind::Message {

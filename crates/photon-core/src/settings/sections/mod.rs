@@ -24,6 +24,7 @@ pub mod privacy;
 pub mod ring_ask;
 pub mod ring_speaker;
 pub mod search;
+mod share_clip;
 pub mod shortcuts;
 pub mod sounds;
 pub mod startup;

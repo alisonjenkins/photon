@@ -24,6 +24,7 @@ pub mod auth;
 mod authorities;
 mod bots;
 mod call_alerts;
+mod call_lock;
 mod call_reactions;
 mod call_trust;
 mod call_members;
@@ -44,6 +45,7 @@ mod error;
 mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
+mod forum;
 mod forward;
 mod friends;
 mod find_server;
@@ -144,6 +146,7 @@ pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
     decline_call, ring_person, tell_call, RINGS_FOR,
 };
+pub use call_lock::CallLockError;
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
@@ -173,7 +176,7 @@ pub use identity_changes::{
 pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};
-pub use invites::{InviteError, Inviter, accept_invite, decline_invite, inviter};
+pub use invites::{InviteError, Inviter, accept_invite, decline_invite, inviter, invites_from};
 pub use bots::room_bots;
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
@@ -211,6 +214,7 @@ pub use polls::Poll;
 pub use polls::PollAnswer;
 pub use polls::map_poll;
 pub use polls::poll_content;
+pub use forum::{ForumError, RoomForum, forum_event_type, room_forum, set_forum};
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
@@ -227,7 +231,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, place_room, set_own_section, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, order_space, place_room, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
@@ -265,6 +269,7 @@ pub use space_children::{
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::MediaDetails;
+pub use timeline::Poster;
 pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;

@@ -431,7 +431,22 @@ fn decode_bands_i420(bands: &Bands<'_>, threads: usize) -> Option<I420Frame> {
     )
 }
 
-/// Interleaved full-resolution `YCbCr` to I420 planes.
+/// A JPEG's brightness, 0 to 255, in the studio range of video, 16 to 235.
+fn studio_luma(full: u8) -> u8 {
+    // At most 255 * 220 + 4224, so nothing here wraps.
+    let sum = u16::from(full).wrapping_mul(220).wrapping_add(16 * 256 + 128);
+    sum.to_be_bytes()[0]
+}
+
+/// A JPEG's colour difference, 0 to 255 about 128, in the studio range of video, 16 to 240.
+fn studio_chroma(full: u8) -> u8 {
+    // At most 255 * 225 + 4096, so nothing here wraps.
+    let sum = u16::from(full).wrapping_mul(225).wrapping_add(16 * 256);
+    sum.to_be_bytes()[0]
+}
+
+/// Interleaved full-resolution `YCbCr` to I420 planes, from the full range of a JPEG to the
+/// studio range of video.
 ///
 /// Chroma takes the top-left sample of each 2x2 block. The decoder has just upsampled it
 /// from the source's own subsampling, so for a 4:2:0 camera this recovers the samples the
@@ -445,7 +460,7 @@ fn pack_i420(ycbcr: &[u8], width: usize, y: &mut [u8], u: &mut [u8], v: &mut [u8
     for (src, dst) in ycbcr.chunks_exact(row_bytes).zip(y.chunks_exact_mut(width)) {
         for (px, out) in src.chunks_exact(3).zip(dst) {
             if let [luma, ..] = px {
-                *out = *luma;
+                *out = studio_luma(*luma);
             }
         }
     }
@@ -461,8 +476,8 @@ fn pack_i420(ycbcr: &[u8], width: usize, y: &mut [u8], u: &mut [u8], v: &mut [u8
     {
         for ((pair, cb), cr) in src.chunks(6).zip(u_row).zip(v_row) {
             if let [_, b, r, ..] = pair {
-                *cb = *b;
-                *cr = *r;
+                *cb = studio_chroma(*b);
+                *cr = studio_chroma(*r);
             }
         }
     }
@@ -508,6 +523,12 @@ mod tests {
             .encode(&picture(width, height), width, height, ColorType::Rgb)
             .expect("encode fixture");
         out
+    }
+
+    #[test]
+    fn a_jpegs_range_becomes_that_of_video() {
+        assert_eq!([0, 128, 255].map(super::studio_luma), [16, 126, 235]);
+        assert_eq!([0, 128, 255].map(super::studio_chroma), [16, 128, 240]);
     }
 
     /// MCUs per row for a width, given the sampling's MCU width.

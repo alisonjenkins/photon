@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_api::timeline::TimelineApi;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::Media;
@@ -16,7 +17,9 @@ use photon_client::ShowMedia;
 use photon_core::FakeCore;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
+use photon_iced::video_messages::CLOSE;
 use photon_iced::video_messages::FAILED;
+use photon_iced::video_messages::LARGER;
 use photon_iced::video_messages::VideoMsg;
 use photon_platform::FrameSlot;
 use photon_platform::video_player::VideoClip;
@@ -177,6 +180,41 @@ fn it_is_a_file_where_it_cannot_play() {
     let shell = opened(None);
     assert!(shows(&shell, NAME) && shows(&shell, CAPTION));
     assert!(!shows(&shell, "1:05"));
+}
+
+#[test]
+fn a_video_shown_larger_plays_and_goes_on_in_the_chat() {
+    let player = Arc::new(Recorder::default());
+    let mut shell = opened(Some(Arc::clone(&player)));
+    click(&mut shell, LARGER);
+    assert!(shows(&shell, CLOSE));
+    assert_eq!(player.starts(), [Duration::ZERO], "it plays at once");
+
+    let key = |shell: &mut Shell<FakeCore>, press| send(shell, Message::Video(press));
+    key(&mut shell, VideoMsg::Toggle);
+    key(&mut shell, VideoMsg::Toggle);
+    assert_eq!(player.starts().len(), 2, "paused, then played again");
+    key(&mut shell, VideoMsg::Skip { back: false });
+    let end = player.starts().last().map(Duration::as_secs);
+    assert_eq!(end, Some(1), "no further than its end");
+    key(&mut shell, VideoMsg::Skip { back: true });
+    assert_eq!(player.starts().last(), Some(&Duration::ZERO));
+
+    let before = player.starts().len();
+    click(&mut shell, CLOSE);
+    assert!(!shows(&shell, CLOSE) && shows(&shell, LARGER));
+    assert_eq!(player.starts().len(), before);
+    key(&mut shell, VideoMsg::Toggle);
+    assert_eq!(player.starts().len(), before, "the keys are the card's alone");
+}
+
+#[test]
+fn the_larger_video_goes_with_its_message() {
+    let mut shell = opened(Some(Arc::new(Recorder::default())));
+    click(&mut shell, LARGER);
+    shell.core().show_room(None);
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, CLOSE));
 }
 
 #[test]

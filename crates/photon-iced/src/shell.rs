@@ -66,6 +66,7 @@ use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
+use crate::call_lock::CallLockMsg;
 use crate::call_topic::CallTopicMsg;
 use crate::cards::CardsMsg;
 use crate::composer;
@@ -91,6 +92,7 @@ use crate::video_messages::VideoMsg;
 use crate::voice_messages::VoiceMessageMsg;
 use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
+use crate::forum::ForumMsg;
 use crate::forward::ForwardMsg;
 use crate::identity_reset::IdentityResetMsg;
 use crate::join::JoinMsg;
@@ -186,6 +188,7 @@ mod emoji_suggestions;
 mod explore;
 mod export;
 mod find_server;
+mod forum;
 mod forward;
 mod fullscreen;
 mod identity_reset;
@@ -226,6 +229,7 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_link;
+mod call_lock;
 mod call_reactions;
 mod call_trust;
 mod recording;
@@ -262,7 +266,9 @@ mod sync;
 mod text_file;
 mod thread_list;
 mod thread_window;
+mod thread_window_lists;
 mod typed;
+mod uncover;
 mod unread_from;
 mod unreadable;
 mod unsent;
@@ -314,6 +320,8 @@ pub enum Message {
     CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
     /// A leave ended, and the idle call is back.
     CallLeft(Handoff<Call<Idle>>),
+    /// The call's lock: see [`CallLockMsg`].
+    CallLock(CallLockMsg),
     /// Writing what the call is about.
     CallTopic(CallTopicMsg),
     /// Stop a single sign-on that waits on the browser.
@@ -374,6 +382,8 @@ pub enum Message {
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// Something about the open room as a forum.
+    Forum(ForumMsg),
     /// Something about sending a message on to other rooms.
     Forward(ForwardMsg),
     /// Something about the friends.
@@ -566,6 +576,8 @@ pub enum Message {
     },
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
+    /// Show a message that is hidden for a word in it.
+    Uncover(EventId),
     /// Mark the open room unread from this message on.
     UnreadFrom(EventId),
     /// Something about a message that will not decrypt.
@@ -922,6 +934,10 @@ impl<C: PhotonCore> Shell<C> {
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
+            Message::CallLock(message) => {
+                self.call_lock(&message);
+                Task::none()
+            }
             Message::CallTopic(message) => self.call_topic(message),
             Message::CancelSso => self.cancel_sso(),
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
@@ -952,6 +968,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::FindServer(message) => self.find_server(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
+            Message::Forum(message) => self.forum(message),
             Message::Forward(message) => self.forward(message),
             Message::Friends(message) => self.friends(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
@@ -1045,6 +1062,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::Uncover(event) => self.uncover(&event),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
             Message::Video(message) => self.video_message(message),
@@ -1359,6 +1377,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::SaveClip => self.core.save_clip(),
             CallBarMsg::Captions(on) => {
                 self.show_captions_of_call(on);
                 return Task::none();
@@ -1449,6 +1468,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::Captions(_)
             | CallBarMsg::Record(_)
+            | CallBarMsg::SaveClip
             | CallBarMsg::ForgetRecording
             | CallBarMsg::ShareCamera(_)
             | CallBarMsg::ShareSound(_)
@@ -1703,6 +1723,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.saved(SavedMsg::Close);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.timeline.videos.enlarged().is_some() {
+            self.gui.timeline_area().videos.close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.app_lock.is_open() {
@@ -2337,6 +2359,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.emoji.close();
         self.core.show_room(Some(room.as_str()));
         self.gui.show_open_room(room.clone());
+        self.gui.forum.show_as_chat(None);
         tracing::info!(%room, "opening room");
         let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
         // Asked for at sign-in, when the homeserver may have been out of reach.
@@ -2345,7 +2368,13 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             Task::none()
         };
-        Task::batch([opened, self.follow_side(), self.follow_pins(), pictures])
+        Task::batch([
+            opened,
+            self.follow_side(),
+            self.follow_pins(),
+            self.follow_forum(),
+            pictures,
+        ])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.

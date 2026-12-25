@@ -364,10 +364,17 @@ impl RoomInfoArea {
         lines
     }
 
-    /// The open panel beside the chat, or nothing when none is open there.
+    /// The open panel beside the chat, or nothing when none is open there. `forum` offers to
+    /// make the room a forum, or a chat again, while it is edited.
     #[must_use]
-    pub fn view(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
-        (!self.space).then(|| self.page(pictures, Vec::new())).flatten()
+    pub fn view<'a>(
+        &'a self,
+        pictures: &Pictures,
+        forum: Option<Element<'a, Message>>,
+    ) -> Option<Element<'a, Message>> {
+        (!self.space)
+            .then(|| self.page(pictures, Vec::new(), forum))
+            .flatten()
     }
 
     /// A space's panel with its `rooms`, as a card.
@@ -377,17 +384,19 @@ impl RoomInfoArea {
         pictures: &Pictures,
         rooms: &'a SpaceRoomsArea,
     ) -> Option<Element<'a, Message>> {
-        let lines = || self.page(pictures, rooms.lines(pictures));
+        let lines = || self.page(pictures, rooms.lines(pictures), None);
         let page = self.space.then(lines).flatten()?;
         let card = container(page).width(CARD.width).height(CARD.height);
         Some(card.boxed())
     }
 
-    /// The panel, with `rooms` under the people of a space.
+    /// The panel, with `rooms` under the people of a space and `forum` under
+    /// what is edited.
     fn page<'a>(
         &'a self,
         pictures: &Pictures,
         rooms: Vec<Element<'a, Message>>,
+        forum: Option<Element<'a, Message>>,
     ) -> Option<Element<'a, Message>> {
         let panel = self.panel.as_ref()?;
         let picture = self
@@ -407,6 +416,8 @@ impl RoomInfoArea {
                 || about_lines(panel),
                 |form| form_lines(form, panel),
             ))
+            // With the rest of what a room is, and out of the way of leaving it.
+            .extend(forum.filter(|_| self.form.is_some()))
             .spacing(10);
         if panel.saving {
             lines = lines.push(quiet("Saving…".to_owned()));
@@ -701,7 +712,7 @@ mod tests {
             let mut ui = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 (270.0, 2000.0),
-                area.view(&pictures)?,
+                area.view(&pictures, None)?,
             );
             ui.click(words).ok()?;
             ui.into_messages().find_map(|message| match message {
@@ -731,7 +742,7 @@ mod tests {
     fn shows(panel: &RoomInfoVm, words: &str) -> bool {
         let mut area = RoomInfoArea::default();
         area.show(Some(panel));
-        area.view(&Pictures::default())
+        area.view(&Pictures::default(), None)
             .is_some_and(|view| simulator(view).find(words).is_ok())
     }
 

@@ -9,17 +9,22 @@ use iced::widget::text_editor::Action;
 use iced::widget::text_editor::Edit;
 use iced::window;
 use iced_test::simulator;
+use photon_api::drafts::DraftsApi;
 use photon_client::ItemBody;
+use photon_client::RoomMember;
 use photon_core::FakeCore;
 use photon_iced::composer::ComposerMsg;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
+use photon_iced::thread_window::FIELD_ID;
 use photon_iced::thread_window::NO_COMMANDS;
 use photon_iced::thread_window::OPEN;
 use photon_iced::thread_window::ThreadWindowMsg;
 use photon_iced::timeline::CLOSE_THREAD;
 use support::click;
 use support::client;
+use support::keyboard::Key;
+use support::keyboard::Keyboard;
 use support::message_from_bob;
 use support::room;
 use support::send;
@@ -28,6 +33,15 @@ use support::shows;
 
 const GENERAL: &str = "!general:example.org";
 const GAMES: &str = "!games:example.org";
+
+fn member(user: &str, name: &str) -> RoomMember {
+    RoomMember {
+        power_level: 0,
+        user_id: user.to_owned(),
+        display_name: Some(name.to_owned()),
+        avatar: None,
+    }
+}
 
 /// A shell in General with the thread of "plans?", which has the reply "friday", open.
 fn in_a_thread() -> Shell<FakeCore> {
@@ -41,7 +55,11 @@ fn in_a_thread() -> Shell<FakeCore> {
     }
     let client = client()
         .with_room(room(GENERAL, "General"), vec![root, reply])
-        .with_room(room(GAMES, "Games"), vec![message_from_bob("g1", "chess")]);
+        .with_room(room(GAMES, "Games"), vec![message_from_bob("g1", "chess")])
+        .with_members(
+            GENERAL,
+            vec![member("@alan:example.org", "Alan"), member("@albert:example.org", "Albert")],
+        );
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
@@ -176,4 +194,101 @@ fn a_window_the_desktop_took_lets_the_thread_go() {
 
     assert_eq!(shell.gui().thread_window().id(), None);
     assert!(shows(&shell, "chess"));
+}
+
+/// Press `key` in the window's field, which takes the focus first.
+fn press(shell: &mut Shell<FakeCore>, id: window::Id, key: Key) {
+    let mut keyboard = Keyboard::new();
+    keyboard.focus(shell.view_of(id), FIELD_ID);
+    let messages = keyboard.press(shell.view_of(id), key);
+    assert!(!messages.is_empty(), "{key:?} did nothing");
+    for message in messages {
+        send(shell, message);
+    }
+}
+
+#[test]
+fn a_name_is_picked_in_the_window_while_another_room_is_open() {
+    let (mut shell, id) = moved();
+    click(&mut shell, "Games");
+    send(&mut shell, Message::CoreChanged);
+
+    write(&mut shell, "hi @al");
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(window_shows(&shell, id, "@alan:example.org"));
+    assert!(!shows(&shell, "@alan:example.org"), "the main window offers it too");
+
+    let highlighted = |shell: &mut Shell<FakeCore>| {
+        let list = &shell.gui().thread_window().mentions;
+        list.highlighted().map(|member| member.name.to_string())
+    };
+    let first = highlighted(&mut shell);
+    press(&mut shell, id, Key::Down);
+    let second = highlighted(&mut shell).expect("a second name");
+    assert_ne!(first.as_ref(), Some(&second), "Down moved nothing");
+    press(&mut shell, id, Key::Enter);
+
+    let window = shell.gui().thread_window();
+    let draft = window.composer.draft().expect("a draft").clone();
+    assert_eq!(window.composer.text(), format!("hi {second} "));
+    let outgoing = shell.core().outgoing(&draft).expect("something to send");
+    let mentions = outgoing.message.expect("a message").mentions;
+    assert_eq!(mentions.len(), 1, "nobody is told");
+    assert!(!window_shows(&shell, id, "@alan:example.org"), "the list stayed");
+}
+
+#[test]
+fn escape_closes_the_list_and_enter_sends_again() {
+    let (mut shell, id) = moved();
+    write(&mut shell, "@al");
+    send(&mut shell, Message::CoreChanged);
+    assert!(window_shows(&shell, id, "@alan:example.org"));
+
+    press(&mut shell, id, Key::Escape);
+    assert!(!window_shows(&shell, id, "@alan:example.org"));
+
+    press(&mut shell, id, Key::Enter);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(shell.gui().thread_window().composer.text(), "");
+    assert!(window_shows(&shell, id, "@al"), "it was not sent");
+}
+
+#[test]
+fn an_emoji_is_picked_in_the_window() {
+    let (mut shell, id) = moved();
+
+    write(&mut shell, ":thumbs");
+    assert!(shell.gui().thread_window().suggesting());
+    assert!(!shell.gui().suggesting(), "the main window offers it too");
+    press(&mut shell, id, Key::Tab);
+
+    let window = shell.gui().thread_window();
+    assert!(window.composer.text().starts_with('\u{1f44d}'));
+    assert!(!window.suggesting());
+}
+
+#[test]
+fn a_closed_emoji_name_becomes_its_emoji_in_the_window() {
+    let (mut shell, _) = moved();
+
+    write(&mut shell, ":+1:");
+
+    let text = shell.gui().thread_window().composer.text();
+    assert!(text.starts_with('\u{1f44d}'), "{text}");
+}
+
+#[test]
+fn typing_a_name_in_the_main_window_closes_the_list_in_the_other() {
+    let (mut shell, id) = moved();
+    write(&mut shell, "@al");
+    send(&mut shell, Message::CoreChanged);
+    assert!(window_shows(&shell, id, "@alan:example.org"));
+
+    let edit = ComposerMsg::Edit(Action::Edit(Edit::Insert('@')));
+    send(&mut shell, Message::Composer(edit));
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(shows(&shell, "@alan:example.org"));
+    assert!(!window_shows(&shell, id, "@alan:example.org"));
 }

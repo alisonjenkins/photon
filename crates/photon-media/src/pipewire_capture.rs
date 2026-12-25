@@ -380,7 +380,7 @@ fn reduce_from_device(
 
 /// Convert one packed YUY2 row (`Y0 U Y1 V`, two pixels per four bytes) to RGBA.
 ///
-/// BT.601 full-range coefficients, which is what `V4L2` webcams emit. Chroma is shared
+/// BT.601 in studio range, which is what `V4L2` webcams give raw. Chroma is shared
 /// between each pixel pair, so both pixels take the same U and V.
 fn yuy2_row_to_rgba(row: &[u8], out: &mut Vec<u8>) {
     for quad in row.chunks_exact(4) {
@@ -394,11 +394,11 @@ fn yuy2_row_to_rgba(row: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// One YUV sample to RGBA, clamped into range.
+/// One studio-range YUV sample to RGBA, clamped into range.
 fn push_yuv_pixel(y: u8, u: u8, v: u8, out: &mut Vec<u8>) {
-    let y = f32::from(y);
-    let u = f32::from(u) - 128.0;
-    let v = f32::from(v) - 128.0;
+    let y = (f32::from(y) - 16.0) * (255.0 / 219.0);
+    let u = (f32::from(u) - 128.0) * (255.0 / 224.0);
+    let v = (f32::from(v) - 128.0) * (255.0 / 224.0);
     let clamp = |x: f32| {
         #[allow(
             clippy::cast_possible_truncation,
