@@ -64,7 +64,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | R4 | Join by address or link, browse public rooms, see a space’s other rooms | Links open only rooms you’re in | M | 1 | 015 US4 | – |
 | R5 | Right-click a room: favourite, low priority, mark read or unread, leave | None | M | 2 | 015 US8, US16 | – |
 | R6 | Filter by unread, people, favourites or mentions; sections and sorting | One list per space | M | 2 | 015 US16; S11 (filters) | – |
-| R7 | Notifications per room, account defaults, keywords | One desktop on/off switch | M | 2 | 015 US8 | done (#1100, #1119, #1244, #1248, #1254, #1261) |
+| R7 | Notifications per room, account defaults, keywords | One desktop on/off switch | M | 2 | 015 US8 | done (#1100, #1119, #1244, #1248, #1254, #1261, #1355, #1428) |
 | R8 | Remove, ban and unban people; change their role | Moderators can delete messages only | M | 2 | 015 US13 | – |
 | R9 | Ignore someone, block invites, hide media from strangers | None | M | 2 | S9 | – |
 | R10 | Full room settings: who can join, history, addresses, permissions | None | L | 3 | S10 | – |
@@ -89,7 +89,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
 | D1 | Text size | Fixed | S | 2 | 015 US10 | done (#1109) |
-| D2 | Light, high-contrast and compact looks | Dark only | M | 3 | 015 US17; S14 (light, compact) | part (#1182 compact, #1274 accent colour) |
+| D2 | Light, high-contrast and compact looks | Dark only | M | 3 | 015 US17; S14 (light, compact) | done (#1182 compact, #1274 accent colour, #1469 and #1530 light and high contrast) |
 | D3 | Screen reader support | None | L | 3 | 015 US10 | – |
 | D4 | Tray icon, start at login, unread count on the taskbar | None | M | 3 | 015 US8; S13 (tray, login) | part (#1148 login, #1180 tray) |
 | D5 | Open Matrix links from other apps, automatic updates, spell check | None | M | 3 | S13 | part (#1161 and #1386 links, #1196 spell check) |

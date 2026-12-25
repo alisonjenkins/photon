@@ -7,7 +7,7 @@ mod homeserver;
 
 use photon_client::{
     InviteError, Inviter, PasswordCredentials, SignedIn, accept_invite, decline_invite, inviter,
-    sign_in_with_password,
+    invites_from, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
 
@@ -104,6 +104,10 @@ async fn an_invite_says_who_sent_it_and_which_rooms_are_shared() {
         shared: vec!["!shared:example.org".to_owned()],
     };
     assert_eq!(from, Some(expected));
+    let waiting = invites_from(&session, "@bob:example.org").await;
+    assert_eq!(waiting, ["!party:example.org"]);
+    let eves = invites_from(&session, "@eve:example.org").await;
+    assert!(eves.is_empty());
     let joined = inviter(&session, "!shared:example.org").await;
     assert_eq!(joined.expect("the room is known"), None);
 }

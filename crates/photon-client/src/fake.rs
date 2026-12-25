@@ -3427,6 +3427,25 @@ impl FakeClient {
         }))
     }
 
+    /// The rooms `user_id` invited the account to, as [`Self::with_inviter`] said, sorted.
+    #[must_use]
+    pub fn invites_from(&self, user_id: &str) -> Vec<String> {
+        let state = self.state();
+        let mut from: Vec<String> = state
+            .rooms
+            .iter()
+            .filter(|room| room.membership == Membership::Invited)
+            .filter(|room| {
+                let inviter = state.inviters.get(&room.room_id);
+                inviter.is_some_and(|inviter| inviter.user_id == user_id)
+            })
+            .map(|room| room.room_id.clone())
+            .collect();
+        drop(state);
+        from.sort();
+        from
+    }
+
     /// Join the room `room_id` the account is invited to, and return its row.
     ///
     /// # Errors

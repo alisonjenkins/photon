@@ -43,6 +43,7 @@ mod find_server;
 pub mod formatted;
 mod forward;
 mod friends;
+mod hidden_words;
 mod ignore;
 mod space_rooms;
 mod invite_block;
@@ -183,6 +184,7 @@ pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
+use hidden_words::HiddenWords;
 use mentions::MentionsShared;
 use photon_api::Observable;
 use photon_api::sealed::Sealed;
@@ -491,6 +493,7 @@ impl<P> Core<P> {
             obs_page,
         };
         core.hide_details_while_streaming();
+        core.go_quiet_while_locked();
         (core, Session::signed_out())
     }
 
@@ -502,6 +505,19 @@ impl<P> Core<P> {
             account.hide(hidden);
             accounts.hide(hidden);
             sessions.hide(hidden);
+        }));
+    }
+
+    /// What goes on outside the windows the lock covers stops with it: a message read aloud,
+    /// and the list of the people in the call.
+    fn go_quiet_while_locked(&self) {
+        let read_aloud = Arc::clone(&self.read_aloud);
+        let calls = Arc::clone(&self.calls_page);
+        self.events.lock().tell(Box::new(move |locked| {
+            calls.locked(locked);
+            if locked {
+                read_aloud.stop();
+            }
         }));
     }
 
@@ -525,6 +541,8 @@ impl<P> Core<P> {
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
+        settings.keep::<HiddenWords>();
+        self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.account_notify.use_settings(Arc::clone(&settings));

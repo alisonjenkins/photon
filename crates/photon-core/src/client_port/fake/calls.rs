@@ -26,6 +26,7 @@ use super::FakePort;
 use crate::CallShared;
 use crate::call::controls::CallControlRequest;
 use crate::call::controls::CutShare;
+use crate::call::door::{DoorChange, DoorState};
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::stage::Speakers;
@@ -62,6 +63,8 @@ pub enum FakeCallCommand {
     TakeOut {
         user_id: String,
     },
+    /// Lock the call, open it, or let somebody in.
+    Door(DoorChange),
     /// Say what the call is about.
     Topic(String),
     Camera {
@@ -806,6 +809,15 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::TakeOut { user_id }) => {
                 record(FakeCallCommand::TakeOut { user_id });
+            }
+            Input::Request(CallControlRequest::ChangeDoor(change)) => {
+                match &change {
+                    DoorChange::Lock => detail.door.locked = true,
+                    DoorChange::Unlock => detail.door = DoorState::default(),
+                    DoorChange::LetIn(user) => detail.door.waiting.retain(|other| other != user),
+                }
+                record(FakeCallCommand::Door(change));
+                status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::DismissMuteAsks) => {
                 detail.mute_asks.clear();

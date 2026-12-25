@@ -16,8 +16,11 @@ use iced::widget::popover::Position;
 use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
+use iced::widget::image::Handle;
 use iced::widget::text_input;
 use photon_api::RoomId;
+use photon_api::links::PermalinkFailed;
+use photon_api::media::Picture;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomMove;
 use photon_api::room_menu::RoomTag;
@@ -25,6 +28,7 @@ use photon_api::room_menu::Snooze;
 
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveMsg;
+use crate::link_device::code_picture;
 use crate::look;
 use crate::shell::Message;
 
@@ -33,10 +37,12 @@ use crate::shell::Message;
 pub enum RoomMenuMsg {
     /// Archive its room, or bring it back.
     Archive(bool),
-    /// Go back from the headings to the rest of the menu.
+    /// Go back from the headings, or the code, to the rest of the menu.
     Back,
     /// Close the menu.
     Close,
+    /// The code of a link to this room was made, or why not.
+    Code(RoomId, Result<Picture, PermalinkFailed>),
     /// Copy a link to its room.
     CopyLink(RoomId),
     /// Close its room, which is the open one.
@@ -57,6 +63,8 @@ pub enum RoomMenuMsg {
     OpenByKey(RoomId),
     /// A request the menu made ended; the core has published how.
     Marked,
+    /// Show a link to its room as a code to scan.
+    ShowCode(RoomId),
     /// Hold back notifications about its messages for a while, or no longer.
     Snooze(Option<Snooze>),
     /// The name of a new heading was typed.
@@ -87,6 +95,7 @@ pub const SNOOZE_EIGHT_HOURS: &str = "Mute for 8 hours";
 pub const MUTE: &str = "Mute room";
 pub const UNMUTE: &str = "Unmute room";
 pub const COPY_LINK: &str = "Copy link to room";
+pub const SHOW_CODE: &str = "Show QR code of link";
 pub const CLOSE_ROOM: &str = "Close room";
 pub const LEAVE: &str = "Leave room";
 
@@ -102,6 +111,8 @@ pub const OWN_SECTION: &str = "Put under a heading…";
 pub const NO_SECTION: &str = "No heading";
 /// The button that makes the heading typed.
 pub const ADD_SECTION: &str = "Add";
+/// What the code page says under the code.
+pub const SCAN: &str = "Scan it with a phone to open or join this room.";
 const BACK: &str = "Back";
 /// The field for the name of a new heading.
 pub const SECTION_FIELD: &str = "room-menu-section";
@@ -112,6 +123,15 @@ pub struct OpenMenu {
     pub vm: RoomMenuVm,
     /// While the user picks a heading of their own: the new name typed so far.
     pub section: Option<String>,
+    /// While the user looks at the code of a link to the room.
+    pub code: Option<RoomCode>,
+}
+
+/// A link to the room as a code to scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomCode {
+    Making,
+    Ready(Handle),
 }
 
 /// The name the row of `room` takes the keyboard focus by.
@@ -132,6 +152,9 @@ pub(crate) fn under<'a>(
     let card = menu
         .filter(|menu| menu.vm.room == *room)
         .map(|menu| {
+            if let Some(code) = &menu.code {
+                return code_page(&menu.vm, code);
+            }
             let picking = menu.section.as_ref();
             picking.map_or_else(|| card(&menu.vm, open), |typed| sections(&menu.vm, typed))
         });
@@ -187,10 +210,33 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
     lines = lines
         .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
         .push(line(COPY_LINK, Message::RoomMenu(RoomMenuMsg::CopyLink(menu.room.clone()))).boxed())
+        .push(line(SHOW_CODE, Message::RoomMenu(RoomMenuMsg::ShowCode(menu.room.clone()))).boxed())
         .extend(open.then(|| line(CLOSE_ROOM, Message::RoomMenu(RoomMenuMsg::CloseRoom)).boxed()))
         .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
     raised(lines.boxed(), menu)
 }
+
+/// The page with a link to the room as a code.
+fn code_page<'a>(menu: &RoomMenuVm, code: &RoomCode) -> Element<'a, Message> {
+    let say = |words| {
+        container(text(words).size(look::size::SMALL).style(look::quiet_text))
+            .padding([5, 10])
+            .boxed()
+    };
+    let lines = Column::new()
+        .spacing(2)
+        .push(line(BACK, Message::RoomMenu(RoomMenuMsg::Back)).boxed());
+    let lines = match code {
+        RoomCode::Making => lines.push(say("Making the code…")),
+        RoomCode::Ready(picture) => lines
+            .push(code_picture(picture, CODE_SIZE))
+            .push(say(SCAN)),
+    };
+    raised(lines.boxed(), menu)
+}
+
+/// As wide as the menu lets it be.
+const CODE_SIZE: f32 = 200.0;
 
 /// The page that picks a heading of the user's own: those there are, and a field for another.
 fn sections<'a>(menu: &RoomMenuVm, typed: &'a str) -> Element<'a, Message> {

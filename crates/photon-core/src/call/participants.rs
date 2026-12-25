@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use photon_client::CallMemberWatch;
+use photon_matrixrtc::call_lock::{self, CallLock};
 use photon_matrixrtc::membership::{Form, Membership, StateEvent, active_members};
 use photon_matrixrtc::topic::CallTopic;
 use photon_platform::call_media::{ParticipantId, SfuAddress};
@@ -15,6 +16,7 @@ use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
 use futures_util::future::{Either, select};
 use serde_json::Value;
 
+use super::door::{Door, DoorChange, DoorState, Present, changed_content};
 use crate::runtime::{sleep, unix_now_ms};
 
 /// Which of a device's joins a membership is. A device that leaves and joins again (a reload,
@@ -34,6 +36,8 @@ pub struct Joined {
     pub epoch: JoinEpoch,
     /// What its membership says the call is about.
     pub topic: Option<CallTopic>,
+    /// Whether the call's lock keeps it and this device apart.
+    pub door: Door,
     /// The SFU identities this join may use. Sorted.
     pub identities: Vec<String>,
     /// Its membership says it is sending music (spec 020).
@@ -56,6 +60,16 @@ pub trait ParticipantsPort: MaybeSend + MaybeSync {
     fn identities(&self) -> BoxFuture<'_, Vec<(String, ParticipantId)>> {
         Box::pin(async { Vec::new() })
     }
+
+    /// The call's lock as it stands.
+    fn door(&self) -> BoxFuture<'_, DoorState> {
+        Box::pin(async { DoorState::default() })
+    }
+
+    /// Changes the call's lock for everybody. Resolves once the homeserver took it.
+    fn change_door(&self, _change: DoorChange) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Err("this call cannot be locked".to_owned()) })
+    }
 }
 
 /// One event as the membership reader wants it. An event missing a field is skipped: the
@@ -77,6 +91,11 @@ pub trait CallMemberSource: MaybeSend + MaybeSync {
 
     /// Resolves when the events may have changed. `false` once they never will.
     fn changed(&self) -> BoxFuture<'_, bool>;
+
+    /// Writes the content of the call's lock ([`photon_matrixrtc::call_lock`]).
+    fn write_lock(&self, _content: Value) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Err("the call's lock cannot be written here".to_owned()) })
+    }
 }
 
 impl<S: CallMemberSource + ?Sized> CallMemberSource for Box<S> {
@@ -86,6 +105,10 @@ impl<S: CallMemberSource + ?Sized> CallMemberSource for Box<S> {
 
     fn changed(&self) -> BoxFuture<'_, bool> {
         (**self).changed()
+    }
+
+    fn write_lock(&self, content: Value) -> BoxFuture<'_, Result<(), String>> {
+        (**self).write_lock(content)
     }
 }
 
@@ -97,6 +120,10 @@ impl<S: CallMemberSource + ?Sized> CallMemberSource for &S {
     fn changed(&self) -> BoxFuture<'_, bool> {
         (**self).changed()
     }
+
+    fn write_lock(&self, content: Value) -> BoxFuture<'_, Result<(), String>> {
+        (**self).write_lock(content)
+    }
 }
 
 impl CallMemberSource for CallMemberWatch {
@@ -106,6 +133,13 @@ impl CallMemberSource for CallMemberWatch {
 
     fn changed(&self) -> BoxFuture<'_, bool> {
         Box::pin(Self::changed(self))
+    }
+
+    fn write_lock(&self, content: Value) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let written = Self::write_lock(self, content).await;
+            written.map_err(|error| error.to_string())
+        })
     }
 }
 
@@ -120,6 +154,19 @@ pub struct InCall {
     pub identities: Vec<(String, ParticipantId)>,
     /// `others` again, each with which of its joins this is and its SFU identities. Same order.
     pub joined: Vec<Joined>,
+    /// The call's lock, unless the call is open.
+    pub lock: Option<CallLock>,
+    /// Everybody in the call, this device too.
+    pub present: Vec<Present>,
+}
+
+/// The lock among `events`, while it is about the call that the joins of `present` make up.
+fn lock_of(events: &[StateEvent<'_>], present: &[Present]) -> Option<CallLock> {
+    let lock_type = call_lock::event_type();
+    let mut events = events.iter();
+    let event = events.find(|event| event.event_type == lock_type && event.state_key.is_empty())?;
+    let joins = present.iter().filter_map(|join| join.at_ms).collect();
+    CallLock::of(event.content).filter(|lock| lock.is_about(&joins))
 }
 
 /// Which join a membership is. A legacy membership keeps its `created_ts` when it is renewed,
@@ -159,6 +206,7 @@ fn add_joined(
         participant: participant.clone(),
         epoch,
         topic: None,
+        door: Door::Open,
         identities: identities.to_vec(),
         music,
         sfu,
@@ -184,6 +232,7 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
     let mut others = Vec::new();
     let mut identities = Vec::new();
     let mut joined = Vec::new();
+    let mut present = Vec::new();
     for member in active_members(&state, now_ms).members {
         let expiry = member.expires_at_ms();
         let backend_identities = member.backend_identities();
@@ -196,6 +245,10 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
             topic,
             ..
         } = member;
+        present.push(Present {
+            user_id: user_id.clone(),
+            at_ms: Some(epoch.created_ts_ms).filter(|at_ms| *at_ms > 0),
+        });
         let participant = ParticipantId { user_id, device_id };
         if participant == *own {
             continue;
@@ -232,11 +285,17 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
         member.identities.sort();
         member.identities.dedup();
     }
+    let lock = lock_of(&state, &present);
+    for member in &mut joined {
+        member.door = Door::between(lock.as_ref(), &own.user_id, &member.participant.user_id);
+    }
     InCall {
         others,
         next_expiry_ms,
         identities,
         joined,
+        lock,
+        present,
     }
 }
 
@@ -339,6 +398,31 @@ impl<S: CallMemberSource> ParticipantsPort for SyncParticipants<S> {
                     tracing::warn!(%error, "reading the members' SFU identities failed");
                     Vec::new()
                 }
+            }
+        })
+    }
+
+    fn door(&self) -> BoxFuture<'_, DoorState> {
+        Box::pin(async move {
+            match self.read().await {
+                Ok(now) => DoorState::of(now.lock.as_ref(), &self.own.user_id, &now.joined),
+                Err(error) => {
+                    tracing::warn!(%error, "reading the call's lock failed");
+                    DoorState::default()
+                }
+            }
+        })
+    }
+
+    fn change_door(&self, change: DoorChange) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let now = self.read().await?;
+            if !now.present.iter().any(|join| join.user_id == self.own.user_id) {
+                return Err("this device's own join has not come back yet".to_owned());
+            }
+            match changed_content(change, now.lock.as_ref(), &now.present) {
+                Some(content) => self.source.write_lock(content).await,
+                None => Ok(()),
             }
         })
     }

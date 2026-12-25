@@ -9,6 +9,7 @@ use photon_platform::share_audio::AudioScope;
 use photon_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_channel::oneshot;
+use photon_api::call_lock::CallLockVm;
 use photon_api::calls::{
     CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MicrophoneTrouble,
     MuteVm, ParticipantRow,
@@ -864,6 +865,17 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         share_prompt: share_prompt_of(&detail.controls),
         // The open room's call is not the running call's; the service adds it.
         presence: None,
+        lock: CallLockVm {
+            locked: detail.door.locked,
+            held_out: detail.door.held_out,
+            waiting: detail
+                .door
+                .waiting
+                .iter()
+                .map(|user| UserId::new(user.as_str()))
+                .collect(),
+            refused: detail.door.refused,
+        },
         mute_asks: detail
             .mute_asks
             .iter()
