@@ -225,11 +225,17 @@ pub enum MessageId {
     NoGpuAdapterHelp,
     /// Why the call ended: somebody who may do so took this user out.
     TakenOutOfCall,
+    /// A host let this user speak on the stage of the call.
+    MaySpeakNow,
+    /// Why the microphone, the camera or a share does not start in a call with a stage.
+    OnlySpeakersOnStage,
+    /// The room did not take a change of the stage.
+    StageNotChanged,
 }
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 102] = [
+    pub const ALL: [Self; 105] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -332,6 +338,9 @@ impl MessageId {
         Self::NoGpuAdapter,
         Self::NoGpuAdapterHelp,
         Self::TakenOutOfCall,
+        Self::MaySpeakNow,
+        Self::OnlySpeakersOnStage,
+        Self::StageNotChanged,
     ];
 }
 

@@ -52,6 +52,7 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
+    call_stage: Seen,
     call_trust: Seen,
     camera_effects: Seen,
     captions: Seen,
@@ -123,6 +124,7 @@ pub(super) struct Shown {
     thread_window: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
+    together: Seen,
     vault: Seen,
     videos: Seen,
     voice: Seen,
@@ -207,6 +209,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_reminders();
         self.show_removed();
         self.show_call_reactions();
+        self.show_call_stage();
         self.show_call_trust();
         self.show_read_aloud();
         self.show_captions();
@@ -238,6 +241,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_thread_list();
         self.show_thread_window();
         self.show_timeline();
+        self.show_together();
         self.show_covers();
         self.show_vault();
         self.show_videos();
@@ -716,6 +720,13 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_call_stage(&mut self) {
+        let stage = self.core.stage();
+        if self.shown.call_stage.moved(stage.version()) {
+            self.gui.call_area().show_call_stage(&stage.snapshot());
+        }
+    }
+
     fn show_call_reactions(&mut self) {
         let reactions = self.core.call_reactions();
         let version = reactions.version();
@@ -785,6 +796,17 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.ringing().show_outgoing(call.as_ref().as_ref());
             tracing::debug!(version, "showed the call this user started");
         }
+    }
+
+    fn show_together(&mut self) {
+        let shown = self.core.watching_together();
+        if self.shown.together.moved(shown.version()) {
+            self.gui.show_together(shown.snapshot().as_ref().as_ref());
+        }
+        // A video can be shown to a call of its own room alone.
+        let here = self.joined.is_some()
+            && self.core.timeline().snapshot().room == self.core.call().snapshot().room;
+        self.gui.timeline_area().videos.to_call = here;
     }
 
     fn show_room_files(&mut self) {

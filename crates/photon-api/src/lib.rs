@@ -121,6 +121,7 @@ pub mod space_folders;
 pub mod space_rooms;
 pub mod spaces;
 pub mod spelling;
+pub mod stage;
 pub mod status_end;
 pub mod streamer;
 pub mod strings;
@@ -140,6 +141,7 @@ pub mod videos;
 pub mod voice_messages;
 pub mod voice_recording;
 pub mod watch_calm;
+pub mod watch_together;
 
 pub use core_api::PhotonCore;
 pub use frontend::{Frontend, Reason, Unsupported};

@@ -147,6 +147,13 @@ struct Live {
     runtime: Option<tokio::runtime::Handle>,
 }
 
+impl Live {
+    /// The room of the thread that stays open whichever room is.
+    fn kept_room(&self) -> Option<String> {
+        self.kept_thread.as_ref().map(|open| open.room_id.clone())
+    }
+}
+
 /// An account that is not in use, kept as it was. Its client stays: a second one on the same
 /// store would harm its keys. Its watch still saves a token that a last request refreshed.
 struct SetAside {

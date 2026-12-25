@@ -25,6 +25,7 @@ mod fake;
 mod latest;
 mod real;
 
+mod call_files;
 mod calls;
 mod devices;
 mod drafts;
@@ -43,6 +44,7 @@ mod session;
 mod threads;
 mod typing;
 
+pub use call_files::CallFiles;
 pub use calls::CallsPort;
 pub use calls::FileFetcher;
 pub use calls::TakeBytes;

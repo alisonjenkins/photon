@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use photon_platform::call_media::ParticipantId;
 
+use super::stage::Speakers;
+
 /// What is left of the others' volume, in percent.
 const LEFT: u16 = 20;
 /// How long the others stay quiet after the last word, so that a breath does not bring them
@@ -37,6 +39,8 @@ impl HeardFirst {
 #[derive(Debug, Default)]
 pub struct Quieted {
     people: BTreeSet<String>,
+    /// Those a stage leaves to listen: nobody hears them.
+    silent: BTreeSet<String>,
     until: Option<Duration>,
 }
 
@@ -63,10 +67,24 @@ impl Quieted {
         changed
     }
 
+    /// Silences whoever of `present` is not among the `speakers`. Returns whose volume changed.
+    pub fn stage(&mut self, speakers: &Speakers, present: &[ParticipantId]) -> Vec<String> {
+        let silent: BTreeSet<String> = present
+            .iter()
+            .filter(|other| !speakers.hears(&other.user_id))
+            .map(|other| other.user_id.clone())
+            .collect();
+        let changed = silent.symmetric_difference(&self.silent).cloned().collect();
+        self.silent = silent;
+        changed
+    }
+
     /// What `user_id` plays at, whose volume the user set to `percent`.
     #[must_use]
     pub fn percent(&self, user_id: &str, percent: u16) -> u16 {
-        if self.people.contains(user_id) {
+        if self.silent.contains(user_id) {
+            0
+        } else if self.people.contains(user_id) {
             percent.saturating_mul(LEFT).div_euclid(100)
         } else {
             percent
@@ -111,6 +129,21 @@ mod tests {
         let after = START.saturating_add(HOLD);
         assert_eq!(quieted.follow(&first, &[], &call, after), ["@amy:x", "@bob:x"]);
         assert_eq!(quieted.percent("@bob:x", 50), 50);
+    }
+
+    #[test]
+    fn a_stage_silences_the_listeners_until_they_may_speak() {
+        let call = [who("@gm:x"), who("@bob:x")];
+        let mut quieted = Quieted::default();
+        assert!(quieted.stage(&Speakers::default(), &call).is_empty());
+        let gm = Speakers::only(first(&["@gm:x"]));
+        assert_eq!(quieted.stage(&gm, &call), ["@bob:x"]);
+        assert_eq!(quieted.percent("@bob:x", 150), 0);
+        assert_eq!(quieted.percent("@gm:x", 150), 150);
+        assert!(quieted.stage(&gm, &call).is_empty());
+        let both = Speakers::only(first(&["@bob:x", "@gm:x"]));
+        assert_eq!(quieted.stage(&both, &call), ["@bob:x"]);
+        assert_eq!(quieted.percent("@bob:x", 150), 150);
     }
 
     #[test]

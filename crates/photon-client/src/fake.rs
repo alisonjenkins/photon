@@ -1362,6 +1362,18 @@ impl FakeClient {
         })
     }
 
+    /// The picture or file that came with the message `event_id` of `room_id`.
+    #[must_use]
+    pub fn file_of(&self, room_id: &str, event_id: &str) -> Option<SentFile> {
+        let state = self.state();
+        [&state.history, &state.timelines]
+            .into_iter()
+            .filter_map(|items| items.get(room_id))
+            .flatten()
+            .filter_map(file_in)
+            .find(|file| file.event_id == event_id)
+    }
+
     /// Ten of the pictures and files of `room_id`, going back from `from`.
     ///
     /// # Errors
@@ -1380,22 +1392,7 @@ impl FakeClient {
             .into_iter()
             .filter_map(|items| items.get(room_id))
             .flatten();
-        let mut sent: Vec<SentFile> = known
-            .filter_map(|item| match &item.body {
-                ItemBody::Event(event) => Some(event),
-                _ => None,
-            })
-            .filter(|event| crate::room_files::is_file(&event.content))
-            .filter_map(|event| {
-                Some(SentFile {
-                    event_id: remote_id(event)?.to_owned(),
-                    sender: event.sender.clone(),
-                    timestamp_ms: event.timestamp_ms,
-                    content: event.content.clone(),
-                    decryption: event.decryption.clone(),
-                })
-            })
-            .collect();
+        let mut sent: Vec<SentFile> = known.filter_map(file_in).collect();
         drop(state);
         sent.reverse();
         let from = from.and_then(|from| from.parse().ok()).unwrap_or(0_usize);
@@ -4073,6 +4070,23 @@ fn said_in(state: &State, room_id: &str, event_id: &str) -> Option<PinnedWords> 
             }),
             _ => None,
         })
+}
+
+/// The picture or file `item` came with.
+fn file_in(item: &TimelineItem) -> Option<SentFile> {
+    let ItemBody::Event(event) = &item.body else {
+        return None;
+    };
+    if !crate::room_files::is_file(&event.content) {
+        return None;
+    }
+    Some(SentFile {
+        event_id: remote_id(event)?.to_owned(),
+        sender: event.sender.clone(),
+        timestamp_ms: event.timestamp_ms,
+        content: event.content.clone(),
+        decryption: event.decryption.clone(),
+    })
 }
 
 fn remote_id(event: &EventItem) -> Option<&str> {
