@@ -104,6 +104,7 @@ pub mod second_device;
 pub mod sessions;
 pub mod settings;
 pub mod share;
+pub mod share_part;
 pub mod share_window;
 pub mod share_zoom;
 pub mod shell;

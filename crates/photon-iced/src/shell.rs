@@ -130,6 +130,7 @@ use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
+use crate::share_part::SharePartMsg;
 use crate::share_zoom::ZoomMsg;
 use crate::share_zoom::zoom_key;
 use crate::shortcuts::Pressed;
@@ -222,6 +223,7 @@ mod selection;
 mod send_files;
 mod server_page;
 mod sessions;
+mod share_part;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -454,6 +456,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// The card on which a part of the share is marked.
+    SharePart(SharePartMsg),
     /// Shift went down or up.
     ShiftHeld(bool),
     /// Something on the shortcuts card.
@@ -934,6 +938,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
+            Message::SharePart(message) => self.share_part(message),
             Message::ShiftHeld(held) => self.shift_held(held),
             Message::Shortcuts(message) => self.shortcuts(message),
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
@@ -1231,6 +1236,9 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_profile(profile);
             }
+            CallBarMsg::ShareAll => return self.share_part(SharePartMsg::Send(None)),
+            CallBarMsg::SharePart => return self.share_part(SharePartMsg::Open),
+            CallBarMsg::ToggleShare => self.gui.call_area().close_bar_menu(),
             CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
             CallBarMsg::React(emoji) => {
                 self.gui.call_area().close_bar_menu();
@@ -1256,7 +1264,6 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
-            | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
             | CallBarMsg::TogglePauseShare
             | CallBarMsg::ToggleFollowTab
@@ -1312,6 +1319,8 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::Background(_)
             | CallBarMsg::Join
             | CallBarMsg::Leave
+            | CallBarMsg::ShareAll
+            | CallBarMsg::SharePart
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
@@ -1487,6 +1496,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.close_switcher();
         } else if self.gui.device_check.is_open() {
             return self.device_check(DeviceCheckMsg::Cancel);
+        } else if crate::share_part::is_open(self.gui.call.vm()) {
+            return self.share_part(SharePartMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.picture_edit.is_open() {

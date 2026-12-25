@@ -87,6 +87,7 @@ use crate::send_files::SendFilesArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
+use crate::share_part::SharePartArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::shortcuts::with_keys;
@@ -172,6 +173,8 @@ pub struct IcedFrontend {
     pub(crate) send_files: SendFilesArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
+    /// The card on which a part of a share is marked.
+    pub(crate) share_part: SharePartArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
@@ -241,6 +244,7 @@ impl IcedFrontend {
             send_files: SendFilesArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
+            share_part: SharePartArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
@@ -479,8 +483,9 @@ impl IcedFrontend {
         ) {
             return Some(card);
         }
-        if let Some(picker) = self.devices.view(self.call.vm()) {
-            return Some(picker);
+        let part = self.share_part.card(self.call.vm(), self.call.video());
+        if let Some(card) = part.or_else(|| self.devices.view(self.call.vm())) {
+            return Some(card);
         }
         if let Some(card) = self.picture_edit.card() {
             return Some(card);
@@ -1045,6 +1050,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+        UserAction::SharePart => control("call_bar.share_part"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),

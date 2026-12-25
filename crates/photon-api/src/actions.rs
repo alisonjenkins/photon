@@ -241,6 +241,8 @@ user_actions! {
     PickDevice,
     /// Share a screen or window, or stop.
     ToggleScreenShare,
+    /// Share only a part of a screen or window, or mark another part of the live share.
+    SharePart,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
     /// Step to the next share audio source.
