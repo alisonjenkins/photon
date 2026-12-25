@@ -8,6 +8,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::media::Picture;
 use crate::session::BoxFuture;
 use crate::{EventId, RoomId, UserId};
 
@@ -110,6 +111,10 @@ pub trait LinksApi: Sized {
     /// A `matrix.to` permalink to `room`, by its address when it has one, for others to open or
     /// join the room in any Matrix client. The GUI puts it on the clipboard.
     fn copy_room_link(&self, room: &RoomId) -> BoxFuture<Result<Arc<str>, PermalinkFailed>>;
+
+    /// The link of [`Self::copy_room_link`] as a QR code, for a phone to scan: one pixel for
+    /// each square, inside a white border.
+    fn room_link_code(&self, room: &RoomId) -> BoxFuture<Result<Picture, PermalinkFailed>>;
 
     /// A link to the call in `room` ([`LinkGo::Call`]). Other Matrix clients take it for a link
     /// to the room. The GUI puts it on the clipboard.

@@ -13,6 +13,14 @@ use photon_client::CallIntent;
 use photon_client::CallReaction;
 use photon_client::RaisedHand;
 use photon_platform::BoxFuture;
+use std::sync::Arc;
+
+/// Takes the bytes of a file as they come; `false` once no more are wanted.
+pub type TakeBytes = Box<dyn FnMut(&[u8]) -> bool + Send>;
+
+/// Fetches the file at an address.
+pub type FileFetcher =
+    Arc<dyn Fn(String, TakeBytes) -> BoxFuture<'static, Result<(), ClientPortError>> + Send + Sync>;
 
 /// What a call needs from the account.
 /// Part of [`ClientPort`].
@@ -110,6 +118,17 @@ pub trait CallsPort {
         })
     }
 
+    /// What fetches a large public file, such as the speech model of the captions.
+    ///
+    /// # Errors
+    /// [`ClientPortError::NotSignedIn`] before sign-in; [`ClientPortError::Unsupported`] where
+    /// files are not kept.
+    fn file_fetcher(&self) -> Result<FileFetcher, ClientPortError> {
+        Err(ClientPortError::Unsupported {
+            operation: "Fetching a file",
+        })
+    }
+
     /// Ring `user_id`, and nobody else, into the call this device is in in `room_id`.
     fn ring_person(
         &self,
@@ -198,6 +217,10 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         words: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).tell_call(room_id, words)
+    }
+
+    fn file_fetcher(&self) -> Result<FileFetcher, ClientPortError> {
+        (**self).file_fetcher()
     }
 
     fn ring_person(

@@ -116,6 +116,7 @@ fn a_call_key_is_pressed_only_when_it_is_all_that_was_asked() {
     };
     assert_eq!(key(&["--toggle-mute"]), Some(CallKey::Mute));
     assert_eq!(key(&["--toggle-deafen"]), Some(CallKey::Deafen));
+    assert_eq!(key(&["--save-clip"]), Some(CallKey::SaveClip));
     assert_eq!(key(&[]), None);
     assert_eq!(key(&["--fake", "--toggle-mute"]), None);
 }

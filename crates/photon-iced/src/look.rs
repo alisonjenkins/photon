@@ -35,18 +35,9 @@ fn over(top: Rgba, under: Rgba) -> Color {
     Color::from_rgb(mix(top.r, under.r), mix(top.g, under.g), mix(top.b, under.b))
 }
 
-/// Main text.
+/// Words and signs over a video or a picture, which are dark in every look. Elsewhere the
+/// theme says the colour: [`main`], [`quiet`], [`faint`], [`accent`].
 pub const TEXT: Color = color(tokens::TEXT);
-/// Secondary text.
-pub const TEXT_2: Color = color(tokens::TEXT_2);
-/// The quietest text: times, hints, headings.
-pub const TEXT_3: Color = color(tokens::TEXT_3);
-/// Photon's own accent. Draw with [`accent`] instead: the user may have chosen another.
-pub const ACCENT: Color = color(tokens::ACCENT);
-/// Something live.
-pub const LIVE: Color = color(tokens::LIVE);
-/// Something that ends or destroys.
-pub const DANGER: Color = color(tokens::DANGER);
 
 /// A shade behind words, for text spans, which are coloured without a theme: the middle grey
 /// shows on dark cards and on light ones.
@@ -559,7 +550,7 @@ mod tests {
             Some(Background::Color(color(tokens::HOVER)))
         );
         assert_eq!(lit.text_color, TEXT);
-        assert_eq!(plain.text_color, TEXT_2);
+        assert_eq!(plain.text_color, color(tokens::TEXT_2));
     }
 
     #[test]
@@ -585,7 +576,7 @@ mod tests {
         let focused = field(&theme, text_input::Status::Focused { is_hovered: false });
         let idle = field(&theme, text_input::Status::Active);
         assert_ne!(focused.border.color, idle.border.color);
-        assert_eq!(idle.placeholder, TEXT_3);
+        assert_eq!(idle.placeholder, color(tokens::TEXT_3));
     }
 
     #[test]

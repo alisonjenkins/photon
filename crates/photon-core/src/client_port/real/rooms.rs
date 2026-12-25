@@ -831,6 +831,17 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn invites_from(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            Ok(photon_client::invites_from(&signed_in, &user_id).await)
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -934,6 +945,20 @@ impl RoomsPort for RealPort {
             photon_client::place_room(&signed_in, &room_id, place)
                 .await
                 .map_err(|error| map_mark("Moving the room in the list", error))
+        })
+    }
+
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::order_space(&signed_in, &room_id, &order)
+                .await
+                .map_err(|error| map_mark("Moving the space", error))
         })
     }
 

@@ -5,6 +5,8 @@ use std::sync::Arc;
 use crate::UserId;
 use crate::observable::Observable;
 use crate::rooms::RoomsFailure;
+#[cfg(doc)]
+use crate::rooms::RoomsVm;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Who the account ignores.
@@ -43,4 +45,15 @@ pub trait IgnoreApi: Sized {
         user: UserId,
         ignored: bool,
     ) -> Option<BoxFuture<()>>;
+
+    /// Ignore `user` and turn down every invite of theirs that waits for an answer, reported
+    /// through [`Self::ignored`] and [`RoomsVm::invite`]. They are ignored first, so that a
+    /// failure there leaves the invites to try again from. One invite that can't be turned down
+    /// doesn't keep the others. Fails as busy while an invite is being answered or
+    /// another change of who is ignored is going.
+    fn refuse_invites_from(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+    ) -> BoxFuture<Result<(), RoomsFailure>>;
 }

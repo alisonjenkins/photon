@@ -8,6 +8,11 @@ use crate::ids::RoomId;
 use crate::navigation::RailEntry;
 use crate::navigation::RailItem;
 use crate::navigation::RailUnread;
+use crate::room_menu::RoomMove;
+use crate::rooms::RoomsFailure;
+use crate::session::BoxFuture;
+use crate::session::Session;
+use crate::session::SignedIn;
 
 /// What a folder without a name is called.
 pub const UNNAMED: &str = "Folder";
@@ -76,7 +81,15 @@ impl fmt::Debug for FolderChange {
     }
 }
 
-/// Keeping spaces in folders.
+/// What is moved on the rail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RailPart {
+    Space(RoomId),
+    /// The folder, with its spaces.
+    Folder(FolderId),
+}
+
+/// Keeping spaces in folders, and in the user's order.
 pub trait SpaceFoldersApi {
     /// The folders, in the order they were added.
     fn space_folders(&self) -> &Observable<Vec<SpaceFolder>>;
@@ -84,6 +97,16 @@ pub trait SpaceFoldersApi {
     /// Change the folders, and keep them for the next launch. A change to a folder that is gone
     /// does nothing.
     fn change_space_folders(&self, change: FolderChange);
+
+    /// Move a space or a folder one step along the rail, on all of the user's devices. A space in
+    /// a folder moves within it. `None` when [`moved`] says there is nowhere to go, and while
+    /// another move is with the homeserver. The GUI must run the future.
+    fn move_on_rail(
+        &self,
+        session: &Session<SignedIn>,
+        part: &RailPart,
+        step: RoomMove,
+    ) -> Option<BoxFuture<Result<(), RoomsFailure>>>;
 }
 
 /// One row of the rail.
@@ -130,6 +153,63 @@ pub fn rail_rows<'a>(rail: &'a [RailItem], folders: &'a [SpaceFolder]) -> Vec<Ra
         }
     }
     rows
+}
+
+/// The spaces of `rail` in the order they come in once `part` is moved one `step`, or `None` when
+/// it is not there or already at that end. A space in a folder moves within it.
+#[must_use]
+pub fn moved(
+    rail: &[RailItem],
+    folders: &[SpaceFolder],
+    part: &RailPart,
+    step: RoomMove,
+) -> Option<Vec<RoomId>> {
+    // What moves as one: each folder's spaces, and each space by itself.
+    let mut blocks: Vec<(Option<FolderId>, Vec<RoomId>)> = rail_rows(rail, folders)
+        .into_iter()
+        .filter_map(|row| match row {
+            RailRow::Entry(item) => Some((None, vec![space_of(item)?])),
+            RailRow::Folder { folder, spaces, .. } => {
+                let spaces = spaces.into_iter().filter_map(space_of).collect();
+                Some((Some(folder.id), spaces))
+            }
+        })
+        .collect();
+    match part {
+        RailPart::Folder(id) => {
+            let from = blocks.iter().position(|(folder, _)| *folder == Some(*id))?;
+            swap(&mut blocks, from, step)?;
+        }
+        RailPart::Space(space) => {
+            let from = blocks
+                .iter()
+                .position(|(_, spaces)| spaces.contains(space))?;
+            match blocks.get_mut(from)? {
+                (Some(_), spaces) => {
+                    let from = spaces.iter().position(|held| held == space)?;
+                    swap(spaces, from, step)?;
+                }
+                (None, _) => swap(&mut blocks, from, step)?,
+            }
+        }
+    }
+    Some(blocks.into_iter().flat_map(|(_, spaces)| spaces).collect())
+}
+
+fn space_of(item: &RailItem) -> Option<RoomId> {
+    match &item.entry {
+        RailEntry::Space(space) => Some(space.clone()),
+        RailEntry::People | RailEntry::Home => None,
+    }
+}
+
+/// Swap the one at `from` with its neighbour, if it has one there.
+fn swap<T>(items: &mut [T], from: usize, step: RoomMove) -> Option<()> {
+    let to = match step {
+        RoomMove::Up => from.checked_sub(1)?,
+        RoomMove::Down => from.checked_add(1)?,
+    };
+    (to < items.len()).then(|| items.swap(from, to))
 }
 
 /// The folder that holds `entry`.
@@ -219,6 +299,38 @@ mod tests {
         let folders = [folder(1, "Gone", &["!left"]), folder(2, " ", &["!a"])];
         assert_eq!(told(&rail, &folders), ["People", "Folder[!a]0"]);
         assert_eq!(told(&rail, &[]), ["People", "!a"]);
+    }
+
+    #[test]
+    fn a_space_moves_past_a_whole_folder_and_within_its_own() {
+        let people = RailItem {
+            entry: RailEntry::People,
+            ..space("People", 0)
+        };
+        let rail = [people, space("!a", 0), space("!b", 0), space("!c", 0), space("!d", 0)];
+        let folders = [folder(1, "Work", &["!b", "!c"])];
+        let after = |part: RailPart, step| {
+            let order = moved(&rail, &folders, &part, step)?;
+            Some(order.iter().map(ToString::to_string).collect::<String>())
+        };
+        let space = |id: &str| RailPart::Space(RoomId::new(id));
+        let work = || RailPart::Folder(FolderId(1));
+        let cases = [
+            (space("!a"), RoomMove::Down, Some("!b!c!a!d")),
+            (space("!d"), RoomMove::Up, Some("!a!d!b!c")),
+            (space("!b"), RoomMove::Down, Some("!a!c!b!d")),
+            (work(), RoomMove::Up, Some("!b!c!a!d")),
+            (work(), RoomMove::Down, Some("!a!d!b!c")),
+            (space("!a"), RoomMove::Up, None),
+            (space("!b"), RoomMove::Up, None),
+            (space("!c"), RoomMove::Down, None),
+            (space("!d"), RoomMove::Down, None),
+            (space("!gone"), RoomMove::Up, None),
+            (RailPart::Folder(FolderId(2)), RoomMove::Up, None),
+        ];
+        for (part, step, expected) in cases {
+            assert_eq!(after(part.clone(), step).as_deref(), expected, "{part:?} {step:?}");
+        }
     }
 
     #[test]

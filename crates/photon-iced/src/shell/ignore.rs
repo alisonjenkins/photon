@@ -24,6 +24,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             IgnoreMsg::Ignore(user) => self.set_ignored(user, true),
             IgnoreMsg::Hear(user) => self.set_ignored(user, false),
+            IgnoreMsg::Refuse(user) => self.refuse_invites_from(user),
             IgnoreMsg::Done => Task::none(),
         };
         self.refresh();
@@ -55,6 +56,19 @@ impl<C: PhotonCore> Shell<C> {
             .map_or_else(Task::none, |change| {
                 Task::perform(change, |()| Message::Ignore(IgnoreMsg::Done))
             })
+    }
+
+    /// Ignore `user` and turn down their invites, then close the card or say what went wrong.
+    fn refuse_invites_from(&self, user: UserId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("refusing invites ignored: nobody is signed in");
+            return Task::none();
+        };
+        tracing::info!("turning down every invite from one person");
+        Task::perform(
+            self.core.refuse_invites_from(session, user),
+            Message::InviteAnswered,
+        )
     }
 
     /// Ask whether invites are refused, for the privacy page to show.
