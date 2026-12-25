@@ -199,6 +199,8 @@ pub enum ItemContent {
         /// What was written with it.
         caption: Option<String>,
     },
+    /// A call planned for a time.
+    PlannedCall(crate::PlannedCall),
     /// A poll and how it stands.
     Poll(crate::Poll),
     /// A `MatrixRTC` call notification (`m.rtc.notification`, MSC4075, or the legacy
@@ -934,6 +936,12 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
     // Whose vote is whose takes the account, which the content alone does not know.
     if let Some(state) = item.content().as_poll() {
         content = ItemContent::Poll(crate::map_poll(state, Some(own_user_id)));
+    }
+    // The SDK's message drops the fields it does not know. An edit cannot change a plan.
+    if matches!(content, ItemContent::Text { .. })
+        && let Some(plan) = item.original_json().and_then(crate::planned_call_in)
+    {
+        content = ItemContent::PlannedCall(plan);
     }
     // Our own remote events carry no SDK send state; they were accepted by definition.
     let send_state = item
@@ -1706,6 +1714,19 @@ impl TimelineSender {
     #[tracing::instrument(name = "timeline.create_poll", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
     pub async fn create_poll(&self, poll: &crate::NewPoll) -> Result<(), TimelineError> {
         crate::polls::create(&self.timeline, poll).await
+    }
+
+    /// Plan a call: a message with `plan`, which other clients show as `words`.
+    ///
+    /// # Errors
+    /// [`TimelineError::PlanCall`] when it cannot be queued.
+    #[tracing::instrument(name = "timeline.plan_call", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn plan_call(
+        &self,
+        plan: &crate::PlannedCall,
+        words: &str,
+    ) -> Result<(), TimelineError> {
+        crate::planned_calls::plan(self.timeline.room(), plan, words).await
     }
 
     /// Tell the room whether this account is typing. Safe to call on every keystroke: the SDK

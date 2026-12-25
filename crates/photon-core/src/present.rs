@@ -15,6 +15,7 @@ use photon_api::{EventId, UnsentId, UserId};
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::formatted::FormattedBody;
 use photon_api::links::LinkSpan;
+use photon_api::planned_calls::PlannedCallRow;
 use photon_api::polls::PollRow;
 use photon_api::timeline::{
     Attachment, MessageActs, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus,
@@ -84,13 +85,13 @@ pub fn said(message: &ThreadMessage) -> (String, String) {
 }
 
 /// A message the server has, that this account can read and that is not deleted. A poll stays
-/// where its votes are.
+/// where its votes are, and a planned call where its answers are.
 fn is_forwardable(event: &EventItem) -> bool {
     remote_id(event).is_some()
         && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
         && !matches!(
             event.content,
-            ItemContent::Poll(_) | ItemContent::Unsupported { .. }
+            ItemContent::PlannedCall(_) | ItemContent::Poll(_) | ItemContent::Unsupported { .. }
         )
 }
 
@@ -122,6 +123,9 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
         ItemContent::Voice { .. } => "Voice message".to_owned(),
         ItemContent::File { name, .. } => format!("File: {name}"),
         ItemContent::Poll(poll) => crate::polls::poll_text(poll),
+        ItemContent::PlannedCall(plan) => {
+            format!("Planned call: {}", crate::planned_calls::title(&plan.title))
+        }
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
             "Message deleted.".to_owned()
         }
@@ -493,6 +497,29 @@ fn poll(event: &EventItem) -> Option<PollRow> {
     Some(crate::polls::poll_row(poll, remote_id(event).is_some(), own))
 }
 
+fn planned_call(event: &EventItem, clock: &Clock) -> Option<PlannedCallRow> {
+    let ItemContent::PlannedCall(plan) = &event.content else {
+        return None;
+    };
+    Some(crate::planned_calls::planned_call_row(
+        plan,
+        &event.reactions,
+        clock,
+        crate::runtime::unix_now_ms(),
+    ))
+}
+
+/// The chips of `event`. The card of a planned call shows the answers itself.
+fn chips(event: &EventItem) -> Arc<[ReactionChip]> {
+    let plan = matches!(event.content, ItemContent::PlannedCall(_));
+    event
+        .reactions
+        .iter()
+        .filter(|reaction| !(plan && crate::planned_calls::is_answer(&reaction.key)))
+        .map(chip)
+        .collect()
+}
+
 fn chip(reaction: &Reaction) -> ReactionChip {
     ReactionChip {
         key: reaction.key.as_str().into(),
@@ -805,7 +832,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
             .in_reply_to
             .as_ref()
             .map(|quote| EventId::new(quote.event_id.as_str())),
-        reactions: event.reactions.iter().map(chip).collect(),
+        reactions: chips(event),
         edited: event.edited,
         edit: is_editable(event).then(CanEdit::granted),
         redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
@@ -822,6 +849,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         },
         attachment: attachment(event),
         poll: poll(event),
+        planned_call: planned_call(event, clock),
         sender_id: UserId::new(event.sender.user_id.as_str()),
         avatar: event.sender.avatar.as_ref().map(|media| media.key().into()),
         day: None,

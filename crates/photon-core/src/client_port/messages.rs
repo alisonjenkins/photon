@@ -11,6 +11,7 @@ use photon_client::MessageVersion;
 use photon_client::NewPoll;
 use photon_client::KeyAsked;
 use photon_client::MessageSource;
+use photon_client::PlannedCall;
 use photon_platform::BoxFuture;
 
 use super::*;
@@ -215,6 +216,22 @@ pub trait MessagesPort {
         })
     }
 
+    /// Plan the call `plan` in the open room `room_id`; clients that do not know plans show
+    /// `words`. Resolves once it is queued.
+    fn plan_call(
+        &self,
+        room_id: String,
+        plan: PlannedCall,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, plan, words));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Planning a call",
+            })
+        })
+    }
+
     /// Send the message `event_id` of the open room `room_id` on to the room `to`. Resolves once
     /// it is queued there.
     fn forward_message(
@@ -413,6 +430,15 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         event_id: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).end_poll(room_id, event_id)
+    }
+
+    fn plan_call(
+        &self,
+        room_id: String,
+        plan: PlannedCall,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).plan_call(room_id, plan, words)
     }
 
     fn create_poll(

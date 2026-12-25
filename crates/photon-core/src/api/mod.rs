@@ -52,6 +52,7 @@ mod people;
 mod picture_edit;
 mod phone_sign_in;
 mod pins;
+mod planned_calls;
 mod playing;
 mod polls;
 mod profiles;

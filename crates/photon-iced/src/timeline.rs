@@ -44,6 +44,7 @@ use photon_api::timeline::{
 use photon_api::link_previews::LinkPreview;
 use photon_api::link_previews::LinkPreviewsVm;
 use photon_api::readers::ReadersRow;
+use photon_api::planned_calls::PlannedCallRow;
 use photon_api::polls::PollRow;
 use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::emoji::QuickReactions;
@@ -86,6 +87,7 @@ use crate::link_previews;
 use crate::pins::PinsArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
+use crate::planned_calls;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::remind::REMIND_ME;
@@ -2155,6 +2157,13 @@ impl RowParts for RowLines<'_> {
         ));
     }
 
+    fn planned_call(&mut self, call: &PlannedCallRow, body: &str) {
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+        }
+        self.push(planned_calls::planned_call(call, self.event));
+    }
+
     fn poll(&mut self, poll: &PollRow, body: &str) {
         if self.bar_open {
             self.body = Some(Arc::from(body));
@@ -2461,6 +2470,7 @@ pub(crate) mod tests {
             acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
             poll: None,
+            planned_call: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

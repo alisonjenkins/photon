@@ -82,6 +82,7 @@ mod playing;
 pub mod picture;
 pub mod places;
 mod picture_edit;
+pub mod planned_calls;
 pub mod polls;
 mod presence;
 pub mod present;
