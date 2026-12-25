@@ -248,6 +248,10 @@ fn the_background_menu_opens_from_the_camera_caret_and_one_menu_shows_at_a_time(
     open_menu(&mut shell, BACKGROUND_MENU);
     settle_shows(&mut shell, "Strong blur");
     assert!(!shows(&shell, "\u{2713} Voice"), "the microphone menu gave way");
+    click(&mut shell, "Colours: None");
+    settle_shows(&mut shell, "\u{2713} Colours: Warm");
+    click(&mut shell, "\u{2713} Colours: Warm");
+    settle_shows(&mut shell, "\u{2713} Colours: Cool");
     click(&mut shell, "Blur");
     assert!(!shows(&shell, "Strong blur"), "a pick closes the menu");
 }

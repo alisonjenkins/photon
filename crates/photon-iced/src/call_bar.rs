@@ -897,6 +897,7 @@ mod tests {
                 "Strong blur",
                 "Dusk",
                 "\u{2713} Ocean",
+                "Colours: None",
                 SOFTEN,
                 BRIGHTEN
             ]
