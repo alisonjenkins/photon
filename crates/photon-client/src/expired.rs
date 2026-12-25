@@ -89,9 +89,11 @@ enum ForgetError {
     Index(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-/// Delete what this device keeps of messages older than their room keeps them, in the joined
-/// rooms or only in those of `among`. Returns the rooms that were left out as they are open:
-/// their timelines would hear of nothing new. Call again with those once they are closed.
+/// Delete what this device keeps of messages older than their room keeps them.
+///
+/// Looks in the joined rooms, or only in those of `among`. Returns the rooms that were left out
+/// as they are open: their timelines would hear of nothing new. Call again with those once they
+/// are closed.
 ///
 /// Nothing is deleted on a guess: a room is left alone unless the homeserver says that it
 /// deletes messages there, and after how long.
@@ -106,7 +108,7 @@ enum ForgetError {
 pub async fn forget_expired(
     signed_in: &SignedIn,
     among: Option<&[String]>,
-    is_open: impl Fn(&RoomId) -> bool,
+    is_open: impl Fn(&RoomId) -> bool + MaybeSend + MaybeSync,
 ) -> Vec<String> {
     let client = &signed_in.client;
     let Some(events) = client.event_cache() else {
@@ -156,7 +158,7 @@ async fn forget(
     events: &EventCache,
     room: &Room,
     age: Duration,
-    is_open: impl Fn(&RoomId) -> bool,
+    is_open: impl Fn(&RoomId) -> bool + MaybeSend + MaybeSync,
 ) -> Result<Option<usize>, ForgetError> {
     let now = u64::from(MilliSecondsSinceUnixEpoch::now().get());
     let until = now.saturating_sub(u64::try_from(age.as_millis()).unwrap_or(u64::MAX));

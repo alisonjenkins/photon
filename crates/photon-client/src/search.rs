@@ -30,11 +30,11 @@ pub use index::{
     search_messages,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use index::message_of;
+pub use index::message_of;
 #[cfg(not(target_arch = "wasm32"))]
 pub use older::read_older;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use words::index_query;
+pub use words::index_query;
 
 /// How far back messages are read onto this device, to read and search them without a server.
 /// Shortest first.
