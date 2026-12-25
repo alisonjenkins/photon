@@ -101,4 +101,5 @@ mod voice;
 mod videos;
 mod voice_messages;
 mod voice_recording;
+mod voice_texts;
 

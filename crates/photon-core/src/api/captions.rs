@@ -1,6 +1,6 @@
 //! [`CaptionsApi`](photon_api) for [`Core`].
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use photon_api::Observable;
 use photon_api::calls::{Call, Joined};
@@ -29,15 +29,7 @@ impl<P: CallsPort> CaptionsApi for Core<P> {
                 return;
             }
         };
-        let fetch = Arc::clone(shared).fetch(move |url, part| {
-            fetcher(
-                url,
-                Box::new(move |bytes| {
-                    let mut part = part.lock().unwrap_or_else(PoisonError::into_inner);
-                    part.take(bytes)
-                }),
-            )
-        });
+        let fetch = Arc::clone(shared).fetch(fetcher);
         self.calls.spawn(Box::pin(
             fetch.instrument(tracing::info_span!("call.speech_model")),
         ));

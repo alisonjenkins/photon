@@ -201,6 +201,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ShowShortcuts
         | UserAction::TakeScreenshot
         | UserAction::ShareSound
+        | UserAction::WriteOutVoice
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom

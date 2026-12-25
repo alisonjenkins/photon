@@ -528,6 +528,9 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VoiceRecordingApi", "send_voice", User(&[RecordVoice])),
     ("VoiceRecordingApi", "stop_voice", User(&[RecordVoice])),
     ("VoiceRecordingApi", "voice_recording", Gui(SHOWN)),
+    ("VoiceTextsApi", "hide_voice_text", User(&[WriteOutVoice])),
+    ("VoiceTextsApi", "voice_texts", Gui(SHOWN)),
+    ("VoiceTextsApi", "write_out_voice", User(&[WriteOutVoice])),
 ];
 
 /// Actions a GUI answers with no call to the core.

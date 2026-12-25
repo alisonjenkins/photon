@@ -497,6 +497,7 @@ impl GuiHarness for Iced {
             | UserAction::PinMessage
             | UserAction::PlayVideo
             | UserAction::PlayVoice
+            | UserAction::WriteOutVoice
             | UserAction::RecordVoice
             | UserAction::ToggleRoomFiles
             | UserAction::ToggleRoomInfo => {
@@ -639,7 +640,7 @@ impl GuiHarness for Iced {
             | UserAction::ShowCaptions => {
                 self.called()?;
                 self.core
-                    .use_captioner(Arc::new(photon_platform::fake::FakeCaptioner::default()));
+                    .use_speech_model(Arc::new(photon_platform::fake::FakeCaptioner::default()), None);
                 self.core
                     .use_recorder(Arc::new(photon_platform::fake::FakeRecorder::default()));
                 support::click(self.shell()?, "Join");
@@ -832,6 +833,10 @@ impl GuiHarness for Iced {
             UserAction::PlayVoice => {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
                 self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
+            }
+            UserAction::WriteOutVoice => {
+                let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
+                self.send(Message::VoiceMessage(VoiceMessageMsg::WriteOut { key, fetch: false }))?;
             }
             UserAction::RecordVoice => {
                 self.send(Message::VoiceRecording(VoiceRecordingMsg::Record))?;

@@ -188,7 +188,8 @@ fn assemble(
         photon_native::files::downloads_dir(),
     )));
     if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
-        core.use_captioner(Arc::new(captioner));
+        let writer = Arc::new(captioner.writer());
+        core.use_speech_model(Arc::new(captioner), Some(writer));
     }
     if let Some(apps) = photon_native::other_apps::os_other_apps() {
         core.use_other_apps(apps);

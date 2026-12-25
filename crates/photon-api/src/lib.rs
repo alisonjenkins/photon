@@ -133,6 +133,7 @@ pub mod voice;
 pub mod videos;
 pub mod voice_messages;
 pub mod voice_recording;
+pub mod voice_texts;
 pub mod watch_calm;
 
 pub use core_api::PhotonCore;
