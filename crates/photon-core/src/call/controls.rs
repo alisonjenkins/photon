@@ -1018,16 +1018,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 self.cut_share(change);
                 Ok(())
             }
-            CallControlRequest::StartStreamShare => {
-                let started = self.share.start_stream().await;
-                self.share
-                    .set_error(started.as_ref().err().map(|error| error_chain(error)));
-                if started.is_ok() {
-                    // A stream already connected on standby goes live now, not a tick later.
-                    self.share.start_stream_if_ready(session).await;
-                }
-                started.map_err(ControlsError::Share)
-            }
+            CallControlRequest::StartStreamShare => self.start_stream_share(session).await,
             CallControlRequest::SetShareAudio(scope) => {
                 let switched = self.share.set_audio(session, scope).await;
                 self.share
@@ -1079,6 +1070,27 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
         .map(|()| None)
+    }
+
+    /// Takes in a stream another app sends as this device's share.
+    async fn start_stream_share<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareControl<M, G, S>,
+    {
+        let started = self.share.start_stream().await;
+        self.share
+            .set_error(started.as_ref().err().map(|error| error_chain(error)));
+        if started.is_ok() {
+            // A stream already connected on standby goes live now, not a tick later.
+            self.share.start_stream_if_ready(session).await;
+        }
+        started.map_err(ControlsError::Share)
     }
 
     async fn start_microphone<M, G, S>(
