@@ -10,6 +10,9 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::attachment::AttachmentInfo;
 use matrix_sdk::attachment::BaseAudioInfo;
+use matrix_sdk::attachment::BaseFileInfo;
+use matrix_sdk::attachment::BaseImageInfo;
+use matrix_sdk::attachment::BaseVideoInfo;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -699,12 +702,57 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
 /// The most steps of loudness kept of a voice message; other clients send about a hundred.
 const MOST_LOUDNESS: usize = 256;
 
+/// What a file says about itself, sent along so that others know it before they load it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MediaDetails {
+    /// How wide and high its pictures are.
+    pub size: Option<(u32, u32)>,
+    /// How long it plays.
+    pub length: Option<std::time::Duration>,
+}
+
+impl MediaDetails {
+    /// These, for a file of `bytes` bytes of the kind `mime`.
+    fn info(self, mime: &mime::Mime, bytes: usize) -> AttachmentInfo {
+        let size = UInt::try_from(bytes).ok();
+        let (width, height) = self.size.unzip();
+        let (width, height) = (width.map(UInt::from), height.map(UInt::from));
+        match mime.type_() {
+            mime::IMAGE => AttachmentInfo::Image(BaseImageInfo {
+                height,
+                width,
+                size,
+                ..BaseImageInfo::default()
+            }),
+            mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
+                duration: self.length,
+                height,
+                width,
+                size,
+                ..BaseVideoInfo::default()
+            }),
+            mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo {
+                duration: self.length,
+                size,
+                waveform: None,
+            }),
+            _ => AttachmentInfo::File(BaseFileInfo { size }),
+        }
+    }
+}
+
 /// What goes with the sound of a voice message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceNote {
     pub length: std::time::Duration,
     /// How loud it is from start to end, each step from 0 to 1024.
     pub loudness: Vec<u16>,
+}
+
+fn mime_type(filename: &str) -> mime::Mime {
+    crate::content_type(filename)
+        .parse()
+        .unwrap_or(mime::APPLICATION_OCTET_STREAM)
 }
 
 fn map_voice(audio: &AudioMessageEventContent) -> ItemContent {
@@ -1553,8 +1601,8 @@ impl TimelineSender {
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it
-    /// is one, a file card otherwise, with `caption` under it, as an answer to the event
-    /// `in_reply_to` if one is given. It shows up at once as a local echo like
+    /// is one, a file card otherwise, with `caption` under it and `details` along with it, as
+    /// an answer to the event `in_reply_to` if one is given. It shows up at once as a local echo like
     /// [`Self::send_text`] while the upload runs.
     ///
     /// # Errors
@@ -1565,10 +1613,12 @@ impl TimelineSender {
         &self,
         filename: &str,
         bytes: Vec<u8>,
+        details: MediaDetails,
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
         let config = AttachmentConfig {
+            info: Some(details.info(&mime_type(filename), bytes.len())),
             caption: caption.map(TextMessageEventContent::plain),
             ..AttachmentConfig::default()
         };
@@ -1616,9 +1666,6 @@ impl TimelineSender {
                 event_id: in_reply_to.unwrap_or_default().to_owned(),
                 source,
             })?;
-        let mime_type = crate::content_type(filename)
-            .parse()
-            .unwrap_or(mime::APPLICATION_OCTET_STREAM);
         let source = AttachmentSource::Data {
             bytes,
             filename: filename.to_owned(),
@@ -1628,7 +1675,7 @@ impl TimelineSender {
             ..config
         };
         self.timeline
-            .send_attachment(source, mime_type, config)
+            .send_attachment(source, mime_type(filename), config)
             .use_send_queue()
             .await
             .map_err(|source| TimelineError::SendFile {

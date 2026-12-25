@@ -2732,10 +2732,11 @@ impl FakeClient {
         room_id: &str,
         filename: &str,
         bytes: &[u8],
+        details: crate::MediaDetails,
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, caption);
+        let content = Self::file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2753,9 +2754,10 @@ impl FakeClient {
         root: &str,
         filename: &str,
         bytes: &[u8],
+        details: crate::MediaDetails,
         caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, caption);
+        let content = Self::file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, Some(root), None)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2789,22 +2791,39 @@ impl FakeClient {
 
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
-    fn file_content(filename: &str, bytes: &[u8], caption: Option<&str>) -> ItemContent {
+    fn file_content(
+        filename: &str,
+        bytes: &[u8],
+        details: crate::MediaDetails,
+        caption: Option<&str>,
+    ) -> ItemContent {
+        let (width, height) = details.size.unzip();
+        let caption = caption.map(ToOwned::to_owned);
         let media = Media::plain(&format!("mxc://fake.local/sent-{filename}"));
         if crate::is_image(filename) {
             ItemContent::Image {
-                body: caption.unwrap_or(filename).to_owned(),
+                body: caption.unwrap_or_else(|| filename.to_owned()),
                 media,
-                width: None,
-                height: None,
+                width,
+                height,
                 moves: filename.to_lowercase().ends_with(".gif"),
+            }
+        } else if crate::content_type(filename).starts_with("video/") {
+            ItemContent::Video {
+                name: filename.to_owned(),
+                caption,
+                size: u64::try_from(bytes.len()).ok(),
+                media,
+                width,
+                height,
+                length: details.length,
             }
         } else {
             ItemContent::File {
                 name: filename.to_owned(),
                 size: u64::try_from(bytes.len()).ok(),
                 media,
-                caption: caption.map(ToOwned::to_owned),
+                caption,
             }
         }
     }

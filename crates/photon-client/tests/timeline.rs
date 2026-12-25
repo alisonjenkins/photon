@@ -8,6 +8,7 @@ mod common;
 use std::sync::Arc;
 
 use common::{event, next_batch, text_item};
+use photon_client::MediaDetails;
 use photon_client::{
     AccountSession, AuthKind, CallIntent, CorrelationId, Decryption, EventRef, HistoryVisibility,
     ItemBody, ItemContent, JoinRule, ListDiff, ListDiffError, ListMirror, MemberChange, Mention,
@@ -1176,7 +1177,7 @@ async fn an_unsent_file_can_be_retried_and_deleted() {
     let mut mirror = ListMirror::default();
     handle
         .sender()
-        .send_file("notes.txt", b"hello".to_vec(), Some("From today"), None)
+        .send_file("notes.txt", b"hello".to_vec(), MediaDetails::default(), Some("From today"), None)
         .await
         .expect("queued");
 
@@ -1260,7 +1261,7 @@ async fn a_large_file_is_shown_going_up_once_for_each_percent() {
         .expect("opens");
     handle
         .sender()
-        .send_file("large.bin", vec![0; 8_000_000], None, None)
+        .send_file("large.bin", vec![0; 8_000_000], MediaDetails::default(), None, None)
         .await
         .expect("queued");
 
@@ -2520,7 +2521,7 @@ async fn a_sent_file_answers_the_message_it_was_sent_to() {
     let sender = handle.sender();
 
     sender
-        .send_file("notes.txt", b"hello".to_vec(), None, Some("$ask"))
+        .send_file("notes.txt", b"hello".to_vec(), MediaDetails::default(), None, Some("$ask"))
         .await
         .expect("queued");
 
@@ -2545,6 +2546,65 @@ async fn a_sent_file_answers_the_message_it_was_sent_to() {
 }
 
 #[tokio::test]
+async fn a_picture_and_a_video_say_what_they_are_before_they_are_loaded() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!room:example.org"))
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    server
+        .mock_upload()
+        .ok(matrix_sdk::ruma::mxc_uri!("mxc://example.org/sent"))
+        .mount()
+        .await;
+    server.mock_room_send().ok(event_id!("$sent")).mount().await;
+    let handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let sender = handle.sender();
+    let details = MediaDetails {
+        size: Some((640, 480)),
+        length: Some(std::time::Duration::from_millis(2500)),
+    };
+    for name in ["cat.png", "trip.mp4", "song.mp3", "notes.txt"] {
+        sender
+            .send_file(name, b"hello".to_vec(), details, None, None)
+            .await
+            .expect("queued");
+    }
+
+    let mut infos = Vec::new();
+    for _ in 0..500 {
+        let requests = server.server().received_requests().await;
+        infos = requests
+            .expect("requests are recorded")
+            .iter()
+            .filter(|request| request.url.path().contains("/send/m.room.message/"))
+            .map(|request| request.body_json::<serde_json::Value>().expect("JSON")["info"].clone())
+            .collect();
+        if infos.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        infos,
+        [
+            serde_json::json!({"mimetype": "image/png", "size": 5, "w": 640, "h": 480}),
+            serde_json::json!({"mimetype": "video/mp4", "size": 5, "w": 640, "h": 480, "duration": 2500}),
+            serde_json::json!({"mimetype": "audio/mpeg", "size": 5, "duration": 2500}),
+            serde_json::json!({"mimetype": "text/plain", "size": 5}),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_file_cannot_answer_something_that_is_no_event() {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
@@ -2556,7 +2616,7 @@ async fn a_file_cannot_answer_something_that_is_no_event() {
         .expect("opens");
     let sent = handle
         .sender()
-        .send_file("notes.txt", b"hello".to_vec(), None, Some("no event"))
+        .send_file("notes.txt", b"hello".to_vec(), MediaDetails::default(), None, Some("no event"))
         .await;
     assert!(
         matches!(sent, Err(TimelineError::InvalidEventId { .. })),

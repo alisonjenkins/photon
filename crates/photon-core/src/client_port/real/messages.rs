@@ -202,7 +202,7 @@ impl MessagesPort for RealPort {
             } else {
                 let caption = file.caption.as_deref();
                 sender
-                    .send_file(&file.filename, file.bytes, caption, in_reply_to)
+                    .send_file(&file.filename, file.bytes, file.details, caption, in_reply_to)
                     .await
             };
             sent

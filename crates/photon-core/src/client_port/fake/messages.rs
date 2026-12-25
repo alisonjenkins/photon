@@ -180,6 +180,7 @@ impl MessagesPort for FakePort {
             caption,
             in_reply_to,
             voice,
+            details,
         } = file;
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
@@ -191,7 +192,7 @@ impl MessagesPort for FakePort {
                     client.send_voice(&room_id, Some(&root), &filename, &bytes, note, None)
                 } else {
                     client
-                        .send_thread_file(&room_id, &root, &filename, &bytes, caption)
+                        .send_thread_file(&room_id, &root, &filename, &bytes, details, caption)
                         .await
                 };
                 sent.map_err(|error| map_error(OPERATION, error))?;
@@ -212,7 +213,7 @@ impl MessagesPort for FakePort {
                 client.send_voice(&room_id, None, &filename, &bytes, note, in_reply_to)
             } else {
                 client
-                    .send_file(&room_id, &filename, &bytes, caption, in_reply_to)
+                    .send_file(&room_id, &filename, &bytes, details, caption, in_reply_to)
                     .await
             };
             sent.map_err(|error| map_error(OPERATION, error))?;

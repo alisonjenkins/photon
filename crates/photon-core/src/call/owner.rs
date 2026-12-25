@@ -440,6 +440,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .fade(keys.now());
                     changed |= length_changed(&length, &joined, &members_of(&session, &own));
                     changed |= notices_changed(&session, &unsupported);
+                    changed |= session.end_due_preview(keys.now());
                     if changed {
                         report(&session, &controls);
                     }
