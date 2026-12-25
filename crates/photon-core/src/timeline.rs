@@ -288,6 +288,7 @@ impl TimelineShared {
                 ItemContent::Image { media, .. }
                 | ItemContent::Sticker { media, .. }
                 | ItemContent::Voice { media, .. }
+                | ItemContent::Audio { media, .. }
                 | ItemContent::Video { media, .. }
                 | ItemContent::File { media, .. }
                     if media.key() == key =>

@@ -43,7 +43,7 @@ pub struct SentFile {
     pub sender: Sender,
     /// When its sender says it was sent, in milliseconds since the Unix epoch.
     pub timestamp_ms: u64,
-    /// A picture, a video, a voice message or another file.
+    /// A picture, a video, a song, a voice message or another file.
     pub content: ItemContent,
     pub decryption: Decryption,
 }
@@ -53,7 +53,8 @@ pub struct SentFile {
 pub const fn is_file(content: &ItemContent) -> bool {
     matches!(
         content,
-        ItemContent::Image { .. }
+        ItemContent::Audio { .. }
+            | ItemContent::Image { .. }
             | ItemContent::Video { .. }
             | ItemContent::Voice { .. }
             | ItemContent::File { .. }

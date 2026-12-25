@@ -29,6 +29,8 @@ pub struct Piece {
 /// How the pictures are packed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureCodec {
+    /// There are none: it is a song.
+    None,
     H264 {
         /// What a decoder has to read before the first picture, in the form it takes it.
         parameters: Arc<[u8]>,
@@ -48,17 +50,48 @@ pub enum Turn {
     ThreeQuarters,
 }
 
-/// The sound of a video: AAC, one packet a piece.
+/// How the sound is packed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundCodec {
+    /// AAC-LC.
+    Aac {
+        /// Which of the [standard rates](AAC_RATES) it has.
+        rate_index: u8,
+        /// One or two.
+        channels: u8,
+    },
+    /// MPEG layer III, each packet with its header, of this many samples a second.
+    Mp3 { rate: u32 },
+    Opus,
+}
+
+/// The rates AAC can have, in samples a second.
+const AAC_RATES: [u32; 13] = [
+    96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000,
+    7_350,
+];
+
+impl SoundCodec {
+    /// How many samples a second it is decoded to.
+    #[must_use]
+    pub fn rate(self) -> u32 {
+        match self {
+            Self::Aac { rate_index, .. } => AAC_RATES.get(usize::from(rate_index)).copied(),
+            Self::Mp3 { rate } => Some(rate),
+            Self::Opus => None,
+        }
+        .unwrap_or(48_000)
+    }
+}
+
+/// The sound of a video or a song, one packet a piece.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClipSound {
     pub packets: Arc<[Piece]>,
-    /// Which of the standard rates it has, as AAC counts them.
-    pub rate_index: u8,
-    /// One or two.
-    pub channels: u8,
+    pub codec: SoundCodec,
 }
 
-/// A video, ready to be decoded.
+/// A video or a song, ready to be decoded.
 #[derive(Debug, Clone)]
 pub struct VideoClip {
     /// The whole file, which the pieces lie in.
@@ -85,7 +118,10 @@ impl VideoClip {
         let PictureCodec::H264 {
             parameters,
             length_bytes,
-        } = &self.codec;
+        } = &self.codec
+        else {
+            return None;
+        };
         let mut packet = Vec::with_capacity(piece.len.saturating_add(parameters.len()));
         if piece.key {
             packet.extend_from_slice(parameters);
@@ -105,13 +141,19 @@ impl VideoClip {
         Some(packet)
     }
 
-    /// Packet `index` of the sound with the header that says how to decode it (ADTS), or
-    /// `None` past the last or when it is damaged.
+    /// Packet `index` of the sound as a decoder takes it, which for AAC is with the header that
+    /// says how to decode it (ADTS); or `None` past the last or when it is damaged.
     #[must_use]
     pub fn sound(&self, index: usize) -> Option<Vec<u8>> {
         let sound = self.sound.as_ref()?;
         let piece = *sound.packets.get(index)?;
-        let mut packet = adts_header(sound, piece.len)?.to_vec();
+        let mut packet = match sound.codec {
+            SoundCodec::Aac {
+                rate_index,
+                channels,
+            } => adts_header(rate_index, channels, piece.len)?.to_vec(),
+            SoundCodec::Mp3 { .. } | SoundCodec::Opus => Vec::new(),
+        };
         packet.extend_from_slice(self.bytes(piece)?);
         Some(packet)
     }
@@ -128,11 +170,11 @@ impl VideoClip {
 }
 
 /// The header of a packet of AAC-LC that holds `len` bytes; `None` when it cannot say so.
-fn adts_header(sound: &ClipSound, len: usize) -> Option<[u8; 7]> {
+fn adts_header(rate_index: u8, channels: u8, len: usize) -> Option<[u8; 7]> {
     const HEADER: u16 = 7;
     const LARGEST: u16 = 0x1fff;
     let whole = u16::try_from(len).ok()?.checked_add(HEADER)?;
-    if whole > LARGEST || sound.rate_index > 12 || !matches!(sound.channels, 1 | 2) {
+    if whole > LARGEST || rate_index > 12 || !matches!(channels, 1 | 2) {
         return None;
     }
     let [high, low] = whole.to_be_bytes();
@@ -141,8 +183,8 @@ fn adts_header(sound: &ClipSound, len: usize) -> Option<[u8; 7]> {
         // MPEG-4, and no checksum.
         0xf1,
         // AAC-LC.
-        0x40 | (sound.rate_index << 2),
-        (sound.channels << 6) | (high >> 3),
+        0x40 | (rate_index << 2),
+        (channels << 6) | (high >> 3),
         (high << 5) | (low >> 3),
         // The rest of the length, then that nothing is said of how full the buffer is.
         (low << 5) | 0x1f,
@@ -150,7 +192,7 @@ fn adts_header(sound: &ClipSound, len: usize) -> Option<[u8; 7]> {
     ])
 }
 
-/// Plays videos.
+/// Plays videos, and songs, which are videos without pictures.
 pub trait VideoPlayer: Send + Sync {
     /// Play `clip` starting `from` that far into it: its pictures go into `slot`, and `tell`
     /// hears how it goes. Returns at once.
@@ -182,8 +224,10 @@ mod tests {
             turn: Turn::None,
             sound: Some(ClipSound {
                 packets: sound.into(),
-                rate_index: 4,
-                channels: 2,
+                codec: SoundCodec::Aac {
+                    rate_index: 4,
+                    channels: 2,
+                },
             }),
             length: Duration::from_secs(1),
         }

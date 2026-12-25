@@ -1,4 +1,5 @@
-//! Playing the videos of the open room (spec 021 M7).
+//! Playing the videos and the sound files of the open room (spec 021 M7). A song is played as a
+//! video without pictures, and is called a video here too.
 //!
 //! One plays at a time, and no voice message with it. It stops when another starts, when
 //! another room opens, and on sign-out.

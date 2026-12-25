@@ -16,8 +16,10 @@ use photon_decoder::SandboxedDecoders;
 use photon_decoder::host::Output as Decoded;
 use photon_decoder::host::SandboxError;
 use photon_decoder::host::TrackDecoder;
+use photon_decoder::wire::TrackCodec;
 use photon_platform::FrameSlot;
 use photon_platform::video_player::Piece;
+use photon_platform::video_player::SoundCodec;
 use photon_platform::video_player::Turn;
 use photon_platform::video_player::VideoClip;
 use photon_platform::video_player::VideoPlayer;
@@ -43,11 +45,9 @@ const TOO_LATE: Duration = Duration::from_secs(1);
 /// How often decoding may start over before the video is given up.
 const MOST_RESTARTS: usize = 20;
 
-/// The rates AAC can have, by the number a clip names them with.
-const RATES: [u32; 13] = [
-    96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000,
-    7_350,
-];
+/// How many packets of sound are decoded before the one to start with. An MP3's may need sound
+/// kept in several before it.
+const WARMS_UP: usize = 4;
 
 /// Plays videos, one at a time.
 #[derive(Clone, Debug)]
@@ -76,6 +76,11 @@ impl VideoPlayer for SandboxedVideoPlayer {
             .spawn(move || {
                 let _alone = speaker.lock().unwrap_or_else(PoisonError::into_inner);
                 let decoders = SandboxedDecoders::for_this_system();
+                let sound = match clip.sound.as_ref().map(|sound| sound.codec) {
+                    Some(SoundCodec::Mp3 { .. }) => TrackCodec::Mp3,
+                    Some(SoundCodec::Opus) => TrackCodec::Opus,
+                    Some(SoundCodec::Aac { .. }) | None => TrackCodec::Aac,
+                };
                 let played = Playing {
                     clip: &clip,
                     from,
@@ -84,7 +89,7 @@ impl VideoPlayer for SandboxedVideoPlayer {
                 };
                 played.play(
                     &mut || decoders.file_pictures(),
-                    decoders.file_sound(),
+                    decoders.file_sound(sound),
                     &mut Output::default(),
                     &mut |picture| slot.put(turned(picture, clip.turn)),
                 );
@@ -213,13 +218,18 @@ impl Playing<'_> {
         speaker: &mut (impl Speaker + Send),
         show: &mut dyn FnMut(I420Frame),
     ) {
+        if self.clip.pictures.is_empty() {
+            return self.play_song(sound, speaker);
+        }
         let has_sound = self.clip.sound.is_some();
         let clock = Clock::new(if has_sound { 2 } else { 1 });
         let shown = std::thread::scope(|threads| {
             if has_sound {
                 let spawned = std::thread::Builder::new()
                     .name("video-sound".to_owned())
-                    .spawn_scoped(threads, || self.play_sound(sound, speaker, &clock));
+                    .spawn_scoped(threads, || {
+                        self.play_sound(sound, speaker, &clock, false);
+                    });
                 if let Err(error) = spawned {
                     tracing::error!(%error, "a video plays without its sound");
                     clock.ready();
@@ -231,6 +241,15 @@ impl Playing<'_> {
             Shown::ToTheEnd if !(self.stopped)() => (self.tell)(VoiceProgress::Ended),
             Shown::None => (self.tell)(VoiceProgress::Failed),
             Shown::ToTheEnd | Shown::Stopped => {}
+        }
+    }
+
+    /// Play a clip that is sound alone.
+    fn play_song(&self, sound: impl Sound, speaker: &mut impl Speaker) {
+        match self.play_sound(sound, speaker, &Clock::new(1), true) {
+            Ran::ToTheEnd if !(self.stopped)() => (self.tell)(VoiceProgress::Ended),
+            Ran::Nothing => (self.tell)(VoiceProgress::Failed),
+            Ran::ToTheEnd | Ran::Stopped => {}
         }
     }
 
@@ -347,15 +366,23 @@ impl Playing<'_> {
         found.map_or(Run::Ended, |at| Run::GoOnFrom(after.saturating_add(at)))
     }
 
-    /// Hand the sound from [`Self::from`] on to `speaker`, a little ahead of time.
-    fn play_sound(&self, mut decoder: impl Sound, speaker: &mut impl Speaker, clock: &Clock) {
+    /// Hand the sound from [`Self::from`] on to `speaker`, a little ahead of time, and say how
+    /// far it is if it is `alone`.
+    fn play_sound(
+        &self,
+        mut decoder: impl Sound,
+        speaker: &mut impl Speaker,
+        clock: &Clock,
+        alone: bool,
+    ) -> Ran {
         let Some(sound) = &self.clip.sound else {
-            return clock.ready();
+            clock.ready();
+            return Ran::Nothing;
         };
         let packets = &sound.packets;
         let first = packets.partition_point(|piece| piece.at <= self.from).saturating_sub(1);
-        // One before it, to sound right there.
-        if let Some(packet) = first.checked_sub(1).and_then(|warm| self.clip.sound(warm)) {
+        // Those before it, which it may need to sound right there.
+        for packet in (first.saturating_sub(WARMS_UP)..first).filter_map(|at| self.clip.sound(at)) {
             let _ = decoder.next(&packet);
         }
         // Opening the speaker takes a while, and the pictures wait for it.
@@ -363,22 +390,27 @@ impl Playing<'_> {
         clock.ready();
         if !speaks {
             tracing::warn!("a video plays without its sound: there is no speaker");
-            return;
+            return Ran::Nothing;
         }
-        let rate = RATES.get(usize::from(sound.rate_index)).copied().unwrap_or(48_000);
+        let rate = sound.codec.rate();
         let end_of = |index: usize| {
             let next = packets.get(index.saturating_add(1)).map(|piece: &Piece| piece.at);
             next.unwrap_or(self.clip.length).saturating_sub(self.from)
         };
         if !clock.wait_until(Duration::ZERO, self.stopped) {
-            return;
+            return Ran::Stopped;
         }
+        let mut heard = Ran::Nothing;
+        let mut told = Duration::ZERO;
         for index in first..packets.len() {
             let samples = self
                 .clip
                 .sound(index)
                 .and_then(|packet| decoder.next(&packet).ok())
                 .filter(|samples| !samples.is_empty());
+            if samples.is_some() {
+                heard = Ran::ToTheEnd;
+            }
             let frame = samples.map_or_else(
                 || silence(Duration::from_millis(20)),
                 |data| AudioFrame {
@@ -391,12 +423,31 @@ impl Playing<'_> {
             if !speaker.play(frame)
                 || !clock.wait_until(end_of(index).saturating_sub(LEAD), self.stopped)
             {
-                return;
+                return Ran::Stopped;
+            }
+            let now = clock.now();
+            if alone && now.saturating_sub(told) >= TELL_EVERY {
+                told = now;
+                (self.tell)(VoiceProgress::At(now.saturating_add(self.from)));
             }
         }
         let _ = speaker.play(silence(LEAD));
-        clock.wait_until(end_of(packets.len()), self.stopped);
+        if clock.wait_until(end_of(packets.len()), self.stopped) {
+            heard
+        } else {
+            Ran::Stopped
+        }
     }
+}
+
+/// How playing the sound went.
+#[derive(Debug, PartialEq, Eq)]
+enum Ran {
+    ToTheEnd,
+    /// It was stopped, or the speaker went away.
+    Stopped,
+    /// None of it could be decoded, or there is no speaker.
+    Nothing,
 }
 
 /// How far showing has come.
@@ -501,11 +552,14 @@ mod tests {
         }
     }
 
-    /// Gives each packet's last byte back as its sound.
+    /// Gives each packet's last byte back as its sound, and refuses those that end with 255.
     struct Echo;
 
     impl Sound for Echo {
         fn next(&mut self, packet: &[u8]) -> Result<Vec<f32>, SandboxError> {
+            if packet.last() == Some(&u8::MAX) {
+                return Err(SandboxError::Refused(Refusal::Packet));
+            }
             Ok(packet.last().map(|&last| f32::from(last)).into_iter().collect())
         }
     }
@@ -554,8 +608,10 @@ mod tests {
             turn: Turn::None,
             sound: Some(ClipSound {
                 packets: pieces.into(),
-                rate_index: 3,
-                channels: 2,
+                codec: SoundCodec::Aac {
+                    rate_index: 3,
+                    channels: 2,
+                },
             }),
             length: ms(20) * u32::try_from(greys.len()).expect("few"),
         }
@@ -639,6 +695,43 @@ mod tests {
         assert!(played.heard.is_empty());
         assert_eq!(played.shown.first(), Some(&1));
         assert_eq!(played.told.last(), Some(&VoiceProgress::Ended));
+    }
+
+    /// `clip` without its pictures.
+    fn song(sounds: &[u8]) -> VideoClip {
+        VideoClip {
+            pictures: Arc::from([]),
+            codec: PictureCodec::None,
+            ..clip(sounds)
+        }
+    }
+
+    #[test]
+    fn a_song_is_heard_and_says_how_far_it_is() {
+        let played = play(&song(&[9; 20]), 0, Heard::default(), FOR_EVER);
+        assert_eq!((played.heard.len(), played.shown.len()), (21, 0));
+        assert!(played.took >= ms(400), "{:?}", played.took);
+        assert!(matches!(played.told.first(), Some(VoiceProgress::At(at)) if *at >= ms(200)));
+        assert_eq!(played.told.last(), Some(&VoiceProgress::Ended));
+
+        let sounds: Vec<u8> = (1..=20).collect();
+        let played = play(&song(&sounds), 310, Heard::default(), FOR_EVER);
+        assert!((played.heard.first().expect("sound") - 16.0).abs() < 0.1);
+        assert_eq!(played.told.last(), Some(&VoiceProgress::Ended));
+    }
+
+    #[test]
+    fn a_song_nobody_can_hear_fails() {
+        let missing = Heard {
+            missing: true,
+            ..Heard::default()
+        };
+        let played = play(&song(&[9; 4]), 0, missing, FOR_EVER);
+        assert_eq!(played.told, [VoiceProgress::Failed]);
+        let played = play(&song(&[255; 4]), 0, Heard::default(), FOR_EVER);
+        assert_eq!(played.told, [VoiceProgress::Failed]);
+        let played = play(&song(&[9; 250]), 0, Heard::default(), ms(100));
+        assert!(played.took < ms(1_500) && played.told.is_empty());
     }
 
     #[test]
