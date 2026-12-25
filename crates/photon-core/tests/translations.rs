@@ -19,8 +19,10 @@ use photon_core::Core;
 use photon_core::FakeCore;
 use photon_core::FakePort;
 use photon_core::client_port::RoomsPort;
+use photon_core::client_port::TimelineUpdate;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
+use photon_client::ListDiff;
 use photon_client::RoomChange;
 use photon_client::TimelineItem;
 use photon_platform::fake::FakeTranslator;
@@ -179,6 +181,41 @@ fn one_that_was_hidden_meanwhile_stays_hidden() {
     world.core.hide_translation(&event);
     block_on(working);
     assert!(world.core.translations().snapshot().messages.is_empty());
+}
+
+#[test]
+fn what_a_deleted_or_changed_message_said_goes_with_it() {
+    let world = opened(Some(FakeTranslator::default()), &["Hallo du", "Hallo ihr", "Hallo wir"]);
+    let kept = world.event("Hallo wir");
+    for said in ["Hallo du", "Hallo ihr", "Hallo wir"] {
+        world.ask(said, TranslationAsk::default());
+    }
+    let becomes = |index, item| {
+        world.core.timeline_service().apply_batch(TimelineUpdate {
+            room_id: ROOM.to_owned(),
+            around: None,
+            diffs: vec![ListDiff::Set { index, value: item }],
+            unread_from: None,
+        });
+        world.core.pump();
+    };
+    let shown = || world.core.translations().snapshot().messages.len();
+    world.core.pump();
+    assert_eq!(shown(), 3, "nothing changed");
+    let mut deleted = said_by_other("m0", "");
+    if let ItemBody::Event(event) = &mut deleted.body {
+        event.content = ItemContent::Unsupported {
+            event_type: "redacted".to_owned(),
+        };
+    }
+    becomes(0, deleted);
+    assert_eq!(shown(), 2, "one was deleted");
+    becomes(1, said_by_other("m1", "Hallo alle"));
+    let left: Vec<_> = world.core.translations().snapshot().messages.keys().cloned().collect();
+    assert_eq!(left, [kept], "one says something else");
+    world.core.show_room(None);
+    world.core.pump();
+    assert_eq!(shown(), 1, "one that is not on show is kept");
 }
 
 #[test]

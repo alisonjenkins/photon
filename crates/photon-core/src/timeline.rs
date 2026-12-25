@@ -914,6 +914,10 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         }
         self.thread.pump(&self.port);
         self.kept_thread.pump_kept(&self.port);
+        let kept = self.kept_thread.vm().version();
+        let versions = [timeline.version(), self.thread.vm().version(), kept];
+        let row_of = |event: &_| self.row_of(event).map(|(_, row)| row);
+        self.translations.follow(versions, row_of);
     }
 
     fn parse_event_id(&self, text: &str) -> Option<EventId> {
