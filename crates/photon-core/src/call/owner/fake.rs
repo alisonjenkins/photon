@@ -2,6 +2,7 @@
 
 use photon_matrixrtc::membership_send::SendError;
 use photon_matrixrtc::sfu_grant::{GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError};
+use photon_types::MediaDevice;
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use std::collections::HashMap;
@@ -33,6 +34,7 @@ use crate::calls::CallShared;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::to_device::ReceivedToDevice;
 use photon_platform::call_media::{ParticipantId, TrackKind};
+use photon_platform::devices::CameraBackend;
 use photon_platform::{AudioScope, BoxFuture, MaybeSend};
 use futures_channel::mpsc::UnboundedReceiver;
 

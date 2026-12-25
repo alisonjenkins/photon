@@ -85,7 +85,7 @@ fn second_camera<S: ShareSubject>(subject: &S) -> Result<(), String> {
     subject.share_camera(&call, camera);
     subject.settle();
     let share = live_share(subject)?;
-    let name = Arc::clone(&camera.label);
+    let name = camera.label.clone();
     expect_eq("shared picture", &share.video, &SharedVideo::Camera { name })?;
     expect_eq("shared audio", &share.audio, &SharedAudio::None)?;
     subject.stop_share(&call);

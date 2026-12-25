@@ -8,7 +8,7 @@ mod support;
 use std::sync::Arc;
 
 use photon_api::calls::{
-    Call, CallApi, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
+    Call, CallApi, CallDevice, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
 };
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};

@@ -19,8 +19,10 @@ use photon_matrixrtc::sfu_grant::{
 };
 use photon_platform::call_media::{MediaWriter, TrackKind, TransportStats};
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
+use photon_platform::devices::CameraBackend;
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
 use photon_platform::{AudioScope, MaybeSend};
+use photon_types::MediaDevice;
 use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
 use photon_core::call::controls::{
     CallControlRequest, CallControls, ControlsStatus, CutShare, MediaTap, ShareChange, ShareControl, ShareState, error_chain,
