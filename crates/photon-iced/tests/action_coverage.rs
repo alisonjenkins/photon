@@ -949,6 +949,7 @@ impl GuiHarness for Iced {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::WatchShare
+            | UserAction::DrawOnShare
             | UserAction::SetParticipantVolume
             | UserAction::HideCallReactions
             | UserAction::CloseRoom

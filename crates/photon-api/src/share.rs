@@ -13,8 +13,10 @@
 use std::sync::Arc;
 
 use crate::calls::{Call, Joined};
+use crate::frames::FrameTarget;
 use crate::ids::UserId;
 use crate::share_cut::{ShareCut, SharePart};
+use crate::share_zoom::Point;
 
 /// Starting and stopping the local share of a joined call, and what it carries.
 ///
@@ -57,6 +59,11 @@ pub trait ShareApi: Sized {
     /// Turn "Follow active tab" on or off. Kept across shares.
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
 
+    /// Draw `line` on the shared screen shown at `on`, for everybody in the call who has it on
+    /// screen; one point points at a place. Points go from 0 to 1 across and down the picture.
+    /// It fades by itself; [`crate::calls::CallVm::share_marks`] has what shows.
+    fn mark_share(&self, call: &Call<Joined>, on: &FrameTarget, line: &[Point]);
+
     /// Pause the live share, or go on with it. The others keep the last picture meanwhile. A
     /// share always starts running.
     fn set_share_paused(&self, call: &Call<Joined>, paused: bool);
@@ -65,6 +72,19 @@ pub trait ShareApi: Sized {
     /// watched; [`crate::calls::CallVm::remote_shares`] says who is sharing and who is watched.
     fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool);
 }
+
+/// A line, or a single point, that somebody drew on a shared screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShareMarkVm {
+    pub by: UserId,
+    /// Where the screen it is on shows: the user's own preview, for one on their own share.
+    pub on: FrameTarget,
+    /// From 0 to 1 across and down the picture.
+    pub line: Arc<[Point]>,
+}
+
+/// A place on a picture is never NaN, so equal lines are equal.
+impl Eq for ShareMarkVm {}
 
 /// Another person's screen share in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]

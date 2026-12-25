@@ -273,6 +273,8 @@ user_actions! {
     ToggleWatchChat,
     /// Watch another person's shared screen, or stop.
     WatchShare,
+    /// Draw on a shared screen, or point at a place on it, for everybody who watches.
+    DrawOnShare,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.

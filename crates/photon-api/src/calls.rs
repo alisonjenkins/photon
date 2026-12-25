@@ -12,6 +12,7 @@ use std::sync::Arc;
 pub use photon_types::LinkQuality;
 
 use crate::frames::{FrameSink, FrameTarget, TileSight};
+use crate::share::ShareMarkVm;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareSoundVm, ShareVm};
@@ -306,6 +307,8 @@ pub struct CallVm {
     pub own_camera: Option<FrameTarget>,
     /// The tile this user's own shared screen is shown on, while there is one.
     pub own_screen: Option<FrameTarget>,
+    /// What people draw on the shared screens now, the oldest first. Each fades by itself.
+    pub share_marks: Arc<[ShareMarkVm]>,
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
