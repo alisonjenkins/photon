@@ -141,7 +141,7 @@ fn new_address<'a>(typed: &'a str, read: &'a RoomAddresses) -> Element<'a, Messa
         .boxed();
     let on = text(format!("On {}", read.server))
         .size(look::size::SMALL)
-        .color(look::TEXT_2)
+        .style(look::quiet_text)
         .width(Fill);
     let add = focusable_button(
         text("Add address").size(look::size::SMALL),

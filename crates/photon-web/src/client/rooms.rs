@@ -425,6 +425,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn set_own_section(
+        &self,
+        room_id: String,
+        section: Option<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the room in the list", move |port| {
+            port.set_own_section(room_id, section)
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }
@@ -518,6 +528,24 @@ impl ProfilesPort for WebClientPort {
     fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Changing who may invite you", move |port| {
             port.block_invites(block)
+        })
+    }
+
+    fn show_media(
+        &self,
+        ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        self.forward("Reading which pictures show", move |port| {
+            port.show_media(ask)
+        })
+    }
+
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing which pictures show", move |port| {
+            port.set_show_media(choice)
         })
     }
 }

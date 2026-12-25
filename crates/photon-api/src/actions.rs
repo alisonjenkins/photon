@@ -111,6 +111,8 @@ user_actions! {
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.
     ArchiveRoom,
+    /// Put a room under a heading of the user's own in the list, or under none.
+    SetOwnSection,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
@@ -170,6 +172,10 @@ user_actions! {
     EndPoll,
     /// Start a poll.
     CreatePoll,
+    /// Plan a call for a time.
+    PlanCall,
+    /// Say whether one comes to a planned call.
+    AnswerPlannedCall,
     /// Open a message's thread.
     OpenThread,
     /// Attach a file to the draft.
@@ -261,6 +267,8 @@ user_actions! {
     ToggleScreenShare,
     /// Share only a part of a screen or window, or mark another part of the live share.
     SharePart,
+    /// Share a second camera beside the user's own, as a screen is shared.
+    ShareCamera,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
     /// Share the sound of an application, with no picture.
@@ -273,6 +281,8 @@ user_actions! {
     FollowActiveTab,
     /// Show or fold the chat in a call.
     ToggleWatchChat,
+    /// Look at another person's shared screen before watching it, or stop.
+    PreviewShare,
     /// Watch another person's shared screen, or stop.
     WatchShare,
     /// Draw on a shared screen, or point at a place on it, for everybody who watches.

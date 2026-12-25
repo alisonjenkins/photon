@@ -62,6 +62,9 @@ pub enum CallControlRequest {
     /// Look up the sounds that can be shared with no picture, into
     /// [`ControlsStatus::share_sounds`].
     ListShareSounds,
+    /// Share the camera with this id, of [`ControlsStatus::cameras`], as a screen is shared.
+    /// [`CallControlRequest::StopScreenShare`] ends it.
+    StartCameraShare(String),
     /// Share this sound by itself, with no picture. [`CallControlRequest::StopScreenShare`]
     /// ends it.
     StartSoundShare(AudioScope),
@@ -91,6 +94,11 @@ pub enum CallControlRequest {
     WatchShare {
         user_id: String,
         watched: bool,
+    },
+    /// Show `user_id`'s screen share without its sound for a moment, or stop.
+    PreviewShare {
+        user_id: String,
+        on: bool,
     },
     /// Receive the paused `track` of `user_id` again, on each of their devices.
     RetryPaused {
@@ -300,6 +308,14 @@ where
     fn start_screen(
         &mut self,
         session: &mut CallSession<M, G, S>,
+    ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
+
+    /// Shares what `device` of `cameras` films. Nothing happens while a share is live.
+    fn start_camera<C: CameraBackend>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        cameras: &C,
+        device: &MediaDevice,
     ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
 
     /// Shares the sound `scope` names, with no picture. Nothing happens while a share is live.
@@ -1043,6 +1059,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 self.share.list_sounds().await;
                 Ok(())
             }
+            CallControlRequest::StartCameraShare(id) => self.share_camera(session, &id).await,
             CallControlRequest::StartSoundShare(scope) => {
                 let started = self.share.start_sound(session, scope).await;
                 self.share
@@ -1087,6 +1104,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             CallControlRequest::WatchShare { user_id, watched } => {
                 session.watch_share(&user_id, watched).await;
+                Ok(())
+            }
+            CallControlRequest::PreviewShare { user_id, on } => {
+                session.preview_share(&user_id, on, now).await;
                 Ok(())
             }
             CallControlRequest::RetryPaused { user_id, track } => {
@@ -1152,6 +1173,28 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             self.microphone.capture = Some(capture);
         }
         self.publish_or_stop_microphone(session).await
+    }
+
+    /// Shares the camera with `id`, of those last looked up.
+    async fn share_camera<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        id: &str,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareControl<M, G, S>,
+    {
+        let Some(device) = self.cameras.iter().find(|camera| camera.id == id) else {
+            tracing::warn!("the camera to share is not among those found");
+            return Ok(());
+        };
+        let started = self.share.start_camera(session, &self.camera, device).await;
+        self.share
+            .set_error(started.as_ref().err().map(|error| error_chain(error)));
+        started.map_err(ControlsError::Share)
     }
 
     async fn stop_microphone<M, G, S>(

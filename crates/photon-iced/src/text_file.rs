@@ -123,7 +123,7 @@ impl TextFileArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
-        let quiet = |line: &'static str| text(line).color(look::TEXT_2).boxed();
+        let quiet = |line: &'static str| text(line).style(look::quiet_text).boxed();
         let mut lines = column![text(card.name.to_string()).size(20).boxed()].spacing(10);
         let mut buttons = row![focusable_button(text("Done"), send(TextFileMsg::Close)).boxed()].spacing(8);
         lines = match &card.state {

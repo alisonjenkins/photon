@@ -76,6 +76,7 @@ use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
 use crate::picture_edit::PictureEditArea;
+use crate::planned_calls::PlannedCallsArea;
 use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
@@ -163,6 +164,7 @@ pub struct IcedFrontend {
     /// The pictures the timeline and the viewer show.
     pub(crate) picture_edit: PictureEditArea,
     pub(crate) pictures: Pictures,
+    pub(crate) planned_calls: PlannedCallsArea,
     pub(crate) polls: PollsArea,
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
@@ -243,6 +245,7 @@ impl IcedFrontend {
             open_room: None,
             panels: PanelsArea::default(),
             picture_edit: PictureEditArea::default(),
+            planned_calls: PlannedCallsArea::default(),
             polls: PollsArea::default(),
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
@@ -419,7 +422,7 @@ impl IcedFrontend {
                 self.call_view()
             } else {
                 let stage = column![
-                    self.screen_share.view(self.call.vm()),
+                    self.screen_share.view(self.call.vm(), self.call.video()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
                     iced::widget::container(self.call_view())
@@ -517,6 +520,7 @@ impl IcedFrontend {
         }
         let next = self.link_warning.card();
         let next = next.or_else(|| self.report.card());
+        let next = next.or_else(|| self.planned_calls.card());
         let next = next.or_else(|| self.polls.card());
         if let Some(card) = next.or_else(|| self.remind.card()) {
             return Some(card);
@@ -967,6 +971,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),
         UserAction::ArchiveRoom => control("room_menu.archive"),
+        UserAction::SetOwnSection => control("room_menu.own_section"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
@@ -1015,6 +1020,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EndPoll => control("timeline.end_poll"),
         // The Poll button beside the composer.
         UserAction::CreatePoll => control("composer.poll"),
+        // Beside the buttons that start a call.
+        UserAction::PlanCall => control("call_bar.plan"),
+        // Going and Can't go under the planned call.
+        UserAction::AnswerPlannedCall => control("timeline.planned_call_answer"),
         // Reply in the message's action bar.
         UserAction::Reply => control("timeline.reply"),
         // Edit in the message's action bar, or Up in the empty composer.
@@ -1085,11 +1094,13 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
         UserAction::SharePart => control("call_bar.share_part"),
+        UserAction::ShareCamera => control("call_bar.share_camera"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
         UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
+        UserAction::PreviewShare => control("call.preview_share"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
         UserAction::DrawOnShare => control("call.draw_on_share"),

@@ -119,7 +119,8 @@ impl Pictures for TrackDecoder {
     fn next(&mut self, packet: &[u8]) -> Result<Option<I420Frame>, SandboxError> {
         Ok(match self.decode(packet)? {
             Decoded::Picture(picture) => Some(picture),
-            Decoded::Nothing | Decoded::Samples(_) => None,
+            // No card decodes files, so none is lent.
+            Decoded::Nothing | Decoded::Samples(_) | Decoded::Lent(_) => None,
         })
     }
 }
@@ -133,7 +134,7 @@ impl Sound for TrackDecoder {
     fn next(&mut self, packet: &[u8]) -> Result<Vec<f32>, SandboxError> {
         Ok(match self.decode(packet)? {
             Decoded::Samples(samples) => samples,
-            Decoded::Nothing | Decoded::Picture(_) => Vec::new(),
+            Decoded::Nothing | Decoded::Picture(_) | Decoded::Lent(_) => Vec::new(),
         })
     }
 }

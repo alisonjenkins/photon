@@ -23,6 +23,8 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::planned_calls::PLAN;
+use crate::planned_calls::PlannedCallMsg;
 use crate::shell::Message;
 use crate::tile_chrome::fallback_name;
 
@@ -41,6 +43,8 @@ pub enum CallBarMsg {
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
+    /// Share the camera at this place in [`CallVm::share_cameras`].
+    ShareCamera(usize),
     /// Share the sound at this place in [`CallVm::share_sounds`], with no picture.
     ShareSound(usize),
     /// Send all of the live share again.
@@ -176,6 +180,19 @@ pub fn presence_line(room: &RoomRow) -> Option<String> {
     Some(format!("In the call here: {}", names.join(", ")))
 }
 
+/// What there is to know of `room`'s call before joining it, a line each: who is in it, and
+/// what it is about.
+fn before_joining<'a>(call: &CallVm, room: &RoomRow) -> impl Iterator<Item = Element<'a, Message>> {
+    [presence_line(room), about_line(call, room)].into_iter().flatten().map(quiet)
+}
+
+/// What `room`'s call is about, or `None` when nobody is in it or wrote that.
+#[must_use]
+pub fn about_line(call: &CallVm, room: &RoomRow) -> Option<String> {
+    let topic = call.topic_in(room.id.as_str()).filter(|_| room.in_call())?;
+    Some(format!("The call is about: {topic}"))
+}
+
 /// Whether the share going out, or being waited for, is OBS's stream rather than the screen.
 #[must_use]
 pub fn sharing_stream(call: &CallVm) -> bool {
@@ -258,7 +275,7 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
     let rows = items.into_iter().fold(
         Column::<Element<'a, Message>>::new()
             .spacing(2)
-            .push(text(title).size(look::size::CAPTION).color(look::TEXT_3).boxed()),
+            .push(text(title).size(look::size::CAPTION).style(look::faint_text).boxed()),
         |rows, (label, message, chosen)| {
             rows.push(
                 focusable_button(
@@ -352,6 +369,12 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
     row![
         way("Video call", CallBarMsg::Start(CallKind::Video)).style(look::primary),
         way("Voice call", CallBarMsg::Start(CallKind::Voice)),
+        focusable_button(
+            text(PLAN).size(look::size::BODY),
+            Message::PlannedCall(PlannedCallMsg::Open),
+        )
+        .padding([8, 16])
+        .style(look::ghost),
     ]
     .spacing(8)
     .boxed()
@@ -379,8 +402,8 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
     let up = is_up(&call.status);
-    if !up && let Some(line) = open.and_then(presence_line) {
-        bar = bar.push(quiet(line));
+    if !up {
+        bar = bar.extend(open.into_iter().flat_map(|room| before_joining(call, room)));
     }
     bar = bar.extend(crate::recording::outcome(recording));
     if let Some(room) = open
@@ -418,9 +441,9 @@ pub fn view<'a>(
         };
         let share = key_tip(share, keys, Action::ToggleScreenShare);
         let card = (menu == Some(BarMenu::Share))
-            .then(|| crate::share_sound::menu(call, menu_card("Share", crate::share_part::menu(call))));
-        // A sound shared by itself has nothing to cut.
-        let caret = (!crate::share_sound::is_live(call)).then_some((BarMenu::Share, SHARE_MENU));
+            .then(|| menu_card("Share", crate::share_part::menu(call)))
+            .map(|card| crate::share_sound::menu(call, crate::share_camera::menu(call, card)));
+        let caret = has_share_menu(call).then_some((BarMenu::Share, SHARE_MENU));
         controls = controls.push(with_menu(share, caret, card));
     }
     controls = controls.extend(obs_share(call, stream));
@@ -473,7 +496,7 @@ pub fn view<'a>(
 fn why_not<'a>(failure: &impl ToString) -> Element<'a, Message> {
     text(failure.to_string())
         .size(look::size::SMALL)
-        .color(look::DANGER)
+        .style(look::alarm_text)
         .boxed()
 }
 
@@ -524,6 +547,12 @@ fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
     })
 }
 
+/// Whether the share button has its menu: a sound shared by itself, or a camera, has nothing to
+/// cut.
+fn has_share_menu(call: &CallVm) -> bool {
+    !(crate::share_sound::is_live(call) || crate::share_camera::is_live(call))
+}
+
 /// The controls of a live share: pausing it, its audio, when there is a choice, and following
 /// the tab where there is a picture of one.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
@@ -541,7 +570,8 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    let follow = (share.video != SharedVideo::SoundOnly).then_some(follow);
+    let filmed = matches!(share.video, SharedVideo::Camera { .. } | SharedVideo::SoundOnly);
+    let follow = (!filmed).then_some(follow);
     let pause = if share.flow == ShareFlow::Paused {
         control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
     } else {
@@ -554,10 +584,10 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
 /// share, so that no control moves when somebody begins to watch.
 fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
     let face = column![
-        icons::icon(Icon::Eye, ICON_SIZE, look::TEXT_2),
+        icons::tinted(Icon::Eye, ICON_SIZE, look::quiet),
         text(format!("{} watching", users.len()))
             .size(look::size::CAPTION)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
     ]
     .spacing(4)
     .align_x(Center)
@@ -595,7 +625,7 @@ fn open_card<'a>(
 fn quiet<'a>(line: String) -> Element<'a, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_3)
+        .style(look::faint_text)
         .boxed()
 }
 
@@ -705,7 +735,7 @@ fn with_menu<'a>(
     };
     let open = card.is_some();
     let caret = focusable_button(
-        icons::icon(Icon::ChevronUp, 14.0, look::TEXT_2),
+        icons::tinted(Icon::ChevronUp, 14.0, look::quiet),
         // The click that lands on the ▾ of an open menu also counts as outside it, so both
         // close: a toggle here would open it again.
         Message::CallBar(if open {
@@ -771,7 +801,7 @@ fn icon_button(
     style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
 ) -> Element<'_, Message> {
     let face = column![
-        icons::icon(icon, ICON_SIZE, look::TEXT),
+        icons::tinted(icon, ICON_SIZE, look::main),
         text(label).size(look::size::CAPTION)
     ]
     .spacing(4)
@@ -790,13 +820,13 @@ fn off(theme: &iced::Theme, status: iced::widget::button::Status) -> iced::widge
     iced::widget::button::Style {
         background: Some(iced::Background::Color(iced::Color {
             a: 0.22,
-            ..look::DANGER
+            ..look::alarm(theme)
         })),
-        text_color: look::TEXT,
+        text_color: look::main(theme),
         border: iced::Border {
             color: iced::Color {
                 a: 0.5,
-                ..look::DANGER
+                ..look::alarm(theme)
             },
             ..quiet.border
         },

@@ -8,7 +8,7 @@ mod support;
 use std::sync::Arc;
 
 use photon_api::calls::{
-    Call, CallApi, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
+    Call, CallApi, CallDevice, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
 };
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
@@ -135,6 +135,10 @@ impl ShareApi for Fake {
         self.core.start_screen_share(call);
     }
 
+    fn share_camera(&self, call: &Call<Joined>, camera: &CallDevice) {
+        self.core.share_camera(call, camera);
+    }
+
     fn start_part_share(&self, call: &Call<Joined>) {
         self.core.start_part_share(call);
     }
@@ -173,6 +177,10 @@ impl ShareApi for Fake {
 
     fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool) {
         self.core.watch_share(call, user, watched);
+    }
+
+    fn preview_share(&self, call: &Call<Joined>, user: &UserId, on: bool) {
+        self.core.preview_share(call, user, on);
     }
 
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {

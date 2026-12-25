@@ -36,6 +36,7 @@ fn room(id: &str, avatar: Option<&str>) -> RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
         versions: photon_client::RoomVersions::default(),
+        public: false,
         avatar: avatar.map(Media::plain),
         call: Vec::new(),
         room_id: id.to_owned(),

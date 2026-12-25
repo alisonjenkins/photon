@@ -534,7 +534,7 @@ impl ComposerArea {
                 row![
                     text(format!("Editing: {}", editing.preview))
                         .size(look::size::SMALL)
-                        .color(look::TEXT_2),
+                        .style(look::quiet_text),
                     focusable_button(text("Cancel edit").size(look::size::SMALL), cancel)
                         .style(look::ghost)
                 ]
@@ -548,7 +548,7 @@ impl ComposerArea {
                 row![
                     text(reply.label.to_string())
                         .size(look::size::SMALL)
-                        .color(look::TEXT_2),
+                        .style(look::quiet_text),
                     focusable_button(text("Cancel reply").size(look::size::SMALL), cancel)
                         .style(look::ghost)
                 ]
@@ -577,14 +577,14 @@ impl ComposerArea {
             lines = lines.push(
                 text("Sending…")
                     .size(look::size::SMALL)
-                    .color(look::TEXT_3)
+                    .style(look::faint_text)
                     .boxed(),
             );
         } else if let Some(notice) = &self.notice {
             lines = lines.push(
                 text(notice.clone())
                     .size(look::size::SMALL)
-                    .color(look::TEXT_2)
+                    .style(look::quiet_text)
                     .boxed(),
             );
         }
@@ -599,7 +599,7 @@ impl ComposerArea {
 fn waiting_line(waiting: &str) -> Element<'_, Message> {
     let see = Message::SendLater(SendLaterMsg::Open);
     row![
-        text(waiting).size(look::size::SMALL).color(look::TEXT_2),
+        text(waiting).size(look::size::SMALL).style(look::quiet_text),
         focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
     ]
     .spacing(8)

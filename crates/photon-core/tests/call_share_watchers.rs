@@ -22,8 +22,10 @@ use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage};
 use photon_platform::call_media::{CallMediaBackend, ParticipantId};
+use photon_platform::devices::CameraBackend;
 use photon_platform::share_audio::AudioScope;
 use photon_platform::{BoxFuture, MaybeSend};
+use photon_types::MediaDevice;
 
 const PEER: &str = "@peer:example.test";
 
@@ -153,6 +155,15 @@ where
     async fn start_screen(&mut self, _session: &mut CallSession<M, G, S>) -> Result<(), NotHere> {
         self.0 = true;
         Ok(())
+    }
+
+    async fn start_camera<C: CameraBackend>(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+        _cameras: &C,
+        _device: &MediaDevice,
+    ) -> Result<(), NotHere> {
+        Err(NotHere)
     }
 
     async fn start_sound(

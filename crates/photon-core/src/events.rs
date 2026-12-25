@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use photon_api::accounts::AccountId;
 use photon_api::events::{Event, EventSink};
 use photon_api::sounds::SoundId;
 use photon_api::timeline::NotificationKind;
@@ -159,17 +160,32 @@ impl Events {
     /// gone: turning them on again does not replay it. While Photon is locked a notice says only
     /// that there is something.
     pub fn notify(&self, notice: NotificationVm) {
+        if let Some(notice) = self.let_out(notice) {
+            self.push(Event::Notify(notice));
+        }
+    }
+
+    /// As [`Self::notify`], for a room of `account`, which is not in use.
+    pub fn notify_other(&self, account: AccountId, notice: NotificationVm) {
+        if let Some(notice) = self.let_out(notice) {
+            self.push(Event::NotifyOther { account, notice });
+        }
+    }
+
+    /// `notice` as it goes out now; `None` when it is held back.
+    fn let_out(&self, notice: NotificationVm) -> Option<NotificationVm> {
         if self.snoozer().holds(&notice) {
             tracing::debug!("notice held back; its room is snoozed");
         } else if !self.pops_up(&notice) {
             tracing::debug!("notice held back; its room does not pop up");
         } else if self.wants_notices() {
-            self.push(Event::Notify(if self.lock.is_locked() {
+            return Some(if self.lock.is_locked() {
                 wordless(notice)
             } else {
                 notice
-            }));
+            });
         }
+        None
     }
 
     /// Whether the room of `notice` lets it pop up.
@@ -381,6 +397,7 @@ const fn kind_of(event: &Event) -> &'static str {
     match event {
         Event::SignInFailed(_) => "sign_in_failed",
         Event::Notify(_) => "notify",
+        Event::NotifyOther { .. } => "notify-other",
         Event::NewSession(_) => "new_session",
         Event::PlaySound { .. } => "play_sound",
         Event::Toast(_) => "toast",
@@ -388,6 +405,7 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::OpenServerPage(_) => "open-server-page",
         Event::SaveDiagnostics => "save-diagnostics",
         Event::BlockInvites(_) => "block-invites",
+        Event::ShowMedia(_) => "show-media",
         Event::ClearSearchIndex => "clear-search-index",
         Event::ShowWindow => "show-window",
         Event::Quit => "quit",

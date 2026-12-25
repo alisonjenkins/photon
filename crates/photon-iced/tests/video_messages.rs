@@ -8,9 +8,11 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::Media;
+use photon_client::ShowMedia;
 use photon_core::FakeCore;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
@@ -30,6 +32,8 @@ use support::send;
 use support::shows;
 
 const CLIP: &str = "mxc://example.org/clip";
+/// The still picture its sender sent with it.
+const POSTER: &str = "mxc://example.org/poster";
 const NAME: &str = "clip.mp4";
 const CAPTION: &str = "Look at this";
 
@@ -61,26 +65,38 @@ impl Recorder {
 
 /// General, open on a video, with `player` to play it.
 fn opened(player: Option<Arc<Recorder>>) -> Shell<FakeCore> {
+    opened_showing(player, ShowMedia::Always)
+}
+
+/// The same for an account that chose `choice`.
+fn opened_showing(player: Option<Arc<Recorder>>, choice: ShowMedia) -> Shell<FakeCore> {
     let video = ItemContent::Video {
         name: NAME.to_owned(),
         caption: Some(CAPTION.to_owned()),
         size: Some(9),
-        media: Media::plain(CLIP),
+        media: Media::plain_with_thumbnail(CLIP, POSTER),
         width: Some(64),
         height: Some(48),
         length: Some(Duration::from_secs(65)),
     };
     let file = include_bytes!("../../photon-core/tests/data/small.mp4");
-    opened_on(video, file, player)
+    opened_on(video, file, player, choice)
 }
 
 /// General, open on a message of `content`, whose file is `file`.
-fn opened_on(content: ItemContent, file: &[u8], player: Option<Arc<Recorder>>) -> Shell<FakeCore> {
+fn opened_on(
+    content: ItemContent,
+    file: &[u8],
+    player: Option<Arc<Recorder>>,
+    choice: ShowMedia,
+) -> Shell<FakeCore> {
     let mut item = message_from_bob("v1", "");
     if let ItemBody::Event(event) = &mut item.body {
         event.content = content;
     }
-    let client = client().with_room(room("!general:example.org", "General"), vec![item]);
+    let client = client()
+        .with_room(room("!general:example.org", "General"), vec![item])
+        .with_show_media(choice);
     client.set_media(CLIP, file.to_vec());
     let (mut shell, _port) = support::shell_with_port(client);
     if let Some(player) = player {
@@ -149,7 +165,7 @@ fn a_song_has_its_own_play_button_and_time() {
         length: Some(Duration::from_secs(65)),
     };
     let file = include_bytes!("../../photon-core/tests/data/song.mp3");
-    let mut shell = opened_on(song, file, Some(Arc::clone(&player)));
+    let mut shell = opened_on(song, file, Some(Arc::clone(&player)), ShowMedia::Always);
     assert!(shows(&shell, "Audio: song.mp3") && shows(&shell, "1:05"));
     play(&mut shell);
     assert!(shows(&shell, "0:00 / 0:01"));
@@ -161,4 +177,14 @@ fn it_is_a_file_where_it_cannot_play() {
     let shell = opened(None);
     assert!(shows(&shell, NAME) && shows(&shell, CAPTION));
     assert!(!shows(&shell, "1:05"));
+}
+
+#[test]
+fn the_still_picture_of_a_covered_video_is_not_fetched() {
+    for choice in [ShowMedia::Always, ShowMedia::Never] {
+        let mut shell = opened_showing(Some(Arc::new(Recorder::default())), choice);
+        assert!(shows(&shell, "1:05"), "{choice:?}: it can be played");
+        let held = shell.gui().pictures().get(&MediaKey::new(CLIP), PictureSize::Thumbnail);
+        assert_eq!(held.is_some(), choice == ShowMedia::Always, "{choice:?}");
+    }
 }

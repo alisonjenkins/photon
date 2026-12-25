@@ -27,6 +27,7 @@ use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::transfer::Moved;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
+use crate::settings::sections::lower_others::{KeptLowerOthers, LOWER_OTHERS, LowerOthers};
 use crate::settings::sections::ring_ask::{KeptRingAsk, RING_ASK};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
 use crate::speakers::SpeakerChoice;
@@ -298,9 +299,10 @@ fn talking_muted_row(on: bool) -> Row {
 
 /// What of this page travels to another computer: not its devices, how loud each person is,
 /// nor what suits one connection.
-pub(crate) const fn moved() -> [Moved; 10] {
+pub(crate) const fn moved() -> [Moved; 11] {
     [
         Moved::whole::<CallLook>(),
+        Moved::whole::<KeptLowerOthers>(),
         Moved::whole::<KeptTiles>(),
         Moved::whole::<KeptOn>(),
         Moved::whole::<KeptEnd>(),
@@ -503,6 +505,8 @@ pub struct CallsPage {
     pub(super) ring_speakers: Mutex<SpeakerChoice>,
     /// Whether the check before a call is there to switch.
     offers_check: AtomicBool,
+    /// Turns other apps down while people speak.
+    pub(super) lower_others: LowerOthers,
     /// Keeps the screen on through a call.
     awake: KeepAwake,
     /// Tell the user when they talk while muted.
@@ -527,6 +531,7 @@ impl CallsPage {
             speakers: Mutex::default(),
             ring_speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
+            lower_others: LowerOthers::default(),
             awake: KeepAwake::default(),
             talking_muted: OverhearChoice::default(),
             even_loudness: Mutex::default(),
@@ -740,7 +745,7 @@ impl CallsPage {
         self.show_again();
     }
 
-    fn show_again(&self) {
+    pub(super) fn show_again(&self) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         self.show(*held);
         drop(held);
@@ -817,6 +822,9 @@ impl CallsPage {
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
+            (LOWER_OTHERS, Edit::Choose(index)) if self.lower_others.is_offered() => {
+                settings.set(&KeptLowerOthers::at(*index).ok_or_else(|| unknown_row(row))?)
+            }
             (RING_ASK, Edit::Toggle(on)) => settings.set(&KeptRingAsk { ask: *on }),
             (TALKING_MUTED, Edit::Toggle(on)) => settings.set(&KeptTalkingMuted { warn: *on }),
             (MICROPHONE_ON, Edit::Toggle(on)) => settings.set(&KeptOn {
@@ -868,6 +876,7 @@ impl CallsPage {
         let warn = settings.value::<KeptTalkingMuted>().unwrap_or_default().warn;
         self.talking_muted.set(warn);
         rows.push(talking_muted_row(warn));
+        rows.extend(self.lower_others_row(&settings));
         rows.push(end_direct_row(self.ends_direct_calls()));
         let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
         self.awake.set_wanted(awake);
@@ -901,6 +910,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
     settings.keep::<KeptLoudness>();
+    settings.keep::<KeptLowerOthers>();
     settings.keep::<KeptOn>();
     settings.keep::<KeptRingSpeaker>();
     settings.keep::<KeptPastCalls>();

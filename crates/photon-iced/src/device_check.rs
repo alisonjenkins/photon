@@ -151,11 +151,11 @@ impl DeviceCheckArea {
 fn title<'a>(rings: Option<&str>) -> Element<'a, Message> {
     let title = text("Check your camera and microphone")
         .size(look::size::TITLE)
-        .color(look::TEXT);
+        .style(look::main_text);
     let rings = rings.map(|name| {
         text(rings_line(name))
             .size(look::size::BODY)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .boxed()
     });
     column![title].extend(rings).spacing(4).boxed()
@@ -197,7 +197,7 @@ fn picture<'a>(
         };
         text(line)
             .size(look::size::BODY)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .align_x(Center)
             .boxed()
     };
@@ -240,7 +240,7 @@ fn microphone_line<'a>(check: &DeviceCheckVm, say: Words) -> Element<'a, Message
     let note = |line: &'static str| {
         text(line)
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .boxed()
     };
     match check.microphone_state {

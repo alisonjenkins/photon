@@ -130,14 +130,29 @@ impl H264Decoder {
     /// Returns [`Status`] if no VAAPI display can be opened.
     pub fn new() -> Result<Self, Status> {
         let display = Arc::new(Display::open_any().ok_or(Status::detected("no VAAPI render node could be opened"))?);
-        Ok(Self {
+        Ok(Self::with(display))
+    }
+
+    /// Create a decoder on a display that is open already, which opens nothing more.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Status`] if the driver does not decode H.264.
+    pub fn on(display: Arc<Display>) -> Result<Self, Status> {
+        let decoder = Self::with(display);
+        decoder.ensure_profile()?;
+        Ok(decoder)
+    }
+
+    fn with(display: Arc<Display>) -> Self {
+        Self {
             display,
             session: None,
             sps: None,
             pps: None,
             returns: LeaseReturns::default(),
             generation: 0,
-        })
+        }
     }
 
     /// Whether this machine can decode H.264 on the GPU at all.

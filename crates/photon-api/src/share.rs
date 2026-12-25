@@ -26,6 +26,10 @@ pub trait ShareApi: Sized {
     /// Ask the platform for a monitor or window and share it, with its audio when it has any.
     fn start_screen_share(&self, call: &Call<Joined>);
 
+    /// Share `camera`, one of [`crate::calls::CallVm::share_cameras`], as a screen is shared: to
+    /// show a whiteboard or a desk beside the user's own picture.
+    fn share_camera(&self, call: &Call<Joined>, camera: &crate::calls::CallDevice);
+
     /// Look up the sounds that can be shared with no picture; they show in
     /// [`crate::calls::CallVm::share_sounds`].
     fn list_share_sounds(&self, call: &Call<Joined>);
@@ -71,6 +75,11 @@ pub trait ShareApi: Sized {
     /// Show and hear `user`'s share, or stop. A share another person sends is hidden until
     /// watched; [`crate::calls::CallVm::remote_shares`] says who is sharing and who is watched.
     fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool);
+
+    /// Show `user`'s share without its sound, to look at before watching it, or stop. It ends
+    /// by itself after a few seconds, when it is watched, and when another is previewed;
+    /// [`crate::calls::CallVm::share_preview`] says whose is shown.
+    fn preview_share(&self, call: &Call<Joined>, user: &UserId, on: bool);
 }
 
 /// A line, or a single point, that somebody drew on a shared screen.
@@ -115,6 +124,10 @@ pub enum SharedVideo {
     },
     Window {
         title: Arc<str>,
+    },
+    /// A second camera of the user's.
+    Camera {
+        name: Arc<str>,
     },
     /// A stream another app sends already encoded, such as OBS over WHIP.
     Stream {

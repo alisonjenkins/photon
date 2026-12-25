@@ -112,13 +112,13 @@ impl ForwardArea {
             rooms = rooms.push(room_row(room, pictures));
         }
         if card.rooms.is_empty() {
-            rooms = rooms.push(text(NO_ROOMS).color(look::TEXT_2).boxed());
+            rooms = rooms.push(text(NO_ROOMS).style(look::quiet_text).boxed());
         }
         let lines = column![
             text(TITLE).size(20),
             text(card.preview.to_string())
                 .size(look::size::BODY)
-                .color(look::TEXT_2),
+                .style(look::quiet_text),
             text_input("Find a room", &self.query)
                 .id(SEARCH_FIELD)
                 .on_input(|value| send(ForwardMsg::Query(value))),
@@ -141,7 +141,7 @@ fn room_row<'a>(room: &'a ForwardRoom, pictures: &Pictures) -> Element<'a, Messa
         .avatar
         .as_ref()
         .and_then(|key| pictures.get(&MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-    let quiet = |line: String| text(line).size(look::size::SMALL).color(look::TEXT_2);
+    let quiet = |line: String| text(line).size(look::size::SMALL).style(look::quiet_text);
     let mut about = column![text(room.name.to_string()).size(look::size::BODY)]
         .spacing(2)
         .width(Fill);
