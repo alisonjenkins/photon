@@ -33,6 +33,7 @@ use super::state::{
     LeaveStep, ReconnectPolicy,
 };
 use super::topic::TopicControl;
+use super::video_quality::VideoQualityControl;
 
 /// Sends and removes our call membership event.
 pub trait MembershipPort: MaybeSync {
@@ -361,6 +362,8 @@ pub struct CallSession<M, G, S> {
     /// The codec and size a caller dictated per kind, kept so a reconnect publishes the
     /// track as it was: frames that arrive encoded (OBS) exist in one codec only.
     publish_specs: Vec<(TrackKind, PublishSpec)>,
+    /// Says which codec the user picked for their pictures.
+    quality: Arc<VideoQualityControl>,
     publish_failed: Vec<(TrackKind, SessionError)>,
     subscribed: Vec<(ParticipantId, TrackKind, TrackId)>,
     /// What a reconnect still has to put back. Filled from the live lists when an attempt
@@ -438,6 +441,7 @@ where
             frame_keys: Mutex::new(Vec::new()),
             leave_failures: Vec::new(),
             local_previews: Vec::new(),
+            quality: Arc::default(),
             playback: RemotePlayback::default(),
             preview_ends: Duration::ZERO,
             deafened: false,
@@ -1162,13 +1166,26 @@ where
     /// [`CallSessionError::NoMedia`] without a media session outside a reconnect, or
     /// [`CallSessionError::Publish`] when the transport refuses.
     pub async fn publish(&mut self, track: TrackKind) -> Result<TrackId, CallSessionError> {
-        let spec = self
-            .publish_specs
-            .iter()
-            .find(|(kind, _)| *kind == track)
-            .map(|(_, spec)| *spec)
-            .unwrap_or_default();
-        self.publish_inner(track, spec).await
+        let dictated = self.publish_specs.iter().find(|(kind, _)| *kind == track);
+        if let Some((_, spec)) = dictated {
+            let spec = *spec;
+            return self.publish_inner(track, spec).await;
+        }
+        match self.publish_inner(track, self.quality.publish_spec(track)).await {
+            Err(CallSessionError::Publish {
+                source: SessionError::CodecNotAllowed { codec },
+                ..
+            }) => {
+                tracing::warn!(call_id = %self.call_id, ?track, ?codec, "the call does not take the codec picked; it chooses");
+                self.publish_inner(track, PublishSpec::default()).await
+            }
+            published => published,
+        }
+    }
+
+    /// Publish pictures in the codec `quality` names, from the next publish on.
+    pub fn follow_quality(&mut self, quality: Arc<VideoQualityControl>) {
+        self.quality = quality;
     }
 
     /// [`Self::publish`] with the codec and size `spec` dictates, remembered for reconnects
