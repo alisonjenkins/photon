@@ -527,8 +527,8 @@ async fn a_reaction_shows_what_the_message_says_now() {
 }
 
 fn days_ago(days: u64) -> MilliSecondsSinceUnixEpoch {
-    let ago = std::time::SystemTime::now() - Duration::from_secs(days * 86_400);
-    MilliSecondsSinceUnixEpoch::from_system_time(ago).expect("a time")
+    let ago = std::time::SystemTime::now().checked_sub(Duration::from_hours(days * 24));
+    ago.and_then(MilliSecondsSinceUnixEpoch::from_system_time).expect("a time")
 }
 
 /// Food with a message of today, and older ones 200, 400 and 600 days old a page each.

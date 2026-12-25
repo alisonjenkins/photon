@@ -159,32 +159,31 @@ async fn read_back(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test that panics is a failing test")]
 mod tests {
     use super::*;
 
     #[test]
-    fn what_was_read_lately_is_known_by_its_name() -> std::io::Result<()> {
-        let kept = tempfile::tempdir()?;
+    fn what_was_read_lately_is_known_by_its_name() {
+        let kept = tempfile::tempdir().unwrap();
         let marker = kept.path().join(OLDER_MARKER);
         assert_eq!(read_lately(&marker), None);
-        std::fs::write(&marker, KeepBack::Year.name())?;
+        std::fs::write(&marker, KeepBack::Year.name()).unwrap();
         assert_eq!(read_lately(&marker), Some(KeepBack::Year));
-        std::fs::write(&marker, "a century")?;
+        std::fs::write(&marker, "a century").unwrap();
         assert_eq!(read_lately(&marker), None);
-        Ok(())
     }
 
     #[test]
-    fn what_was_read_long_ago_is_read_again() -> std::io::Result<()> {
-        let kept = tempfile::tempdir()?;
+    fn what_was_read_long_ago_is_read_again() {
+        let kept = tempfile::tempdir().unwrap();
         let marker = kept.path().join(OLDER_MARKER);
-        std::fs::write(&marker, KeepBack::Everything.name())?;
-        let file = std::fs::File::options().write(true).open(&marker)?;
+        std::fs::write(&marker, KeepBack::Everything.name()).unwrap();
+        let file = std::fs::File::options().write(true).open(&marker).unwrap();
         let before = SystemTime::now()
             .checked_sub(READ_EVERY)
             .unwrap_or(SystemTime::UNIX_EPOCH);
-        file.set_modified(before)?;
+        file.set_modified(before).unwrap();
         assert_eq!(read_lately(&marker), None);
-        Ok(())
     }
 }

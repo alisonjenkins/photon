@@ -67,7 +67,9 @@ mod native {
                     read_older(&signed_in, &store, keep, |room| {
                         let live = inner.live();
                         let open = live.as_ref().and_then(|live| live.timeline.as_ref());
-                        open.is_some_and(|open| open.room_id == room.as_str())
+                        let is_open = open.is_some_and(|open| open.room_id == room.as_str());
+                        drop(live);
+                        is_open
                     })
                     .await;
                 };
