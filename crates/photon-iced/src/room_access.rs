@@ -199,9 +199,12 @@ impl AccessArea {
             lines.push(small(warning));
             lines.push(
                 row![
-                    focusable_button(text(go), send(AccessMsg::Confirm))
+                    focusable_button(text(go).size(look::size::SMALL), send(AccessMsg::Confirm))
                         .style(look::danger),
-                    focusable_button(text("Keep as it is"), send(AccessMsg::Cancel))
+                    focusable_button(
+                        text("Keep as it is").size(look::size::SMALL),
+                        send(AccessMsg::Cancel),
+                    )
                         .style(look::ghost),
                 ]
                 .spacing(8)

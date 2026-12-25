@@ -600,6 +600,10 @@ fn client() -> FakeClient {
     let general = RoomSummary {
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
+        powers: photon_client::RoomPowers {
+            edit_room: std::env::var_os("PREVIEW_DELETE").is_some(),
+            ..photon_client::RoomPowers::default()
+        },
         ..room("!general:example.org", "General", 0)
     };
     client
@@ -885,10 +889,15 @@ fn run() -> iced::Result {
             )
             .chain(
                 std::env::var_os("PREVIEW_DELETE").map_or_else(Task::none, |_| {
-                    let list = AccessMsg::Toggle(AccessList::Keeps);
-                    let ask = AccessMsg::Pick(RoomEdit::Keeps(KeepFor::Month));
-                    let then = |message| Task::done(Message::RoomInfo(RoomInfoMsg::Access(message)));
-                    Task::done(Message::RoomInfo(RoomInfoMsg::Toggle)).chain(then(list)).chain(then(ask))
+                    let access = |message| Message::RoomInfo(RoomInfoMsg::Access(message));
+                    let ask = RoomEdit::Keeps(KeepFor::Month);
+                    let later = |seconds, message: Message| {
+                        let wait = tokio::time::sleep(Duration::from_secs(seconds));
+                        Task::perform(wait, move |()| message.clone())
+                    };
+                    later(3, Message::RoomInfo(RoomInfoMsg::Toggle))
+                        .chain(later(6, access(AccessMsg::Toggle(AccessList::Keeps))))
+                        .chain(Task::done(access(AccessMsg::Pick(ask))))
                 }),
             )
             .chain(
