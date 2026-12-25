@@ -84,6 +84,19 @@ pub enum PasswordSignInError {
         #[source]
         source: matrix_sdk::Error,
     },
+    /// The homeserver has no sign-in with a password.
+    #[error("{homeserver} takes no passwords")]
+    NotOffered {
+        homeserver: String,
+        #[source]
+        source: matrix_sdk::Error,
+    },
+    /// The SDK was still trying, or waiting as long as the homeserver asked it to.
+    #[error("{homeserver} did not finish the sign-in within {after:?}")]
+    Slow {
+        homeserver: String,
+        after: std::time::Duration,
+    },
     #[error("keeping the session of {user_id} in the secret store")]
     Save {
         user_id: String,
@@ -356,6 +369,12 @@ pub enum TimelineError {
         #[source]
         source: Box<matrix_sdk::Error>,
     },
+    #[error("asking the account's other sessions for a key of {room_id}")]
+    AskForKey {
+        room_id: String,
+        #[source]
+        source: Box<matrix_sdk::HttpError>,
+    },
     #[error("paginating the timeline of {room_id}")]
     Paginate {
         room_id: String,
@@ -398,6 +417,9 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk_ui::timeline::Error,
     },
+    /// The message itself is deleted.
+    #[error("deleting the edits of {event_id} in {room_id}, which is deleted")]
+    EditsLeft { room_id: String, event_id: String },
     #[error("deleting {event_id} in {room_id}")]
     Redact {
         room_id: String,
@@ -412,6 +434,13 @@ pub enum TimelineError {
         room_id: String,
         #[source]
         source: matrix_sdk::send_queue::RoomSendQueueError,
+    },
+    #[error("reading the edits of {event_id} in {room_id}")]
+    Edits {
+        room_id: String,
+        event_id: String,
+        #[source]
+        source: Box<matrix_sdk::Error>,
     },
     #[error("reporting {event_id} in {room_id}")]
     Report {

@@ -18,14 +18,20 @@
 //! user plays ([`RemoteVideoRouter::audio_gain`]) and who is sharing a screen.
 
 mod cameras;
+mod paused;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
+use crate::locked_tracks::LockedTracks;
 use photon_platform::FrameSlot;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 use photon_types::{TrackSource, VideoPicture};
 use livekit_protocol::{ParticipantInfo, UpdateSubscription};
+
+pub use paused::Stream;
 
 /// Routes decoded remote frames into one [`FrameSlot`] per (identity, camera or screen).
 #[derive(Debug, Default)]
@@ -41,6 +47,8 @@ struct Inner {
     tracks: HashMap<String, KnownTrack>,
     /// `mid` -> (participant sid, track sid).
     mids: HashMap<String, (String, String)>,
+    /// The `mid`s whose frames no key opens.
+    locked: Arc<LockedTracks>,
     slots: HashMap<(String, TrackSource), FrameSlot>,
     /// What is needed of each camera, and what the SFU was told of it.
     cameras: cameras::Cameras,
@@ -56,11 +64,15 @@ struct Inner {
     share_volumes: HashMap<String, f32>,
     /// Whether voices are brought to one loudness, as the settings say.
     even_loudness: EvenLoudness,
+    /// From where between the speakers each voice comes.
+    voice_places: VoicePlaces,
     /// Nobody is heard, whatever the volumes say.
     deafened: bool,
-    /// Screen-share track sid -> whether the SFU was last told to send it. The room joins
+    /// Track sid -> whether the SFU was last told to send it. The room joins
     /// with `auto_subscribe`, so a track missing here is being sent.
-    share_subscribed: HashMap<String, bool>,
+    subscribed: HashMap<String, bool>,
+    /// The streams nothing is received of, as they kept crashing the decoder.
+    paused: paused::PausedStreams,
     /// `LiveKit` identity -> Matrix user id, for identities that are not `user:device`
     /// (MSC4195 hashes), as the call memberships give them.
     identity_users: HashMap<String, String>,
@@ -89,6 +101,8 @@ pub struct InboundTrack {
     pub mid: String,
     /// The `LiveKit` identity, `None` until the offer and roster name the owner.
     pub identity: Option<String>,
+    /// What it carries, `None` until the roster says.
+    pub source: Option<TrackSource>,
     pub count: InboundCount,
 }
 
@@ -119,9 +133,14 @@ fn source_of(raw: i32) -> Option<TrackSource> {
 /// last one.
 fn user_of<'a>(identity_users: &'a HashMap<String, String>, identity: &'a str) -> &'a str {
     identity_users.get(identity).map_or_else(
-        || identity.rsplit_once(':').map_or(identity, |(user, _)| user),
+        || user_in(identity),
         String::as_str,
     )
+}
+
+/// The `user` of a `user:device` identity, or all of an identity of another form.
+pub(crate) fn user_in(identity: &str) -> &str {
+    identity.rsplit_once(':').map_or(identity, |(user, _)| user)
 }
 
 impl RemoteVideoRouter {
@@ -178,6 +197,32 @@ impl RemoteVideoRouter {
     #[must_use]
     pub fn screen_sharers(&self) -> Vec<String> {
         self.sending(TrackSource::ScreenShare)
+    }
+
+    /// Read which tracks no key opens from `locked`, the subscriber connection's record.
+    pub fn follow_locked(&self, locked: Arc<LockedTracks>) {
+        self.lock().locked = locked;
+    }
+
+    /// Whose tracks arrive at `now` and cannot be decrypted, sorted. A track whose owner is
+    /// not known yet is left out.
+    #[must_use]
+    pub fn locked_tracks(&self, now: Instant) -> Vec<(String, TrackSource)> {
+        let inner = self.lock();
+        let mut found: Vec<(String, TrackSource)> = inner
+            .locked
+            .at(now)
+            .iter()
+            .filter_map(|mid| {
+                let (participant, track) = inner.mids.get(mid)?;
+                let identity = inner.identities.get(participant)?;
+                let known = inner.tracks.get(track)?;
+                Some((identity.clone(), known.source))
+            })
+            .collect();
+        drop(inner);
+        found.sort_by(|(a, _), (b, _)| a.cmp(b));
+        found
     }
 
     /// The identities of the participants publishing an unmuted camera, sorted. A camera
@@ -285,6 +330,32 @@ impl RemoteVideoRouter {
         }
     }
 
+    /// Play each voice from where `places` says.
+    pub fn use_voice_places(&self, places: VoicePlaces) {
+        self.lock().voice_places = places;
+    }
+
+    /// From where between the speakers to play audio `mid`: -1 is the far left, 1 the far
+    /// right. A share's audio, and a voice whose owner is not known yet, is in the middle.
+    #[must_use]
+    pub fn voice_place(&self, mid: &str) -> f32 {
+        let inner = self.lock();
+        if !inner.voice_places.is_on() {
+            return 0.0;
+        }
+        let Some((participant, track)) = inner.mids.get(mid) else {
+            return 0.0;
+        };
+        let known = inner.tracks.get(track);
+        match inner.identities.get(participant) {
+            Some(identity) if known.is_some_and(|known| known.source == TrackSource::Microphone) => {
+                let user = user_of(&inner.identity_users, identity);
+                inner.voice_places.of(user)
+            }
+            _ => 0.0,
+        }
+    }
+
     /// Record the owner the remote offer names for `mid`. A `stream_id` that does not parse
     /// leaves the `mid` unowned.
     pub fn note_mid(&self, mid: &str, stream_id: Option<&str>) {
@@ -294,6 +365,19 @@ impl RemoteVideoRouter {
         self.lock()
             .mids
             .insert(mid.to_owned(), (participant.to_owned(), track.to_owned()));
+    }
+
+    /// The Matrix user who owns `mid`. `None` until the offer and roster name the owner, and
+    /// for an identity no call member has.
+    #[must_use]
+    pub fn user_of_mid(&self, mid: &str) -> Option<String> {
+        let inner = self.lock();
+        let (participant, _) = inner.mids.get(mid)?;
+        let identity = inner.identities.get(participant)?;
+        let user = user_of(&inner.identity_users, identity);
+        let user = user.starts_with('@').then(|| user.to_owned());
+        drop(inner);
+        user
     }
 
     /// Put `frame` in the slot of the participant that owns `mid`.
@@ -365,17 +449,23 @@ impl RemoteVideoRouter {
                     .get(mid)
                     .and_then(|(participant, _)| inner.identities.get(participant))
                     .cloned(),
+                source: inner
+                    .mids
+                    .get(mid)
+                    .and_then(|(_, track)| inner.tracks.get(track))
+                    .map(|track| track.source),
                 count: *count,
             })
             .collect()
     }
 
     /// The subscription changes that make the SFU send a screen share, video and audio, only
-    /// while its user's share is watched ([`Self::set_share_audio_heard`]). Each change is
+    /// while its user's share is watched ([`Self::set_share_audio_heard`]), and nothing of a
+    /// stream that is paused ([`Self::pause`]). Each change is
     /// returned once: the caller sends it, and the next call reports only what moved since.
     /// At most two updates, unsubscribe first, each with its track sids sorted.
-    pub fn share_subscription_changes(&self) -> Vec<UpdateSubscription> {
-        let (drop_sids, add_sids) = share_changes(&mut self.lock());
+    pub fn subscription_changes(&self) -> Vec<UpdateSubscription> {
+        let (drop_sids, add_sids) = subscribe_changes(&mut self.lock());
         [(false, drop_sids), (true, add_sids)]
             .into_iter()
             .filter(|(_, sids)| !sids.is_empty())
@@ -397,36 +487,34 @@ impl RemoteVideoRouter {
     }
 }
 
-/// The share track sids whose SFU subscription must change, `(unsubscribe, subscribe)`,
+/// The track sids whose SFU subscription must change, `(unsubscribe, subscribe)`,
 /// recorded in `inner` as told.
-fn share_changes(inner: &mut Inner) -> (Vec<String>, Vec<String>) {
-    let shares: HashMap<&str, bool> = inner
+fn subscribe_changes(inner: &mut Inner) -> (Vec<String>, Vec<String>) {
+    let wanted: HashMap<&str, bool> = inner
         .tracks
         .iter()
-        .filter(|(_, known)| {
-            matches!(
-                known.source,
-                TrackSource::ScreenShare | TrackSource::ScreenShareAudio
-            )
-        })
         .filter_map(|(sid, known)| {
             let identity = inner.identities.get(&known.participant)?;
-            let watched = inner
-                .share_audio_heard
-                .contains(user_of(&inner.identity_users, identity));
-            Some((sid.as_str(), watched))
+            let asked_for = match known.source {
+                TrackSource::ScreenShare | TrackSource::ScreenShareAudio => inner
+                    .share_audio_heard
+                    .contains(user_of(&inner.identity_users, identity)),
+                TrackSource::Camera | TrackSource::Microphone => true,
+            };
+            let paused = inner.paused.holds(identity, known.source);
+            Some((sid.as_str(), asked_for && !paused))
         })
         .collect();
     inner
-        .share_subscribed
-        .retain(|sid, _| shares.contains_key(sid.as_str()));
+        .subscribed
+        .retain(|sid, _| wanted.contains_key(sid.as_str()));
     let mut drop_sids = Vec::new();
     let mut add_sids = Vec::new();
-    for (sid, watched) in shares {
-        let told = inner.share_subscribed.get(sid).copied().unwrap_or(true);
-        if told != watched {
-            inner.share_subscribed.insert(sid.to_owned(), watched);
-            if watched {
+    for (sid, wanted) in wanted {
+        let told = inner.subscribed.get(sid).copied().unwrap_or(true);
+        if told != wanted {
+            inner.subscribed.insert(sid.to_owned(), wanted);
+            if wanted {
                 add_sids.push(sid.to_owned());
             } else {
                 drop_sids.push(sid.to_owned());
@@ -449,6 +537,10 @@ fn set_gain(gains: &mut HashMap<String, f32>, user_id: &str, gain: f32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::locked_tracks::LockedTracks;
+    use std::sync::Arc;
+    use std::time::Instant;
+    use photon_platform::voice_places::VoicePlaces;
     use super::RemoteVideoRouter;
     use photon_types::{TrackSource, VideoFrame};
     use livekit_protocol::{ParticipantInfo, TrackInfo};
@@ -601,10 +693,15 @@ mod tests {
         let before = router.inbound_tracks();
         assert_eq!(before.len(), 1);
         assert_eq!(before.first().and_then(|t| t.identity.clone()), None);
+        assert_eq!(before.first().and_then(|t| t.source), None);
 
         router.note_mid("0", Some("PA_a|TR_a"));
         router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", camera())]));
         let after = router.inbound_tracks();
+        assert_eq!(
+            after.first().and_then(|t| t.source),
+            Some(TrackSource::Camera)
+        );
         let seen: Vec<_> = after
             .iter()
             .map(|t| {
@@ -617,6 +714,39 @@ mod tests {
             })
             .collect();
         assert_eq!(seen, vec![(Some("@a:x:A".to_owned()), 2, 1, true)]);
+    }
+
+    #[test]
+    fn a_locked_track_names_its_owner_and_what_it_is() {
+        let router = RemoteVideoRouter::default();
+        let locked = Arc::new(LockedTracks::default());
+        router.follow_locked(Arc::clone(&locked));
+        let start = Instant::now();
+        let later = |seconds| {
+            start
+                .checked_add(std::time::Duration::from_secs(seconds))
+                .unwrap_or(start)
+        };
+        for second in 0..=4 {
+            for mid in ["0", "1", "2"] {
+                locked.failed(mid, later(second));
+            }
+        }
+        assert!(router.locked_tracks(later(4)).is_empty(), "nobody owns them yet");
+
+        router.note_mid("0", Some("PA_a|TR_a"));
+        router.note_mid("1", Some("PA_b|TR_b"));
+        router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", camera())]));
+        router.note_participant(&participant("PA_b", "@b:x:B", &[("TR_b", mic())]));
+        assert_eq!(
+            router.locked_tracks(later(4)),
+            [
+                ("@a:x:A".to_owned(), TrackSource::Camera),
+                ("@b:x:B".to_owned(), TrackSource::Microphone),
+            ]
+        );
+        locked.opened("0");
+        assert_eq!(router.locked_tracks(later(4)).len(), 1);
     }
 
     fn mic() -> i32 {
@@ -651,6 +781,23 @@ mod tests {
         assert!((router.audio_gain("0") - 1.5).abs() < f32::EPSILON);
         assert!((router.audio_gain("1") - 1.5).abs() < f32::EPSILON);
         assert!((router.audio_gain("2") - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_voice_comes_from_its_users_place_and_a_share_from_the_middle() {
+        let router = RemoteVideoRouter::default();
+        let tracks = [("TR_a", mic()), ("TR_s", share_audio())];
+        router.note_participant(&participant("PA_a", "@a:x:A", &tracks));
+        router.note_mid("0", Some("PA_a|TR_a"));
+        router.note_mid("1", Some("PA_a|TR_s"));
+        let places = VoicePlaces::default();
+        router.use_voice_places(places.clone());
+        places.place([("@a:x".to_owned(), -0.5)]);
+        assert!(router.voice_place("0").abs() < f32::EPSILON, "off");
+        places.turn(true);
+        assert!((router.voice_place("0") + 0.5).abs() < f32::EPSILON);
+        assert!(router.voice_place("1").abs() < f32::EPSILON);
+        assert!(router.voice_place("9").abs() < f32::EPSILON);
     }
 
     #[test]
@@ -862,7 +1009,7 @@ mod tests {
 
     fn changes(router: &RemoteVideoRouter) -> Vec<(bool, Vec<String>)> {
         router
-            .share_subscription_changes()
+            .subscription_changes()
             .into_iter()
             .map(|update| (update.subscribe, update.track_sids))
             .collect()

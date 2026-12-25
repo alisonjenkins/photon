@@ -10,6 +10,7 @@ use photon_client::{
 };
 use photon_api::{UnsentId, UserId};
 use photon_api::drafts::MentionSpan;
+use photon_api::unreadable::Unlock;
 use photon_api::timeline::{
     Attachment, NotSentReason, ReactionChip, RowKind, SendStatus, TrustIssue, Unsent,
 };
@@ -217,6 +218,24 @@ fn a_failed_send_says_not_sent() {
 }
 
 #[test]
+fn a_reaction_with_a_long_text_is_cut_on_its_chip_and_whole_in_its_key() {
+    let key = format!("first{}\nsecond line", " and more".repeat(20));
+    let mut message = text("a", "alice", "hello");
+    message.reactions = vec![Reaction {
+        key: key.clone(),
+        count: 1,
+        mine: false,
+        others: Vec::new(),
+    }];
+    let rows = rows(&[item("a", message)]);
+    let chip = &rows[0].reactions[0];
+    assert_eq!(&*chip.key, key);
+    assert!(chip.label.chars().count() < 50, "{}", chip.label);
+    assert!(chip.label.ends_with("... 1"), "{}", chip.label);
+    assert!(chip.who.chars().count() < 100, "{}", chip.who);
+}
+
+#[test]
 fn reactions_and_threads_are_worded_for_reading() {
     let mut root = text("a", "alice", "root");
     root.thread_replies = 2;
@@ -267,7 +286,11 @@ fn an_unreadable_message_says_so_and_cannot_be_deleted() {
         reason: photon_client::UtdReason::MissingKey,
     };
     let rows = rows(&[item("a", locked)]);
-    assert_eq!(&*rows[0].body, "Unable to decrypt this message.");
+    assert_eq!(
+        &*rows[0].body,
+        "This message can't be read yet: its key has not reached you."
+    );
+    assert_eq!(rows[0].acts.unlock, Some(Unlock::AskForKey));
     assert!(rows[0].edit.is_none());
 }
 

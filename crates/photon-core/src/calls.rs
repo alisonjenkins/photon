@@ -14,8 +14,9 @@ use photon_api::calls::{
 };
 use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
-    ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
+    ObsEndpointVm, RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
+use photon_api::sounds::{BoardSound, SoundId};
 use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
@@ -23,6 +24,7 @@ use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::left_alone::{LeftAlone, Round};
 use crate::call::missing_servers;
+use crate::call::connection::ConnectionWatch;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
@@ -41,6 +43,7 @@ use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
 use crate::sounds::call::sound_of;
+use crate::sounds::synth;
 use crate::voice::VoiceControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -103,6 +106,10 @@ pub struct CallShared {
     pump: Mutex<FramePump>,
     /// What the running call was last told is needed of each camera.
     camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
+    /// Whose connection the GUI shows, and how it is.
+    connection: Arc<ConnectionWatch>,
+    /// How the running call sends its pictures, as the Calls page says.
+    video_quality: Arc<VideoQualityControl>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
     /// The backdrop every call's camera follows.
@@ -135,6 +142,9 @@ impl Default for CallShared {
     }
 }
 
+/// How loud a sound from the board goes out, against its samples: about as loud as a voice.
+const BOARD_GAIN: f32 = 0.6;
+
 impl CallShared {
     /// A service whose sounds go nowhere, for a frontend with no core of its own.
     #[must_use]
@@ -158,7 +168,6 @@ impl CallShared {
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
-            page,
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
@@ -167,9 +176,21 @@ impl CallShared {
             left_alone: Arc::default(),
             pump: Mutex::default(),
             camera_views: Mutex::default(),
+            connection: Arc::default(),
+            video_quality: page
+                .as_ref()
+                .map(|page| Arc::clone(page.quality()))
+                .unwrap_or_default(),
             voice,
             camera_effects,
+            page,
         }
+    }
+
+    /// Whose connection is shown: the running call reads it and answers there.
+    #[must_use]
+    pub const fn connection(&self) -> &Arc<ConnectionWatch> {
+        &self.connection
     }
 
     /// The voice choices each call's microphone follows: the media pipeline is started with
@@ -177,6 +198,11 @@ impl CallShared {
     #[must_use]
     pub const fn voice(&self) -> &Arc<VoiceControl> {
         &self.voice
+    }
+
+    /// Whether the user asked to be told when they talk while muted.
+    pub(crate) fn overhears_muted(&self) -> bool {
+        self.page.as_ref().is_some_and(|page| page.overhears_muted())
     }
 
     /// The backdrop each call's camera follows: the media pipeline is started with it, and
@@ -190,10 +216,7 @@ impl CallShared {
     /// it, and the Calls page sets it.
     #[must_use]
     pub fn video_quality(&self) -> Arc<VideoQualityControl> {
-        self.page
-            .as_ref()
-            .map(|page| Arc::clone(page.quality()))
-            .unwrap_or_default()
+        Arc::clone(&self.video_quality)
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
@@ -378,6 +401,10 @@ impl CallShared {
         if let Some(page) = &self.page {
             page.call(&vm);
         }
+        if vm.mute.microphone_muted {
+            // What is left of a sound would go out once the microphone is on again.
+            self.voice.sounds().stop();
+        }
         self.events.set_call(own_call(&vm));
         let left_alone = self
             .left_alone
@@ -403,6 +430,24 @@ impl CallShared {
     pub fn detail(&self) -> (u64, CallDetail) {
         let slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         (slot.revision, slot.detail.clone())
+    }
+
+    /// The other devices in the call as (user id, device id), sorted, with the detail's
+    /// revision; `None` when that is `seen`.
+    pub fn other_devices_since(&self, seen: Option<u64>) -> Option<(u64, Vec<(String, String)>)> {
+        let slot = lock(&self.detail);
+        if seen == Some(slot.revision) {
+            return None;
+        }
+        let others = &slot.detail.members.others;
+        let mut devices: Vec<_> = others
+            .iter()
+            .map(|device| (device.user_id.clone(), device.device_id.clone()))
+            .collect();
+        let revision = slot.revision;
+        drop(slot);
+        devices.sort();
+        Some((revision, devices))
     }
 
     /// Lend each video track's newest waiting frame to `sink`, and clear the tiles of tracks
@@ -584,6 +629,23 @@ impl CallShared {
         }
     }
 
+    /// Send `sound` out with the microphone, and play it here.
+    pub fn play_to_call(&self, sound: BoardSound) {
+        let call = self.vm.snapshot();
+        let sending = matches!(
+            call.status,
+            CallStatus::Connected | CallStatus::Reconnecting { .. }
+        ) && !call.mute.microphone_muted;
+        if !sending {
+            tracing::debug!("sound not played: no microphone is on in a call");
+            return;
+        }
+        let sound = SoundId::Board(sound);
+        if self.voice.sounds().play(&synth::clip(sound), BOARD_GAIN) {
+            self.events.play_own(sound);
+        }
+    }
+
     /// Ask the running task to leave; resolves once it ended, at once when none runs.
     pub fn leave(&self) -> impl Future<Output = ()> + use<> {
         let mut task = lock(&self.task);
@@ -633,6 +695,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         mute: MuteVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
+            talking_muted: detail.controls.talking_muted,
             deafened: detail.controls.deafened,
         },
         microphone_silent: detail.controls.microphone_silent,
@@ -643,6 +706,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         presence: None,
         missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
+        second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         mute_asks: detail
@@ -655,6 +719,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             .iter()
             .map(|user| UserId::new(user.as_str()))
             .collect(),
+        cameras_held: detail.cameras_held,
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,
@@ -761,6 +826,11 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
         audio_can_change: controls.screen_audio_choices.len() > 1,
+        flow: if controls.screen_paused {
+            ShareFlow::Paused
+        } else {
+            ShareFlow::Running
+        },
     })
 }
 
@@ -989,6 +1059,7 @@ mod tests {
             MuteVm {
                 microphone_muted: false,
                 camera_on: true,
+                talking_muted: false,
                 deafened: false
             }
         );
@@ -998,6 +1069,7 @@ mod tests {
             MuteVm {
                 microphone_muted: true,
                 camera_on: false,
+                talking_muted: false,
                 deafened: false
             }
         );
@@ -1134,6 +1206,7 @@ mod tests {
                 follow_active_tab: true,
                 transcoded: false,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }
@@ -1153,6 +1226,7 @@ mod tests {
                 follow_active_tab: false,
                 transcoded: true,
                 audio_can_change: false,
+                flow: ShareFlow::Running,
             })
         );
     }

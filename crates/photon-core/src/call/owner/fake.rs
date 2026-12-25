@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
+use photon_platform::call_media::InboundTrackStats;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CameraView,
@@ -124,8 +125,12 @@ struct HarnessState {
     off_sfu_after_connect: Option<Vec<ParticipantId>>,
     /// Who the media sessions report as speaking.
     speakers: Vec<ParticipantId>,
+    /// What the media sessions report as arriving without its key.
+    locked: Vec<(ParticipantId, TrackKind)>,
     /// Whose connection the media sessions report as weak.
     weak_links: Vec<(ParticipantId, LinkQuality)>,
+    /// What the media sessions report of the tracks that arrive.
+    inbound: Vec<InboundTrackStats>,
     /// Who the media sessions report as sharing a screen.
     sharers: Vec<ParticipantId>,
     /// Every volume and share-audio change a media session was asked for, in order.
@@ -314,6 +319,7 @@ impl MediaSession for RecordingSession {
         if lock(&self.state).epoch != self.epoch {
             stats.call.state = CallState::Ended;
         }
+        stats.inbound.clone_from(&lock(&self.state).inbound);
         stats
     }
 
@@ -323,6 +329,10 @@ impl MediaSession for RecordingSession {
 
     fn active_speakers(&self) -> Vec<ParticipantId> {
         lock(&self.state).speakers.clone()
+    }
+
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        lock(&self.state).locked.clone()
     }
 
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
@@ -543,9 +553,19 @@ impl FakeCallHarness {
         lock(&self.state).speakers = speakers;
     }
 
+    /// Replaces the tracks the call's media reports as arriving without their key.
+    pub fn set_locked_media(&self, locked: Vec<(ParticipantId, TrackKind)>) {
+        lock(&self.state).locked = locked;
+    }
+
     /// Replaces how the call's media rates the connections.
     pub fn set_weak_links(&self, links: Vec<(ParticipantId, LinkQuality)>) {
         lock(&self.state).weak_links = links;
+    }
+
+    /// Replaces what the call's media reports of the tracks that arrive.
+    pub fn set_inbound(&self, inbound: Vec<InboundTrackStats>) {
+        lock(&self.state).inbound = inbound;
     }
 
     /// Queue a report that `media` cannot be shown; the session hands it out once.

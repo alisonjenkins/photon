@@ -14,7 +14,12 @@ use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::readers::ReadersRow;
 use crate::polls::PollRow;
+use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::unreadable::Unlock;
+
+/// What to say of a deleted message whose edits may still be there.
+pub const EDITS_LEFT: &str = "The message is deleted, but its edits may still be on the server.";
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +28,8 @@ pub enum TimelineError {
     NoRoomOpen,
     /// The homeserver or client refused; the cause is in the core's log.
     Failed { operation: &'static str },
+    /// The message is deleted, and what it was edited to may still be on the homeserver.
+    EditsLeft,
 }
 
 impl fmt::Display for TimelineError {
@@ -30,11 +37,16 @@ impl fmt::Display for TimelineError {
         match self {
             Self::NoRoomOpen => f.write_str("Open a room first."),
             Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+            Self::EditsLeft => f.write_str(EDITS_LEFT),
         }
     }
 }
 
 impl std::error::Error for TimelineError {}
+
+/// What the user reads when a photo or video was held back for the place it may tell.
+pub(crate) const DETAILS_NOT_REMOVED: &str = "Not sent: Photon could not remove the location from \
+     this photo or video. To send it as it is, turn that off in Settings, Privacy.";
 
 /// Why [`TimelineApi::send_file`] did not send, in a form a GUI can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +55,8 @@ pub enum SendFileFailed {
     NoRoomOpen,
     /// The homeserver or client refused; the cause is in the core's log.
     Failed,
+    /// The place it was made could not be taken out of a photo or video, so it was not sent.
+    DetailsNotRemoved,
 }
 
 impl fmt::Display for SendFileFailed {
@@ -50,6 +64,7 @@ impl fmt::Display for SendFileFailed {
         match self {
             Self::NoRoomOpen => f.write_str("Open a room first."),
             Self::Failed => f.write_str("Sending a file failed. The log has details."),
+            Self::DetailsNotRemoved => f.write_str(DETAILS_NOT_REMOVED),
         }
     }
 }
@@ -578,8 +593,29 @@ pub struct ThreadLink {
 pub struct MessageActs {
     /// Send it on to other rooms ([`crate::forward`]).
     pub forward: bool,
+    /// Ring the other person of a call that nobody took ([`CallBack`]).
+    pub call_back: Option<CallBack>,
+    /// It will not decrypt, and this may help.
+    pub unlock: Option<Unlock>,
     /// Report it to whoever runs the homeserver ([`crate::report`]).
     pub report: bool,
+}
+
+/// A way to call from the line of the chat's last call, when that call did not take place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallBack {
+    /// What the call that did not take place was for, so this one is for the same.
+    pub kind: CallKind,
+    /// This account made that call too.
+    pub again: bool,
+}
+
+impl CallBack {
+    /// The words on its button.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        if self.again { "Call again" } else { "Call back" }
+    }
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -878,6 +914,10 @@ pub enum NotificationKind {
     Call,
     /// Someone the user waited for, who is in the room, came online.
     Online,
+    /// Someone reacted to a message of the user's.
+    Reaction,
+    /// Someone removed the user from the room, or banned them. It can't be opened.
+    Removed,
 }
 
 #[cfg(test)]

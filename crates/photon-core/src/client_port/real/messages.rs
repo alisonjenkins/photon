@@ -5,6 +5,8 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::KeyAsked;
+use photon_client::MessageVersion;
 use photon_client::MessageSource;
 
 use super::*;
@@ -79,6 +81,21 @@ impl MessagesPort for RealPort {
         })
     }
 
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .edits(&event_id)
+                .await
+                .map_err(|error| map_timeline("Reading a message's edits", &room_id, &error))
+        })
+    }
+
     fn message_source(
         &self,
         room_id: String,
@@ -91,6 +108,20 @@ impl MessagesPort for RealPort {
                 .source(&event_id)
                 .await
                 .map_err(|error| map_timeline("Reading a message's source", &room_id, &error))
+        })
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::ask_for_key(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| map_timeline("Asking for a message's key", &room_id, &error))
         })
     }
 

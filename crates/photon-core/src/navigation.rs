@@ -10,14 +10,18 @@ use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::navigation::{
-    NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomSort, RoomStep, SwitcherRow, SwitcherVm,
+    NavVm, NavigationApi, RailEntry, RailItem, RoomFilter, RoomSort, RoomStep, SwitcherRow,
+    SwitcherVm, Visit,
 };
 use photon_api::people::{FoundPerson, PeopleVm};
 use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::Core;
-use crate::rail::{filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread};
+use crate::rail::{
+    every_chat, filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread,
+    visible_rooms,
+};
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
@@ -57,8 +61,39 @@ pub fn nav_of(
         filter,
         sort,
         rail,
+        rail_hidden: false,
         visible,
         unread,
+    }
+}
+
+/// The list while the rail is hidden: every chat `filter` lets through, and the `kept` one.
+pub fn nav_without_rail(
+    rows: &[RoomRow],
+    filter: RoomFilter,
+    sort: RoomSort,
+    kept: Option<&RoomId>,
+    loaded: bool,
+) -> NavVm {
+    let mut listed = every_chat(rows, filter, kept);
+    in_order(&mut listed, sort);
+    let unread = listed.iter().any(|row| can_be_marked(row));
+    let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
+    let empty = match filter {
+        _ if !loaded => Some(MessageId::LoadingRooms),
+        _ if !visible.is_empty() => None,
+        RoomFilter::All => Some(MessageId::NoRooms),
+        _ => Some(MessageId::NoRoomsInFilter),
+    };
+    NavVm {
+        rail_hidden: true,
+        title: Arc::from("Rooms"),
+        filter,
+        sort,
+        visible,
+        unread,
+        empty,
+        ..NavVm::default()
     }
 }
 
@@ -92,6 +127,17 @@ const fn empty_text(
         RailEntry::Home => MessageId::EveryRoomInASpace,
         RailEntry::Space(_) => MessageId::NoRoomsInSpace,
     })
+}
+
+/// The spaces of `rail` that hold `room`, itself or through a subspace.
+pub fn spaces_of(rows: &[RoomRow], rail: &[RailItem], room: &RoomId) -> Vec<RailItem> {
+    let holds = |item: &&RailItem| {
+        matches!(item.entry, RailEntry::Space(_))
+            && visible_rooms(rows, &item.entry)
+                .iter()
+                .any(|row| row.id == *room)
+    };
+    rail.iter().filter(holds).cloned().collect()
 }
 
 /// The entry to show after a move from `shown`: one of `rows`' rail.
@@ -231,13 +277,29 @@ impl<P> NavigationApi for Core<P> {
         self.keep_sort(sort);
     }
 
+    fn hide_rail(&self, hidden: bool) {
+        tracing::debug!(hidden, "spaces rail");
+        self.rooms.hide_rail(hidden);
+        self.keep_rail_hidden(hidden);
+    }
+
     fn move_rail(&self, down: bool) {
         self.rooms.move_rail(down);
+    }
+
+    fn spaces_of(&self, room: &RoomId) -> Vec<RailItem> {
+        self.rooms.spaces_of(room)
     }
 
     fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let room = self.rooms.step_room(step);
         tracing::debug!(?step, found = room.is_some(), "room step");
+        room
+    }
+
+    fn visit_room(&self, visit: Visit) -> Option<RoomId> {
+        let room = self.rooms.visit_room(visit);
+        tracing::debug!(?visit, found = room.is_some(), "room visit");
         room
     }
 

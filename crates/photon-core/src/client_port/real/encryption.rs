@@ -254,12 +254,32 @@ impl EncryptionPort for RealPort {
         })
     }
 
+    fn check_recovery_key(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            recovery::check(&signed_in.client, &signed_in.session_id, &key)
+                .await
+                .map_err(|error| match error {
+                    RecoveryRestoreError::NoRecovery => ClientPortError::NoRecovery,
+                    other => ClientPortError::Failed {
+                        operation: "Checking the recovery key",
+                        source: cause(&other),
+                    },
+                })
+        })
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn export_room_keys(
         &self,
         path: PathBuf,
         passphrase: RecoveryKey,
-    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        room: Option<photon_api::RoomId>,
+    ) -> BoxFuture<'static, Result<usize, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
@@ -268,6 +288,7 @@ impl EncryptionPort for RealPort {
                 &signed_in.session_id,
                 path,
                 &passphrase,
+                room.as_ref().map(photon_api::RoomId::as_str),
             )
             .await
             .map_err(|error| ClientPortError::Failed {

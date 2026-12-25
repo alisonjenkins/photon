@@ -27,7 +27,7 @@ members = [
     "crates/photon-decoder",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
-exclude = ["vendor"]
+exclude = ["fuzz", "vendor"]
 
 # Warnings that are only ever read once scroll past; these are the groups whose
 # findings we act on, so they fail the build instead.
@@ -98,6 +98,9 @@ tokio = { version = "1", features = ["full"] }
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Checks spelling with the Hunspell dictionaries installed (photon-core/src/spelling.rs)
+spellbook = "0.4.2"
 
 # Error handling
 thiserror = "2"

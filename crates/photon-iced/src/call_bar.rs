@@ -12,7 +12,9 @@ use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
+use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
+use photon_api::sounds::BoardSound;
 use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
@@ -40,6 +42,8 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    TogglePauseShare,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -54,6 +58,8 @@ pub enum CallBarMsg {
     RaiseHand(bool),
     /// Show this emoji on this user's tile for everyone.
     React(CallEmoji),
+    /// Play this sound into the call.
+    PlaySound(BoardSound),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -69,6 +75,10 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// Why this device is silent: it is the user's second one in the call. Opens by itself.
+    SecondDevice,
+    /// The sounds to play into the call.
+    Soundboard,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -120,7 +130,7 @@ impl BackgroundPick {
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
 /// nothing in the bar can act.
-const fn is_up(status: &CallStatus) -> bool {
+pub(crate) const fn is_up(status: &CallStatus) -> bool {
     matches!(
         status,
         CallStatus::Connected | CallStatus::Reconnecting { .. }
@@ -354,7 +364,10 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
-    controls = controls.push(deafen(call, keys));
+    controls = controls.push(crate::second_device::over(
+        deafen(call, keys),
+        menu == Some(BarMenu::SecondDevice),
+    ));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -390,6 +403,10 @@ pub fn view<'a>(
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
+        .push(crate::soundboard::board(
+            menu == Some(BarMenu::Soundboard),
+            call.mute.microphone_muted,
+        ))
         .push(key_tip(
             icon_button(
                 Icon::Sliders,
@@ -429,6 +446,22 @@ pub fn view<'a>(
     .boxed()
 }
 
+/// The controls the small call window keeps: the microphone, the camera and Leave.
+pub(crate) fn small<'a>(
+    call: &CallVm,
+    voice: Option<&VoiceVm>,
+    keys: &KeymapVm,
+) -> Element<'a, Message> {
+    let leave = control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End);
+    row![
+        mic(call, voice, keys),
+        camera_control(call, keys),
+        key_tip(leave, keys, Action::JoinOrLeaveCall),
+    ]
+    .spacing(6)
+    .boxed()
+}
+
 /// While another room is on screen, the way back to the chat of the room the call is in.
 fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Message>> {
     let room = call
@@ -444,7 +477,7 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
     Some(tip(button, "Go to the room this call is in"))
 }
 
-/// The controls of a live share: its audio, when there is a choice, and following the tab.
+/// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
@@ -460,7 +493,12 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    audio.into_iter().chain([follow]).collect()
+    let pause = if share.flow == ShareFlow::Paused {
+        control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
+    } else {
+        control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
+    };
+    std::iter::once(pause).chain(audio).chain([follow]).collect()
 }
 
 /// How many people watch the own share, and who on hover. It is there from the start of the
@@ -498,8 +536,9 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions::react`, `second_device::over` and
+        // `soundboard::board`.
+        (_, BarMenu::Reactions | BarMenu::SecondDevice | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -518,7 +557,12 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let toggle = CallBarMsg::ToggleMicrophone;
     let says = |words| keys.with_keys(words, Action::ToggleMicrophone);
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
-    if call.mute.microphone_muted {
+    if call.mute.talking_muted {
+        tip(
+            control(Icon::MicOff, "Muted!", toggle, Style::End),
+            says("You are talking, but nobody hears you. Unmute"),
+        )
+    } else if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
     } else if call.microphone_silent {
         tip(
@@ -737,6 +781,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            flow: ShareFlow::Running,
         }
     }
 

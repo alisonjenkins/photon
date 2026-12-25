@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
-use crate::room_access::RoomAccess;
+use crate::join_requests::JoinRequestsVm;
+use crate::room_access::{AccessSpace, RoomAccess, WhoReads};
 use crate::room_notify::RoomNotify;
+use crate::room_rules::RoomRule;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
 
@@ -31,8 +33,16 @@ pub struct RoomInfoVm {
     pub encrypted: Option<bool>,
     /// Who may join and read; `None` until the room is read.
     pub access: Option<RoomAccess>,
+    /// The spaces whose members can be let join: those this account is in that hold the room,
+    /// and any others let in now. Empty where the room cannot let them in.
+    pub spaces: Arc<[AccessSpace]>,
+    /// Which role each action needs; empty until the room is read.
+    pub rules: Arc<[RoomRule]>,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
+    /// How many bots that keep the room going have joined, such as a bridge's; `people` leaves
+    /// them out.
+    pub bots: u64,
     /// A direct chat with one person.
     pub direct: bool,
     /// The room has not been read yet.
@@ -49,6 +59,8 @@ pub struct RoomInfoVm {
     pub may_invite: bool,
     /// How the last invite from this panel stands.
     pub invite: InviteState,
+    /// The people who ask to join.
+    pub requests: JoinRequestsVm,
     /// Which messages notify; `None` until the room is read. A choice shows before it is
     /// saved, and goes back if it could not be.
     pub notify: Option<RoomNotify>,
@@ -69,12 +81,39 @@ impl RoomInfoVm {
         }
     }
 
-    /// How many people are in the room, in words; `None` until that is known.
+    /// What somebody invited now gets to read; `None` while the room's rule is not known.
+    ///
+    /// Earlier encrypted messages open only with keys. This account sends the ones it has along
+    /// with the invite, so the note promises nothing there.
+    #[must_use]
+    pub fn invite_note(&self) -> Option<&'static str> {
+        Some(match (self.access?.reads?, self.encrypted) {
+            (WhoReads::SinceJoined, _) => {
+                "People you invite can read only what is sent after they join."
+            }
+            (WhoReads::SinceInvited, _) => {
+                "People you invite can read only what is sent after you invite them."
+            }
+            (WhoReads::Members | WhoReads::Anyone, Some(false)) => {
+                "People you invite can read earlier messages."
+            }
+            (WhoReads::Members | WhoReads::Anyone, _) => {
+                "People you invite may be able to read earlier messages."
+            }
+        })
+    }
+
+    /// How many people, and bots, are in the room, in words; `None` until that is known.
     #[must_use]
     pub fn people_line(&self) -> Option<String> {
-        self.people.map(|people| match people {
+        let people = match self.people? {
             1 => "1 person".to_owned(),
             people => format!("{people} people"),
+        };
+        Some(match self.bots {
+            0 => people,
+            1 => format!("{people} and 1 bot"),
+            bots => format!("{people} and {bots} bots"),
         })
     }
 }
@@ -112,7 +151,10 @@ mod tests {
             avatar: None,
             encrypted: None,
             access: None,
+            spaces: Arc::default(),
+            rules: Arc::default(),
             people: None,
+            bots: 0,
             direct: false,
             loading: true,
             failed: false,
@@ -121,6 +163,7 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,
             notify_failed: false,
@@ -136,10 +179,52 @@ mod tests {
     }
 
     #[test]
+    fn bots_are_counted_apart_from_people() {
+        let line = |bots| {
+            let people = Some(2);
+            RoomInfoVm { people, bots, ..vm() }.people_line()
+        };
+        assert_eq!(line(1).as_deref(), Some("2 people and 1 bot"));
+        assert_eq!(line(3).as_deref(), Some("2 people and 3 bots"));
+        let unread = RoomInfoVm { bots: 1, ..vm() };
+        assert_eq!(unread.people_line(), None);
+    }
+
+    #[test]
     fn unknown_encryption_is_never_worded_as_encrypted_or_not() {
         let line = |encrypted| RoomInfoVm { encrypted, ..vm() }.encryption_line();
         assert_ne!(line(None), line(Some(true)));
         assert_ne!(line(None), line(Some(false)));
         assert_ne!(line(Some(true)), line(Some(false)));
+    }
+
+    #[test]
+    fn someone_inviting_hears_what_the_other_gets_to_read() {
+        let note = |reads, encrypted| {
+            RoomInfoVm {
+                encrypted,
+                access: Some(RoomAccess {
+                    reads,
+                    ..RoomAccess::default()
+                }),
+                ..vm()
+            }
+            .invite_note()
+            .unwrap_or_default()
+        };
+        for encrypted in [None, Some(false), Some(true)] {
+            assert!(note(Some(WhoReads::SinceJoined), encrypted).contains("after they join"));
+            assert!(
+                note(Some(WhoReads::SinceInvited), encrypted).contains("after you invite them")
+            );
+            assert_eq!(note(None, encrypted), "", "a rule nobody knows was explained");
+        }
+        for reads in [WhoReads::Members, WhoReads::Anyone] {
+            assert!(note(Some(reads), Some(false)).contains("can read earlier"));
+            for encrypted in [None, Some(true)] {
+                assert!(note(Some(reads), encrypted).contains("may be able to read earlier"));
+            }
+        }
+        assert_eq!(vm().invite_note(), None, "the room is not read yet");
     }
 }

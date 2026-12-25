@@ -63,6 +63,10 @@ pub struct CallPrefs {
     pub speaking: SpeakingLook,
     /// Decode the camera's JPEG pictures on the GPU, where the GUI can.
     pub gpu_jpeg_decode: bool,
+    /// Show this user's own camera among the call's tiles.
+    pub show_own_camera: bool,
+    /// Show people who send no video while another person does.
+    pub show_without_video: bool,
 }
 
 impl Default for CallPrefs {
@@ -70,6 +74,8 @@ impl Default for CallPrefs {
         Self {
             speaking: SpeakingLook::default(),
             gpu_jpeg_decode: true,
+            show_own_camera: true,
+            show_without_video: true,
         }
     }
 }
@@ -151,9 +157,12 @@ pub struct ParticipantRow {
 
 /// The local controls, as they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a separate light on the call bar")]
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// The user talks although the microphone is muted, and asked to be told of it.
+    pub talking_muted: bool,
     /// Nobody is heard, and the microphone is muted with it.
     pub deafened: bool,
 }
@@ -260,11 +269,16 @@ pub struct CallVm {
     pub missing_servers: Arc<[MissingServerVm]>,
     /// The tracks of the running call that cannot be shown, oldest first, each once.
     pub unsupported: Arc<[UnsupportedVm]>,
+    /// The user is in this call on another device as well, so this one joined deafened: two in
+    /// one room would echo. `false` once this one is heard again or the other left.
+    pub second_device: bool,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Low bandwidth mode is on in the running call: nobody else's camera is received.
+    pub cameras_held: bool,
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,
@@ -300,24 +314,35 @@ impl CallVm {
         user: &UserId,
         kind: crate::parts::TileKind,
     ) -> Option<Arc<str>> {
-        use crate::parts::TileKind;
-        self.unsupported
-            .iter()
-            .find(|unsupported| {
-                &unsupported.user == user
-                    && match kind {
-                        TileKind::Camera | TileKind::Avatar => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Camera | UnsupportedTrack::Microphone
-                        ),
-                        TileKind::Screen => matches!(
-                            unsupported.track,
-                            UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
-                        ),
-                    }
-            })
-            .map(|unsupported| Arc::clone(&unsupported.notice))
+        tile_notice(&self.unsupported, user, kind)
     }
+}
+
+/// The first of `notices` that is for the tile of `user` showing `kind`, as
+/// [`CallVm::unsupported_notice`] picks it.
+#[must_use]
+pub fn tile_notice(
+    notices: &[UnsupportedVm],
+    user: &UserId,
+    kind: crate::parts::TileKind,
+) -> Option<Arc<str>> {
+    use crate::parts::TileKind;
+    notices
+        .iter()
+        .find(|unsupported| {
+            &unsupported.user == user
+                && match kind {
+                    TileKind::Camera | TileKind::Avatar => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Camera | UnsupportedTrack::Microphone
+                    ),
+                    TileKind::Screen => matches!(
+                        unsupported.track,
+                        UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
+                    ),
+                }
+        })
+        .map(|unsupported| Arc::clone(&unsupported.notice))
 }
 
 /// Typestate: no call is running.
@@ -443,6 +468,11 @@ pub trait CallApi: Sized {
     /// not named counts as in full view; a GUI that never calls this gets every camera whole.
     /// Sound is not affected.
     fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]);
+
+    /// Say where across the call each person is, replacing what was said before: -1 is the
+    /// far left and 1 the far right. Someone who wants it hears each voice from there; whoever
+    /// is not named is heard from the middle.
+    fn place_voices(&self, places: &[(UserId, f32)]);
 }
 
 #[cfg(test)]

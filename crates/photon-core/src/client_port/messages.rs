@@ -6,7 +6,9 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::MessageVersion;
 use photon_client::NewPoll;
+use photon_client::KeyAsked;
 use photon_client::MessageSource;
 use photon_platform::BoxFuture;
 
@@ -43,6 +45,20 @@ pub trait MessagesPort {
         })
     }
 
+    /// Read every version of the message `event_id` of the open room `room_id`, newest first.
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading a message's edits",
+            })
+        })
+    }
+
     /// Read the JSON of the message `event_id` of the open room `room_id`.
     fn message_source(
         &self,
@@ -53,6 +69,21 @@ pub trait MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Reading a message's source",
+            })
+        })
+    }
+
+    /// Ask again for the key of the message `event_id` in the room `room_id`, which will not
+    /// decrypt.
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Asking for a message's key",
             })
         })
     }
@@ -283,12 +314,28 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         (**self).send_reply(room_id, in_reply_to, body)
     }
 
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        (**self).message_edits(room_id, event_id)
+    }
+
     fn message_source(
         &self,
         room_id: String,
         event_id: String,
     ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
         (**self).message_source(room_id, event_id)
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        (**self).ask_for_key(room_id, event_id)
     }
 
     fn toggle_reaction(

@@ -3,6 +3,7 @@
 //! Each open bumps a generation, so an answer for a panel that was closed or replaced is
 //! dropped, and closing aborts the wait for the room's next change.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::future::{AbortHandle, AbortRegistration};
@@ -11,13 +12,20 @@ use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
 use photon_api::invite::{InviteFailure, InviteState};
+use photon_api::join_requests::{Answer, JoinRequest};
+use photon_api::room_access::AccessSpace;
 use photon_api::room_access::WhoJoins;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::NotifyMode;
+use photon_api::rooms::Membership;
+use photon_api::rooms::RoomKind;
+use photon_api::rooms::RoomRow;
 use photon_client::RoomDetails;
 
 use crate::client_port::ClientPortError;
+use crate::moderation::level_of;
 use crate::request_ui_wake;
+use crate::room_rules::rules;
 
 /// The open room panel.
 #[derive(Debug)]
@@ -94,8 +102,13 @@ impl RoomInfoShared {
     }
 
     /// The details read for the panel opened as `generation` arrived, or could not be read.
-    /// Whether to go on following the room.
-    pub fn arrived(&self, generation: u64, answer: Result<RoomDetails, ClientPortError>) -> bool {
+    /// `rows` is the room list, for the names of spaces. Whether to go on following the room.
+    pub fn arrived(
+        &self,
+        generation: u64,
+        answer: Result<RoomDetails, ClientPortError>,
+        rows: &[RoomRow],
+    ) -> bool {
         let mut state = self.state();
         if state.generation != generation {
             return false;
@@ -110,6 +123,7 @@ impl RoomInfoShared {
             Ok(details) => {
                 open.vm.failed = false;
                 fill(&mut open.vm, &details);
+                open.vm.spaces = spaces_of(rows, &open.vm.room, &details);
                 open.read = Some(details);
             }
             Err(error) => {
@@ -148,7 +162,7 @@ impl RoomInfoShared {
 
     /// Start saving `edits` to the open panel's room: the panel's generation, the room, and
     /// the edits that change something, trimmed. `None` when they are not to be sent.
-    pub fn start_save(&self, edits: Vec<RoomEdit>) -> Option<(u64, RoomId, Vec<RoomEdit>)> {
+    pub fn start_save(&self, edits: Vec<RoomEdit>) -> Option<(u64, RoomId, Vec<photon_client::RoomEdit>)> {
         let mut state = self.state();
         let generation = state.generation;
         let open = state.open.as_mut()?;
@@ -158,6 +172,12 @@ impl RoomInfoShared {
         }
         let refused = edits.iter().find_map(|edit| match edit {
             edit if !open.vm.may.allows(edit) => Some(RoomEditFailure::NotAllowed),
+            RoomEdit::Needs(action, role) => {
+                let given = open.vm.rules.iter().any(|rule| {
+                    rule.action == *action && rule.choices.contains(role)
+                });
+                (!given).then_some(RoomEditFailure::NotAllowed)
+            }
             RoomEdit::Picture(bytes) if photon_client::picture_type(bytes).is_none() => {
                 Some(RoomEditFailure::NotAPicture)
             }
@@ -166,6 +186,7 @@ impl RoomInfoShared {
         let edits = edits
             .into_iter()
             .filter_map(|edit| changed(edit, read))
+            .map(|edit| port_edit(edit, read.levels.everyone))
             .collect();
         open.vm.save_failure = refused;
         open.vm.saving = refused.is_none();
@@ -177,7 +198,7 @@ impl RoomInfoShared {
     }
 
     /// The save for the panel opened as `generation` ended.
-    pub fn save_ended(&self, generation: u64, saved: bool) {
+    pub fn save_ended(&self, generation: u64, failure: Option<RoomEditFailure>) {
         let mut state = self.state();
         if state.generation != generation {
             return;
@@ -186,7 +207,7 @@ impl RoomInfoShared {
             return;
         };
         open.vm.saving = false;
-        open.vm.save_failure = (!saved).then_some(RoomEditFailure::Failed);
+        open.vm.save_failure = failure;
         let vm = open.vm.clone();
         drop(state);
         self.vm.publish(Some(vm));
@@ -271,6 +292,51 @@ impl RoomInfoShared {
         self.vm.publish(Some(vm));
     }
 
+    /// Start answering `user`, who asks to join the open panel's room: the panel's generation
+    /// and the room. `None` when nothing is to be sent.
+    pub fn start_answer(&self, user: &UserId, answer: Answer) -> Option<(u64, RoomId)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut()?;
+        let may = match answer {
+            Answer::LetIn => open.vm.may_invite,
+            Answer::Refuse => open.vm.requests.may_refuse,
+        };
+        let requests = &mut open.vm.requests;
+        let asks = requests.people.iter().any(|person| person.user == *user);
+        if !may || !asks || requests.answering.is_some() {
+            return None;
+        }
+        requests.answering = Some(user.clone());
+        requests.failed = false;
+        let vm = open.vm.clone();
+        drop(state);
+        let room = vm.room.clone();
+        self.vm.publish(Some(vm));
+        Some((generation, room))
+    }
+
+    /// The answer to `user` sent from the panel opened as `generation` was taken, or not.
+    pub fn answer_ended(&self, generation: u64, user: &UserId, taken: bool) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        let requests = &mut open.vm.requests;
+        requests.answering = None;
+        requests.failed = !taken;
+        if taken {
+            let left = requests.people.iter().filter(|person| person.user != *user);
+            requests.people = left.cloned().collect();
+        }
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+    }
+
     /// Close the panel if it shows `room`, which is gone.
     pub fn close_room(&self, room: &RoomId) {
         let shows = self
@@ -320,10 +386,82 @@ fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
         RoomEdit::Joins(choice) => {
             (read.access.joins != WhoJoins::Chosen(choice)).then_some(RoomEdit::Joins(choice))
         }
+        RoomEdit::JoinsFrom(spaces) => {
+            let now: HashSet<&str> = read.let_in.iter().map(String::as_str).collect();
+            let then: HashSet<&str> = spaces.iter().map(RoomId::as_str).collect();
+            (now != then).then_some(RoomEdit::JoinsFrom(spaces))
+        }
         RoomEdit::Reads(who) => {
             (read.access.reads != Some(who)).then_some(RoomEdit::Reads(who))
         }
+        RoomEdit::Needs(action, role) => {
+            let level = level_of(role, read.levels.everyone);
+            let now = read.levels.needed.contains(&(action, level));
+            (!now).then_some(RoomEdit::Needs(action, role))
+        }
     }
+}
+
+/// `edit` as the client takes it, in a room that gives `everyone` that power level.
+fn port_edit(edit: RoomEdit, everyone: i64) -> photon_client::RoomEdit {
+    match edit {
+        RoomEdit::Name(name) => photon_client::RoomEdit::Name(name),
+        RoomEdit::Topic(topic) => photon_client::RoomEdit::Topic(topic),
+        RoomEdit::Picture(bytes) => photon_client::RoomEdit::Picture(bytes),
+        RoomEdit::NoPicture => photon_client::RoomEdit::NoPicture,
+        RoomEdit::Joins(choice) => photon_client::RoomEdit::Joins(choice),
+        RoomEdit::JoinsFrom(spaces) => photon_client::RoomEdit::JoinsFrom(
+            spaces.iter().map(ToString::to_string).collect(),
+        ),
+        RoomEdit::Reads(who) => photon_client::RoomEdit::Reads(who),
+        RoomEdit::Needs(action, role) => {
+            photon_client::RoomEdit::Needs(action, level_of(role, everyone))
+        }
+    }
+}
+
+fn request(asked: &photon_client::JoinRequest) -> JoinRequest {
+    let one_line = |words: &str| words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = |words: &Option<String>| {
+        let words = words.as_deref().map(one_line);
+        words.filter(|words| !words.is_empty()).map(Arc::from)
+    };
+    JoinRequest {
+        user: UserId::new(asked.user_id.as_str()),
+        name: words(&asked.display_name).unwrap_or_else(|| Arc::from(asked.user_id.as_str())),
+        avatar: asked.avatar.as_deref().map(Arc::from),
+        reason: words(&asked.reason),
+    }
+}
+
+/// The spaces whose members can be let join `room`: those in `rows` that hold it, by name, and
+/// then the others let in now, which this account is not in or which do not list it.
+fn spaces_of(rows: &[RoomRow], room: &RoomId, details: &RoomDetails) -> Arc<[AccessSpace]> {
+    if !details.access.takes_spaces {
+        return Arc::default();
+    }
+    let row_of = |id: &str| rows.iter().find(|row| row.id.as_str() == id);
+    let mut spaces: Vec<AccessSpace> = rows
+        .iter()
+        .filter(|row| row.membership == Membership::Joined)
+        .filter(|row| matches!(&row.kind, RoomKind::Space { children } if children.contains(room)))
+        .map(|row| AccessSpace {
+            space: row.id.clone(),
+            name: Some(Arc::clone(&row.name)),
+            let_in: details.let_in.iter().any(|id| id == row.id.as_str()),
+        })
+        .collect();
+    spaces.sort_by_cached_key(|space| space.name.as_ref().map(|name| name.to_lowercase()));
+    for id in &details.let_in {
+        if !spaces.iter().any(|space| space.space.as_str() == id) {
+            spaces.push(AccessSpace {
+                space: RoomId::new(id.as_str()),
+                name: row_of(id).map(|row| Arc::clone(&row.name)),
+                let_in: true,
+            });
+        }
+    }
+    spaces.into()
 }
 
 fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
@@ -332,9 +470,13 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.avatar = details.avatar.as_ref().map(|media| Arc::from(media.key()));
     vm.encrypted = details.encrypted;
     vm.access = Some(details.access);
+    vm.rules = rules(&details.levels, details.may.rules);
     vm.people = Some(details.people);
+    vm.bots = details.bots;
     vm.direct = details.direct;
     vm.may_invite = details.may_invite;
+    vm.requests.people = details.requests.iter().map(request).collect();
+    vm.requests.may_refuse = details.may_refuse;
     // What is being saved shows until it is known to have failed.
     if !vm.notify_saving {
         vm.notify = Some(details.notify);
@@ -345,5 +487,6 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
         picture: details.may.picture,
         joins: details.may.joins,
         reads: details.may.reads,
+        rules: details.may.rules,
     };
 }

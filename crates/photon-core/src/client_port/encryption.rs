@@ -119,14 +119,29 @@ pub trait EncryptionPort {
         })
     }
 
-    /// Write the room keys this session holds to `path`, behind `passphrase`, in the format
-    /// every Matrix client reads. Overwrites the file.
+    /// Whether `key` is the account's recovery key or its passphrase. Changes nothing.
+    fn check_recovery_key(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        drop(key);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Checking the recovery key",
+            })
+        })
+    }
+
+    /// Write the room keys this session holds, or only those of `room`, to `path`, behind
+    /// `passphrase`, in the format every Matrix client reads. Overwrites the file. Returns how
+    /// many keys it wrote.
     fn export_room_keys(
         &self,
         path: PathBuf,
         passphrase: RecoveryKey,
-    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop((path, passphrase));
+        room: Option<photon_api::RoomId>,
+    ) -> BoxFuture<'static, Result<usize, ClientPortError>> {
+        drop((path, passphrase, room));
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Exporting the room keys",
@@ -219,12 +234,20 @@ impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
         (**self).change_recovery_key(passphrase)
     }
 
+    fn check_recovery_key(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        (**self).check_recovery_key(key)
+    }
+
     fn export_room_keys(
         &self,
         path: PathBuf,
         passphrase: RecoveryKey,
-    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).export_room_keys(path, passphrase)
+        room: Option<photon_api::RoomId>,
+    ) -> BoxFuture<'static, Result<usize, ClientPortError>> {
+        (**self).export_room_keys(path, passphrase, room)
     }
 
     fn import_room_keys(

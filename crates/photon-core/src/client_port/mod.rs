@@ -10,6 +10,7 @@
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
 use photon_client::CallAccount;
+use photon_client::SignInRefusal;
 use photon_client::{
     ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
     MessageStyle, NewRoom, RecoveryKey, RoomMember, RoomSummary, SyncStatus, TimelineItem,
@@ -24,12 +25,14 @@ mod real;
 
 mod calls;
 mod devices;
+mod drafts;
 mod encryption;
 mod identity_reset;
 mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod saved;
 mod search;
 mod server_page;
 mod session;
@@ -38,6 +41,8 @@ mod typing;
 
 pub use calls::CallsPort;
 pub use devices::DevicesPort;
+pub use devices::LinkEnd;
+pub use drafts::DraftsPort;
 pub use encryption::EncryptionPort;
 pub use encryption::ImportedKeys;
 pub use identity_reset::IdentityResetPort;
@@ -45,6 +50,7 @@ pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
 pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
+pub use saved::SavedPort;
 pub use search::IndexState;
 pub use search::SearchPort;
 pub use server_page::ServerPagePort;
@@ -60,6 +66,7 @@ pub use fake::{
 pub use real::{RealPort, RealPortConfig};
 
 pub use photon_api::encryption::VerificationCommand;
+use photon_api::phone_sign_in::PhoneSignInFailure;
 pub use photon_api::session::{Password, PasswordSignIn, SsoSignIn};
 
 /// The signed-in account, as the UI shows it.
@@ -151,15 +158,27 @@ pub enum ClientPortError {
         #[source]
         source: BoxError,
     },
+    /// The homeserver did not sign the user in, for a cause that has a name.
+    #[error("signing in to {homeserver}: {refusal:?}")]
+    SignInRefused {
+        homeserver: String,
+        refusal: SignInRefusal,
+        #[source]
+        source: BoxError,
+    },
     #[error("Single sign-on is not available in this build. Sign in with your password.")]
     SsoUnavailable,
     #[error("Your web browser could not be opened. Open the sign-in page yourself and try again.")]
     BrowserNotOpened,
     #[error("The sign-in in your browser did not finish in time. Try again.")]
     SsoTimedOut,
-    /// The user closed the sign-in window (the browser build's pop-up) before it finished.
+    /// The user closed the sign-in window (the browser build's pop-up) before it finished, or
+    /// gave up a sign-in with a phone.
     #[error("The sign-in was cancelled.")]
     SsoCancelled,
+    /// A phone did not sign this window in.
+    #[error("{0}")]
+    Phone(PhoneSignInFailure),
     #[error("There is no saved session. Sign in with your password.")]
     NoSavedSession,
     #[error(
@@ -183,6 +202,8 @@ pub enum ClientPortError {
     WrongExportPassphrase,
     #[error("There is no verification to do that on.")]
     NoVerification,
+    #[error("The message is deleted, but not everything it said before.")]
+    EditsLeft,
     #[error("Sign in first.")]
     NotSignedIn,
     #[error("Your session has ended. Sign in again.")]
@@ -271,7 +292,7 @@ pub struct OutgoingText {
 /// Everything the UI asks of the Matrix client.
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
-/// [`MessagesPort`], [`SearchPort`], [`TypingPort`],
+/// [`DraftsPort`], [`MessagesPort`], [`SavedPort`], [`SearchPort`], [`TypingPort`],
 /// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
 /// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
@@ -286,6 +307,7 @@ pub trait ClientPort:
     + SessionPort
     + RoomsPort
     + MessagesPort
+    + SavedPort
     + SearchPort
     + TypingPort
     + ProfilesPort
@@ -293,6 +315,7 @@ pub trait ClientPort:
     + ServerPagePort
     + ThreadsPort
     + DevicesPort
+    + DraftsPort
     + EncryptionPort
     + IdentityResetPort
     + CallsPort
@@ -305,6 +328,7 @@ impl<T> ClientPort for T where
         + SessionPort
         + RoomsPort
         + MessagesPort
+        + SavedPort
         + SearchPort
         + TypingPort
         + ProfilesPort
@@ -312,6 +336,7 @@ impl<T> ClientPort for T where
         + ServerPagePort
         + ThreadsPort
         + DevicesPort
+        + DraftsPort
         + EncryptionPort
         + IdentityResetPort
         + CallsPort

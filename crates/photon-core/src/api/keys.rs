@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use photon_api::Observable;
+use photon_api::RoomId;
 use photon_api::encryption::RecoveryKey;
 use photon_api::encryption::RecoveryStatus;
 use photon_api::keys::KeysApi;
@@ -31,7 +32,7 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
 
     fn change_recovery_key(
         &self,
-        _: &Session<SignedIn>,
+        session: &Session<SignedIn>,
         passphrase: Option<RecoveryKey>,
     ) -> Option<BoxFuture<Option<RecoveryKey>>> {
         let status = self.encryption.vm().snapshot().status.clone();
@@ -43,10 +44,13 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         let account = self.keys.begin(KeysBusy::ChangingRecoveryKey)?;
         let shared = Arc::clone(&self.keys);
         let change = self.port.change_recovery_key(passphrase);
+        let key_check = Arc::clone(&self.key_check);
+        let user = session.user().user_id.clone();
         let work = async move {
             match change.await {
                 Ok(key) => {
                     tracing::info!("recovery key changed");
+                    key_check.new_key(&user);
                     shared.finish(account, None);
                     Some(key)
                 }
@@ -71,6 +75,7 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         _: &Session<SignedIn>,
         passphrase: RecoveryKey,
         again: &RecoveryKey,
+        room: Option<&RoomId>,
     ) -> Option<BoxFuture<()>> {
         if passphrase.is_empty() {
             self.keys.refuse(KeysNotice::PassphraseMissing);
@@ -87,6 +92,7 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
         let account = self.keys.begin(KeysBusy::Exporting)?;
         let shared = Arc::clone(&self.keys);
         let port = self.port.clone();
+        let room = room.cloned();
         let work = async move {
             let path = match off_thread(move || reserve(&dir)).await {
                 Some(Ok(path)) => path,
@@ -96,9 +102,15 @@ impl<P: EncryptionPort + Clone + Send + 'static> KeysApi for Core<P> {
                     return;
                 }
             };
-            let notice = match port.export_room_keys(path.clone(), passphrase).await {
-                Ok(()) => {
-                    tracing::info!("room keys exported");
+            let exported = port.export_room_keys(path.clone(), passphrase, room).await;
+            let notice = match exported {
+                Ok(0) => {
+                    tracing::info!("no room keys to export");
+                    let _ = off_thread(move || std::fs::remove_file(path)).await;
+                    KeysNotice::NothingToExport
+                }
+                Ok(keys) => {
+                    tracing::info!(keys, "room keys exported");
                     KeysNotice::Exported {
                         name: name_of(&path),
                     }

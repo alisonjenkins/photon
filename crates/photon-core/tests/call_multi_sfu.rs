@@ -256,6 +256,13 @@ impl MediaSession for Session {
         self.at(|sfu| sfu.active.clone())
     }
 
+    fn locked_media(&self) -> Vec<(ParticipantId, TrackKind)> {
+        self.at(|sfu| {
+            let camera = |who: &ParticipantId| (who.clone(), TrackKind::Camera);
+            sfu.active.iter().map(camera).collect()
+        })
+    }
+
     fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
         self.at(|sfu| {
             let poor = |who: &ParticipantId| (who.clone(), LinkQuality::Poor);
@@ -312,6 +319,8 @@ impl MediaSession for Session {
 fn inbound_of(participant: &ParticipantId) -> InboundTrackStats {
     InboundTrackStats {
         participant: participant.clone(),
+        kind: None,
+        bytes_received: None,
         frames_received: 1,
         frames_decrypted: 1,
         frames_decoded: 1,
@@ -321,6 +330,7 @@ fn inbound_of(participant: &ParticipantId) -> InboundTrackStats {
         fps_shown: None,
         jitter_ms: None,
         packet_loss_pct: None,
+        rtt_ms: None,
         playout_underruns: None,
     }
 }
@@ -698,6 +708,12 @@ async fn a_server_is_believed_about_its_own_people_only() {
     assert_eq!(call.screen_sharers(), believed);
     let weak: Vec<ParticipantId> = call.weak_links().into_iter().map(|(who, _)| who).collect();
     assert_eq!(weak, believed);
+    let locked: Vec<ParticipantId> = call
+        .locked_media()
+        .into_iter()
+        .map(|(who, _)| who)
+        .collect();
+    assert_eq!(locked, believed);
     assert_eq!(call.camera_senders(), Some(believed.clone()));
     assert_eq!(call.microphone_senders(), Some(believed));
     assert_eq!(

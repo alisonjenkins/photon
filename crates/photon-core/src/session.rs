@@ -11,9 +11,11 @@ use photon_api::session::{
     SignedOutAgain, SigningIn, UserSummary,
 };
 use photon_api::{Observable, UserId};
+use photon_client::SignInRefusal;
 
 use crate::client_port::{AccountInfo, ClientPortError};
 use crate::events::Events;
+use crate::playing::Playing;
 use crate::request_ui_wake;
 use crate::settings::sections::account::AccountPage;
 use crate::sign_out::SignOutShared;
@@ -31,6 +33,7 @@ pub struct SessionShared {
     replacing: AtomicBool,
     events: Arc<Events>,
     account: Arc<AccountPage>,
+    playing: Arc<Playing>,
     sign_out: Arc<SignOutShared>,
 }
 
@@ -38,6 +41,7 @@ impl SessionShared {
     pub fn new(
         events: Arc<Events>,
         account: Arc<AccountPage>,
+        playing: Arc<Playing>,
         sign_out: Arc<SignOutShared>,
     ) -> Self {
         Self {
@@ -47,6 +51,7 @@ impl SessionShared {
             replacing: AtomicBool::new(false),
             events,
             account,
+            playing,
             sign_out,
         }
     }
@@ -57,6 +62,7 @@ impl SessionShared {
 
     pub fn show(&self, state: SessionState, user: Option<UserSummary>) {
         self.account.user(user.as_ref());
+        self.playing.user(user.as_ref().map(|user| user.user_id.clone()));
         self.sign_out.session(&state);
         self.vm.publish(SessionVm { state, user });
     }
@@ -84,6 +90,11 @@ impl SessionShared {
 
     pub fn replace_sso(&self) {
         self.stop_sso(true);
+    }
+
+    /// The attempt that is being given up makes way for another sign-in.
+    pub fn make_way(&self) {
+        self.replacing.store(true, Ordering::Release);
     }
 
     fn stop_sso(&self, replacing: bool) {
@@ -154,7 +165,7 @@ impl SessionShared {
     }
 
     pub fn cancelled(&self, signing: Session<SigningIn>) -> SignInFailed {
-        tracing::info!("single sign-on cancelled while waiting on the browser");
+        tracing::info!("sign-in cancelled while waiting on the browser or a phone");
         if !self.replacing.swap(false, Ordering::AcqRel) {
             self.show(SessionState::SignedOut, None);
         }
@@ -185,6 +196,25 @@ impl SessionShared {
     }
 }
 
+/// Name the homeserver's `refusal` of a sign-in for a GUI.
+fn refused(homeserver: &str, refusal: SignInRefusal) -> SessionFailure {
+    let homeserver = homeserver.to_owned();
+    match refusal {
+        SignInRefusal::AccountClosed => SessionFailure::AccountClosed,
+        SignInRefusal::AccountLocked => SessionFailure::AccountLocked { homeserver },
+        SignInRefusal::Declined => SessionFailure::Cancelled,
+        SignInRefusal::NoConnection => SessionFailure::NoConnection { homeserver },
+        SignInRefusal::PasswordNotOffered => SessionFailure::PasswordNotOffered { homeserver },
+        SignInRefusal::ServerTrouble => SessionFailure::ServerTrouble { homeserver },
+        SignInRefusal::Slow => SessionFailure::Slow { homeserver },
+        SignInRefusal::SsoNotOffered => SessionFailure::SsoNotOffered { homeserver },
+        SignInRefusal::TooManyAttempts { wait } => {
+            SessionFailure::TooManyAttempts { homeserver, wait }
+        }
+        _ => SessionFailure::Homeserver { homeserver },
+    }
+}
+
 /// Name the cause of `error` for a GUI. `operation` stands for the causes with no name of
 /// their own.
 fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailure {
@@ -193,10 +223,16 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::Homeserver { homeserver, .. } => SessionFailure::Homeserver {
             homeserver: homeserver.clone(),
         },
+        ClientPortError::SignInRefused {
+            homeserver,
+            refusal,
+            ..
+        } => refused(homeserver, *refusal),
         ClientPortError::SsoUnavailable => SessionFailure::SsoUnavailable,
         ClientPortError::BrowserNotOpened => SessionFailure::BrowserNotOpened,
         ClientPortError::SsoTimedOut => SessionFailure::SsoTimedOut,
         ClientPortError::SsoCancelled => SessionFailure::Cancelled,
+        ClientPortError::Phone(failure) => SessionFailure::Phone(*failure),
         ClientPortError::NoSavedSession => SessionFailure::NoSavedSession,
         ClientPortError::SecretStore { .. } => SessionFailure::SecretStore,
         ClientPortError::SessionEnded => SessionFailure::SessionEnded,

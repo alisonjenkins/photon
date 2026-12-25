@@ -107,6 +107,10 @@ impl CallApi for Fake {
     ) {
         self.core.show_tile_sights(sights);
     }
+
+    fn place_voices(&self, places: &[(photon_api::UserId, f32)]) {
+        self.core.place_voices(places);
+    }
 }
 
 impl ShareApi for Fake {
@@ -132,6 +136,10 @@ impl ShareApi for Fake {
 
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {
         self.core.set_follow_active_tab(call, on);
+    }
+
+    fn set_share_paused(&self, call: &Call<Joined>, paused: bool) {
+        self.core.set_share_paused(call, paused);
     }
 }
 

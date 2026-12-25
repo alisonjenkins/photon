@@ -19,18 +19,21 @@ use photon_client::{EncryptionStatus, ListDiff, Media, MediaSize, RecoveryKey, R
 use photon_platform::BoxFuture;
 use photon_platform::local_actor::{LocalActor, LocalFuture};
 
+use photon_core::client_port::DevicesPort;
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, EncryptionPort, IdentitiesUpdate, MessagesPort, OpenedRoom, PasswordSignIn,
+    AccountInfo, ClientPortError, EncryptionPort, IdentitiesUpdate, MessagesPort, OpenedRoom, PasswordSignIn, SessionPort,
     RealPort, RoomsPort, SsoSignIn, ThreadUpdate, ThreadsPort, TimelineUpdate, TypingPort,
     TypingUpdate, VerificationCommand, VerificationUpdate,
 };
 mod calls;
 mod devices;
+mod drafts;
 mod encryption;
 mod identity_reset;
 mod messages;
 mod receipts;
 mod rooms;
+mod saved;
 mod server_page;
 mod session;
 mod threads;
@@ -44,6 +47,7 @@ struct Inbox {
     thread: Mutex<VecDeque<ThreadUpdate>>,
     typing: Mutex<VecDeque<TypingUpdate>>,
     identities: Mutex<VecDeque<IdentitiesUpdate>>,
+    new_devices: Mutex<VecDeque<Vec<photon_client::NewDevice>>>,
     verification: Mutex<VecDeque<VerificationUpdate>>,
     /// A pump is queued or running, so asking for another would only pile jobs up.
     pumping: AtomicBool,
@@ -58,17 +62,21 @@ fn locked<T>(queue: &Mutex<VecDeque<T>>) -> std::sync::MutexGuard<'_, VecDeque<T
 pub struct WebClientPort {
     actor: LocalActor<RealPort>,
     inbox: Arc<Inbox>,
+    /// The homeserver of the last sign-in before the page opened.
+    last_homeserver: Option<String>,
 }
 
 impl WebClientPort {
     /// Move `port` onto the page's event loop. Call it on the page's thread.
     #[must_use]
     pub fn start(port: RealPort) -> Self {
+        let last_homeserver = port.last_homeserver();
         Self {
             actor: LocalActor::start(port, |future: LocalFuture| {
                 wasm_bindgen_futures::spawn_local(future);
             }),
             inbox: Arc::default(),
+            last_homeserver,
         }
     }
 
@@ -132,6 +140,10 @@ impl WebClientPort {
             }
             while let Some(update) = port.poll_typing() {
                 locked(&inbox.typing).push_back(update);
+            }
+            while let Some(devices) = port.poll_new_devices() {
+                locked(&inbox.new_devices).push_back(devices);
+                found = true;
             }
             while let Some(update) = port.poll_changed_identities() {
                 locked(&inbox.identities).push_back(update);

@@ -7,6 +7,8 @@ mod support;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use photon_api::accent::Accent;
+use photon_api::emoji::EmojiApi;
 use photon_api::settings::{Appearance, Edit, SettingsApi};
 use photon_core::FakeCore;
 use photon_core::settings::{MemoryStorage, SettingsService, SettingsStorage};
@@ -41,6 +43,60 @@ fn compact_messages_are_used_at_once_and_at_the_next_start() {
         .expect("it is taken");
     assert!(core.appearance().snapshot().compact);
     assert!(started(&storage).appearance().snapshot().compact);
+}
+
+#[test]
+fn an_accent_is_used_at_once_and_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert_eq!(core.appearance().snapshot().accent, Accent::Blue);
+    core.edit_setting("appearance", "accent", Edit::Choose(3))
+        .expect("it is taken");
+    assert_eq!(core.appearance().snapshot().accent, Accent::Orange);
+    assert_eq!(
+        started(&storage).appearance().snapshot().accent,
+        Accent::Orange
+    );
+}
+
+#[test]
+fn a_skin_tone_is_used_for_emoji_picked_and_typed_also_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    let typed = |core: &FakeCore| core.finish_emoji(":wave:", 6).map(|pick| pick.text);
+    assert_eq!(typed(&core).as_deref(), Some("👋"));
+
+    core.edit_setting("appearance", "skin-tone", Edit::Choose(3))
+        .expect("it is taken");
+
+    assert_eq!(typed(&core).as_deref(), Some("👋🏽"));
+    let found = core.emoji("wave");
+    assert!(found.results.iter().any(|cell| cell.glyph == "👋🏽"));
+    let offered = core.suggest_emoji(":wave", 5).expect("a list");
+    assert_eq!(offered.results.first().map(|found| found.glyph), Some("👋🏽"));
+    assert_eq!(typed(&started(&storage)).as_deref(), Some("👋🏽"));
+}
+
+#[test]
+fn hiding_the_pictures_in_messages_is_kept_for_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert!(!core.appearance().snapshot().hide_pictures);
+    core.edit_setting("appearance", "pictures", Edit::Toggle(false))
+        .expect("the page takes it");
+    assert!(core.appearance().snapshot().hide_pictures);
+    assert!(started(&storage).appearance().snapshot().hide_pictures);
+}
+
+#[test]
+fn names_lose_their_colours_at_once_and_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert!(core.appearance().snapshot().name_colours);
+    core.edit_setting("appearance", "name-colours", Edit::Toggle(false))
+        .expect("it is taken");
+    assert!(!core.appearance().snapshot().name_colours);
+    assert!(!started(&storage).appearance().snapshot().name_colours);
 }
 
 #[test]

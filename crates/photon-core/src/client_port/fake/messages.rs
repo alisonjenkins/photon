@@ -6,6 +6,8 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::KeyAsked;
+use photon_client::MessageVersion;
 use photon_client::MessageSource;
 
 use super::*;
@@ -71,6 +73,21 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        self.log_request("message_edits");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .message_edits(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Reading a message's edits", error))
+        })
+    }
+
     fn message_source(
         &self,
         room_id: String,
@@ -83,6 +100,21 @@ impl MessagesPort for FakePort {
                 .message_source(&room_id, &event_id)
                 .await
                 .map_err(|error| map_error("Reading a message's source", error))
+        })
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        self.log_request("ask_for_key");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .ask_for_key(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Asking for a message's key", error))
         })
     }
 

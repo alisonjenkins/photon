@@ -31,6 +31,7 @@ use photon_api::formatted::Table;
 use photon_api::formatted::TextRun;
 use photon_api::formatted::TextStyle;
 
+use crate::link_disguise;
 use crate::links;
 
 /// What `@room` reads as in a message.
@@ -729,6 +730,7 @@ fn is_plain(block: &Draft) -> bool {
         } = &run.look;
         let link_shows = match link {
             Some(RunLink::Address(href)) => **href == *run.text,
+            Some(RunLink::Disguised { .. }) => false,
             Some(RunLink::Mention(_)) | None => true,
         };
         *style == TextStyle::default() && spoiler.is_none() && link_shows
@@ -809,6 +811,7 @@ fn finish_runs(runs: Vec<DraftRun>, room: &mut bool) -> Arc<[TextRun]> {
         }
         add(text.get(at..).unwrap_or_default(), None);
     }
+    link_disguise::mark(&mut done);
     done.into()
 }
 
@@ -905,10 +908,16 @@ mod tests {
                 }
                 match &run.link {
                     Some(RunLink::Address(href)) => marks.extend(["<", href, ">"]),
+                    Some(RunLink::Disguised { href, says }) => {
+                        marks.extend(["<", href, " not ", says, ">"]);
+                    }
                     Some(RunLink::Mention(MentionTarget::User(user))) => {
                         marks.push_str(user.as_str());
                     }
                     Some(RunLink::Mention(MentionTarget::Room)) => marks.push_str("@room"),
+                    Some(RunLink::Mention(MentionTarget::OtherRoom(room))) => {
+                        marks.push_str(room.as_str());
+                    }
                     None => {}
                 }
                 if let Some(Spoiler { index, reason }) = &run.spoiler {

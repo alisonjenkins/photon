@@ -8,7 +8,7 @@ use std::sync::Arc;
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
-    SendFailure, SendState, Sender, TimelineItem, Trust, TrustDoubt,
+    SendFailure, SendState, Sender, ThreadMessage, TimelineItem, Trust, TrustDoubt,
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UnsentId, UserId};
@@ -61,7 +61,25 @@ fn is_deletable(event: &EventItem, redact_others: bool) -> bool {
 }
 
 fn is_redacted(event: &EventItem) -> bool {
-    matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
+    is_deleted(&event.content)
+}
+
+/// Whether `content` is what is left of a deleted message.
+#[must_use]
+pub fn is_deleted(content: &ItemContent) -> bool {
+    matches!(content, ItemContent::Unsupported { event_type } if event_type == "redacted")
+}
+
+/// Who wrote `message`, and what it says.
+#[must_use]
+pub fn said(message: &ThreadMessage) -> (String, String) {
+    let sender = display_name(&message.sender);
+    let text = if let Decryption::UnableToDecrypt { reason } = message.decryption {
+        crate::unreadable::words(reason).to_owned()
+    } else {
+        content_text(&message.content, &sender)
+    };
+    (sender, text)
 }
 
 /// A message the server has, that this account can read and that is not deleted. A poll stays
@@ -81,13 +99,15 @@ fn is_reportable(event: &EventItem) -> bool {
 }
 
 fn body_text(event: &EventItem, sender: &str) -> String {
-    if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
-        return "Unable to decrypt this message.".to_owned();
+    if let Decryption::UnableToDecrypt { reason } = event.decryption {
+        return crate::unreadable::words(reason).to_owned();
     }
     content_text(&event.content, sender)
 }
 
-fn content_text(content: &ItemContent, sender: &str) -> String {
+/// What `content`, which `sender` sent, says in words.
+#[must_use]
+pub fn content_text(content: &ItemContent, sender: &str) -> String {
     match content {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),
@@ -123,10 +143,16 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
 /// What is said of an event this client cannot show: what it is when known, otherwise a
 /// quiet line. The event type goes nowhere near the reader.
 fn unsupported_text(event_type: &str, sender: &str) -> String {
+    known_text(event_type, sender)
+        .unwrap_or_else(|| format!("{sender} sent something Photon can't show yet"))
+}
+
+/// What an event this client cannot show is, when it knows that much.
+fn known_text(event_type: &str, sender: &str) -> Option<String> {
     match event_type {
-        "m.beacon_info" => format!("{sender} shared their live location"),
-        "m.call.invite" => format!("{sender} called"),
-        _ => format!("{sender} sent something Photon can't show yet"),
+        "m.beacon_info" => Some(format!("{sender} shared their live location")),
+        "m.call.invite" => Some(format!("{sender} called")),
+        _ => None,
     }
 }
 
@@ -277,24 +303,39 @@ const fn says_nothing(event: &EventItem) -> bool {
     )
 }
 
-/// The changes in a room that the user chose not to see.
+/// The lines in a room that the user chose not to see.
+#[allow(clippy::struct_excessive_bools, reason = "each is its own switch on the page")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HiddenNotices {
+    /// Deleted messages, but for one whose thread is still there to open.
+    pub deleted: bool,
     /// People joining and leaving by themselves. Invites, removals and bans still show: they
     /// are someone's doing.
     pub joins: bool,
     /// People changing their name or picture.
     pub profiles: bool,
+    /// Events of a kind Photon does not know.
+    pub unknown: bool,
 }
 
 impl HiddenNotices {
-    const fn hides(self, event: &EventItem) -> bool {
-        let ItemContent::Member { change, .. } = &event.content else {
-            return false;
-        };
-        match change {
-            MemberChange::Joined | MemberChange::InviteAccepted | MemberChange::Left => self.joins,
-            MemberChange::Profile { .. } => self.profiles,
+    fn hides(self, event: &EventItem) -> bool {
+        match &event.content {
+            ItemContent::Member { change, .. } => match change {
+                MemberChange::Joined | MemberChange::InviteAccepted | MemberChange::Left => {
+                    self.joins
+                }
+                MemberChange::Profile { .. } => self.profiles,
+                _ => false,
+            },
+            ItemContent::Unsupported { .. } if is_redacted(event) => {
+                self.deleted && event.thread_replies == 0
+            }
+            ItemContent::Unsupported { event_type } => {
+                self.unknown
+                    && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
+                    && known_text(event_type, "").is_none()
+            }
             _ => false,
         }
     }
@@ -389,7 +430,13 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
     if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
         return None;
     }
-    match &event.content {
+    attachment_of(&event.content)
+}
+
+/// The picture or file `content` is, if it is one.
+#[must_use]
+pub fn attachment_of(content: &ItemContent) -> Option<Attachment> {
+    match content {
         ItemContent::Image {
             body,
             media,
@@ -434,7 +481,13 @@ fn poll(event: &EventItem) -> Option<PollRow> {
 fn chip(reaction: &Reaction) -> ReactionChip {
     ReactionChip {
         key: reaction.key.as_str().into(),
-        label: format!("{} {}", reaction.key, reaction.count).into(),
+        // Anyone may react with a text of any length, over any number of lines.
+        label: format!(
+            "{} {}",
+            preview(&reaction.key, crate::emoji::TEXT_REACTION_CHARS),
+            reaction.count
+        )
+        .into(),
         mine: reaction.mine,
         who: crate::reactors::who_reacted(reaction).into(),
     }
@@ -739,6 +792,12 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
             .then(CanRedact::granted),
         acts: MessageActs {
             forward: is_forwardable(event) && kind == RowKind::Message,
+            // The call story knows, which reads the rows together.
+            call_back: None,
+            unlock: match event.decryption {
+                Decryption::UnableToDecrypt { reason } => crate::unreadable::unlock(reason),
+                _ => None,
+            },
             report: is_reportable(event) && kind == RowKind::Message,
         },
         attachment: attachment(event),
@@ -784,7 +843,13 @@ fn trust_issue(event: &EventItem) -> Option<TrustIssue> {
     if is_redacted(event) {
         return None;
     }
-    let doubt = match &event.decryption {
+    doubt_about(&event.decryption)
+}
+
+/// What to say of where a message sent like `decryption` came from.
+#[must_use]
+pub const fn doubt_about(decryption: &Decryption) -> Option<TrustIssue> {
+    let doubt = match decryption {
         Decryption::SentInClear => return Some(TrustIssue::NotEncrypted),
         Decryption::Decrypted {
             trust: Trust::Doubted(doubt),
@@ -843,6 +908,8 @@ fn span(mention: &Mention, shift: usize) -> Option<MentionSpan> {
     let target = match &mention.target {
         MentionTarget::User(user_id) => drafts::MentionTarget::User(UserId::new(user_id.as_str())),
         MentionTarget::Room => drafts::MentionTarget::Room,
+        // A received message's links to rooms are links in its formatted body.
+        MentionTarget::RoomLink(_) => return None,
     };
     Some(MentionSpan {
         start: mention.start.checked_add(shift)?,

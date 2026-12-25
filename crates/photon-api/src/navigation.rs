@@ -82,16 +82,19 @@ pub enum RoomFilter {
     Favourites,
     /// Rooms where someone mentioned the user, and invites.
     Mentions,
+    /// The rooms the user archived, which no other filter lists.
+    Archived,
 }
 
 impl RoomFilter {
     /// The filters in the order a picker lists them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::All,
         Self::Unread,
         Self::People,
         Self::Favourites,
         Self::Mentions,
+        Self::Archived,
     ];
 
     /// What a picker calls it.
@@ -103,6 +106,7 @@ impl RoomFilter {
             Self::People => "People",
             Self::Favourites => "Favourites",
             Self::Mentions => "Mentions",
+            Self::Archived => "Archived",
         }
     }
 }
@@ -112,7 +116,11 @@ impl RoomFilter {
 pub struct NavVm {
     /// Every entry, in the order to draw them.
     pub rail: Arc<[RailItem]>,
-    /// The entry whose rooms the list shows: one of `rail` once the core has published it.
+    /// The user hid the rail: the GUI leaves it out, `rail` is empty and the list shows every
+    /// chat, those in a space and People too.
+    pub rail_hidden: bool,
+    /// The entry whose rooms the list shows: one of `rail` once the core has published it,
+    /// or Home while the rail is hidden.
     pub shown: RailEntry,
     /// The list's heading for `shown`.
     pub title: Arc<str>,
@@ -136,6 +144,7 @@ impl Default for NavVm {
     fn default() -> Self {
         Self {
             rail: Arc::from([]),
+            rail_hidden: false,
             shown: RailEntry::Home,
             title: Arc::from(""),
             filter: RoomFilter::All,
@@ -156,6 +165,15 @@ pub enum RoomStep {
     PreviousUnread,
     /// The nearest room below with unread messages.
     NextUnread,
+}
+
+/// A move through the rooms opened since sign-in, as a browser moves through pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Visit {
+    /// To the room that was open before.
+    Back,
+    /// To the room [`Self::Back`] came from.
+    Forward,
 }
 
 /// One row of the room switcher.
@@ -207,13 +225,26 @@ pub trait NavigationApi: Sized {
     /// Order the list by `sort`. Kept between launches.
     fn sort_rooms(&self, sort: RoomSort);
 
+    /// Hide the rail, or show it again on Home. Kept between launches.
+    fn hide_rail(&self, hidden: bool);
+
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);
+
+    /// The top-level spaces that hold `room`, itself or through a subspace, in the rail's order.
+    /// Show one with [`Self::show_rail_entry`]. Empty when it is in none, or is not in the list.
+    fn spaces_of(&self, room: &RoomId) -> Vec<RailItem>;
 
     /// The room `step` leads to from the open room, among the rooms the rail shows, or `None`
     /// when there is none that way. With no room open (or one not shown) Next starts at the
     /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
     fn step_room(&self, step: RoomStep) -> Option<RoomId>;
+
+    /// Go `visit` through the rooms opened since sign-in and say which room that is, or `None`
+    /// when there is none that way. Rooms no longer in the list are passed over. The GUI opens
+    /// it through `RoomsApi::open_room`, which keeps its place among them; opening any other
+    /// room forgets those that were ahead.
+    fn visit_room(&self, visit: Visit) -> Option<RoomId>;
 
     /// The room switcher's rows as they stand now for `query`, the text typed in it. Each word
     /// typed must be in the room's name or its space's; case does not matter. A direct chat

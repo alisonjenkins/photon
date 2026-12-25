@@ -25,6 +25,7 @@ use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
 use super::remote::{RemotePlayback, gain_of};
+use super::share_pause::SharePause;
 use crate::voice::VoiceControl;
 use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
@@ -364,8 +365,13 @@ pub struct CallSession<M, G, S> {
     sfus: Vec<(ParticipantId, SfuAddress)>,
     /// What is needed of each remote camera, kept across media sessions like `playback`.
     camera_views: Vec<(ParticipantId, CameraView)>,
+    /// Whether every remote camera is held back, whatever `camera_views` says.
+    cameras_held: bool,
+    /// What the media was last told of the cameras.
+    told_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
+    share_pause: SharePause,
 }
 
 /// When our live membership lapses and when the call next tries to renew it, on the call's
@@ -411,7 +417,10 @@ where
             identities: Vec::new(),
             sfus: Vec::new(),
             camera_views: Vec::new(),
+            cameras_held: false,
+            told_views: Vec::new(),
             renewal: None,
+            share_pause: SharePause::default(),
         }
     }
 
@@ -486,7 +495,14 @@ where
     /// Where encoded frames of our tracks are written; `None` without a media session.
     #[must_use]
     pub fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
-        self.media.as_ref()?.media_writer()
+        let writer = self.media.as_ref()?.media_writer();
+        writer.map(|writer| self.share_pause.gate(writer))
+    }
+
+    /// Send nothing new of the local screen share, or go on sending it. Holds through a
+    /// reconnect.
+    pub fn pause_share(&self, paused: bool) {
+        self.share_pause.set(paused);
     }
 
     /// The tracks that arrived in a form this client cannot show since the last ask, each
@@ -515,6 +531,14 @@ where
             return Vec::new();
         };
         media.active_speakers()
+    }
+
+    /// The tracks that arrive and cannot be decrypted now; empty without a media session.
+    #[must_use]
+    pub fn locked_media(&self) -> Vec<(ParticipantId, photon_platform::call_media::TrackKind)> {
+        self.media
+            .as_ref()
+            .map_or_else(Vec::new, MediaSession::locked_media)
     }
 
     /// Whose connection the media reports as poor or lost; empty without a media session.
@@ -634,8 +658,44 @@ where
             .count();
         tracing::debug!(call_id = %self.call_id, cameras = views.len(), hidden, "camera views set");
         self.camera_views = views;
+        self.tell_camera_views();
+    }
+
+    /// Holds back every remote camera while `held`, also of people who join later, or goes
+    /// back to receiving what the views say. Called often: it tells the media only what
+    /// changed. Returns whether `held` is new.
+    pub fn hold_cameras(&mut self, held: bool) -> bool {
+        let changed = self.cameras_held != held;
+        if changed {
+            tracing::info!(call_id = %self.call_id, held, "holding back remote cameras");
+            self.cameras_held = held;
+        }
+        if changed || held {
+            self.tell_camera_views();
+        }
+        changed
+    }
+
+    /// Whether every remote camera is held back.
+    #[must_use]
+    pub const fn cameras_held(&self) -> bool {
+        self.cameras_held
+    }
+
+    /// Gives the media what is needed of each camera now, if it was told otherwise.
+    fn tell_camera_views(&mut self) {
+        let views = if self.cameras_held {
+            let cameras = self.subscribed.iter().filter(|(_, kind, _)| *kind == TrackKind::Camera);
+            cameras.map(|(who, _, _)| (who.clone(), CameraView::Hidden)).collect()
+        } else {
+            self.camera_views.clone()
+        };
+        if views == self.told_views {
+            return;
+        }
+        self.told_views = views;
         if let Some(media) = self.media.as_ref() {
-            media.set_camera_views(self.camera_views.clone());
+            media.set_camera_views(self.told_views.clone());
         }
     }
 
@@ -750,8 +810,8 @@ where
         if !self.sfus.is_empty() {
             media.set_participant_sfus(self.sfus.clone());
         }
-        if !self.camera_views.is_empty() {
-            media.set_camera_views(self.camera_views.clone());
+        if !self.told_views.is_empty() {
+            media.set_camera_views(self.told_views.clone());
         }
     }
 
@@ -1241,6 +1301,7 @@ where
             }
         }
         self.media = None;
+        self.share_pause.forget_writer();
         self.grant = None;
 
         match self
@@ -1326,6 +1387,7 @@ where
         self.to_resubscribe.clear();
         self.grant = None;
         self.media = None;
+        self.share_pause.forget_writer();
         if failed.is_empty() {
             CallEvent::MediaReleased
         } else {

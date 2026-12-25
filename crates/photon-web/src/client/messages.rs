@@ -7,6 +7,7 @@
 
 use super::*;
 use photon_client::FetchWatch;
+use photon_client::KeyAsked;
 use photon_core::client_port::MessagesPort;
 use photon_core::client_port::OutgoingFile;
 
@@ -39,6 +40,16 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::MessageVersion>, ClientPortError>> {
+        self.forward("Reading a message's edits", move |port| {
+            port.message_edits(room_id, event_id)
+        })
+    }
+
     fn message_source(
         &self,
         room_id: String,
@@ -46,6 +57,16 @@ impl MessagesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<photon_client::MessageSource, ClientPortError>> {
         self.forward("Reading a message's source", move |port| {
             port.message_source(room_id, event_id)
+        })
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        self.forward("Asking for a message's key", move |port| {
+            port.ask_for_key(room_id, event_id)
         })
     }
 

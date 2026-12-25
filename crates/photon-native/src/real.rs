@@ -73,9 +73,11 @@ use crate::screen;
 use crate::share::control::{AppShare, CallControls, ShareControlsExt};
 use crate::stream_share::{SpawnPump, StreamShares};
 use crate::voice::NativeVoiceBackends;
+use photon_decoder::SandboxedDecoders;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -86,6 +88,7 @@ pub struct RealCallBuilder {
     port: Arc<dyn ClientPort + Send + Sync>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
     even_loudness: EvenLoudness,
+    voice_places: VoicePlaces,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -101,6 +104,7 @@ impl RealCallBuilder {
             port,
             streams: None,
             even_loudness: EvenLoudness::default(),
+            voice_places: VoicePlaces::default(),
         }
     }
 
@@ -108,6 +112,13 @@ impl RealCallBuilder {
     #[must_use]
     pub fn with_stream_provider(mut self, provider: Arc<dyn EncodedShareProvider>) -> Self {
         self.streams = Some(provider);
+        self
+    }
+
+    /// Play each person in a call from where `places` says.
+    #[must_use]
+    pub fn with_voice_places(mut self, places: VoicePlaces) -> Self {
+        self.voice_places = places;
         self
     }
 
@@ -290,7 +301,9 @@ fn assemble(
         // Only a test stack on this machine has a plain-text service of its own.
         livekit_service_url.starts_with("http://"),
     );
-    let media = LiveKitCallMedia::default().with_even_loudness(builder.even_loudness);
+    let media = LiveKitCallMedia::new(Arc::new(SandboxedDecoders::for_this_system()))
+        .with_even_loudness(builder.even_loudness)
+        .with_voice_places(builder.voice_places);
     let media = MultiSfu::new(
         Arc::new(Traced::new(media, id.clone())),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
@@ -329,6 +342,7 @@ fn assemble(
     // once converted rather than copying it on the way in.
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
+    let quality = Arc::clone(&choices.quality);
     let pipeline = match MediaPipeline::start_following(
         Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
@@ -345,7 +359,7 @@ fn assemble(
     let video_sink = pipeline.video_sink();
     let screen_sink = pipeline.screen_sink();
     let screen_audio_sink: AudioFrameSink = pipeline.screen_audio_sink();
-    let screen_backends = screen::backends(&id);
+    let screen_backends = screen::backends(&id, quality);
     let mut controls = CallControls::new(
         Traced::new(CallAudio::from_env(), id.clone()),
         Traced::new(CallCamera::from_env(), id.clone()),
@@ -360,10 +374,11 @@ fn assemble(
         let spawn: SpawnPump = Arc::new(|pump| {
             tokio::spawn(pump);
         });
-        // The fallback for a call that refuses H.264 decodes through the platform's decoder
-        // factory, where the spec 010 sandbox plugs in, and re-encodes with the screen encoder.
+        // The fallback for a call that refuses H.264 decodes in the sandbox and re-encodes with
+        // the screen encoder. Its children are its own, so a stream from outside the call
+        // cannot disturb the people in it.
         let decoders: Arc<dyn VideoDecoderFactory> = Arc::new(Traced::new(
-            photon_codec::CodecFactory::new(),
+            SandboxedDecoders::for_this_system(),
             id,
         ));
         controls = controls.with_stream_shares(

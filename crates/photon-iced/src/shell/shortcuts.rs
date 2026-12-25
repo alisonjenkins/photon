@@ -6,6 +6,7 @@ use iced::widget::operation::focus;
 use photon_api::PhotonCore;
 use photon_api::keymap::Action;
 use photon_api::navigation::RoomStep;
+use photon_api::navigation::Visit;
 
 use super::Held;
 use super::Message;
@@ -94,6 +95,8 @@ impl<C: PhotonCore> Shell<C> {
             Action::NextRoom => Message::StepRoom(RoomStep::Next),
             Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
             Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
+            Action::RoomBack => Message::VisitRoom(Visit::Back),
+            Action::RoomForward => Message::VisitRoom(Visit::Forward),
             Action::SaveDiagnostics => Message::SaveDiagnostics,
             Action::SearchMessages => Message::Search(SearchMsg::Open),
             Action::ShortcutsHelp | Action::Upload | Action::ToggleObsShare => return None,

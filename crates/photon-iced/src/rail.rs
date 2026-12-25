@@ -9,14 +9,18 @@ use std::sync::Arc;
 
 use iced::Widget as _;
 use iced::alignment::Vertical::Top;
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{button, column, container, row, text, tooltip};
 use iced::{Background, Border, Color, Element, Shrink, Theme};
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
-use photon_api::navigation::{NavVm, RailEntry, RailItem};
+use photon_api::navigation::{NavVm, RailEntry, RailItem, RailUnread};
+use photon_api::space_folders::{FolderChange, RailRow, SpaceFolder, folder_of, rail_rows};
 use photon_api::style;
 
+use crate::dialogs::DialogMsg;
 use crate::focusable_button::focusable_button;
+use crate::icons;
+use crate::icons::Icon;
 use crate::look;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -24,17 +28,41 @@ use crate::media::round_picture;
 use crate::mentions::initial;
 use crate::room_list::pill_style;
 use crate::shell::Message;
+use crate::space_folders::SpaceFoldersMsg;
+
+/// The button that makes a space, for a test to press.
+pub const NEW_SPACE: &str = "rail-new-space";
 
 /// The spaces rail as the iced GUI draws it.
 #[derive(Debug, Default)]
 pub struct RailArea {
     nav: Arc<NavVm>,
+    folders: Arc<Vec<SpaceFolder>>,
 }
 
 impl RailArea {
     /// Keep the core's rail. Shared, not copied.
     pub fn show_nav(&mut self, nav: Arc<NavVm>) {
         self.nav = nav;
+    }
+
+    /// Keep the core's folders. Shared, not copied.
+    pub fn show_folders(&mut self, folders: Arc<Vec<SpaceFolder>>) {
+        self.folders = folders;
+    }
+
+    pub(crate) fn items(&self) -> &[RailItem] {
+        &self.nav.rail
+    }
+
+    pub(crate) fn folders(&self) -> &[SpaceFolder] {
+        &self.folders
+    }
+
+    /// Whether the user hid the rail.
+    #[must_use]
+    pub fn is_hidden(&self) -> bool {
+        self.nav.rail_hidden
     }
 
     /// Each space's picture, at avatar size.
@@ -51,14 +79,110 @@ impl RailArea {
     /// The rail, with each space's picture from `pictures` once it has loaded.
     #[must_use]
     pub fn view(&self, pictures: &Pictures) -> Element<'_, Message> {
-        self.nav
-            .rail
-            .iter()
-            .fold(column![].spacing(6).width(Shrink), |rail, item| {
-                rail.push(icon(item, item.entry == self.nav.shown, pictures))
-            })
-            .boxed()
+        let rows = rail_rows(&self.nav.rail, &self.folders)
+            .into_iter()
+            .map(|row| match row {
+                RailRow::Entry(item) => self.entry(item, pictures),
+                RailRow::Folder {
+                    folder,
+                    spaces,
+                    unread,
+                } => self.folder(folder, &spaces, unread, pictures),
+            });
+        let mut rail = column(rows).spacing(6).width(Shrink).push(new_space());
+        let is_space = |item: &&RailItem| matches!(item.entry, RailEntry::Space(_));
+        if self.nav.rail.iter().filter(is_space).nth(1).is_some() {
+            rail = rail.push(
+                focusable_button(
+                    text(FOLDERS).size(look::size::CAPTION),
+                    Message::SpaceFolders(SpaceFoldersMsg::Open),
+                )
+                .padding([4, 2])
+                .style(look::ghost)
+                .boxed(),
+            );
+        }
+        rail.boxed()
     }
+
+    fn entry<'a>(&self, item: &'a RailItem, pictures: &Pictures) -> Element<'a, Message> {
+        icon(item, item.entry == self.nav.shown, pictures)
+    }
+
+    /// A folder: its button, then its spaces while it is open. Closed, it is lit while one of
+    /// its spaces is shown, and has the pill for what is new in them.
+    fn folder<'a>(
+        &self,
+        folder: &'a SpaceFolder,
+        spaces: &[&'a RailItem],
+        unread: RailUnread,
+        pictures: &Pictures,
+    ) -> Element<'a, Message> {
+        let toggle = |face, lit| {
+            let turned = FolderChange::SetOpen(folder.id, !folder.open);
+            let press = focusable_button(
+                container(face).center(ICON),
+                Message::SpaceFolders(SpaceFoldersMsg::Change(turned)),
+            )
+            .padding(0)
+            .style(move |theme, status| icon_style(theme, status, lit));
+            let name = container(text(folder.title()).size(look::size::SMALL))
+                .padding([4, 8])
+                .style(look::raised);
+            tooltip(press, name).position(tooltip::Position::Right).gap(4)
+        };
+        let name = container(
+            text(folder.title())
+                .size(look::size::CAPTION)
+                .color(look::TEXT_2)
+                .wrapping(text::Wrapping::None),
+        )
+        .width(ICON)
+        .clip(true);
+        if folder.open {
+            let fold = icons::icon(Icon::ChevronUp, 16.0, look::TEXT_2).boxed();
+            let inside = spaces.iter().map(|item| self.entry(item, pictures));
+            return container(column![toggle(fold, false), name].extend(inside).spacing(6))
+                .style(open_folder)
+                .boxed();
+        }
+        let lit = folder_of(&self.nav.shown, &self.folders).is_some_and(|it| it.id == folder.id);
+        let faces = spaces
+            .iter()
+            .take(4)
+            .map(|item| face(item, SMALL_FACE, look::size::CAPTION, look::TEXT_2, pictures))
+            .map(|face| container(face).center(SMALL_FACE).boxed());
+        let faces = container(row(faces).spacing(2).wrap().vertical_spacing(2))
+            .width(2.0_f32.mul_add(SMALL_FACE, 2.0))
+            .boxed();
+        column![
+            row![toggle(faces, lit), mark(unread)]
+                .spacing(2)
+                .align_y(Top),
+            name
+        ]
+        .spacing(2)
+        .boxed()
+    }
+}
+
+/// The button at the rail's foot that opens the card of folders.
+pub const FOLDERS: &str = "Folders";
+
+/// The button under the spaces that makes another.
+fn new_space() -> Element<'static, Message> {
+    let press = focusable_button(
+        container(icons::icon(Icon::Plus, 18.0, look::TEXT_2)).center(ICON),
+        Message::Dialog(DialogMsg::OpenCreateSpace),
+    )
+    .padding(0)
+    .style(|theme, status| icon_style(theme, status, false));
+    let words = container(text("Create a space").size(look::size::SMALL))
+        .padding([4, 8])
+        .style(look::raised);
+    container(tooltip(press, words).position(tooltip::Position::Right))
+        .id(NEW_SPACE)
+        .boxed()
 }
 
 /// What an icon shows: `@` for People, `#` for Home, the space's initial otherwise.
@@ -70,29 +194,45 @@ fn glyph(item: &RailItem) -> String {
     }
 }
 
-/// One rail icon: its glyph on a button, primary when shown, with the entry's unread pill
-/// beside it (lit when the user is mentioned), or a quiet dot when only something quiet is new.
-fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a, Message> {
+/// What stands for `item`: its picture once loaded, `size` across, its glyph until then.
+fn face<'a>(
+    item: &RailItem,
+    size: f32,
+    letters: impl Into<iced::Pixels>,
+    color: Color,
+    pictures: &Pictures,
+) -> Element<'a, Message> {
     let picture = item
         .avatar
         .as_ref()
         .and_then(|key| pictures.get(&MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-    let face = round_picture(
+    round_picture(
         picture,
-        FACE,
-        text(glyph(item))
-            .size(look::size::TITLE)
-            .color(if shown { look::TEXT } else { look::TEXT_2 })
-            .boxed(),
-    );
+        size,
+        text(glyph(item)).size(letters).color(color).boxed(),
+    )
+}
+
+/// One rail icon: its glyph on a button, primary when shown, with the entry's unread pill
+/// beside it (lit when the user is mentioned), or a quiet dot when only something quiet is new.
+fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a, Message> {
+    let color = if shown { look::TEXT } else { look::TEXT_2 };
+    let face = face(item, FACE, look::size::TITLE, color, pictures);
     let press = focusable_button(
         container(face).center(ICON),
         Message::ShowRailEntry(item.entry.clone()),
     )
     .padding(0)
     .style(move |theme, status| icon_style(theme, status, shown));
-    let unread = item.unread;
-    let mark: Element<'_, Message> = match u64::from(unread.count) {
+    row![press, mark(item.unread)]
+        .spacing(2)
+        .align_y(Top)
+        .boxed()
+}
+
+/// The pill beside an icon.
+fn mark<'a>(unread: RailUnread) -> Element<'a, Message> {
+    match u64::from(unread.count) {
         0 if unread.unread => container(text("•").size(14).color(look::TEXT_2)).boxed(),
         0 => iced::widget::Space::new().width(PILL).boxed(),
         count => container(
@@ -103,14 +243,27 @@ fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a,
         .padding([0, 4])
         .style(move |theme| pill_style(theme, unread.mentioned))
         .boxed(),
-    };
-    row![press, mark].spacing(2).align_y(Top).boxed()
+    }
+}
+
+/// The frame around an open folder's button and spaces.
+fn open_folder(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(look::color(style::FIELD_BACKGROUND))),
+        border: Border {
+            radius: look::radius::CARD.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
 }
 
 /// An icon's width and height.
 const ICON: f32 = 36.0;
 /// A space's picture inside its icon.
 const FACE: f32 = 28.0;
+/// One of the spaces on a closed folder's icon.
+const SMALL_FACE: f32 = 14.0;
 
 /// An icon: a rounded square of frost, lit with the accent while its entry is shown.
 fn icon_style(theme: &Theme, status: button::Status, shown: bool) -> button::Style {
@@ -125,9 +278,9 @@ fn icon_style(theme: &Theme, status: button::Status, shown: bool) -> button::Sty
         };
     }
     button::Style {
-        background: Some(Background::Color(look::color(style::SELECTED_ROW))),
+        background: Some(Background::Color(look::selected_fill(theme))),
         border: Border {
-            color: look::ACCENT,
+            color: look::accent(theme),
             width: 1.5,
             radius: look::radius::CARD.into(),
         },
@@ -141,7 +294,6 @@ const PILL: f32 = 16.0;
 mod tests {
     use iced_test::simulator;
     use photon_api::RoomId;
-    use photon_api::navigation::RailUnread;
 
     use super::*;
 

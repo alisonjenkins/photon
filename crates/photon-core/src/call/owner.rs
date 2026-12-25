@@ -21,6 +21,7 @@
 //! Decided overnight, review: a reconnect attempt runs inside one call of the loop, so a leave
 //! pressed during an attempt takes effect when the attempt ends (the connect has its own timeout).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -36,6 +37,8 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, join, select};
 
+use super::connection::ConnectionReader;
+use super::connection::Reading;
 use super::controls::{
     CallControlRequest, CallControls, ControlsStatus, ShareControl, error_chain,
 };
@@ -43,6 +46,7 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
+use super::locked_media::LockedMedia;
 use super::mute_asks::{self, MuteAsks};
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
@@ -65,6 +69,9 @@ pub mod fake;
 /// overnight, review: 1 s; the transports expose no push signal, and a poll is one lock and a
 /// counter read.
 const TRANSPORT_POLL: Duration = Duration::from_secs(1);
+/// How long after connecting another device of the user's counts as in the call first. One seen
+/// later joined after this one, and goes silent itself.
+const LOOK_FOR_OWN_DEVICES: Duration = Duration::from_secs(3);
 
 /// Remote tracks the owner subscribes to for each participant it learns of. A screen share is
 /// subscribed to only once the user chooses to watch it (see [`super::remote`]).
@@ -148,6 +155,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         keep_alive: _,
     } = parts;
     let own = keys.own.clone();
+    let quality = status.video_quality();
     let (incoming, mut keys) = keys.split();
     let mut incoming = Some(incoming);
     keys.tag(session.call_id().clone());
@@ -163,6 +171,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     // Whom this device told that it is deafened, and who said so of themselves.
     let mut told_deafened = Told::new(PeerWord::Deafened);
     let deafened = Mutex::new(Said::new(PeerWord::Deafened));
+    // This device was silenced because its user is in the call on another one as well.
+    let second_device = AtomicBool::new(false);
+    let mut look_for_own_until = None;
     let mute_asks = Mutex::new(MuteAsks::default());
     let length = Mutex::new(CallLength::default());
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
@@ -184,6 +195,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .on_every_device(&members.others);
+        if !controls.deafened {
+            second_device.store(false, Ordering::Relaxed);
+        }
         let mute_asks = {
             let mut asks = mute_asks.lock().unwrap_or_else(PoisonError::into_inner);
             if !controls.microphone_live {
@@ -192,6 +206,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             asks.users(&members.others)
         };
         status.publish_detail(CallDetail {
+            second_device: second_device.load(Ordering::Relaxed),
             call: CallStatus {
                 room_id: Some(room_id.clone()),
                 state: session.state().clone(),
@@ -209,13 +224,14 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 status.voice().voice().music(),
             ),
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
+            cameras_held: session.cameras_held(),
             share_watchers,
-            deafened,
-            mute_asks,
             unsupported: unsupported
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
+            deafened,
+            mute_asks,
             missing_sfus: session.missing_sfus(),
             minutes: length
                 .lock()
@@ -230,6 +246,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
 
     let (mut known, mut diagnostics) =
         (Vec::<ParticipantId>::new(), DiagnosticsReporter::default());
+    let mut connection = 
+        ConnectionReader::new(Arc::clone(status.connection()), own.user_id.clone());
     let mut waiting = Waiting::default();
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
@@ -248,6 +266,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         };
         let connected = matches!(session.state(), CallState::Connected);
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
+        if session.hold_cameras(quality.low_bandwidth()) {
+            report(&session, &controls);
+        }
         if connected {
             let hidden_from: &[_] = if session.deafened() { &known } else { &[] };
             let sharers = watched_sharers(&session, &own);
@@ -272,6 +293,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 continue;
             }
         } else if connected {
+            let look_until = *look_for_own_until
+                .get_or_insert_with(|| keys.now().saturating_add(LOOK_FOR_OWN_DEVICES));
             let heard = hear(&mut requests, &participants, &joined, &mut incoming, &keys).await;
             match heard {
                 Heard::Request(request) => request,
@@ -302,6 +325,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         said.lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .read(&now_in_call, &anew);
+                    }
+                    let beside = now_in_call.iter().any(|other| other.user_id == own.user_id);
+                    if !beside {
+                        second_device.store(false, Ordering::Relaxed);
+                    } else if keys.now() < look_until && !controls.status().deafened {
+                        tracing::info!("silent: the user is in the call on another device");
+                        if let Err(error) = controls.set_deafened(&mut session, true).await {
+                            tracing::warn!(error = %error_chain(&error), "the microphone stays on");
+                        }
+                        second_device.store(true, Ordering::Relaxed);
                     }
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&joined));
@@ -356,6 +389,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 }
                 Heard::Tick => {
                     tick_media(&session, &controls, &mut keys, &mut diagnostics);
+                    connection.follow(keys.now(), || reading_of(&session));
                     keys.retry_unsent().await;
                     session.renew_membership(keys.now()).await;
                     let mut changed = speakers_changed(&session, &mut speaking);
@@ -366,16 +400,18 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= controls.end_share_if_gone(&mut session).await;
                     changed |= controls.start_stream_share_if_ready(&mut session).await;
                     changed |= controls.follow_share_audio(keys.now()).await;
+                    // Only used while the own microphone is muted, so these are the others.
+                    let others_talking = !session.active_speakers().is_empty();
+                    changed |= controls
+                        .overhear(status.overhears_muted(), others_talking)
+                        .await;
                     let upstream = status.voice().upstream().is_some();
                     changed |= controls.check_microphone(upstream, keys.now());
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);
                     changed |= length_changed(&length, &joined, &members_of(&session, &own));
-                    changed |= unsupported
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .record_all(&session.take_unsupported_media());
+                    changed |= notices_changed(&session, &unsupported);
                     if changed {
                         report(&session, &controls);
                     }
@@ -458,6 +494,22 @@ fn tick_media<M, G, S, A, C, X, T>(
     keys.switch_if_due(session);
     controls.sync_media(session);
     diagnostics.tick(keys.now(), || call_stats(session, controls));
+}
+
+/// How the tracks of the call travel now, for the person whose connection is shown.
+fn reading_of<M, G, S>(session: &CallSession<M, G, S>) -> Reading
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let stats = session.transport_stats();
+    Reading {
+        inbound: stats.inbound,
+        outbound: stats.outbound_links,
+        cameras: session.camera_senders(),
+        microphones: session.microphone_senders(),
+    }
 }
 
 /// What the call's diagnostics line reports: the transport's counters and the media
@@ -738,6 +790,22 @@ fn length_changed(length: &Mutex<CallLength>, joined: &[Joined], members: &CallM
     length.moved_on(now)
 }
 
+/// Reads what media cannot be shown or opened, and says whether that changed.
+fn notices_changed<M, G, S>(
+    session: &CallSession<M, G, S>,
+    notices: &Mutex<UnsupportedNotices>,
+) -> bool
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let reports = session.take_unsupported_media();
+    let locked = LockedMedia::new(session.locked_media());
+    let mut notices = notices.lock().unwrap_or_else(PoisonError::into_inner);
+    notices.record_all(&reports) | notices.follow_locked(locked)
+}
+
 /// The next key event; waits forever once the feed has ended.
 async fn next_key(
     incoming: &mut Option<UnboundedReceiver<ReceivedToDevice>>,
@@ -777,7 +845,9 @@ pub fn joining(room_id: &str) -> CallDetail {
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        second_device: false,
         remote: RemoteMedia::default(),
+        cameras_held: false,
         share_watchers: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
@@ -1084,7 +1154,9 @@ pub async fn fail_until_left(
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        second_device: false,
         remote: RemoteMedia::default(),
+        cameras_held: false,
         share_watchers: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
@@ -1109,7 +1181,9 @@ pub async fn fail_until_left(
         weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
+        second_device: false,
         remote: RemoteMedia::default(),
+        cameras_held: false,
         share_watchers: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
