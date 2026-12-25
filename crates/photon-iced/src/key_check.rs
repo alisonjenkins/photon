@@ -168,10 +168,10 @@ impl KeyCheckArea {
             .align_y(Alignment::Center),
         )
         .padding([6, 12])
-        .style(|_| container::Style {
+        .style(|theme| container::Style {
             background: Some(iced::Background::Color(iced::Color {
                 a: 0.22,
-                ..look::ACCENT
+                ..look::accent(theme)
             })),
             border: iced::Border::default().rounded(look::radius::CONTROL),
             ..container::Style::default()

@@ -785,6 +785,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 MessageStyle::Action => photon_client::MessageStyle::Action,
                 MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
                 MessageStyle::Plain => photon_client::MessageStyle::Plain,
+                MessageStyle::Silent => photon_client::MessageStyle::Silent,
             },
         });
         let pending = PendingSend::begin(Arc::clone(&self.timeline));

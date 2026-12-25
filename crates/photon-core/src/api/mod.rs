@@ -68,6 +68,7 @@ mod share;
 mod smaller;
 mod sounds;
 mod source;
+mod space_folders;
 mod spaces;
 mod spelling;
 mod status_end;

@@ -65,6 +65,8 @@ user_actions! {
     NextUnreadRoom,
     /// Step to the previous room with unread messages.
     PreviousUnreadRoom,
+    /// Step to the next room with a mention or an unread direct message.
+    NextMention,
     /// Go back to the room that was open before.
     RoomBack,
     /// Go forward again, to the room that going back left.
@@ -73,6 +75,8 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Put spaces in folders on the rail.
+    ArrangeSpaces,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
@@ -164,6 +168,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Take a picture of the screen, or a part of it, into the draft.
+    TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
     /// Show a saved file in its folder.

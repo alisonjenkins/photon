@@ -33,6 +33,7 @@ use photon_iced::encryption::EncryptionMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::report::ReportMsg;
+use photon_iced::space_folders::SpaceFoldersMsg;
 use photon_iced::polls::END_NOW;
 use photon_iced::polls::END_POLL;
 use photon_iced::polls::PollsMsg;
@@ -628,6 +629,10 @@ impl GuiHarness for Iced {
                 support::send(self.shell()?, typed);
             }
             UserAction::BrowseRooms => self.click("Public rooms")?,
+            UserAction::ArrangeSpaces => {
+                self.send(Message::SpaceFolders(SpaceFoldersMsg::Open))?;
+                self.click(photon_iced::space_folders::NEW)?;
+            }
             UserAction::ExploreSpace => {
                 let space = RoomId::new(SPACE);
                 self.send(Message::Explore(ExploreMsg::Space(space)))?;
@@ -768,6 +773,7 @@ impl GuiHarness for Iced {
             | UserAction::PreviousRoom
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
+            | UserAction::NextMention
             | UserAction::RoomBack
             | UserAction::RoomForward
             | UserAction::OpenSwitcher
@@ -797,6 +803,7 @@ impl GuiHarness for Iced {
             | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
+            | UserAction::TakeScreenshot
             | UserAction::SaveFile
             | UserAction::ShowSavedFile
             | UserAction::ViewPicture
