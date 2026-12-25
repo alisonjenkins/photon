@@ -803,6 +803,9 @@ pub struct TimelineVm {
     pub jump: Option<Jump>,
     /// An older message is being looked for.
     pub finding: bool,
+    /// The user went from a reply to the message it answers, and can go back to the reply:
+    /// [`JumpApi::back_to_reply`](crate::jump::JumpApi::back_to_reply).
+    pub back: bool,
 }
 
 impl TimelineVm {
@@ -932,6 +935,7 @@ impl fmt::Debug for TimelineVm {
             .field("past", &self.past)
             .field("jump", &self.jump)
             .field("finding", &self.finding)
+            .field("back", &self.back)
             .finish()
     }
 }
