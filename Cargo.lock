@@ -9716,6 +9716,7 @@ dependencies = [
  "photon-platform",
  "photon-screen",
  "photon-speech",
+ "photon-translate",
  "photon-types",
  "photon-voice",
  "photon-webrtc",
