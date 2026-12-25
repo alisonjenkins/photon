@@ -17,8 +17,9 @@ const MIB: u32 = 1024 * KIB;
 
 /// Largest width or height of a picture. VP8 cannot say more than 16383.
 pub const MAX_SIDE: u32 = 16_384;
-/// Most samples in one decoded packet: 120 ms of stereo at 48 kHz, the most Opus allows.
-pub const MAX_SAMPLES: u32 = 48 * 120 * 2;
+/// Most samples in one decoded packet: 8,192 of stereo, which the longest packets of songs hold.
+/// Opus allows 120 ms, which is less.
+pub const MAX_SAMPLES: u32 = 8_192 * 2;
 
 /// What a decoder child decodes. Sound and pictures never share a child, so a crash in a
 /// video decoder cannot silence anyone.
@@ -97,6 +98,11 @@ pub enum TrackCodec {
     Vp9,
     /// A song, each packet with its header. It comes out as [`Self::Aac`] does.
     Mp3,
+    /// Songs, each packet with how long the file's header is in two bytes, and that header. They
+    /// come out as [`Self::Aac`] does. `Plain` is samples as they are.
+    Flac,
+    Vorbis,
+    Plain,
     /// The pictures of a video in a file. They come out in the order they are shown, at most
     /// one a packet and some packets late. After the last, each empty packet gives one more.
     H264File,
@@ -106,7 +112,9 @@ impl TrackCodec {
     #[must_use]
     pub const fn kind(self) -> MediaKind {
         match self {
-            Self::Opus | Self::Aac | Self::Mp3 => MediaKind::Audio,
+            Self::Opus | Self::Aac | Self::Mp3 | Self::Flac | Self::Vorbis | Self::Plain => {
+                MediaKind::Audio
+            },
             Self::Vp8 | Self::Vp9 | Self::H264 | Self::H264File => MediaKind::Video,
         }
     }
@@ -120,6 +128,9 @@ impl TrackCodec {
             Self::H264File => 5,
             Self::Mp3 => 6,
             Self::Vp9 => 7,
+            Self::Flac => 8,
+            Self::Vorbis => 9,
+            Self::Plain => 10,
         }
     }
 
@@ -132,6 +143,9 @@ impl TrackCodec {
             Self::H264File,
             Self::Mp3,
             Self::Vp9,
+            Self::Flac,
+            Self::Vorbis,
+            Self::Plain,
         ]
         .into_iter()
         .find(|codec| codec.code() == code)
@@ -611,6 +625,9 @@ mod tests {
             TrackCodec::H264File,
             TrackCodec::Mp3,
             TrackCodec::Vp9,
+            TrackCodec::Flac,
+            TrackCodec::Vorbis,
+            TrackCodec::Plain,
         ] {
             requests.push(Request::Decode {
                 seq: 1,
@@ -739,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_opus_packet_fits() {
+    fn a_whole_packet_of_sound_fits() {
         assert!(super::MAX_SAMPLES * 4 <= MediaKind::Audio.output_room());
     }
 }

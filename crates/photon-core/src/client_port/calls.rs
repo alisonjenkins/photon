@@ -11,6 +11,7 @@ use futures_channel::mpsc::UnboundedSender;
 use std::collections::BTreeSet;
 use photon_api::call_trust::CallTrust;
 use photon_client::CallAlert;
+use photon_client::CallGroups;
 use photon_client::CallIntent;
 use photon_client::CallReaction;
 use photon_client::CallStage;
@@ -101,6 +102,28 @@ pub trait CallsPort {
         _tell: UnboundedSender<CallStage>,
     ) -> BoxFuture<'static, ()> {
         Box::pin(async {})
+    }
+
+    /// Tells `tell` the breakout rooms of the call of `room_id`, now and after each change.
+    fn follow_call_groups(
+        &self,
+        _room_id: String,
+        _tell: UnboundedSender<CallGroups>,
+    ) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+
+    /// Put the people of the call of `room_id` in these breakout rooms; none brings them back.
+    fn set_call_groups(
+        &self,
+        _room_id: String,
+        _groups: CallGroups,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the breakout rooms",
+            })
+        })
     }
 
     /// Give the call of `room_id` a stage on which these people may speak beside its hosts, or
@@ -328,6 +351,22 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         tell: UnboundedSender<CallStage>,
     ) -> BoxFuture<'static, ()> {
         (**self).follow_call_stage(room_id, tell)
+    }
+
+    fn follow_call_groups(
+        &self,
+        room_id: String,
+        tell: UnboundedSender<CallGroups>,
+    ) -> BoxFuture<'static, ()> {
+        (**self).follow_call_groups(room_id, tell)
+    }
+
+    fn set_call_groups(
+        &self,
+        room_id: String,
+        groups: CallGroups,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_call_groups(room_id, groups)
     }
 
     fn set_call_stage(

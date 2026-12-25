@@ -13,7 +13,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn forward(&mut self, message: ForwardMsg) -> Task<Message> {
         match message {
             ForwardMsg::Open(event) => {
-                self.gui.timeline_area().close_actions();
+                self.gui.close_actions();
                 self.gui.forward.set_query(String::new());
                 let opened = self.core.open_forward(&event);
                 self.refresh();

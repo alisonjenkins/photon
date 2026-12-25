@@ -41,6 +41,7 @@ use crate::client_port::{CallsPort, ClientPortError};
 use photon_client::CallAlert;
 use photon_client::CallIntent;
 use photon_client::CallReaction;
+use photon_client::CallGroups;
 use photon_client::CallStage;
 use std::collections::BTreeSet;
 use photon_client::RaisedHand;
@@ -220,9 +221,18 @@ pub struct FakeCalls {
     /// The stage of the call, and who hears of its changes.
     stage: CallStage,
     stage_heard_by: Vec<UnboundedSender<CallStage>>,
+    /// The breakout rooms of the call, and who hears of their changes.
+    groups: CallGroups,
+    groups_heard_by: Vec<UnboundedSender<CallGroups>>,
 }
 
 impl FakeCalls {
+    fn set_groups(&mut self, groups: CallGroups) {
+        self.groups_heard_by
+            .retain(|tell| tell.unbounded_send(groups.clone()).is_ok());
+        self.groups = groups;
+    }
+
     fn set_stage(&mut self, stage: CallStage) {
         self.stage_heard_by
             .retain(|tell| tell.unbounded_send(stage.clone()).is_ok());
@@ -329,6 +339,17 @@ impl FakePort {
     /// now on, or take them again.
     pub fn refuse_call_reactions(&self, refuse: bool) {
         lock(&self.calls).refuse_reactions = refuse;
+    }
+
+    /// The room says these are the breakout rooms of its call.
+    pub fn set_groups(&self, groups: CallGroups) {
+        lock(&self.calls).set_groups(groups);
+    }
+
+    /// What the room says of the breakout rooms of its call.
+    #[must_use]
+    pub fn groups(&self) -> CallGroups {
+        lock(&self.calls).groups.clone()
     }
 
     /// The room says this of the stage of its call.
@@ -456,6 +477,38 @@ impl CallsPort for FakePort {
         calls.stage_heard_by.push(tell);
         drop(calls);
         Box::pin(std::future::pending())
+    }
+
+    fn follow_call_groups(
+        &self,
+        _room_id: String,
+        tell: UnboundedSender<CallGroups>,
+    ) -> BoxFuture<'static, ()> {
+        let mut calls = lock(&self.calls);
+        let _ = tell.unbounded_send(calls.groups.clone());
+        calls.groups_heard_by.push(tell);
+        drop(calls);
+        Box::pin(std::future::pending())
+    }
+
+    fn set_call_groups(
+        &self,
+        _room_id: String,
+        groups: CallGroups,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            calls.set_groups(groups);
+        }
+        drop(calls);
+        Box::pin(std::future::ready(if refused {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the breakout rooms",
+            })
+        } else {
+            Ok(())
+        }))
     }
 
     fn set_call_stage(

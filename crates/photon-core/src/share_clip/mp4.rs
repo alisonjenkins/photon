@@ -148,10 +148,9 @@ impl Track<'_> {
 }
 
 /// What the numbers of a picture mean: the colours of a screen (sRGB), turned as BT.601 says,
-/// over the full range. Players take the narrower range of television unless they are told, and
-/// show the picture too dark.
+/// over the range of television (16 to 235), as every video of a call is.
 fn colours() -> Vec<u8> {
-    boxed(*b"colr", &[b"nclx", &[0, 1, 0, 13, 0, 6, 0x80]])
+    boxed(*b"colr", &[b"nclx", &[0, 1, 0, 13, 0, 6, 0]])
 }
 
 /// How the pictures are packed.

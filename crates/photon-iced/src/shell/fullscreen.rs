@@ -10,8 +10,6 @@ use photon_api::PhotonCore;
 use super::Message;
 use super::Shell;
 use crate::cards;
-use crate::send_files::At;
-use crate::send_files::SendFilesMsg;
 use crate::windows::CALM_CHECK;
 
 /// F11 and Escape, from the window they were pressed in, when no widget took them.
@@ -79,7 +77,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         // The other cards are the main window's.
         if self.gui.thread_window.id() == Some(id) {
-            return self.send_files(At::Thread, SendFilesMsg::Cancel);
+            return self.escape_in_window();
         }
         self.gui
             .call_area()

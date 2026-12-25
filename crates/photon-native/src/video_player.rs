@@ -83,8 +83,11 @@ impl VideoPlayer for SandboxedVideoPlayer {
             .spawn(move || {
                 let _alone = speaker.lock().unwrap_or_else(PoisonError::into_inner);
                 let decoders = SandboxedDecoders::for_files();
-                let sound = match clip.sound.as_ref().map(|sound| sound.codec) {
+                let sound = match clip.sound.as_ref().map(|sound| &sound.codec) {
                     Some(SoundCodec::Mp3 { .. }) => TrackCodec::Mp3,
+                    Some(SoundCodec::Flac { .. }) => TrackCodec::Flac,
+                    Some(SoundCodec::Vorbis { .. }) => TrackCodec::Vorbis,
+                    Some(SoundCodec::Plain { .. }) => TrackCodec::Plain,
                     Some(SoundCodec::Opus) => TrackCodec::Opus,
                     Some(SoundCodec::Aac { .. }) | None => TrackCodec::Aac,
                 };

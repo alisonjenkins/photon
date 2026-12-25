@@ -21,7 +21,7 @@ use crate::thread_window;
 
 impl<C: PhotonCore> Shell<C> {
     /// The field of window `at`.
-    const fn composer_at(&mut self, at: At) -> &mut ComposerArea {
+    pub(super) const fn composer_at(&mut self, at: At) -> &mut ComposerArea {
         match at {
             At::Main => &mut self.gui.composer,
             At::Thread => &mut self.gui.thread_window.composer,
@@ -29,7 +29,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Show what `draft` now holds in every window whose field has it.
-    fn show_everywhere(&mut self, draft: &DraftId) {
+    pub(super) fn show_everywhere(&mut self, draft: &DraftId) {
         let shown = self.core.draft(draft);
         for at in [At::Main, At::Thread] {
             self.composer_at(at).follow(draft, || shown.clone());

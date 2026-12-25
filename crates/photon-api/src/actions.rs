@@ -192,6 +192,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Record a video with the camera into the draft, or discard it.
+    RecordVideo,
     /// Record a voice message, stop, send it or discard it.
     RecordVoice,
     /// Draw on, crop or turn an attached picture before it is sent.
@@ -204,6 +206,8 @@ user_actions! {
     PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
+    /// Write out a voice message as text, or hide that text.
+    WriteOutVoice,
     /// Read a text file in the chat, without saving it.
     ReadFile,
     /// Show a saved file in its folder.
@@ -277,6 +281,12 @@ user_actions! {
     SetStage,
     /// Let someone speak on the stage of the call, or have them listen again.
     LetSpeak,
+    /// Split the call into breakout rooms.
+    SplitCall,
+    /// Put someone in a breakout room, or back in the main room.
+    MoveToGroup,
+    /// Bring everybody back from the breakout rooms.
+    EndGroups,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Show what people in the call say, written down.

@@ -11,6 +11,7 @@ pub mod mp3_codec;
 pub mod opus_codec;
 pub mod pixel_convert;
 pub mod remote;
+pub mod song_codec;
 #[cfg(all(target_os = "linux", feature = "vaapi"))]
 #[allow(unsafe_code, reason = "VAAPI FFI; every block carries a SAFETY comment")]
 pub mod vaapi;
@@ -37,6 +38,8 @@ pub use pixel_convert::{
     scaled_dimensions, yuy2_to_i420,
 };
 pub use remote::{Pause, RemoteAudioDecoder, RemoteDecodeError, RemoteDecoders, RemoteVideoDecoder};
+pub use song_codec::SongDecoder;
+pub use song_codec::SongFormat;
 pub use video::{
     EncodedFrame, EncoderConfig, EncoderKind, NegotiatedEncoder, PixelLayout, VideoCodec,
     VideoDecoder, VideoEncoder,

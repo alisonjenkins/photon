@@ -13,6 +13,7 @@ use iced::widget::progress_bar;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::DraftId;
+use photon_api::video_recording::FilmSource;
 use photon_api::voice_messages::clock;
 use photon_api::voice_recording::RecordingState;
 use photon_api::voice_recording::VoiceRecording;
@@ -21,6 +22,7 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
+use crate::video_recording::film_buttons;
 
 /// The button beside the field.
 pub const RECORD: &str = "Record";
@@ -110,13 +112,19 @@ impl RecordingArea {
         self.asked_in = draft;
     }
 
-    /// The line above the field of `draft`, if there is something to say.
+    /// The line above the field of `draft`, if there is something to say. Where `videos` can be
+    /// recorded, it has the ways to them.
     #[must_use]
-    pub fn view(&self, draft: Option<&DraftId>, say: Words) -> Option<Element<'_, Message>> {
+    pub fn view(
+        &self,
+        draft: Option<&DraftId>,
+        videos: &[FilmSource],
+        say: Words,
+    ) -> Option<Element<'_, Message>> {
         let draft = draft?;
         let recording = self.recording.as_ref()?;
         if recording.draft == *draft {
-            return Some(line_of(recording, say));
+            return Some(line_of(recording, videos, say));
         }
         (self.asked_in.as_ref() == Some(draft)).then(|| {
             row![
@@ -149,11 +157,19 @@ fn button<'a>(label: &'static str, message: VoiceRecordingMsg) -> Element<'a, Me
         .boxed()
 }
 
-fn line_of<'a>(recording: &VoiceRecording, say: Words) -> Element<'a, Message> {
+fn line_of<'a>(
+    recording: &VoiceRecording,
+    videos: &[FilmSource],
+    say: Words,
+) -> Element<'a, Message> {
     let mut line = Row::<Element<'_, Message>>::new().spacing(8).align_y(Center);
     let length = clock(recording.length);
     let discard = button(DISCARD, VoiceRecordingMsg::Discard);
-    match recording.state {
+    let begun = matches!(
+        recording.state,
+        RecordingState::Starting | RecordingState::Recording | RecordingState::Failed(_)
+    );
+    let line = match recording.state {
         RecordingState::Starting => line.push(note(OPENING)).push(discard),
         RecordingState::Recording => {
             let level = progress_bar(0.0..=100.0, f32::from(recording.level))
@@ -178,6 +194,10 @@ fn line_of<'a>(recording: &VoiceRecording, say: Words) -> Element<'a, Message> {
         RecordingState::Failed(why) => line
             .push(note(say(why)))
             .push(button(CLOSE, VoiceRecordingMsg::Discard)),
-    }
-    .boxed()
+    };
+    // The last, so that no other button moves when they go.
+    line.extend(film_buttons(if begun { videos } else { &[] }))
+        .wrap()
+        .vertical_spacing(4)
+        .boxed()
 }

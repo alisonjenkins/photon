@@ -11,7 +11,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn read_aloud(&mut self, message: &ReadAloudMsg) -> Task<Message> {
         match message {
             ReadAloudMsg::Start(event) => {
-                self.gui.timeline_area().close_actions();
+                self.gui.close_actions();
                 self.core.read_message(event);
             }
             ReadAloudMsg::Stop => self.core.stop_reading(),

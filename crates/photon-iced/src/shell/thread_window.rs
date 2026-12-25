@@ -16,11 +16,13 @@ use super::emoji_suggestions::types_colon;
 use super::receipts;
 use crate::composer::ComposerMsg;
 use crate::send_files::At;
+use crate::send_files::SendFilesMsg;
 use crate::thread_window::FIELD_ID;
 use crate::thread_window::NO_COMMANDS;
 use crate::thread_window::ThreadWindowMsg;
 use crate::thread_window::settings;
 use crate::timeline::TimelineMsg;
+use crate::timeline::TimelineRequest;
 
 impl<C: PhotonCore> Shell<C> {
     pub(super) fn thread_window(&mut self, message: ThreadWindowMsg) -> Task<Message> {
@@ -29,7 +31,12 @@ impl<C: PhotonCore> Shell<C> {
             ThreadWindowMsg::Opened => operation::focus(FIELD_ID),
             ThreadWindowMsg::Composer(message) => self.write_in_window(message),
             ThreadWindowMsg::Emoji(message) => self.pick_emoji_in_window(message),
+            ThreadWindowMsg::InMain(message) => {
+                let opened = self.update(*message);
+                Task::batch([opened, self.show_main()])
+            }
             ThreadWindowMsg::Mention(message) => self.pick_mention_in_window(message),
+            ThreadWindowMsg::Reaction(message) => self.pick_emoji(At::Thread, message),
             ThreadWindowMsg::SendFiles(message) => self.send_files(At::Thread, message),
             ThreadWindowMsg::Suggestion(key) => self.suggestion_in_window(key),
             ThreadWindowMsg::Timeline(message) => self.act_in_window(message),
@@ -135,6 +142,14 @@ impl<C: PhotonCore> Shell<C> {
                 self.remove_attachment(At::Thread);
                 Task::none()
             }
+            ComposerMsg::EditLast => self.edit_last(At::Thread),
+            ComposerMsg::CancelEdit => self.cancel_edit(At::Thread),
+            ComposerMsg::Edited {
+                draft,
+                text,
+                event,
+                result,
+            } => self.edited(At::Thread, &draft, &text, &event, result),
             // The rest is done in the main window.
             _ => Task::none(),
         }
@@ -159,6 +174,9 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn send_from_window(&mut self) -> Task<Message> {
+        if let Some(editing) = self.gui.thread_window.composer.editing().cloned() {
+            return self.send_edit(At::Thread, editing);
+        }
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };
@@ -203,14 +221,41 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
-    /// What is pressed on one of the window's messages. What opens from it, such as a picture,
-    /// opens in the main window.
+    /// What is pressed on one of the window's messages.
     fn act_in_window(&mut self, message: TimelineMsg) -> Task<Message> {
-        self.gui
-            .thread_window
-            .timeline
-            .update(message)
-            .map_or_else(Task::none, |request| self.timeline_request(request))
+        let timeline = &mut self.gui.thread_window.timeline;
+        let played = timeline.playing();
+        match timeline.update(message) {
+            Some(TimelineRequest::Edit { event, body, cap }) => {
+                self.start_edit(At::Thread, event, &body, cap)
+            }
+            Some(TimelineRequest::PickEmoji { event }) => {
+                self.open_emoji_picker(At::Thread, event)
+            }
+            Some(request) => self.timeline_request(request),
+            // The pointer came to an animated picture, or left it.
+            None if self.gui.thread_window.timeline.playing() != played => self.load_pictures(),
+            None => Task::none(),
+        }
+    }
+
+    /// Bring the main window up, for the card that opened in it.
+    fn show_main(&mut self) -> Task<Message> {
+        let main = self.main_window();
+        main.map_or_else(|| self.bring_back(), point_out)
+    }
+
+    /// Escape in the window closes its card. The field ends an edit by itself.
+    pub(super) fn escape_in_window(&mut self) -> Task<Message> {
+        let window = &mut self.gui.thread_window;
+        if window.timeline.is_deleting() {
+            self.act_in_window(TimelineMsg::CancelDelete)
+        } else if window.reactions.is_open() {
+            window.reactions.close();
+            Task::none()
+        } else {
+            self.send_files(At::Thread, SendFilesMsg::Cancel)
+        }
     }
 
     pub(super) fn thread_window_view(&self) -> Element<'_, Message> {

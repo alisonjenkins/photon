@@ -61,7 +61,7 @@ fn header(bytes: &[u8]) -> Option<Header> {
 }
 
 /// How long the tag at the start of `file` is, if there is one.
-fn tag(file: &[u8]) -> usize {
+pub fn tag(file: &[u8]) -> usize {
     let Some([b'I', b'D', b'3', _, _, _, length @ ..]) = file.first_chunk::<10>() else {
         return 0;
     };

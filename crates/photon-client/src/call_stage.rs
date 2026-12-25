@@ -8,28 +8,21 @@
 use std::collections::BTreeSet;
 
 use futures_channel::mpsc::UnboundedSender;
-use futures_channel::mpsc::unbounded;
-use futures_util::StreamExt;
 use matrix_sdk::Room;
 use matrix_sdk::ruma::OwnedUserId;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::UserId;
-use matrix_sdk::ruma::api::client::state::get_state_event_for_key;
-use matrix_sdk::ruma::api::error::ErrorKind;
-use matrix_sdk::ruma::events::AnySyncStateEvent;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
-use matrix_sdk::ruma::serde::Raw;
 use photon_matrixrtc::namespace::extension_name;
 use serde_json::Value;
 use serde_json::json;
 
 use crate::SignedIn;
+use crate::room_extension::RoomExtension;
 
 /// More people than this are not let speak by name: an event has to fit in 64 KiB.
 const MOST: usize = 200;
-/// What says who may change the state of a room.
-const POWER_LEVELS: &str = "m.room.power_levels";
 
 /// Who may speak in the call of a room.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -66,7 +59,7 @@ fn event_type() -> String {
     extension_name("call.stage")
 }
 
-fn room_of(signed_in: &SignedIn, room_id: &str) -> Result<Room, CallStageError> {
+pub fn room_of(signed_in: &SignedIn, room_id: &str) -> Result<Room, CallStageError> {
     RoomId::parse(room_id)
         .ok()
         .and_then(|id| signed_in.client.get_room(&id))
@@ -130,36 +123,18 @@ pub async fn follow_call_stage(
     tell: UnboundedSender<CallStage>,
 ) -> Result<(), CallStageError> {
     let room = room_of(signed_in, room_id)?;
-    let (wake, mut wakes) = unbounded();
-    let client = &signed_in.client;
-    let handle =
-        client.add_room_event_handler(room.room_id(), move |raw: Raw<AnySyncStateEvent>| {
-            let wake = wake.clone();
-            async move {
-                let kind = raw.get_field::<String>("type").ok().flatten();
-                if kind.is_some_and(|kind| kind == POWER_LEVELS || kind == event_type()) {
-                    // Closed once nobody follows; the handler goes with it.
-                    let _ = wake.unbounded_send(());
-                }
-            }
-        });
-    // Set before the first reading, so that no change falls between.
-    let _handler = client.event_handler_drop_guard(handle);
+    let mut state = RoomExtension::follow(&room, event_type());
     loop {
-        if let Some(stage) = read(&room).await
+        if let Some(stage) = read(&room, &state).await
             && tell.unbounded_send(stage).is_err()
         {
             return Ok(());
         }
-        if wakes.next().await.is_none() {
-            return Ok(());
-        }
-        while wakes.try_recv().is_ok() {}
+        state.changed().await;
     }
 }
 
-/// The stage as the homeserver has it: sync brings its changes, but not what an extension of
-/// ours kept in a room's state from before. `None` when it cannot be asked.
+/// The stage as the homeserver has it. `None` when it cannot be asked.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -167,20 +142,8 @@ pub async fn follow_call_stage(
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-async fn read(room: &Room) -> Option<CallStage> {
-    let request = get_state_event_for_key::v3::Request::new(
-        room.room_id().to_owned(),
-        StateEventType::from(event_type()),
-        String::new(),
-    );
-    let content = match room.client().send(request).await {
-        Ok(response) => serde_json::from_str::<Value>(response.event_or_content.get()).ok(),
-        Err(error) if matches!(error.client_api_error_kind(), Some(ErrorKind::NotFound)) => None,
-        Err(error) => {
-            tracing::warn!(%error, "the stage of the call could not be read");
-            return None;
-        }
-    };
+async fn read(room: &Room, state: &RoomExtension) -> Option<CallStage> {
+    let content = state.read().await.ok()?;
     let levels = room.power_levels_or_default().await;
     let creators = room.creators().unwrap_or_default();
     Some(stage_of(content.as_ref(), &levels, &creators))

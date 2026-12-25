@@ -21,6 +21,8 @@ use std::fmt;
 use crate::composer::ComposerArea;
 use crate::composer::ComposerMsg;
 use crate::composer_hint::IN_THREAD;
+use crate::emoji_picker::EmojiPickerArea;
+use crate::emoji_picker::EmojiPickerMsg;
 use crate::emoji_suggestions::EmojiSuggester;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::encryption::Words;
@@ -59,10 +61,14 @@ pub enum ThreadWindowMsg {
     Composer(ComposerMsg),
     /// Something in the list of emoji over the field.
     Emoji(EmojiSuggestionMsg),
+    /// Something that opens in the main window, which comes to the front for it.
+    InMain(Box<Message>),
     /// Something in the list of names over the field.
     Mention(MentionMsg),
     /// Something about files to send to the thread.
     SendFiles(SendFilesMsg),
+    /// Something on the card that picks an emoji to react with.
+    Reaction(EmojiPickerMsg),
     /// A key the field hands to the list that is open.
     Suggestion(SuggestionKey),
     /// Something on one of the window's messages.
@@ -109,6 +115,8 @@ pub struct ThreadWindowArea {
     pub files: SendFilesArea,
     /// The list a typed `@name` opens over the field.
     pub mentions: MentionPicker,
+    /// The card that picks an emoji to react to a message with.
+    pub reactions: EmojiPickerArea,
 }
 
 impl fmt::Debug for ThreadWindowArea {
@@ -148,6 +156,7 @@ impl ThreadWindowArea {
         if thread.root.is_none() {
             self.composer.close();
             self.files.close();
+            self.reactions.close();
             self.mentions.bind(None);
         }
     }
@@ -181,6 +190,14 @@ impl ThreadWindowArea {
         format!("Thread in {} \u{b7} Photon", self.room)
     }
 
+    /// The card that is open over the field.
+    fn card(&self) -> Option<Element<'_, Message>> {
+        self.timeline
+            .delete_card()
+            .or_else(|| self.reactions.card())
+            .or_else(|| self.files.card())
+    }
+
     /// The window: the thread over its field. `main` is the main window's timeline, which
     /// knows what plays.
     #[must_use]
@@ -192,7 +209,7 @@ impl ThreadWindowArea {
     ) -> Element<'a, Message> {
         let hint = IN_THREAD.to_owned();
         // The card takes the field's place, so the thread stays in sight and keeps its scroll.
-        let field = self.files.card().map_or_else(
+        let field = self.card().map_or_else(
             || self.composer.bare_view(FIELD_ID, self.suggesting(), hint),
             |card| {
                 let card = container(card).style(look::raised);
@@ -219,11 +236,21 @@ impl ThreadWindowArea {
 fn own(message: Message) -> Message {
     match message {
         Message::Composer(message) => Message::ThreadWindow(ThreadWindowMsg::Composer(message)),
+        Message::EmojiPicker(message) => {
+            Message::ThreadWindow(ThreadWindowMsg::Reaction(message))
+        }
         Message::Timeline(message) => Message::ThreadWindow(ThreadWindowMsg::Timeline(message)),
         Message::SendFiles(message) => Message::ThreadWindow(ThreadWindowMsg::SendFiles(message)),
         Message::Suggestion(key) => Message::ThreadWindow(ThreadWindowMsg::Suggestion(key)),
         // The corrections open over the main window's field.
         Message::Spelling(_) => Message::Done,
+        Message::Edits(_)
+        | Message::Forward(_)
+        | Message::Remind(_)
+        | Message::Report(_)
+        | Message::Source(_) => {
+            Message::ThreadWindow(ThreadWindowMsg::InMain(Box::new(message)))
+        }
         other => other,
     }
 }
