@@ -575,7 +575,27 @@ pub enum Attachment {
         /// say.
         loudness: Arc<[Loudness]>,
     },
-    /// A file to name. Video and other sound show as files until they can play.
+    /// A video, which [`VideosApi`](crate::videos::VideosApi) plays where it can; elsewhere it
+    /// is a file to save.
+    Video {
+        name: Arc<str>,
+        /// In bytes, if the sender said.
+        size: Option<u64>,
+        key: Arc<str>,
+        /// What was written with it.
+        caption: Option<Arc<str>>,
+        /// How large its pictures are, if the sender said.
+        width: Option<u32>,
+        height: Option<u32>,
+        /// How long it plays, if the sender said.
+        length: Option<Duration>,
+        /// The sender sent a picture of it, which
+        /// [`PictureSize::Thumbnail`](crate::media::PictureSize) gives. Without one there is
+        /// none to show until it plays.
+        pictured: bool,
+    },
+    /// A file to name. Sound that is no voice message, and a video too large to play, are files
+    /// too.
     File {
         name: Arc<str>,
         size: Option<u64>,

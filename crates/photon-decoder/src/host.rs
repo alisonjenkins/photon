@@ -56,7 +56,7 @@ const fn patience(kind: MediaKind) -> Duration {
 #[derive(Debug)]
 pub enum Output {
     Picture(I420Frame),
-    /// Interleaved 48 kHz stereo.
+    /// Interleaved stereo: of 48 kHz, or at the rate a file's own sound has.
     Samples(Vec<f32>),
     /// The packet was taken and completed nothing.
     Nothing,
