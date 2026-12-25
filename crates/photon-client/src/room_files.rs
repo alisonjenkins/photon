@@ -43,9 +43,21 @@ pub struct SentFile {
     pub sender: Sender,
     /// When its sender says it was sent, in milliseconds since the Unix epoch.
     pub timestamp_ms: u64,
-    /// [`ItemContent::Image`] or [`ItemContent::File`].
+    /// A picture, a video, a voice message or another file.
     pub content: ItemContent,
     pub decryption: Decryption,
+}
+
+/// Whether the list of files has a message that says `content`. A sticker is no file.
+#[must_use]
+pub(crate) const fn is_file(content: &ItemContent) -> bool {
+    matches!(
+        content,
+        ItemContent::Image { .. }
+            | ItemContent::Video { .. }
+            | ItemContent::Voice { .. }
+            | ItemContent::File { .. }
+    )
 }
 
 /// Why a room's files were not read.
@@ -134,7 +146,7 @@ async fn sent_file(
         return None;
     }
     let content = map_message(&message.content.msgtype);
-    if !matches!(content, ItemContent::Image { .. } | ItemContent::File { .. })
+    if !is_file(&content)
         || signed_in.client.is_user_ignored(&message.sender).await
     {
         return None;
