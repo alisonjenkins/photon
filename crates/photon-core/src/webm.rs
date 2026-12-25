@@ -238,7 +238,8 @@ impl Reading {
 ///
 /// # Errors
 /// [`Unreadable`] when it holds none this can play.
-pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
+pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
+    let file = file.into();
     let mut reading = Reading {
         scale: 1_000_000,
         cluster: 0,
@@ -270,7 +271,7 @@ pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
             codec: SoundCodec::Opus,
         }),
         length: length.unwrap_or_default(),
-        file: Arc::new(file),
+        file,
     })
 }
 

@@ -123,6 +123,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::AskForKey => Ok("ask_for_key"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::ChangeAddresses => Ok("change_addresses"),
+        UserAction::SetForum => Ok("set_forum"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::ArrangeSpace => Ok("edit_space_child"),
         UserAction::CreateSpace => Ok("create_space"),
@@ -159,6 +160,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
         | UserAction::PauseShare
+        | UserAction::SaveClip
         | UserAction::PickEmoji
         | UserAction::PickMessage
         | UserAction::DrawOnShare
@@ -488,6 +490,7 @@ mod tests {
                 UserAction::AskForKey,
                 UserAction::EditRoom,
                 UserAction::ChangeAddresses,
+                UserAction::SetForum,
                 UserAction::SetRoomNotify,
                 UserAction::ArrangeSpace,
                 UserAction::CreateSpace,

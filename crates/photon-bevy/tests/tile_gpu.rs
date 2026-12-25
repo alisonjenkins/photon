@@ -46,12 +46,12 @@ fn flat(width: u32, height: u32) -> I420Frame {
     .expect("fixture frame")
 }
 
-/// BT.601 full range to 8-bit sRGB, as the tile shader and the importer do it.
+/// BT.601 studio range to 8-bit sRGB, as the tile shader and the importer do it.
 fn expected_rgb() -> [u8; 3] {
     let (y, cb, cr) = (
-        f32::from(LUMA) / 255.0,
-        f32::from(CB) / 255.0 - 0.5,
-        f32::from(CR) / 255.0 - 0.5,
+        (f32::from(LUMA) - 16.0) / 219.0,
+        (f32::from(CB) - 128.0) / 224.0,
+        (f32::from(CR) - 128.0) / 224.0,
     );
     let to_byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
     [

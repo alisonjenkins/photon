@@ -44,6 +44,7 @@ use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::captions::CaptionsShared;
 use crate::recording::RecordingShared;
+use crate::share_clip::Clips;
 use crate::request_ui_wake;
 use crate::runtime::KeyClock;
 use crate::settings::sections::calls::CallsPage;
@@ -102,6 +103,8 @@ pub struct CallShared {
     events: Arc<Events>,
     /// The settings page that offers the device picker while a call is held.
     page: Option<Arc<CallsPage>>,
+    /// The last moments of the own share.
+    clips: Arc<Clips>,
     /// The running call's recording, which ends with it.
     recording: Arc<RecordingShared>,
     /// The captions of the running call.
@@ -188,6 +191,10 @@ impl CallShared {
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
+            clips: page
+                .as_ref()
+                .map(|page| Arc::clone(page.clips()))
+                .unwrap_or_default(),
             recording: Arc::new(RecordingShared::new(Arc::clone(&voice))),
             captions: Arc::new(CaptionsShared::new()),
             presence: Mutex::default(),
@@ -223,6 +230,22 @@ impl CallShared {
     #[must_use]
     pub const fn voice(&self) -> &Arc<VoiceControl> {
         &self.voice
+    }
+
+    /// Keeps the last moments of the own share, for the user to save.
+    #[must_use]
+    pub const fn clips(&self) -> &Arc<Clips> {
+        &self.clips
+    }
+
+    /// Save the last moments of the own share, and say whether there are any.
+    pub(crate) fn save_clip(&self) -> bool {
+        let kept = self.clips.vm().snapshot().keeps.is_some();
+        if let Some(wiring) = self.wiring.get().filter(|_| kept) {
+            let saving = Arc::clone(&self.clips).save(Arc::clone(&self.events));
+            (wiring.spawn)(Box::pin(saving));
+        }
+        kept
     }
 
     /// The captions of the running call.
@@ -493,6 +516,7 @@ impl CallShared {
             // What is left of a sound would go out once the microphone is on again.
             self.voice.sounds().stop();
         }
+        self.clips.call(&vm);
         self.captions.call(&vm);
         self.recording.call(&vm);
         self.events.set_call(own_call(&vm));

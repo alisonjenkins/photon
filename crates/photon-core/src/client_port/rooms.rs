@@ -714,6 +714,21 @@ pub trait RoomsPort {
         })
     }
 
+    /// Sort the space `room_id` among the top-level ones by `order`: up to 50 characters of
+    /// printable ASCII.
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, order));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Moving a space",
+            })
+        })
+    }
+
     /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         drop(room_id);
@@ -947,6 +962,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         place: Place,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).place_room(room_id, place)
+    }
+
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).order_space(room_id, order)
     }
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

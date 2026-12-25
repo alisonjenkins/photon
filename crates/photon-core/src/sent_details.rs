@@ -22,7 +22,7 @@ pub fn details(file: &[u8]) -> MediaDetails {
             size: size(file)
                 .inspect_err(|error| tracing::debug!(%error, "a picture does not say its size"))
                 .ok(),
-            length: None,
+            ..MediaDetails::default()
         };
     }
     let length = if file.starts_with(b"OggS") {
@@ -32,7 +32,10 @@ pub fn details(file: &[u8]) -> MediaDetails {
     } else {
         return mp4::said(file);
     };
-    MediaDetails { size: None, length }
+    MediaDetails {
+        length,
+        ..MediaDetails::default()
+    }
 }
 
 /// How large the picture in `file` is when it stands the right way up.

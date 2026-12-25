@@ -68,14 +68,15 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
-// BT.601 full range, the same coefficients as `photon_codec::i420_to_rgba`.
-fn bt601_full(y: f32, u: f32, v: f32) -> vec3<f32> {
-    let cb = u - 0.5;
-    let cr = v - 0.5;
+// BT.601 studio range (black 16, white 235), the same coefficients as `photon_codec::i420_to_rgba`.
+fn bt601(y: f32, u: f32, v: f32) -> vec3<f32> {
+    let light = (y * 255.0 - 16.0) / 219.0;
+    let cb = (u * 255.0 - 128.0) / 224.0;
+    let cr = (v * 255.0 - 128.0) / 224.0;
     return vec3<f32>(
-        y + 1.402 * cr,
-        y - 0.344136 * cb - 0.714136 * cr,
-        y + 1.772 * cb,
+        light + 1.402 * cr,
+        light - 0.344136 * cb - 0.714136 * cr,
+        light + 1.772 * cb,
     );
 }
 
@@ -101,7 +102,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let half = uv * size * 0.5;
         let u = chroma(picture.u_offset, half);
         let v = chroma(picture.v_offset, half);
-        rgb = srgb_to_linear(clamp(bt601_full(y, u, v), vec3<f32>(0.0), vec3<f32>(1.0)));
+        rgb = srgb_to_linear(clamp(bt601(y, u, v), vec3<f32>(0.0), vec3<f32>(1.0)));
     }
 
     pbr_input.material.base_color = vec4<f32>(rgb, 1.0);

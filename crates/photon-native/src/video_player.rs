@@ -12,6 +12,7 @@ use std::sync::PoisonError;
 use std::time::Duration;
 use std::time::Instant;
 
+use photon_codec::pixel_convert::i420_to_rgba;
 use photon_decoder::SandboxedDecoders;
 use photon_decoder::host::Output as Decoded;
 use photon_decoder::host::SandboxError;
@@ -29,6 +30,7 @@ use photon_platform::voice_player::VoiceProgress;
 use photon_platform::voice_player::VoiceRun;
 use photon_types::AudioFrame;
 use photon_types::I420Frame;
+use photon_types::VideoFrame;
 
 use crate::voice_player::LEAD;
 use crate::voice_player::Output;
@@ -45,6 +47,10 @@ const TOO_LATE: Duration = Duration::from_secs(1);
 
 /// How often decoding may start over before the video is given up.
 const MOST_RESTARTS: usize = 20;
+
+/// How many packets a decoder may ask for before its first picture: more than any codec holds
+/// back.
+const FIRST_WITHIN: usize = 32;
 
 /// How many packets of sound are decoded before the one to start with. An MP3's may need sound
 /// kept in several before it.
@@ -82,11 +88,7 @@ impl VideoPlayer for SandboxedVideoPlayer {
                     Some(SoundCodec::Opus) => TrackCodec::Opus,
                     Some(SoundCodec::Aac { .. }) | None => TrackCodec::Aac,
                 };
-                let pictures = match clip.codec {
-                    PictureCodec::Vp8 => TrackCodec::Vp8,
-                    PictureCodec::Vp9 => TrackCodec::Vp9,
-                    PictureCodec::H264 { .. } | PictureCodec::None => TrackCodec::H264File,
-                };
+                let pictures = pictures_codec(&clip);
                 let played = Playing {
                     clip: &clip,
                     from,
@@ -106,6 +108,41 @@ impl VideoPlayer for SandboxedVideoPlayer {
         }
         run
     }
+
+    fn still(&self, clip: &VideoClip) -> Option<VideoFrame> {
+        let decoders = SandboxedDecoders::for_this_system();
+        let picture = first_picture(clip, &mut decoders.file_pictures(pictures_codec(clip)))?;
+        Some(i420_to_rgba(&turned(picture, clip.turn)))
+    }
+}
+
+const fn pictures_codec(clip: &VideoClip) -> TrackCodec {
+    match clip.codec {
+        PictureCodec::Vp8 => TrackCodec::Vp8,
+        PictureCodec::Vp9 => TrackCodec::Vp9,
+        PictureCodec::H264 { .. } | PictureCodec::None => TrackCodec::H264File,
+    }
+}
+
+/// The first picture that comes out of `decoder`.
+fn first_picture(clip: &VideoClip, decoder: &mut impl Pictures) -> Option<I420Frame> {
+    // One more packet than there are, an empty one, brings out what the decoder held back.
+    let last = clip.pictures.len().min(FIRST_WITHIN);
+    if last == 0 {
+        return None;
+    }
+    for index in 0..=last {
+        let packet = if index == last { Vec::new() } else { clip.picture(index)? };
+        match decoder.next(&packet) {
+            Ok(None) => {}
+            Ok(Some(picture)) => return Some(picture),
+            Err(error) => {
+                tracing::warn!(%error, "no still could be made of a video");
+                return None;
+            }
+        }
+    }
+    None
 }
 
 /// Where the pictures come from. A trait so that a test can stand in for the decoder's child.
@@ -782,6 +819,18 @@ mod tests {
         let played = play(&clip(&[7; 250]), 0, Heard::default(), ms(100));
         assert!(played.took < ms(1_500), "{:?}", played.took);
         assert_eq!(played.told, []);
+    }
+
+    #[test]
+    fn a_still_is_the_first_picture_also_when_the_decoder_holds_it_back() {
+        let grey = |greys: &[u8]| {
+            let picture = first_picture(&clip(greys), &mut Late::default())?;
+            picture.y().first().copied()
+        };
+        assert_eq!(grey(&[7, 8, 9]), Some(7));
+        assert_eq!(grey(&[7]), Some(7), "the only one");
+        assert_eq!(grey(&[255, 8]), None);
+        assert!(first_picture(&song(&[9; 4]), &mut Late::default()).is_none());
     }
 
     #[test]

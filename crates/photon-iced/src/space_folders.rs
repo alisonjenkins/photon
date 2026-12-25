@@ -1,5 +1,7 @@
-//! The card that puts spaces in folders on the rail, which the button at the rail's foot opens.
+//! The card that puts the spaces on the rail in order and in folders, which the button at the
+//! rail's foot opens.
 
+use iced::Center;
 use iced::Element;
 use iced::Fill;
 use iced::Fit;
@@ -8,18 +10,28 @@ use iced::widget::column;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::scrollable;
+use iced::widget::space;
 use iced::widget::text;
 use iced::widget::text_input;
+use iced::widget::tooltip;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RailItem;
+use photon_api::room_menu::RoomMove;
+use photon_api::rooms::RoomsFailure;
 use photon_api::space_folders::FolderChange;
 use photon_api::space_folders::FolderId;
+use photon_api::space_folders::RailPart;
+use photon_api::space_folders::RailRow;
 use photon_api::space_folders::SpaceFolder;
 use photon_api::space_folders::UNNAMED;
 use photon_api::space_folders::folder_of;
+use photon_api::space_folders::moved;
+use photon_api::space_folders::rail_rows;
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
+use crate::icons;
+use crate::icons::Icon;
 use crate::look;
 use crate::shell::Message;
 
@@ -27,7 +39,7 @@ use crate::shell::Message;
 pub const NAME_FIELD: &str = "space-folder-name";
 
 /// The card's title.
-pub const TITLE: &str = "Space folders";
+pub const TITLE: &str = "Arrange spaces";
 
 /// The button that adds a folder.
 pub const NEW: &str = "New folder";
@@ -41,6 +53,9 @@ const NONE_YET: &str = "A folder keeps several spaces together in the bar on the
 /// The tallest the list of spaces gets before it scrolls.
 const LIST: f32 = 320.0;
 
+/// The size of a button that moves something.
+const MOVE: f32 = 26.0;
+
 /// What the folders react to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpaceFoldersMsg {
@@ -50,6 +65,10 @@ pub enum SpaceFoldersMsg {
     /// Add a folder and show it in the card.
     Add,
     Change(FolderChange),
+    /// Move a space or a folder along the rail.
+    Move(RailPart, RoomMove),
+    /// The move ended.
+    Moved(Result<(), RoomsFailure>),
     Close,
 }
 
@@ -58,6 +77,8 @@ pub enum SpaceFoldersMsg {
 pub struct SpaceFoldersArea {
     open: bool,
     picked: Option<FolderId>,
+    /// Why the last move did not work.
+    failure: Option<RoomsFailure>,
 }
 
 const fn send(message: SpaceFoldersMsg) -> Message {
@@ -69,8 +90,14 @@ const fn change(change: FolderChange) -> Message {
 }
 
 impl SpaceFoldersArea {
-    pub const fn set_open(&mut self, open: bool) {
+    pub fn set_open(&mut self, open: bool) {
         self.open = open;
+        self.failure = None;
+    }
+
+    /// Say why the last move did not work, or nothing.
+    pub fn show_failure(&mut self, failure: Option<RoomsFailure>) {
+        self.failure = failure;
     }
 
     pub const fn pick(&mut self, folder: Option<FolderId>) {
@@ -111,9 +138,21 @@ impl SpaceFoldersArea {
         let mut lines =
             column![text(TITLE).size(20), row![].extend(tabs).spacing(8).wrap(),].spacing(10);
         lines = match picked {
-            Some(folder) => lines.extend(contents(folder, rail, folders)),
+            Some(folder) => lines.push(name(folder, rail, folders)),
             None => lines.push(text(NONE_YET).style(look::quiet_text).boxed()),
         };
+        lines = lines.push(spaces(picked, rail, folders));
+        if let Some(failure) = &self.failure {
+            lines = lines.push(text(failure.to_string()).boxed());
+        }
+        if let Some(folder) = picked {
+            let remove = change(FolderChange::Remove(folder.id));
+            lines = lines.push(
+                focusable_button(text(REMOVE), remove)
+                    .style(look::danger)
+                    .boxed(),
+            );
+        }
         lines = lines.push(
             focusable_button(text("Done"), send(SpaceFoldersMsg::Close))
                 .style(look::ghost)
@@ -129,38 +168,101 @@ impl SpaceFoldersArea {
     }
 }
 
-/// `folder`'s name, a tick for each space on the `rail`, and the button that removes it.
-fn contents<'a>(
+/// `folder`'s name, and the buttons that move it along the rail.
+fn name<'a>(
     folder: &'a SpaceFolder,
     rail: &'a [RailItem],
     folders: &'a [SpaceFolder],
-) -> [Element<'a, Message>; 3] {
+) -> Element<'a, Message> {
     let id = folder.id;
     let name = text_input(UNNAMED, &*folder.name)
         .id(NAME_FIELD)
         .on_input(move |name| change(FolderChange::Rename(id, name)))
-        .width(Fill)
-        .boxed();
-    let spaces = rail.iter().filter_map(|item| {
+        .width(Fill);
+    let part = RailPart::Folder(id);
+    row![name, moves(&part, folder.title(), rail, folders)]
+        .spacing(8)
+        .align_y(Center)
+        .boxed()
+}
+
+/// The spaces on the `rail`, in its order, each with the buttons that move it. While a folder is
+/// `picked`, each has a tick for being in it.
+fn spaces<'a>(
+    picked: Option<&'a SpaceFolder>,
+    rail: &'a [RailItem],
+    folders: &'a [SpaceFolder],
+) -> Element<'a, Message> {
+    let shown = rail_rows(rail, folders).into_iter().flat_map(|row| match row {
+        RailRow::Entry(item) => vec![item],
+        RailRow::Folder { spaces, .. } => spaces,
+    });
+    let lines = shown.filter_map(|item| {
         let RailEntry::Space(space) = &item.entry else {
             return None;
         };
         let home = folder_of(&item.entry, folders);
-        let held = home.is_some_and(|home| home.id == id);
-        let label = match home {
-            Some(home) if !held => format!("{} (now in {})", item.title, home.title()),
-            _ => item.title.to_string(),
-        };
-        let space = space.clone();
-        Some(focusable_checkbox(label, held, move |held| {
-            change(FolderChange::Put(space.clone(), held.then_some(id)))
-        }))
+        let what = picked.map_or_else(
+            || text(&*item.title).boxed(),
+            |picked| {
+                let id = picked.id;
+                let held = home.is_some_and(|home| home.id == id);
+                let label = match home {
+                    Some(home) if !held => format!("{} (now in {})", item.title, home.title()),
+                    _ => item.title.to_string(),
+                };
+                let space = space.clone();
+                focusable_checkbox(label, held, move |held| {
+                    change(FolderChange::Put(space.clone(), held.then_some(id)))
+                })
+            },
+        );
+        let part = RailPart::Space(space.clone());
+        Some(
+            row![
+                container(what).width(Fill),
+                moves(&part, &item.title, rail, folders)
+            ]
+            .spacing(8)
+            .align_y(Center)
+            .boxed(),
+        )
     });
-    let list = scrollable(column(spaces).spacing(6).width(Fill))
+    scrollable(column(lines).spacing(6).width(Fill))
         .height(Fit.max(LIST))
-        .boxed();
-    let remove = focusable_button(text(REMOVE), change(FolderChange::Remove(id)))
-        .style(look::danger)
-        .boxed();
-    [name, list, remove]
+        .boxed()
+}
+
+/// The buttons that move `part`, called `title`, up and down the rail. One with nowhere to go
+/// leaves its room empty, so that the other stays where it is.
+fn moves<'a>(
+    part: &RailPart,
+    title: &str,
+    rail: &[RailItem],
+    folders: &[SpaceFolder],
+) -> Element<'a, Message> {
+    let button = |step, icon, way: &str| {
+        if moved(rail, folders, part, step).is_none() {
+            return space().width(MOVE).boxed();
+        }
+        let press = focusable_button(
+            container(icons::tinted(icon, 16.0, look::quiet)).center(MOVE),
+            send(SpaceFoldersMsg::Move(part.clone(), step)),
+        )
+        .padding(0)
+        .style(look::ghost);
+        let words = container(text(format!("Move {title} {way}")).size(look::size::SMALL))
+            .padding([4, 8])
+            .style(look::raised);
+        tooltip(press, words)
+            .position(tooltip::Position::Top)
+            .gap(4)
+            .boxed()
+    };
+    row![
+        button(RoomMove::Up, Icon::ChevronUp, "up"),
+        button(RoomMove::Down, Icon::ChevronDown, "down"),
+    ]
+    .spacing(2)
+    .boxed()
 }

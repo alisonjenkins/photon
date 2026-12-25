@@ -1,5 +1,8 @@
 //! A video in its row: its picture with a button to play it, and below that a bar to move
-//! through it and its time. A song has just the button, the bar and the time.
+//! through it and its time.
+//!
+//! A song has just the button, the bar and the time. A video can also be looked at larger, on a
+//! card over the window, which has the same controls and keys for them.
 //!
 //! The core holds what plays ([`photon_api::videos`]) and lends its pictures, which are drawn
 //! as those of a call are.
@@ -16,6 +19,7 @@ use iced::Widget as _;
 use iced::widget::column;
 use iced::widget::container;
 use iced::widget::image;
+use iced::widget::responsive;
 use iced::widget::row;
 use iced::widget::shader;
 use iced::widget::slider;
@@ -24,6 +28,7 @@ use iced::widget::text;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::timeline::Attachment;
+use photon_api::timeline::TimelineRow;
 use photon_api::videos::VideoPlaying;
 use photon_api::videos::target;
 use photon_api::voice_messages::VoiceState;
@@ -60,8 +65,18 @@ const SETTLES: Duration = Duration::from_millis(500);
 /// As high as the button beside the bar, which comes and goes.
 const BAR_HEIGHT: f32 = 28.0;
 
+/// Between the picture on the card and its bar.
+const GAP: f32 = 8.0;
+
 /// How wide the bar of a song is, with its button and time.
 const SONG_WIDTH: f32 = 360.0;
+
+/// The button that shows a video larger, and the one that ends that.
+pub const LARGER: &str = "Larger";
+pub const CLOSE: &str = "Close";
+
+/// How far Left and Right go on the card.
+const SKIP: Duration = Duration::from_secs(5);
 
 /// How far one press of an arrow key moves, in seconds.
 const STEP: f32 = 0.1;
@@ -78,6 +93,14 @@ pub enum VideoMsg {
     Move { key: MediaKey, to: Duration },
     /// The bar was let go: play from there.
     Moved,
+    /// Look at this one larger, playing.
+    Larger(MediaKey),
+    /// Back to the chat, where it goes on.
+    Close,
+    /// Play or pause the one shown larger.
+    Toggle,
+    /// Go this many steps on, or back, in the one shown larger.
+    Skip { back: bool },
 }
 
 const fn send(message: VideoMsg) -> Message {
@@ -92,6 +115,8 @@ pub struct VideosArea {
     playing: Option<VideoPlaying>,
     /// Where the bar is held, and of which video.
     moving: Option<(MediaKey, Duration)>,
+    /// The video shown larger.
+    large: Option<Attachment>,
     /// The picture of the one that plays.
     pub frames: VideoFrames,
 }
@@ -111,12 +136,63 @@ impl VideosArea {
         self.moving.take()
     }
 
+    /// Look at `video` larger.
+    pub fn enlarge(&mut self, video: Attachment) {
+        self.large = Some(video);
+    }
+
+    pub fn close(&mut self) {
+        self.large = None;
+    }
+
+    /// The video shown larger.
+    #[must_use]
+    pub fn enlarged(&self) -> Option<MediaKey> {
+        key_of(self.large.as_ref()?).map(|key| MediaKey::new(Arc::clone(key)))
+    }
+
+    /// Take the messages on screen. The video shown larger goes with its message.
+    pub fn keep_shown<'a>(&mut self, mut rows: impl Iterator<Item = &'a TimelineRow>) {
+        let Some(key) = self.large.as_ref().and_then(key_of) else {
+            return;
+        };
+        if !rows.any(|row| row.attachment.as_ref().and_then(key_of) == Some(key)) {
+            self.large = None;
+        }
+    }
+
+    /// Whether the video `key` goes on by itself: it plays, or will once it is here.
+    #[must_use]
+    pub fn goes(&self, key: &MediaKey) -> bool {
+        self.of(key.as_str())
+            .is_some_and(|playing| goes(Some(playing.state)))
+    }
+
+    /// Where one skip leads in the video `key`.
+    #[must_use]
+    pub fn skip(&self, key: &MediaKey, back: bool) -> Option<Duration> {
+        let playing = self.of(key.as_str())?;
+        Some(if back {
+            playing.at.saturating_sub(SKIP)
+        } else {
+            let to = playing.at.saturating_add(SKIP);
+            playing.length.map_or(to, |length| to.min(length))
+        })
+    }
+
     /// Lets the bar go once it was held for [`SETTLES`].
     pub fn subscription(&self) -> Subscription<Message> {
-        if self.moving.is_none() {
-            return Subscription::none();
-        }
-        iced::time::every(SETTLES).map(|_| send(VideoMsg::Moved))
+        let settles = if self.moving.is_some() {
+            iced::time::every(SETTLES).map(|_| send(VideoMsg::Moved))
+        } else {
+            Subscription::none()
+        };
+        let keys = if self.large.is_some() {
+            iced::keyboard::listen().filter_map(video_key)
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([settles, keys])
     }
 
     /// How the video `key` is doing, if it is the one in hand.
@@ -141,7 +217,7 @@ impl VideosArea {
         if let Attachment::Audio { key, length, .. } = video {
             let state = self.of(key).map(|playing| playing.state);
             let key = MediaKey::new(Arc::clone(key));
-            let line = self.controls(&key, state, *length, SONG_WIDTH, true);
+            let line = self.controls(&key, state, *length, SONG_WIDTH, Kind::Song);
             return Some(with_failure(line, state, SONG_WIDTH));
         }
         let Attachment::Video {
@@ -155,29 +231,87 @@ impl VideosArea {
         else {
             return None;
         };
-        let playing = self.of(key);
-        let state = playing.map(|playing| playing.state);
+        let in_hand = self.of(key);
+        let state = in_hand.map(|playing| playing.state);
+        // Its pictures are on the card while that is open.
+        let here = in_hand.is_some() && self.enlarged().is_none_or(|large| large.as_str() != &**key);
         let area = area(width.zip(*height));
         let key = MediaKey::new(Arc::clone(key));
         let poster = pictured.then(|| pictures.get(&key, PictureSize::Thumbnail));
-        let under = self.picture(playing.is_some(), poster.flatten(), area);
-        let goes = matches!(state, Some(VoiceState::Playing | VoiceState::Loading));
-        let shown = if goes {
-            under
-        } else {
-            // Seen on a picture of any colour.
-            let play = icons::icon(Icon::Play, 28.0, look::TEXT);
-            let play = focusable_button(play, send(VideoMsg::Play(key.clone())))
-                .padding(14)
-                .style(look::over_video);
-            stack![under, container(play).center(Fill)]
-                .width(area.width)
-                .height(area.height)
-                .boxed()
-        };
-        let controls = self.controls(&key, state, *length, area.width, false);
+        let shown = self.screen(&key, here, poster.flatten(), area);
+        let controls = self.controls(&key, state, *length, area.width, Kind::Video);
         let lines = column![shown, controls].spacing(4).boxed();
         Some(with_failure(lines, state, area.width))
+    }
+
+    /// The card with the video shown larger. Nothing while there is none.
+    #[must_use]
+    pub fn card<'a>(&'a self, pictures: &'a Pictures) -> Option<Element<'a, Message>> {
+        let video = self.large.as_ref()?;
+        let Attachment::Video {
+            name,
+            key,
+            width,
+            height,
+            length,
+            ..
+        } = video
+        else {
+            return None;
+        };
+        let state = self.of(key).map(|playing| playing.state);
+        let key = MediaKey::new(Arc::clone(key));
+        let said = width.zip(*height).unwrap_or(USUAL);
+        let close = focusable_button(text(CLOSE), send(VideoMsg::Close)).style(look::secondary);
+        let bar = row![text(name.to_string()).size(14).width(Fill), close]
+            .spacing(12)
+            .align_y(Center);
+        let body = responsive(move |room| {
+            let poster = pictures.get(&key, PictureSize::Thumbnail);
+            let below = if state == Some(VoiceState::Failed) {
+                BAR_HEIGHT * 2.0
+            } else {
+                BAR_HEIGHT
+            };
+            let left = Size::new(room.width, (room.height - below - GAP).max(0.0));
+            let area = filled(said, left);
+            let shown = self.screen(&key, self.of(key.as_str()).is_some(), poster, area);
+            let controls = self.controls(&key, state, *length, room.width, Kind::Large);
+            let lines = column![container(shown).center(Fill).height(left.height), controls]
+                .spacing(GAP)
+                .boxed();
+            with_failure(lines, state, room.width)
+        });
+        Some(
+            column![bar, body]
+                .spacing(12)
+                .width(Fill)
+                .height(Fill)
+                .boxed(),
+        )
+    }
+
+    /// The video's picture, with a button over it to play it while it does not.
+    fn screen<'a>(
+        &self,
+        key: &MediaKey,
+        in_hand: bool,
+        poster: Option<&Shown>,
+        area: Size,
+    ) -> Element<'a, Message> {
+        let under = self.picture(in_hand, poster, area);
+        if self.goes(key) {
+            return under;
+        }
+        // Seen on a picture of any colour.
+        let play = icons::icon(Icon::Play, 28.0, look::TEXT);
+        let play = focusable_button(play, send(VideoMsg::Play(key.clone())))
+            .padding(14)
+            .style(look::over_video);
+        stack![under, container(play).center(Fill)]
+            .width(area.width)
+            .height(area.height)
+            .boxed()
     }
 
     /// The newest picture of the one `in_hand`, or else the one its sender gave, on black.
@@ -216,7 +350,7 @@ impl VideosArea {
         state: Option<VoiceState>,
         length: Option<Duration>,
         width: f32,
-        song: bool,
+        kind: Kind,
     ) -> Element<'a, Message> {
         let playing = self.of(key.as_str());
         let length = playing.and_then(|playing| playing.length).or(length);
@@ -226,12 +360,11 @@ impl VideosArea {
             |(_, to)| *to,
         );
         let mut line = row![].spacing(10).align_y(Center).width(width).height(BAR_HEIGHT);
-        let goes = matches!(state, Some(VoiceState::Playing | VoiceState::Loading));
         // A video has the button to play it on its picture.
-        let button = match (goes, song) {
+        let button = match (goes(state), kind) {
             (true, _) => Some((Icon::Pause, VideoMsg::Pause)),
-            (false, true) => Some((Icon::Play, VideoMsg::Play(key.clone()))),
-            (false, false) => None,
+            (false, Kind::Song) => Some((Icon::Play, VideoMsg::Play(key.clone()))),
+            (false, Kind::Video | Kind::Large) => None,
         };
         if let Some((sign, press)) = button {
             let button = focusable_button(tinted(sign, 14.0, look::main), send(press))
@@ -255,9 +388,57 @@ impl VideosArea {
             (None, Some(length)) => clock(length),
             (_, None) => String::new(),
         };
-        line.push(text(time).size(12).style(look::quiet_text).boxed())
-            .boxed()
+        line = line.push(text(time).size(12).style(look::quiet_text).boxed());
+        if kind == Kind::Video {
+            let larger = focusable_button(text(LARGER).size(12), send(VideoMsg::Larger(key.clone())));
+            line = line.push(larger.padding([4, 6]).style(look::ghost).boxed());
+        }
+        line.boxed()
     }
+}
+
+/// What a bar with controls is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Song,
+    /// A video in its row.
+    Video,
+    /// A video on the card.
+    Large,
+}
+
+const fn goes(state: Option<VoiceState>) -> bool {
+    matches!(state, Some(VoiceState::Playing | VoiceState::Loading))
+}
+
+/// The key of a video.
+const fn key_of(attachment: &Attachment) -> Option<&Arc<str>> {
+    match attachment {
+        Attachment::Video { key, .. } => Some(key),
+        _ => None,
+    }
+}
+
+/// The keys of the card: Space plays and pauses, Left and Right skip.
+#[must_use]
+// Subscription::filter_map hands the event by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn video_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::Event;
+    use iced::keyboard::Key;
+    use iced::keyboard::key::Named;
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    if !modifiers.is_empty() {
+        return None;
+    }
+    Some(send(match key {
+        Key::Named(Named::Space) => VideoMsg::Toggle,
+        Key::Named(Named::ArrowLeft) => VideoMsg::Skip { back: true },
+        Key::Named(Named::ArrowRight) => VideoMsg::Skip { back: false },
+        _ => return None,
+    }))
 }
 
 /// `lines`, with what to say of one that would not play.
@@ -271,6 +452,18 @@ fn with_failure(
     }
     let failed = text(FAILED).size(12).style(look::alarm_text).width(width);
     column![lines, failed].spacing(4).boxed()
+}
+
+/// As large as a picture of the shape `said` can be inside `room`, small ones made larger too.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "a side in pixels fits f32"
+)]
+fn filled(said: (u32, u32), room: Size) -> Size {
+    let (width, height) = (f64::from(said.0.max(1)), f64::from(said.1.max(1)));
+    let scale = (f64::from(room.width) / width).min(f64::from(room.height) / height);
+    Size::new((width * scale) as f32, (height * scale) as f32)
 }
 
 /// How large a video is drawn whose pictures its sender says are `said` large. The size stays
@@ -290,6 +483,15 @@ mod tests {
         assert_eq!(area(Some((1080, 1920))), Size::new(240.0, 360.0));
         assert_eq!(area(Some((u32::MAX, 1))), Size::new(480.0, 120.0));
         assert_eq!(area(Some((0, 0))), LEAST);
+    }
+
+    #[test]
+    fn on_the_card_a_video_fills_the_room_there_is() {
+        let room = Size::new(800.0, 600.0);
+        assert_eq!(filled((64, 48), room), room);
+        assert_eq!(filled((160, 90), room), Size::new(800.0, 450.0));
+        assert_eq!(filled((100, 200), room), Size::new(300.0, 600.0));
+        assert_eq!(filled((0, 0), room), Size::new(600.0, 600.0));
     }
 
     #[test]

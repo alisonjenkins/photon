@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::RoomForum;
 use photon_client::ThreadsPage;
 use photon_platform::BoxFuture;
 
@@ -47,6 +48,35 @@ pub trait ThreadsPort: MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Listing the threads",
+            })
+        })
+    }
+
+    /// Whether the room `room_id` is a forum, and its newest threads. With `known`, waits
+    /// until that differs.
+    fn forum(
+        &self,
+        room_id: String,
+        known: Option<RoomForum>,
+    ) -> BoxFuture<'static, Result<RoomForum, ClientPortError>> {
+        drop((room_id, known));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading whether the room is a forum",
+            })
+        })
+    }
+
+    /// Make the room `room_id` a forum, or a chat again.
+    fn set_forum(
+        &self,
+        room_id: String,
+        on: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, on);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Making the room a forum",
             })
         })
     }
@@ -141,6 +171,22 @@ impl<T: ThreadsPort + ?Sized> ThreadsPort for std::sync::Arc<T> {
         from: Option<String>,
     ) -> BoxFuture<'static, Result<ThreadsPage, ClientPortError>> {
         (**self).threads(room_id, mine, from)
+    }
+
+    fn forum(
+        &self,
+        room_id: String,
+        known: Option<RoomForum>,
+    ) -> BoxFuture<'static, Result<RoomForum, ClientPortError>> {
+        (**self).forum(room_id, known)
+    }
+
+    fn set_forum(
+        &self,
+        room_id: String,
+        on: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_forum(room_id, on)
     }
 
     fn mark_thread_read(

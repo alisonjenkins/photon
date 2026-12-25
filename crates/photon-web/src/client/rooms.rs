@@ -475,6 +475,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the space", move |port| {
+            port.order_space(room_id, order)
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }
