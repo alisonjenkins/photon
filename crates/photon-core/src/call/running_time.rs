@@ -51,6 +51,7 @@ impl CallLength {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::call::door::Door;
     use crate::call::participants::JoinEpoch;
 
     const NOW: u64 = 1_000 * MINUTE_MS;
@@ -70,6 +71,7 @@ mod tests {
                 member_id: None,
             },
             topic: None,
+            door: Door::Open,
             identities: Vec::new(),
             music: false,
             sfu: None,

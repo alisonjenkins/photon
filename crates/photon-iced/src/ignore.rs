@@ -28,6 +28,8 @@ pub enum IgnoreMsg {
     Ignore(UserId),
     /// Stop ignoring someone.
     Hear(UserId),
+    /// Ignore someone and turn down every invite from them.
+    Refuse(UserId),
     /// The homeserver answered; the core has published what.
     Done,
 }

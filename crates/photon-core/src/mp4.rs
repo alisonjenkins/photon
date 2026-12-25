@@ -207,6 +207,7 @@ pub fn said(file: &[u8]) -> MediaDetails {
     MediaDetails {
         size: tracks().find_map(|(_, track)| size_of(track)),
         length: length.max(last()),
+        poster: None,
     }
 }
 
@@ -451,11 +452,24 @@ fn aac(mut entry: Bytes<'_>) -> Option<(u8, u8)> {
     (rate_index <= 12 && matches!(channels, 1 | 2)).then_some((rate_index, channels))
 }
 
+/// How the sound of a track that is packed as `format` has it is to be decoded.
+fn sound_format(format: [u8; 4], entry: Bytes<'_>) -> Option<SoundCodec> {
+    match &format {
+        b"mp4a" => aac(entry).map(|(rate_index, channels)| SoundCodec::Aac {
+            rate_index,
+            channels,
+        }),
+        b"Opus" => Some(SoundCodec::Opus),
+        _ => None,
+    }
+}
+
 /// The video or song in `file`.
 ///
 /// # Errors
 /// [`Unreadable`] when it holds none this can play.
-pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
+pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
+    let file = file.into();
     let movie = Bytes(&file).find(*b"moov").ok_or(Unreadable::NotMp4)?;
     let movie_scale = movie.find(*b"mvhd").and_then(scale_of).ok_or(Unreadable::Damaged)?;
     let mut pictures = None;
@@ -490,16 +504,11 @@ pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
                 Some((codec, pieces, turn_of(track).unwrap_or_default()))
             });
         } else if kind == b"soun" && sound.is_none() {
-            sound = (format == *b"mp4a")
-                .then(|| aac(entry))
-                .flatten()
-                .and_then(|kind| Some((kind, placed()?)))
-                .map(|((rate_index, channels), packets)| ClipSound {
+            sound = sound_format(format, entry)
+                .and_then(|codec| Some((codec, placed()?)))
+                .map(|(codec, packets)| ClipSound {
                     packets: packets.into(),
-                    codec: SoundCodec::Aac {
-                        rate_index,
-                        channels,
-                    },
+                    codec,
                 });
             if sound.is_none() {
                 tracing::info!("the sound of a video is in a format this can't play");
@@ -523,7 +532,7 @@ pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
         turn,
         sound,
         length: length.unwrap_or_default(),
-        file: Arc::new(file),
+        file,
     })
 }
 

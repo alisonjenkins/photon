@@ -644,6 +644,8 @@ pub struct MessageActs {
     pub call_back: Option<CallBack>,
     /// It will not decrypt, and this may help.
     pub unlock: Option<Unlock>,
+    /// It is hidden for a word in it, and can be shown ([`crate::hidden_words`]).
+    pub uncover: bool,
     /// Report it to whoever runs the homeserver ([`crate::report`]).
     pub report: bool,
 }

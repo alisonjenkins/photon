@@ -697,7 +697,7 @@ impl Drop for CameraCapturer {
 ///
 /// YUYV packs two pixels into 4 bytes: [Y0, U, Y1, V]. Each pair shares U and V chroma
 /// values. Uses the `yuv` crate's SIMD-accelerated (AVX2/SSE/NEON, with scalar fallback)
-/// converter -- BT.601 full-range, matching this function's previous hand-rolled math.
+/// converter -- BT.601 studio range, which is what a webcam gives raw.
 fn yuyv_to_rgba(width: u32, height: u32, yuyv: &[u8]) -> Vec<u8> {
     let Some(pixel_count) = usize::try_from(width)
         .ok()
@@ -722,7 +722,7 @@ fn yuyv_to_rgba(width: u32, height: u32, yuyv: &[u8]) -> Vec<u8> {
         &packed,
         &mut rgba,
         rgba_stride,
-        yuv::YuvRange::Full,
+        yuv::YuvRange::Limited,
         yuv::YuvStandardMatrix::Bt601,
     ) {
         tracing::error!(width, height, error = %e, "SIMD YUYV->RGBA conversion failed, returning blank frame");

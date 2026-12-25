@@ -6,14 +6,17 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
+use photon_api::app_lock::{AppLockApi as _, PinChange, PinEntry};
+use photon_api::session::Password;
 use photon_api::settings::{Edit, SettingsApi as _};
 use photon_api::timeline::TimelineApi as _;
 use photon_core::FakeCore;
 use photon_core::call::state::CallState;
 use photon_core::call::status::CallDetail;
 use photon_platform::call_media::ParticipantId;
+use photon_platform::fake::FakeSecretStore;
 use photon_platform::overlay::{Corner, Overlay, OverlayView};
-use support::{fake_client, fake_core};
+use support::{block_on, fake_client, fake_core};
 
 /// A desktop that remembers what it was told.
 #[derive(Default)]
@@ -80,6 +83,30 @@ fn the_list_shows_while_another_window_has_the_keyboard() {
 
     core.calls().publish_detail(CallDetail::default());
     assert_eq!(desktop.told(), [None]);
+}
+
+#[test]
+fn the_lock_hides_the_list() {
+    let desktop = Arc::new(Desktop::default());
+    let core = core_on(&desktop);
+    let pin = || Password::new("2468".to_owned());
+    core.use_lock_store(Arc::new(FakeSecretStore::default()));
+    core.ask_pin(PinChange::Set);
+    let entry = PinEntry {
+        current: Password::new(String::new()),
+        new: pin(),
+        repeat: pin(),
+    };
+    block_on(core.save_pin(entry).expect("the PIN is taken"));
+    choose(&core, "call-overlay", 2);
+    core.focus_changed(false);
+    call(&core);
+    assert_eq!(desktop.told(), [Some((1, TOP_LEFT))]);
+
+    assert!(core.lock_app());
+    assert_eq!(desktop.told(), [Some((0, TOP_LEFT))]);
+    block_on(core.unlock_app(pin()).expect("the PIN is tried"));
+    assert_eq!(desktop.told(), [Some((1, TOP_LEFT))]);
 }
 
 #[test]

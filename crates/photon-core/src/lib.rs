@@ -41,8 +41,10 @@ pub mod export_file;
 pub mod file_uri;
 mod find_server;
 pub mod formatted;
+mod forum;
 mod forward;
 mod friends;
+mod hidden_words;
 mod ignore;
 mod space_rooms;
 mod invite_block;
@@ -93,6 +95,7 @@ mod picture_edit;
 pub mod planned_calls;
 pub mod polls;
 mod presence;
+mod poster;
 pub mod present;
 mod private_file;
 mod reacted;
@@ -144,6 +147,7 @@ mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
+pub mod share_clip;
 mod show_media;
 pub mod sign_out;
 mod snooze;
@@ -182,6 +186,7 @@ pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
+use hidden_words::HiddenWords;
 use mentions::MentionsShared;
 use photon_api::Observable;
 use photon_api::sealed::Sealed;
@@ -291,6 +296,7 @@ pub struct Core<P> {
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
+    forum: Arc<forum::ForumShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     friends: Arc<friends::FriendsShared>,
@@ -465,6 +471,7 @@ impl<P> Core<P> {
             explore: Arc::new(explore::ExploreShared::new()),
             export: Arc::new(export::ExportShared::new()),
             find_server: Arc::new(find_server::FindServerShared::new()),
+            forum: Arc::new(forum::ForumShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             friends: Arc::new(friends::FriendsShared::new()),
@@ -490,6 +497,7 @@ impl<P> Core<P> {
             obs_page,
         };
         core.hide_details_while_streaming();
+        core.go_quiet_while_locked();
         (core, Session::signed_out())
     }
 
@@ -501,6 +509,19 @@ impl<P> Core<P> {
             account.hide(hidden);
             accounts.hide(hidden);
             sessions.hide(hidden);
+        }));
+    }
+
+    /// What goes on outside the windows the lock covers stops with it: a message read aloud,
+    /// and the list of the people in the call.
+    fn go_quiet_while_locked(&self) {
+        let read_aloud = Arc::clone(&self.read_aloud);
+        let calls = Arc::clone(&self.calls_page);
+        self.events.lock().tell(Box::new(move |locked| {
+            calls.locked(locked);
+            if locked {
+                read_aloud.stop();
+            }
         }));
     }
 
@@ -524,6 +545,8 @@ impl<P> Core<P> {
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
+        settings.keep::<HiddenWords>();
+        self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.account_notify.use_settings(Arc::clone(&settings));
@@ -557,6 +580,7 @@ impl<P> Core<P> {
         self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
+        self.forum.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }
@@ -651,6 +675,11 @@ impl<P> Core<P> {
     /// [`voice::PlayedReference`] wants it: offer to cancel the echo of other apps too.
     pub fn offer_all_sound_echo(&self) {
         self.voice_page.offer_all_sound();
+    }
+
+    /// Offer to save the last moments of the own screen share, to `folder`.
+    pub fn offer_clips(&self, folder: std::path::PathBuf) {
+        self.calls_page.offer_clips(folder);
     }
 
     /// Record calls with `recorder`, and offer to.
