@@ -102,10 +102,12 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.key_check.forget();
         self.leave.clear();
         self.media.voice.stop();
+        self.media.recorder.discard();
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
+        self.space_rooms.close();
         self.invite_block.clear();
         self.people.forget();
         self.thread_list.close();
@@ -170,10 +172,12 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.key_check.forget();
                 self.leave.clear();
                 self.media.voice.stop();
+                self.media.recorder.discard();
                 self.link_previews.clear();
                 self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
+                self.space_rooms.close();
                 self.invite_block.clear();
                 self.people.forget();
                 self.thread_list.close();

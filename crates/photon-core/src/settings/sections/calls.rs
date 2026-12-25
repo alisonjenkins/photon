@@ -296,15 +296,19 @@ fn talking_muted_row(on: bool) -> Row {
     )
 }
 
-/// What of this page travels to another computer: not its devices, nor how loud each person is.
-pub(crate) const fn moved() -> [Moved; 7] {
+/// What of this page travels to another computer: not its devices, how loud each person is,
+/// nor what suits one connection.
+pub(crate) const fn moved() -> [Moved; 10] {
     [
         Moved::whole::<CallLook>(),
+        Moved::whole::<KeptTiles>(),
         Moved::whole::<KeptOn>(),
+        Moved::whole::<KeptEnd>(),
         Moved::whole::<KeptCheck>(),
         Moved::whole::<KeptRingAsk>(),
         Moved::whole::<KeptLoudness>(),
         Moved::whole::<KeptAwake>(),
+        Moved::whole::<KeptVoicePlaces>(),
         Moved::whole::<KeptTalkingMuted>(),
     ]
 }

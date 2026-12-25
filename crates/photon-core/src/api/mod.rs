@@ -75,6 +75,7 @@ mod smaller;
 mod sounds;
 mod source;
 mod space_folders;
+mod space_rooms;
 mod spaces;
 mod spelling;
 mod status_end;
@@ -86,4 +87,5 @@ mod unread_from;
 mod unreadable;
 mod voice;
 mod voice_messages;
+mod voice_recording;
 

@@ -91,6 +91,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RingPerson => Ok("ring_person"),
         UserAction::RecordCall => Ok("tell_call"),
         UserAction::ReactInCall => Ok("send_call_reaction"),
+        UserAction::RetryPausedMedia => Ok("retry_paused"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::SendLater => Ok("send_to_room"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
@@ -117,6 +118,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::ChangeAddresses => Ok("change_addresses"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
+        UserAction::ArrangeSpace => Ok("edit_space_child"),
         UserAction::CreateSpace => Ok("create_space"),
         UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
@@ -163,6 +165,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyCode
         | UserAction::CopyMessages
         | UserAction::ReadAloud
+        | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
@@ -428,6 +431,7 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::RetryPausedMedia,
                 UserAction::RingPerson,
                 UserAction::RaiseHand,
                 UserAction::ReactInCall,
@@ -446,6 +450,7 @@ mod tests {
                 UserAction::EditRoom,
                 UserAction::ChangeAddresses,
                 UserAction::SetRoomNotify,
+                UserAction::ArrangeSpace,
                 UserAction::CreateSpace,
                 UserAction::InvitePerson,
                 UserAction::AnswerJoinRequest,
