@@ -12,6 +12,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use photon_api::call_trust::CallTrust;
 use photon_api::share_cut::ShareCut;
+use photon_matrixrtc::share_mark::ShareMark;
 use photon_platform::call_media::ParticipantId;
 use photon_platform::{AudioScope, BoxFuture, ShareSource};
 use photon_types::{MediaDevice, MediaDeviceKind};
@@ -26,6 +27,7 @@ use crate::call::controls::CutShare;
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
+use crate::call::share_marks::ShownMark;
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
 use crate::client_port::{CallsPort, ClientPortError};
@@ -60,6 +62,7 @@ pub enum FakeCallCommand {
     CutShare(CutShare),
     ShareStream,
     StopShare,
+    MarkShare(ShareMark),
     ShareAudio(AudioScope),
     SharePaused(bool),
     FollowActiveTab {
@@ -644,6 +647,13 @@ async fn run_fake_call(
                 record(FakeCallCommand::CutShare(change));
                 let controls = &mut detail.controls;
                 controls.screen_cut = change.apply(controls.screen_cut, controls.screen_live);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::MarkShare(mark)) => {
+                record(FakeCallCommand::MarkShare(mark.clone()));
+                let by = detail.members.own.as_ref();
+                let by = by.map(|own| own.user_id.clone()).unwrap_or_default();
+                detail.share_marks.push(ShownMark { by, mark });
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::StartStreamShare) => {

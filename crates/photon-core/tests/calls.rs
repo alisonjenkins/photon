@@ -12,10 +12,12 @@ use photon_api::calls::{
 };
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
+use photon_api::frames::FrameTarget;
 use photon_api::ringing::CallKind;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::share::{RemoteShareVm, ShareApi};
 use photon_api::share_cut::SharePart;
+use photon_api::share_zoom::Point;
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
 use photon_core::{
@@ -137,6 +139,10 @@ impl ShareApi for Fake {
 
     fn start_stream_share(&self, call: &Call<Joined>) {
         self.core.start_stream_share(call);
+    }
+
+    fn mark_share(&self, call: &Call<Joined>, on: &FrameTarget, line: &[Point]) {
+        self.core.mark_share(call, on, line);
     }
 
     fn stop_share(&self, call: &Call<Joined>) {

@@ -6,6 +6,7 @@ use super::controls::ControlsStatus;
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::remote::RemoteMedia;
+use super::share_marks::ShownMark;
 use super::state::CallState;
 use super::tiles::TileTrack;
 use super::unsupported::UnsupportedNotices;
@@ -57,6 +58,8 @@ pub struct CallDetail {
     /// Who watches this device's own share, by their own word: user ids, sorted. Empty
     /// while nothing is shared.
     pub share_watchers: Vec<String>,
+    /// What people draw on the shared screens now, the oldest first.
+    pub share_marks: Vec<ShownMark>,
     /// This device joined silent, because its user is in the call on another one, and still is.
     pub second_device: bool,
     /// Which of the others hear nobody, on every device they are in the call with: user ids,

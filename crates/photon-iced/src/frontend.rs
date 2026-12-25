@@ -1065,6 +1065,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
+        UserAction::DrawOnShare => control("call.draw_on_share"),
         // A person's Volume button on their tile, then its slider.
         UserAction::SetParticipantVolume => WayIn::Menu(
             ControlId::new("call.tile_volume"),

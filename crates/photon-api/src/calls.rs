@@ -14,6 +14,7 @@ pub use photon_types::LinkQuality;
 use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::share::ShareMarkVm;
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
 
@@ -275,6 +276,8 @@ pub struct CallVm {
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// What people draw on the shared screens now, the oldest first. Each fades by itself.
+    pub share_marks: Arc<[ShareMarkVm]>,
     /// Low bandwidth mode is on in the running call: nobody else's camera is received.
     pub cameras_held: bool,
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only

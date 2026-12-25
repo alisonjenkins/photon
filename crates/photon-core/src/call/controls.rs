@@ -13,6 +13,7 @@
 //! pipeline when a share ended.
 
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_matrixrtc::share_mark::ShareMark;
 use photon_platform::call_media::{
     CallMediaBackend, CameraView, MediaWriter, ParticipantId, TrackKind, TransportStats,
 };
@@ -78,6 +79,8 @@ pub enum CallControlRequest {
         user_id: String,
         percent: u16,
     },
+    /// Show everybody in the call what the user drew on a shared screen.
+    MarkShare(ShareMark),
     /// Show and hear `user_id`'s screen share, or stop. A share is hidden until watched.
     WatchShare {
         user_id: String,
@@ -1061,7 +1064,9 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             // The call owner runs these (`CallSession::network_changed`, `TopicControl::set`);
             // there is nothing for the controls themselves to do.
-            CallControlRequest::NetworkChanged | CallControlRequest::SetTopic(_) => Ok(()),
+            CallControlRequest::NetworkChanged
+            | CallControlRequest::MarkShare(_)
+            | CallControlRequest::SetTopic(_) => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
         .map(|()| None)
