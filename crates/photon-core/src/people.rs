@@ -3,6 +3,7 @@
 //! Each search bumps a generation, so the answer to one that was replaced is dropped, and a
 //! replaced search still waiting for a pause in the typing never asks the homeserver.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -32,9 +33,33 @@ struct State {
     generation: u64,
     vm: PeopleVm,
     pause: Duration,
+    /// The people the account has direct chats with, the newest chat first; `None` until read
+    /// for the search that is open.
+    partners: Option<Arc<[FoundPerson]>>,
 }
 
 impl State {
+    /// `found`, with the partners who match the search first. One who is in both is there once,
+    /// in the partners' place.
+    fn ranked(&self, found: Vec<FoundPerson>) -> Arc<[FoundPerson]> {
+        let needle = self.vm.query.to_lowercase();
+        let mut people: Vec<FoundPerson> = self
+            .partners
+            .iter()
+            .flat_map(|partners| partners.iter())
+            .filter(|person| matches(person, &needle))
+            .cloned()
+            .collect();
+        let known: HashSet<UserId> = people.iter().map(|person| person.user.clone()).collect();
+        people.extend(
+            found
+                .into_iter()
+                .filter(|person| !known.contains(&person.user)),
+        );
+        people.into()
+    }
+
+
     /// Take `vm` as the search, so answers to the one before it are dropped. Returns the new
     /// search's generation.
     fn replace(&mut self, vm: PeopleVm) -> u64 {
@@ -53,6 +78,7 @@ impl PeopleShared {
                 generation: 0,
                 vm: PeopleVm::default(),
                 pause: PAUSE,
+                partners: None,
             }),
         }
     }
@@ -75,7 +101,12 @@ impl PeopleShared {
         }
         let vm = started(query, &state.vm.people, own);
         let asks = vm.searching;
-        let generation = state.replace(vm.clone());
+        let generation = state.replace(vm);
+        if asks {
+            let kept = state.vm.people.to_vec();
+            state.vm.people = state.ranked(kept);
+        }
+        let vm = state.vm.clone();
         drop(state);
         self.vm.publish(vm);
         asks.then_some(generation)
@@ -85,6 +116,36 @@ impl PeopleShared {
     pub fn wanted(&self, generation: u64) -> Option<Arc<str>> {
         let state = self.state();
         (state.generation == generation).then(|| Arc::clone(&state.vm.query))
+    }
+
+    /// Whether the open search has yet to be told who the account chats with.
+    pub fn wants_partners(&self) -> bool {
+        self.state().partners.is_none()
+    }
+
+    /// The account has direct chats with `partners`, the newest first, as read for search
+    /// `generation`. They are kept for the searches after it, until [`Self::forget`].
+    pub fn partners_read(&self, generation: u64, partners: &[FoundUser], own: &UserId) {
+        let mut state = self.state();
+        if state.vm == PeopleVm::default() {
+            // Closed while they were read.
+            return;
+        }
+        let partners = partners
+            .iter()
+            .filter(|user| user.user_id != own.as_str())
+            .map(person)
+            .collect();
+        state.partners = Some(partners);
+        // One typed on since shows them with its own answer.
+        if state.generation != generation {
+            return;
+        }
+        let found = state.vm.people.to_vec();
+        state.vm.people = state.ranked(found);
+        let vm = state.vm.clone();
+        drop(state);
+        self.vm.publish(vm);
     }
 
     /// The homeserver's answer to search `generation`.
@@ -101,11 +162,12 @@ impl PeopleShared {
         state.vm.searching = false;
         match answer {
             Ok(found) => {
-                state.vm.people = found
-                    .into_iter()
+                let found = found
+                    .iter()
                     .filter(|user| user.user_id != own.as_str())
-                    .map(|user| person(&user))
+                    .map(person)
                     .collect();
+                state.vm.people = state.ranked(found);
             }
             Err(error) => {
                 tracing::warn!(%error, "people search failed");
@@ -124,6 +186,7 @@ impl PeopleShared {
             return;
         }
         state.replace(PeopleVm::default());
+        state.partners = None;
         drop(state);
         self.vm.publish(PeopleVm::default());
     }
@@ -252,6 +315,41 @@ mod tests {
         );
         search(&shared, "bo");
         assert_eq!(names(&shared), ["Robert", "BOBBY"]);
+    }
+
+    #[test]
+    fn people_the_account_chats_with_come_first_and_before_the_answer() {
+        let shared = PeopleShared::new();
+        let generation = search(&shared, "bo");
+        assert!(shared.wants_partners());
+        let partners = [
+            user("@bob:example.org", Some("Bob")),
+            user("@eve:example.org", Some("Eve")),
+            user("@boris:other.org", Some("Boris")),
+        ];
+        shared.partners_read(generation, &partners, &me());
+        assert_eq!(names(&shared), ["Bob", "Boris"]);
+        assert!(shared.vm().snapshot().searching && !shared.wants_partners());
+
+        shared.answered(
+            generation,
+            Ok(vec![
+                user("@bobby:example.org", Some("Bobby")),
+                user("@boris:other.org", Some("Boris")),
+            ]),
+            &me(),
+        );
+        assert_eq!(names(&shared), ["Bob", "Boris", "Bobby"]);
+
+        search(&shared, "e");
+        assert_eq!(names(&shared).first().map(String::as_str), Some("Bob"));
+        search(&shared, "ev");
+        assert_eq!(names(&shared), ["Eve"], "partners were not kept");
+
+        shared.forget();
+        assert!(shared.wants_partners());
+        shared.partners_read(generation, &partners, &me());
+        assert_eq!(*shared.vm().snapshot(), PeopleVm::default());
     }
 
     #[test]

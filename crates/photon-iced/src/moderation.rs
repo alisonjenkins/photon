@@ -152,6 +152,7 @@ impl ModerationArea {
             ModerationStep::TimeOut(_)
             | ModerationStep::Remove
             | ModerationStep::Ban
+            | ModerationStep::BanEverywhere
             | ModerationStep::DeleteMessages => yes.style(look::danger),
             _ => yes,
         };
@@ -186,6 +187,7 @@ mod tests {
             timed_out: None,
             steps: Arc::new([ModerationStep::Remove, ModerationStep::Ban]),
             messages: 0,
+            elsewhere: 0,
             asking,
         }
     }

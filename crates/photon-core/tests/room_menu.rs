@@ -10,6 +10,7 @@ use photon_api::navigation::RoomFilter;
 use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
+use photon_api::room_menu::RoomMove;
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::RoomsApi;
 use photon_api::rooms::RoomsFailure;
@@ -279,4 +280,39 @@ fn a_blank_or_overlong_heading_is_not_asked_for() {
         assert!(core.set_own_section(&session, Some(name)).is_none());
     }
     assert!(core.set_own_section(&session, Some(&longest)).is_some());
+}
+
+#[test]
+fn favourites_are_put_in_order_by_hand_and_stay_in_it() {
+    let (core, session, client) = listed();
+    let favourites = |rooms: [&str; 3]| {
+        let rooms = rooms.map(ToOwned::to_owned).to_vec();
+        ("Favourites".to_owned(), rooms)
+    };
+    for room in [GAMES, PLANS, TEAM] {
+        tag(&core, &session, room, RoomTag::Favourite);
+    }
+    assert!(headings(&core).contains(&favourites([GAMES, PLANS, TEAM])));
+
+    core.open_room_menu(&RoomId::new(TEAM));
+    let shown = menu(&core).expect("the menu is open");
+    assert!(shown.may_move_up && !shown.may_move_down);
+    assert!(core.move_room(&session, RoomMove::Down).is_none());
+    block_on(core.move_room(&session, RoomMove::Up).expect("it asks"));
+    assert_eq!(menu(&core), None, "the menu stayed open");
+    assert!(headings(&core).contains(&favourites([GAMES, TEAM, PLANS])));
+    core.poll_room_list(&session);
+    let after = headings(&core);
+    assert!(after.contains(&favourites([GAMES, TEAM, PLANS])), "{after:?}");
+
+    client.fail_next(Operation::TagRoom, "refused");
+    core.open_room_menu(&RoomId::new(TEAM));
+    block_on(core.move_room(&session, RoomMove::Up).expect("it asks"));
+    assert!(menu(&core).is_some_and(|menu| menu.failure.is_some()));
+    assert!(headings(&core).contains(&favourites([GAMES, TEAM, PLANS])));
+
+    tag(&core, &session, TEAM, RoomTag::None);
+    core.open_room_menu(&RoomId::new(TEAM));
+    let shown = menu(&core).expect("the menu is open");
+    assert!(!shown.may_move_up && !shown.may_move_down);
 }
