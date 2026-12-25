@@ -282,6 +282,8 @@ user_actions! {
     AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
+    /// Add, remove or choose the open room's addresses, or list it for anyone to find.
+    ChangeAddresses,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
     /// Make a space, which groups rooms.

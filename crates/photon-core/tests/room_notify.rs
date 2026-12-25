@@ -6,9 +6,9 @@ mod support;
 
 use photon_api::RoomId;
 use photon_api::room_info::{RoomInfoApi, RoomInfoVm};
-use photon_api::room_notify::{NotifyMode, RoomNotify, RoomNotifyApi};
+use photon_api::room_notify::{AlertSound, NotifyMode, RoomAlerts, RoomNotify, RoomNotifyApi};
 use photon_api::rooms::RoomsApi;
-use photon_api::session::{Session, SignedIn};
+use photon_api::session::{Session, SessionApi, SignedIn};
 use photon_client::fake::{FakeClient, Operation};
 use photon_core::FakeCore;
 use support::{block_on, fake_client, fake_core, fresh_signed_in, room_summary};
@@ -113,4 +113,27 @@ fn a_choice_for_a_room_whose_panel_is_not_open_changes_no_panel() {
     assert_eq!(chosen(&core), None);
     show(&core, &session, WORK);
     assert_eq!(chosen(&core), mute);
+}
+
+#[test]
+fn how_a_room_alerts_shows_at_once_and_goes_with_the_account() {
+    let (core, session, _) = opened();
+    assert_eq!(panel(&core).alerts, RoomAlerts::default());
+    let quiet = RoomAlerts {
+        pop_ups: false,
+        sound: AlertSound::All,
+    };
+    core.set_room_alerts(&RoomId::new(GAMES), quiet);
+    assert_eq!(panel(&core).alerts, quiet);
+    show(&core, &session, WORK);
+    assert_eq!(panel(&core).alerts, RoomAlerts::default());
+    show(&core, &session, GAMES);
+    assert_eq!(panel(&core).alerts, quiet, "it was kept");
+
+    block_on(core.sign_out(session));
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    show(&core, &session, GAMES);
+    assert_eq!(panel(&core).alerts, RoomAlerts::default());
 }

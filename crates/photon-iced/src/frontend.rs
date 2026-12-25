@@ -77,6 +77,7 @@ use crate::picture_edit::PictureEditArea;
 use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
+use crate::ring_ask::RingAskArea;
 use crate::ringing::RingingArea;
 use crate::room_files::RoomFilesArea;
 use crate::room_info::RoomInfoArea;
@@ -158,6 +159,7 @@ pub struct IcedFrontend {
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
     pub(crate) report: ReportArea,
+    pub(crate) ring_ask: RingAskArea,
     pub(crate) ringing: RingingArea,
     pub(crate) room_files: RoomFilesArea,
     pub(crate) room_info: RoomInfoArea,
@@ -228,6 +230,7 @@ impl IcedFrontend {
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             report: ReportArea::default(),
+            ring_ask: RingAskArea::default(),
             ringing: RingingArea::default(),
             room_files: RoomFilesArea::default(),
             room_info: RoomInfoArea::default(),
@@ -485,7 +488,7 @@ impl IcedFrontend {
         if let Some(card) = self.send_files.card() {
             return Some(card);
         }
-        if let Some(card) = self.leave.card() {
+        if let Some(card) = self.leave.card().or_else(|| self.ring_ask.card()) {
             return Some(card);
         }
         if let Some(card) = self.link_warning.card() {
@@ -1114,6 +1117,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),
+        // Addresses on the room panel, then the change.
+        UserAction::ChangeAddresses => control("room_info.addresses"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),
         // Let in or Refuse under the person, on the room panel.
