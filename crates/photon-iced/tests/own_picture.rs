@@ -10,7 +10,7 @@ use photon_iced::attach::{Attachments, Chosen, ChosenFile};
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, send, shell, shows};
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82";
 
 #[allow(
     clippy::unnecessary_wraps,

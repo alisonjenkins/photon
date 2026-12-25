@@ -5,6 +5,7 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod addresses;
 mod call_log;
 mod call_reactions;
 mod call_trust;
@@ -38,6 +39,7 @@ mod key_check;
 mod keymap;
 mod keys;
 mod leave;
+mod link_previews;
 mod link_device;
 mod links;
 mod mark_all_read;
@@ -45,13 +47,16 @@ mod members;
 mod moderation;
 mod mute_ask;
 mod people;
+mod picture_edit;
 mod phone_sign_in;
 mod pins;
 mod playing;
 mod polls;
 mod profiles;
+mod recording;
 mod removed;
 mod report;
+mod ring_ask;
 mod ring_in;
 mod ringing;
 mod room_files;
@@ -74,7 +79,9 @@ mod spelling;
 mod status_end;
 mod streamer;
 mod strings;
+mod text_file;
 mod thread_list;
+mod unread_from;
 mod unreadable;
 mod voice;
 

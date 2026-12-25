@@ -55,6 +55,48 @@ impl RoomNotify {
     }
 }
 
+/// When a room's notifications make a sound on this device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum AlertSound {
+    /// The usual.
+    #[default]
+    Mentions,
+    /// Every message that notifies.
+    All,
+    Never,
+}
+
+impl AlertSound {
+    /// Every choice, from the most sounds to none.
+    pub const ALL: [Self; 3] = [Self::All, Self::Mentions, Self::Never];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "Every notification",
+            Self::Mentions => "Mentions",
+            Self::Never => "Never",
+        }
+    }
+}
+
+/// How this device tells about a room's messages that notify. Other devices have their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RoomAlerts {
+    /// They pop up on the desktop, where pop-ups are on at all.
+    pub pop_ups: bool,
+    pub sound: AlertSound,
+}
+
+impl Default for RoomAlerts {
+    fn default() -> Self {
+        Self {
+            pop_ups: true,
+            sound: AlertSound::default(),
+        }
+    }
+}
+
 /// Changing how rooms notify.
 pub trait RoomNotifyApi: Sized {
     /// Make `room` notify as `choice`, or as the account's default for `None`. The open room
@@ -69,4 +111,7 @@ pub trait RoomNotifyApi: Sized {
         room: RoomId,
         choice: Option<NotifyMode>,
     ) -> Option<BoxFuture<bool>>;
+
+    /// Tell about `room`'s messages as `alerts` on this device, from now on.
+    fn set_room_alerts(&self, room: &RoomId, alerts: RoomAlerts);
 }

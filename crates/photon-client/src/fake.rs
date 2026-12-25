@@ -33,6 +33,7 @@ use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
 use crate::{
+    LinkedPage,
     RoomThread,
     ThreadMessage,
     ThreadsPage,
@@ -43,10 +44,10 @@ use crate::{
     Said,
     JoinRequest,
     JoinRequests,
-    AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
+    AddressChange, AddressEdit, AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
-    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomAddresses, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomLevels, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
@@ -59,6 +60,14 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     takes_requests: true,
     takes_spaces: true,
 };
+
+const fn no_addresses() -> RoomAddresses {
+    RoomAddresses {
+        main: None,
+        others: Vec::new(),
+        listed: false,
+    }
+}
 
 /// What a room nobody changed asks for, of an admin or of an ordinary member.
 fn new_levels(admin: bool) -> RoomLevels {
@@ -100,6 +109,8 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 pub enum Operation {
     AcceptIdentity,
     FindServer,
+    ChangeAddresses,
+    RoomAddresses,
     SignInPassword,
     SignInOauth,
     SignInPhone,
@@ -123,6 +134,7 @@ pub enum Operation {
     Redact,
     Report,
     FetchMedia,
+    LinkPreview,
     MarkRead,
     Typing,
     CreateRoom,
@@ -294,6 +306,8 @@ struct State {
     /// An encryption status change not yet read.
     status_change: Option<EncryptionStatus>,
     sync_restarts: u32,
+    /// The event each room was marked unread from, by room id, until it is read.
+    unread_from: HashMap<String, String>,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
     /// The bytes of each file and room picture sent, oldest first.
@@ -308,6 +322,7 @@ struct State {
     dms: HashMap<String, String>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
+    pages: HashMap<String, LinkedPage>,
     downloads_stop: bool,
     /// The last typing notice this account sent in each room.
     typing_sent: HashMap<String, bool>,
@@ -349,6 +364,8 @@ struct State {
     let_in: HashMap<String, Vec<String>>,
     /// The power levels of a room that is not as [`new_levels`].
     levels: HashMap<String, RoomLevels>,
+    /// The addresses of each room that has any, or is listed.
+    addresses: HashMap<String, RoomAddresses>,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     new_devices: devices::NewDevices,
@@ -462,6 +479,7 @@ impl FakeClient {
                 sync_status: None,
                 status_change: None,
                 sync_restarts: 0,
+                unread_from: HashMap::new(),
                 receipts: HashMap::new(),
                 uploads: Vec::new(),
                 read_in_private: HashSet::new(),
@@ -470,6 +488,7 @@ impl FakeClient {
                 next_unsent: None,
                 dms: HashMap::new(),
                 media: HashMap::new(),
+                pages: HashMap::new(),
                 downloads_stop: false,
                 typing_sent: HashMap::new(),
                 changed_identities: HashMap::new(),
@@ -497,6 +516,7 @@ impl FakeClient {
                 access: HashMap::new(),
                 let_in: HashMap::new(),
                 levels: HashMap::new(),
+                addresses: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -814,6 +834,36 @@ impl FakeClient {
         self.state().media.insert(mxc.to_owned(), bytes);
     }
 
+    /// Say that `url` leads to `page`, for [`Self::link_preview`].
+    pub fn set_page(&self, url: &str, page: LinkedPage) {
+        self.state().pages.insert(url.to_owned(), page);
+    }
+
+    /// The page set for `url`, which `room_id` links to. An encrypted room is refused unless
+    /// `even_encrypted`.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::LinkPreview`], and [`FakeError::UnknownRoom`] for
+    /// a refused room.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn link_preview(
+        &self,
+        room_id: &str,
+        url: &str,
+        even_encrypted: bool,
+    ) -> Result<Option<LinkedPage>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::LinkPreview)?;
+        Self::signed_in(&state, Operation::LinkPreview)?;
+        let mut rooms = state.rooms.iter();
+        if !rooms.any(|room| room.room_id == room_id && (even_encrypted || !room.encrypted)) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        Ok(state.pages.get(url).cloned())
+    }
+
     /// The stored file behind `media`. The fake has no thumbnails: every size is the file.
     ///
     /// # Errors
@@ -1062,6 +1112,7 @@ impl FakeClient {
                 joins: room.powers.edit_room,
                 reads: room.powers.edit_room,
                 rules: room.powers.edit_room,
+                addresses: room.powers.edit_room,
             },
         })
     }
@@ -1591,6 +1642,77 @@ impl FakeClient {
             }
         }
         Ok(())
+    }
+
+    /// The addresses of `room_id`: none, until some are added.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn room_addresses(&self, room_id: &str) -> Result<RoomAddresses, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::RoomAddresses)?;
+        Self::signed_in(&state, Operation::RoomAddresses)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        Ok(state
+            .addresses
+            .get(room_id)
+            .cloned()
+            .unwrap_or_else(no_addresses))
+    }
+
+    /// Make `edit` to the addresses of `room_id`. An address any room has is taken.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added; [`FakeError::SignedOut`] when
+    /// nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn change_addresses(
+        &self,
+        room_id: &str,
+        edit: AddressEdit,
+    ) -> Result<AddressChange, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChangeAddresses)?;
+        Self::signed_in(&state, Operation::ChangeAddresses)?;
+        if !state.rooms.iter().any(|room| room.room_id == room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        let taken = |address: &String| {
+            state
+                .addresses
+                .values()
+                .any(|room| room.main.as_ref() == Some(address) || room.others.contains(address))
+        };
+        if matches!(&edit, AddressEdit::Add(address) if taken(address)) {
+            return Ok(AddressChange::Taken);
+        }
+        let now = state
+            .addresses
+            .entry(room_id.to_owned())
+            .or_insert_with(no_addresses);
+        match edit {
+            AddressEdit::Add(address) if now.main.is_none() => now.main = Some(address),
+            AddressEdit::Add(address) => now.others.push(address),
+            AddressEdit::Remove(address) => {
+                now.main = now.main.take().filter(|main| *main != address);
+                now.others.retain(|other| *other != address);
+            }
+            AddressEdit::MakeMain(address) => {
+                now.others.retain(|other| *other != address);
+                now.others.extend(now.main.replace(address));
+            }
+            AddressEdit::List(listed) => now.listed = listed,
+        }
+        now.others.sort();
+        Ok(AddressChange::Made)
     }
 
     /// Every field of `user_id`'s profile, as given with [`Self::with_profile`].
@@ -2149,6 +2271,7 @@ impl FakeClient {
             })?;
         room.unread = UnreadCounts::default();
         room.marks.unread = false;
+        state.unread_from.remove(room_id);
         if private {
             state.read_in_private.insert(room_id.to_owned());
         } else {
@@ -2165,7 +2288,28 @@ impl FakeClient {
     /// [`FakeError::UnknownRoom`] for a room that was not added.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn mark_unread(&self, room_id: &str) -> Result<(), FakeError> {
-        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)?;
+        self.state().unread_from.remove(room_id);
+        Ok(())
+    }
+
+    /// Mark `room_id` unread from its event `event_id` on.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mark_unread_from(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)?;
+        self.state()
+            .unread_from
+            .insert(room_id.to_owned(), event_id.to_owned());
+        Ok(())
+    }
+
+    /// The event `room_id` was marked unread from; `None` once it is read.
+    #[must_use]
+    pub fn unread_from(&self, room_id: &str) -> Option<String> {
+        self.state().unread_from.get(room_id).cloned()
     }
 
     /// Give `room_id` the tag `tag`, in place of the one it has.
@@ -2213,7 +2357,12 @@ impl FakeClient {
         self.state().read_in_private.contains(room_id)
     }
 
-    /// The bytes of each file and room picture sent, oldest first.
+    /// Keep the bytes of a picture that was sent, for [`Self::uploads`].
+    pub fn note_upload(&self, bytes: Vec<u8>) {
+        self.state().uploads.push(bytes);
+    }
+
+    /// The bytes of each file, room picture and own picture sent, oldest first.
     #[must_use]
     pub fn uploads(&self) -> Vec<Vec<u8>> {
         self.state().uploads.clone()

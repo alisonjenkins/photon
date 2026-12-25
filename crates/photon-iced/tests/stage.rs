@@ -418,3 +418,19 @@ fn nobody_is_asked_whose_microphone_is_off_and_ones_own_tile_has_no_menu() {
     mine.stage_update(StageMsg::ToggleMenu(alice()));
     assert!(!shows(&mine, "Mute for me"));
 }
+
+#[test]
+fn a_tile_moves_past_the_one_beside_it_from_its_card() {
+    use photon_iced::tile_order::{EARLIER, LATER};
+
+    let mut area = area(&["alice", "bob"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(!shows(&area, EARLIER), "the first tile has nobody before it");
+    let pressed = click(&area, LATER);
+    let moved = pressed.into_iter().find_map(|message| match message {
+        Message::Stage(moved) => Some(moved),
+        _ => None,
+    });
+    area.stage_update(moved.expect("the button moves the tile"));
+    assert!(shows(&area, EARLIER) && !shows(&area, LATER));
+}

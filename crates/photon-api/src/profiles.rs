@@ -328,6 +328,8 @@ pub enum ProfileSaveFailure {
     NotADayAhead,
     /// The file is not a picture other clients show. Never sent.
     NotAPicture,
+    /// The place the picture was taken could not be removed from it. Never sent.
+    DetailsNotRemoved,
     NotSignedIn,
     /// This build cannot save profiles.
     Unsupported,
@@ -346,6 +348,7 @@ impl std::fmt::Display for ProfileSaveFailure {
                 f.write_str("Write the day you are back as 2027-01-04, and after today")
             }
             Self::NotAPicture => f.write_str("Choose a PNG, JPEG, GIF or WebP picture."),
+            Self::DetailsNotRemoved => f.write_str(crate::timeline::DETAILS_NOT_REMOVED),
             Self::NotSignedIn => f.write_str("Sign in to change your profile"),
             Self::Unsupported => f.write_str("This version cannot change your profile"),
             Self::Failed { reason } => write!(f, "Your profile was not saved: {reason}"),
