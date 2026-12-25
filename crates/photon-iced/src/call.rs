@@ -15,6 +15,7 @@ use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::connection::ConnectionVm;
+use photon_api::captions::CaptionsVm;
 use photon_api::recording::RecordingVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
@@ -48,6 +49,7 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    captions: CaptionsVm,
     /// This user may lock the call and let people in.
     may_lock: bool,
     recording: RecordingVm,
@@ -153,6 +155,17 @@ impl CallArea {
     /// Close the call bar's menu.
     pub const fn close_bar_menu(&mut self) {
         self.bar_menu = None;
+    }
+
+    /// Show the captions of the call.
+    pub fn show_captions(&mut self, captions: &CaptionsVm) {
+        self.captions.clone_from(captions);
+    }
+
+    /// The captions of the call, as the core last showed them.
+    #[must_use]
+    pub const fn captions(&self) -> &CaptionsVm {
+        &self.captions
     }
 
     /// The pictures kept for each video track.

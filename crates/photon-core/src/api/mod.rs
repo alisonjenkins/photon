@@ -13,6 +13,7 @@ mod call_log;
 mod call_reactions;
 mod call_trust;
 mod calls;
+mod captions;
 mod camera_effects;
 mod chat_log;
 mod close_room;

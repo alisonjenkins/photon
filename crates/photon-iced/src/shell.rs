@@ -202,6 +202,7 @@ mod key_check;
 mod keys;
 mod leave;
 mod link_device;
+mod captions;
 mod links;
 mod members;
 mod message_keys;
@@ -1366,6 +1367,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::Captions(on) => {
+                self.show_captions_of_call(on);
+                return Task::none();
+            }
             CallBarMsg::Record(on) => return self.record_call(on),
             CallBarMsg::ForgetRecording => {
                 self.core.forget_recording();
@@ -1450,6 +1455,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::Captions(_)
             | CallBarMsg::Record(_)
             | CallBarMsg::ForgetRecording
             | CallBarMsg::ShareCamera(_)

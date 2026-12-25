@@ -37,6 +37,8 @@ mod create_space;
 mod devices;
 mod diff;
 mod dm;
+#[cfg(not(target_arch = "wasm32"))]
+mod download;
 mod edit_room;
 mod edits;
 mod error;
@@ -153,6 +155,8 @@ pub use devices::{
     sign_out_devices,
 };
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
+#[cfg(not(target_arch = "wasm32"))]
+pub use download::{DownloadError, download};
 pub use dm::{StartDmError, dm_target, start_dm, start_group_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};

@@ -267,6 +267,8 @@ user_actions! {
     DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
+    /// Show what people in the call say, written down.
+    ShowCaptions,
     /// Record the call's sound to a file.
     RecordCall,
     /// Turn the camera on or off.
