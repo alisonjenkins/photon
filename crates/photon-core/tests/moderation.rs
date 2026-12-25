@@ -5,9 +5,12 @@
 
 mod support;
 
+use std::cell::Cell;
+use std::time::Duration;
+
 use photon_api::members::{MemberGroup, MembersApi};
 use photon_api::moderation::{
-    ModerationApi, ModerationStep, ModerationVm, RoomRole, RoomStanding,
+    ModerationApi, ModerationStep, ModerationVm, RoomRole, RoomStanding, TimeoutLength,
 };
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{Session, SessionApi, SignedIn};
@@ -290,4 +293,94 @@ fn deleting_someones_messages_is_not_offered_without_the_power() {
     open(&core, &session, BOB);
     assert_eq!(vm(&core).messages, 0);
     assert!(vm(&core).steps.is_empty());
+}
+
+const HOUR: u64 = 60 * 60 * 1000;
+
+thread_local! {
+    static NOW: Cell<u64> = const { Cell::new(1_774_711_800_000) };
+}
+
+fn now() -> u64 {
+    NOW.get()
+}
+
+fn time_bob_out(core: &FakeCore, session: &Session<SignedIn>) {
+    core.set_wall_clock(now);
+    open(core, session, BOB);
+    core.ask_moderation(ModerationStep::TimeOut(TimeoutLength::Hour));
+    block_on(core.confirm_moderation(session, "").expect("asked"));
+}
+
+fn asked_to_end(core: &FakeCore) -> usize {
+    let asked = core.port().take_requests();
+    asked.iter().filter(|name| **name == "end_due_timeouts").count()
+}
+
+#[test]
+fn a_timeout_is_shown_and_ends_when_its_time_is_over() {
+    let (core, session, client) = in_books(100);
+    assert_eq!(core.next_timeout(), None);
+    time_bob_out(&core, &session);
+
+    let shown = vm(&core);
+    assert!(shown.timed_out.is_some());
+    assert_eq!(shown.standing, RoomStanding::Role(RoomRole::Member));
+    assert!(shown.steps.contains(&ModerationStep::EndTimeout));
+    assert_eq!(core.next_timeout(), Some(Duration::from_mins(1)));
+    core.port().take_requests();
+    block_on(core.end_timeouts(&session));
+    assert_eq!(asked_to_end(&core), 0, "it was asked about too early");
+
+    NOW.set(now() + HOUR);
+    block_on(core.end_timeouts(&session));
+    assert_eq!(vm(&core).timed_out, None);
+    assert_eq!(core.next_timeout(), None);
+    let powers = block_on(client.member_powers(ROOM, BOB)).expect("Bob is there");
+    assert_eq!(powers.level, 0);
+}
+
+#[test]
+fn a_timeout_is_ended_early_and_a_moderator_stays_one() {
+    let (core, session, client) = in_books(100);
+    open(&core, &session, BOB);
+    core.ask_moderation(ModerationStep::SetRole(RoomRole::Moderator));
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    time_bob_out(&core, &session);
+    core.ask_moderation(ModerationStep::EndTimeout);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    assert_eq!(vm(&core).standing, RoomStanding::Role(RoomRole::Moderator));
+    let powers = block_on(client.member_powers(ROOM, BOB)).expect("Bob is there");
+    assert_eq!(powers.level, 50);
+}
+
+#[test]
+fn a_timeout_that_is_over_while_photon_is_closed_ends_at_the_next_start() {
+    let (core, session, client) = in_books(100);
+    time_bob_out(&core, &session);
+    NOW.set(now() + 5 * HOUR);
+
+    let (next, session) = signed_in_core(&client);
+    next.set_wall_clock(now);
+    block_on(next.read_timeouts(&session));
+    assert!(next.next_timeout().is_some_and(|wait| wait < Duration::from_secs(1)));
+    block_on(next.end_timeouts(&session));
+    assert!(block_on(client.timeouts()).expect("read").is_empty());
+}
+
+#[test]
+fn a_timeout_that_cannot_be_ended_yet_is_asked_about_again_a_minute_later() {
+    let (core, session, client) = in_books(100);
+    time_bob_out(&core, &session);
+    NOW.set(now() + HOUR);
+    client.fail_next(Operation::Timeouts, "down");
+    core.port().take_requests();
+    block_on(core.end_timeouts(&session));
+    block_on(core.end_timeouts(&session));
+    assert_eq!(asked_to_end(&core), 1, "it was asked again at once");
+    assert_eq!(core.next_timeout(), Some(Duration::from_mins(1)));
+
+    NOW.set(now() + 60_000);
+    block_on(core.end_timeouts(&session));
+    assert_eq!(vm(&core).timed_out, None);
 }
