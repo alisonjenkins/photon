@@ -3,7 +3,8 @@
 
 use super::{Contract, Failures, expect_eq};
 use crate::camera_effects::{
-    BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectPrefs, CameraEffectsApi, EffectPath,
+    BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectPrefs, CameraEffectsApi,
+    CameraFilter, EffectPath,
 };
 
 /// Run the checks every `CameraEffectsApi` must pass, each on its own `make()`. The subject's
@@ -24,6 +25,7 @@ fn suite<C: CameraEffectsApi>() -> Contract<C> {
         .check("keeping_others_is_kept", others_kept)
         .check("brightening_is_kept_beside_the_background", brighten_kept)
         .check("softening_is_kept_beside_the_brightening", soften_kept)
+        .check("a_filter_is_kept_beside_the_background", filter_kept)
         .check("effects_anyway_is_kept_per_camera", anyway_kept)
 }
 
@@ -74,6 +76,13 @@ fn soften_kept<C: CameraEffectsApi>(core: &C) -> Result<(), String> {
     let vm = core.camera_effects().snapshot();
     expect_eq("soften", &vm.prefs.soften, &true)?;
     expect_eq("brighten", &vm.prefs.brighten, &false)
+}
+
+fn filter_kept<C: CameraEffectsApi>(core: &C) -> Result<(), String> {
+    edit(core, CameraEffectEdit::Filter(CameraFilter::Sepia))?;
+    let vm = core.camera_effects().snapshot();
+    expect_eq("filter", &vm.prefs.filter, &CameraFilter::Sepia)?;
+    expect_eq("in effect", &vm.in_effect, &CameraEffect::Off)
 }
 
 fn anyway_kept<C: CameraEffectsApi>(core: &C) -> Result<(), String> {

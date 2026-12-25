@@ -58,6 +58,51 @@ pub enum CameraEffect {
     Replace(BackgroundId),
 }
 
+/// The colours of the whole picture, whatever is behind the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum CameraFilter {
+    /// The colours as the camera sees them.
+    #[default]
+    None,
+    Warm,
+    Cool,
+    Vivid,
+    BlackAndWhite,
+    Sepia,
+}
+
+impl CameraFilter {
+    /// Each of them, in the order they are offered.
+    pub const ALL: [Self; 6] = [
+        Self::None,
+        Self::Warm,
+        Self::Cool,
+        Self::Vivid,
+        Self::BlackAndWhite,
+        Self::Sepia,
+    ];
+
+    /// What it is called.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Warm => "Warm",
+            Self::Cool => "Cool",
+            Self::Vivid => "Vivid",
+            Self::BlackAndWhite => "Black and white",
+            Self::Sepia => "Sepia",
+        }
+    }
+
+    /// The one offered after it, and the first after the last.
+    #[must_use]
+    pub fn next(self) -> Self {
+        let mut after = Self::ALL.into_iter().skip_while(|filter| *filter != self);
+        after.nth(1).unwrap_or_default()
+    }
+}
+
 /// Where the effect is computed (spec 020 D2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum EffectPath {
@@ -87,6 +132,7 @@ pub enum RunningPath {
 )]
 pub struct CameraEffectPrefs {
     pub effect: CameraEffect,
+    pub filter: CameraFilter,
     pub path: EffectPath,
     /// Keep everyone the camera sees. Off by default: someone passing behind the person is
     /// covered with the rest of the room.
@@ -107,6 +153,7 @@ impl Default for CameraEffectPrefs {
     fn default() -> Self {
         Self {
             effect: CameraEffect::Off,
+            filter: CameraFilter::None,
             path: EffectPath::Automatic,
             keep_others: false,
             brighten: false,
@@ -124,6 +171,7 @@ impl CameraEffectPrefs {
     pub fn apply(mut self, edit: CameraEffectEdit) -> Self {
         match edit {
             CameraEffectEdit::Effect(effect) => self.effect = effect,
+            CameraEffectEdit::Filter(filter) => self.filter = filter,
             CameraEffectEdit::Path(path) => self.path = path,
             CameraEffectEdit::KeepOthers(on) => self.keep_others = on,
             CameraEffectEdit::Brighten(on) => self.brighten = on,
@@ -145,6 +193,7 @@ impl CameraEffectPrefs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CameraEffectEdit {
     Effect(CameraEffect),
+    Filter(CameraFilter),
     Path(EffectPath),
     /// Keep other people in the picture, or cover them with the background.
     KeepOthers(bool),
@@ -231,6 +280,14 @@ mod tests {
         assert!(!prefs.soften);
         assert!(prefs.skip_virtual_cameras);
         assert!(prefs.effects_anyway_on.is_empty());
+    }
+
+    #[test]
+    fn stepping_through_the_filters_reaches_each_and_starts_again() {
+        let steps = std::iter::successors(Some(CameraFilter::None), |filter| Some(filter.next()));
+        let steps: Vec<_> = steps.take(CameraFilter::ALL.len()).collect();
+        assert_eq!(steps, CameraFilter::ALL);
+        assert_eq!(CameraFilter::Sepia.next(), CameraFilter::None);
     }
 
     #[test]

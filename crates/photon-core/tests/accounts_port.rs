@@ -42,10 +42,12 @@ async fn homeserver() -> MockServer {
         .respond_with(|request: &Request| {
             let body: Value = serde_json::from_slice(&request.body).expect("a login");
             let device = new_device();
+            let user = body.pointer("/identifier/user").and_then(Value::as_str);
+            let user = user.expect("who signs in");
             ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": format!("token-{device}"),
+                "access_token": format!("token-{user}-{device}"),
                 "device_id": device,
-                "user_id": body.pointer("/identifier/user"),
+                "user_id": user,
             }))
         })
         .mount(&server)
@@ -205,4 +207,59 @@ async fn a_new_account_that_does_not_sign_in_has_nothing_to_restore() {
     assert!(matches!(restored, Err(ClientPortError::NoSavedSession)));
     assert!(port.choose_account(AccountChoice::Saved(id_of(&port, ALICE))));
     assert_eq!(port.restore_session().await.expect("back").user_id, ALICE);
+}
+
+/// How many requests to sync the homeserver got from `user`.
+async fn syncs_of(server: &MockServer, user: &str) -> usize {
+    let requests = server.received_requests().await.expect("recorded");
+    let bearer = format!("Bearer token-{user}-");
+    let theirs = requests.iter().filter(|request| {
+        request.url.path().ends_with("/sync")
+            && request
+                .headers
+                .get("authorization")
+                .is_some_and(|sent| sent.as_bytes().starts_with(bearer.as_bytes()))
+    });
+    theirs.count()
+}
+
+/// Wait until `user` has asked the homeserver to sync more than `before` times.
+async fn syncs_again(server: &MockServer, user: &str, before: usize) -> bool {
+    for _ in 0..100_u8 {
+        if syncs_of(server, user).await > before {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    false
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_not_in_use_syncs_while_it_is_followed() {
+    let (computer, server) = (Computer::new(), homeserver().await);
+    drop(two_accounts(&computer, &server).await);
+    let port = computer.start();
+    port.restore_session().await.expect("restored");
+    let before = syncs_of(&server, ALICE).await;
+
+    port.follow_other_accounts().await;
+
+    assert!(syncs_again(&server, ALICE, before).await, "it does not sync");
+    port.leave_other_accounts().await;
+    assert_eq!(switch_to(&port, ALICE).await.user_id, ALICE);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_while_the_others_are_opened_ends_at_the_right_account() {
+    let (computer, server) = (Computer::new(), homeserver().await);
+    drop(two_accounts(&computer, &server).await);
+    let port = computer.start();
+    port.restore_session().await.expect("restored");
+
+    let ((), alice) = tokio::join!(port.follow_other_accounts(), switch_to(&port, ALICE));
+    port.follow_other_accounts().await;
+
+    assert_eq!(switch_to(&port, WORK).await.user_id, WORK);
+    let again = switch_to(&port, ALICE).await;
+    assert_eq!(again.session_id, alice.session_id, "a second client was opened");
 }

@@ -80,6 +80,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CopyRoomLink => Ok("room_permalink"),
         UserAction::TagRoom => Ok("set_room_tag"),
         UserAction::ArchiveRoom => Ok("set_room_archived"),
+        UserAction::SetOwnSection => Ok("set_own_section"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
         UserAction::ShowMessage => Ok("open_room_at"),
@@ -100,6 +101,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::VotePoll => Ok("vote_poll"),
         UserAction::EndPoll => Ok("end_poll"),
         UserAction::CreatePoll => Ok("create_poll"),
+        UserAction::PlanCall => Ok("plan_call"),
+        UserAction::AnswerPlannedCall => Ok("toggle_reaction"),
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
         UserAction::JoinRoom | UserAction::JoinListedRooms => Ok("join_room"),
@@ -125,6 +128,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
         UserAction::IgnorePerson => Ok("set_ignored"),
+        UserAction::SetFriend => Ok("set_friend"),
+        UserAction::OpenFriends => Ok("friends"),
         UserAction::MutePerson => Ok("change_account_notify"),
         UserAction::ManageSessions => Ok("account_devices"),
         UserAction::AcceptSession => Ok("accept_new_devices"),
@@ -164,6 +169,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::SortRooms
         | UserAction::FoldSection
         | UserAction::HideSpaces
+        | UserAction::PreviewShare
         | UserAction::PushToTalk
         | UserAction::AskToMute
         | UserAction::DismissMuteAsk
@@ -174,12 +180,16 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
         | UserAction::HideCallReactions
+        | UserAction::HearFirst
         | UserAction::LockApp
         | UserAction::UnlockApp
         | UserAction::ChangePin
         | UserAction::RoomBack
         | UserAction::RoomForward
         | UserAction::NextMention
+        | UserAction::NextSpace
+        | UserAction::PreviousSpace
+        | UserAction::ShareCamera
         | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
         | UserAction::TakeScreenshot
@@ -418,6 +428,7 @@ mod tests {
                 UserAction::CopyRoomLink,
                 UserAction::TagRoom,
                 UserAction::ArchiveRoom,
+                UserAction::SetOwnSection,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
                 UserAction::ExploreSpace,
@@ -431,6 +442,8 @@ mod tests {
                 UserAction::VotePoll,
                 UserAction::EndPoll,
                 UserAction::CreatePoll,
+                UserAction::PlanCall,
+                UserAction::AnswerPlannedCall,
                 UserAction::PlayVideo,
                 UserAction::PlayVoice,
                 UserAction::ReadFile,
@@ -468,6 +481,8 @@ mod tests {
                 UserAction::AnswerJoinRequest,
                 UserAction::ModeratePerson,
                 UserAction::IgnorePerson,
+                UserAction::SetFriend,
+                UserAction::OpenFriends,
                 UserAction::MutePerson,
                 UserAction::ManageSessions,
                 UserAction::AcceptSession,

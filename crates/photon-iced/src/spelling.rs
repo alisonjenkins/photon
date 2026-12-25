@@ -128,7 +128,7 @@ impl SpellingMenu {
         let none = fixes.words.is_empty().then(|| {
             text("No corrections found")
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed()
         });
         let rows = self
@@ -232,9 +232,9 @@ impl Parser for Marker {
 
 /// How a misspelled word looks. iced's editor can colour a word but not underline it.
 #[must_use]
-pub fn mark((): (), _theme: &Theme) -> Style {
+pub fn mark((): (), theme: &Theme) -> Style {
     Style {
-        color: Some(look::DANGER),
+        color: Some(look::alarm(theme)),
         ..Style::default()
     }
 }

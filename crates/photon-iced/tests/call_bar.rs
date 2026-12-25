@@ -158,6 +158,21 @@ fn a_microphone_that_gives_only_silence_is_told_on_its_control() {
 }
 
 #[test]
+fn a_noisy_microphone_is_said_on_its_control() {
+    let (mut shell, _) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "Noisy"));
+    let calls = shell.core().calls();
+    let (_, mut detail) = calls.detail();
+    detail.controls.microphone_noisy = true;
+    calls.publish_detail(detail);
+    settle_shows(&mut shell, "Noisy");
+}
+
+#[test]
 fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     support::sign_in(&mut shell);
@@ -248,6 +263,10 @@ fn the_background_menu_opens_from_the_camera_caret_and_one_menu_shows_at_a_time(
     open_menu(&mut shell, BACKGROUND_MENU);
     settle_shows(&mut shell, "Strong blur");
     assert!(!shows(&shell, "\u{2713} Voice"), "the microphone menu gave way");
+    click(&mut shell, "Colours: None");
+    settle_shows(&mut shell, "\u{2713} Colours: Warm");
+    click(&mut shell, "\u{2713} Colours: Warm");
+    settle_shows(&mut shell, "\u{2713} Colours: Cool");
     click(&mut shell, "Blur");
     assert!(!shows(&shell, "Strong blur"), "a pick closes the menu");
 }
@@ -316,6 +335,32 @@ fn joined_shell() -> (
     click(&mut shell, "Join call");
     settle_shows(&mut shell, "In the call.");
     (shell, port)
+}
+
+#[test]
+fn a_share_is_previewed_on_its_card_until_watched() {
+    let (mut shell, port) = joined_shell();
+    port.set_call_sharers(&["@bob:example.org"]);
+    settle_shows(&mut shell, "Preview");
+    let preview = |on| FakeCallCommand::PreviewShare {
+        user_id: "@bob:example.org".to_owned(),
+        on,
+    };
+
+    click(&mut shell, "Preview");
+    settle_shows(&mut shell, "Waiting for the picture…");
+    assert_eq!(port.call_commands().last(), Some(&preview(true)));
+
+    click(&mut shell, "Stop preview");
+    settle_shows(&mut shell, "Preview");
+    assert_eq!(port.call_commands().last(), Some(&preview(false)));
+
+    click(&mut shell, "Preview");
+    settle_shows(&mut shell, "Stop preview");
+    click(&mut shell, "Watch");
+    settle_shows(&mut shell, "Stop watching");
+    assert!(!shows(&shell, "Stop preview"), "watching ends the preview");
+    assert!(!shows(&shell, "Preview"), "a watched share needs none");
 }
 
 #[test]

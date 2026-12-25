@@ -116,6 +116,19 @@ fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
     }
 }
 
+/// Offers what only some desktops have.
+fn use_what_the_desktop_has(core: &RealCore) {
+    if let Some(login) = photon_native::start_at_login::Autostart::new() {
+        core.use_start_at_login(Arc::new(login));
+    }
+    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
+        core.use_matrix_links(Arc::new(links));
+    }
+    if let Some(overlay) = photon_native::overlay::LayerOverlay::new(crate::call_list::painter) {
+        core.use_overlay(Arc::new(overlay));
+    }
+}
+
 fn assemble(
     wired: Wired,
     alerts: Alerts,
@@ -170,9 +183,13 @@ fn assemble(
     if let Some(watch) = photon_native::idle::os_idle_watch() {
         core.use_idle_watch(Arc::from(watch));
     }
+    core.offer_all_sound_echo();
     core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
         photon_native::files::downloads_dir(),
     )));
+    if let Some(apps) = photon_native::other_apps::os_other_apps() {
+        core.use_other_apps(apps);
+    }
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     // Mute and deafen from a key the desktop binds, while another window has the keyboard.
     let keyed_core = Arc::clone(&core);
@@ -194,12 +211,7 @@ fn assemble(
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
-    if let Some(login) = photon_native::start_at_login::Autostart::new() {
-        core.use_start_at_login(Arc::new(login));
-    }
-    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
-        core.use_matrix_links(Arc::new(links));
-    }
+    use_what_the_desktop_has(&core);
     if let Some(games) = photon_native::games::SteamGames::new() {
         let spawner = executor.spawner();
         core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));

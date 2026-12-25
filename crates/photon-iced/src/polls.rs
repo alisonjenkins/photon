@@ -265,14 +265,14 @@ fn new_card(poll: &NewPoll, sending: bool, failed: bool) -> Element<'_, Message>
     }
     let mut buttons = Row::<Element<'_, Message>>::new().spacing(8).align_y(Center);
     if sending {
-        buttons = buttons.push(text("Starting…").color(look::TEXT_2).boxed());
+        buttons = buttons.push(text("Starting…").style(look::quiet_text).boxed());
     } else if poll.is_ready() {
         buttons = buttons.push(focusable_button(text(START), send(PollsMsg::Start)).boxed());
     } else {
         buttons = buttons.push(
             text("Ask something and give at least two answers.")
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed(),
         );
     }
@@ -300,7 +300,7 @@ pub fn poll<'a>(poll: &PollRow, event: Option<&EventId>) -> Element<'a, Message>
         .push(
             text(poll.standing.to_string())
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed(),
         );
     if let Some(event) = event.filter(|_| poll.can_end) {
@@ -318,7 +318,7 @@ pub fn poll<'a>(poll: &PollRow, event: Option<&EventId>) -> Element<'a, Message>
 }
 
 fn answer_line<'a>(answer: &PollAnswerRow, event: Option<&EventId>) -> Element<'a, Message> {
-    let small = |line: String| text(line).size(look::size::SMALL).color(look::TEXT_2);
+    let small = |line: String| text(line).size(look::size::SMALL).style(look::quiet_text);
     let mut first = Row::<Element<'_, Message>>::new()
         .spacing(8)
         .align_y(Center)

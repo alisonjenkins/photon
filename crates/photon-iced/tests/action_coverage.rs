@@ -39,6 +39,9 @@ use photon_iced::join::JoinMsg;
 use photon_iced::remind::RemindMsg;
 use photon_iced::report::ReportMsg;
 use photon_iced::space_folders::SpaceFoldersMsg;
+use photon_iced::planned_calls::GOING;
+use photon_iced::planned_calls::PlannedCallMsg;
+use photon_iced::planned_calls::SEND_PLAN;
 use photon_iced::polls::END_NOW;
 use photon_iced::polls::END_POLL;
 use photon_iced::polls::PollsMsg;
@@ -102,6 +105,7 @@ impl Iced {
                 },
                 marks: photon_client::RoomMarks::default(),
                 versions: photon_client::RoomVersions::default(),
+                public: false,
                 call: Vec::new(),
                 call_intent: photon_client::CallIntent::Unspecified,
                 avatar: None,
@@ -308,7 +312,9 @@ impl GuiHarness for Iced {
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
+            | UserAction::OpenFriends
             | UserAction::ArchiveRoom
+            | UserAction::SetOwnSection
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ShowPastCalls => {
@@ -354,6 +360,22 @@ impl GuiHarness for Iced {
                 support::draw(shell);
                 if action == UserAction::EndPoll {
                     support::click(shell, END_POLL);
+                }
+            }
+            UserAction::AnswerPlannedCall => {
+                let plan = support::planned_call("plan", "Standup");
+                drop(self.port.client().clone().with_history(ROOM, vec![plan]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+            }
+            UserAction::PlanCall => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                for message in [PlannedCallMsg::Open, PlannedCallMsg::Pick(0)] {
+                    support::send(shell, Message::PlannedCall(message));
                 }
             }
             UserAction::CreatePoll => {
@@ -546,6 +568,11 @@ impl GuiHarness for Iced {
                 support::click(shell, "Room info");
                 support::click(shell, "Invite");
             }
+            UserAction::SetFriend => {
+                self.signed_in_shell()?;
+                let bob = photon_api::UserId::new("@bob:example.org");
+                support::send(self.shell()?, Message::OpenProfile(bob));
+            }
             UserAction::IgnorePerson | UserAction::MutePerson => {
                 self.signed_in_shell()?;
                 let bob = photon_api::UserId::new("@bob:example.org");
@@ -693,6 +720,13 @@ impl GuiHarness for Iced {
             }
             UserAction::ArchiveRoom => self.pick_in_room_menu(photon_iced::room_menu::ARCHIVE)?,
             UserAction::CopyRoomLink => self.pick_in_room_menu(photon_iced::room_menu::COPY_LINK)?,
+            UserAction::SetOwnSection => {
+                self.pick_in_room_menu(photon_iced::room_menu::OWN_SECTION)?;
+                let shell = self.shell()?;
+                let typed = RoomMenuMsg::NewSection("Work".to_owned());
+                support::send(shell, Message::RoomMenu(typed));
+                support::click(shell, photon_iced::room_menu::ADD_SECTION);
+            }
             UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
@@ -742,6 +776,8 @@ impl GuiHarness for Iced {
             }
             UserAction::VotePoll => self.click("Noodles")?,
             UserAction::EndPoll => self.click(END_NOW)?,
+            UserAction::PlanCall => self.click(SEND_PLAN)?,
+            UserAction::AnswerPlannedCall => self.click(&format!("{GOING} 0"))?,
             UserAction::CreatePoll => self.click(START)?,
             // It is written down before it goes, so what the click starts is run.
             UserAction::SendLater => {
@@ -822,6 +858,8 @@ impl GuiHarness for Iced {
             }
             UserAction::ModeratePerson => self.click("Remove")?,
             UserAction::IgnorePerson => self.click("Ignore")?,
+            UserAction::SetFriend => self.click("Add friend")?,
+            UserAction::OpenFriends => self.click("Friends")?,
             // Saved by the task it starts, so that has to run.
             UserAction::MutePerson => {
                 support::click(self.shell()?, "Mute notifications from them");
@@ -906,6 +944,8 @@ impl GuiHarness for Iced {
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
             | UserAction::NextMention
+            | UserAction::NextSpace
+            | UserAction::PreviousSpace
             | UserAction::RoomBack
             | UserAction::RoomForward
             | UserAction::OpenSwitcher
@@ -956,6 +996,7 @@ impl GuiHarness for Iced {
             | UserAction::CheckDevices
             | UserAction::PickDevice
             | UserAction::ToggleScreenShare
+            | UserAction::ShareCamera
             | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
@@ -963,10 +1004,12 @@ impl GuiHarness for Iced {
             | UserAction::PauseShare
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
+            | UserAction::PreviewShare
             | UserAction::WatchShare
             | UserAction::DrawOnShare
             | UserAction::SetParticipantVolume
             | UserAction::HideCallReactions
+            | UserAction::HearFirst
             | UserAction::CloseRoom
             | UserAction::OpenProfile
             | UserAction::EditProfile
@@ -1020,6 +1063,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "CopyRoomLink",
         "TagRoom",
         "ArchiveRoom",
+        "SetOwnSection",
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",
@@ -1033,6 +1077,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "VotePoll",
         "EndPoll",
         "CreatePoll",
+        "PlanCall",
+        "AnswerPlannedCall",
         "PlayVideo",
         "PlayVoice",
         "ReadFile",
@@ -1069,6 +1115,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "AnswerJoinRequest",
         "ModeratePerson",
         "IgnorePerson",
+        "SetFriend",
+        "OpenFriends",
         "MutePerson",
         "ManageSessions",
         "AcceptSession",

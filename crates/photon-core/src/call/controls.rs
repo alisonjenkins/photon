@@ -28,10 +28,12 @@ use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 
+use crate::voice::NoisyMic;
 use crate::voice::Overheard;
 
 use super::indicator::ShareIndicator;
 use crate::voice::SilentMic;
+use crate::voice::VoiceControl;
 use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
@@ -62,6 +64,9 @@ pub enum CallControlRequest {
     /// Look up the sounds that can be shared with no picture, into
     /// [`ControlsStatus::share_sounds`].
     ListShareSounds,
+    /// Share the camera with this id, of [`ControlsStatus::cameras`], as a screen is shared.
+    /// [`CallControlRequest::StopScreenShare`] ends it.
+    StartCameraShare(String),
     /// Share this sound by itself, with no picture. [`CallControlRequest::StopScreenShare`]
     /// ends it.
     StartSoundShare(AudioScope),
@@ -91,6 +96,11 @@ pub enum CallControlRequest {
     WatchShare {
         user_id: String,
         watched: bool,
+    },
+    /// Show `user_id`'s screen share without its sound for a moment, or stop.
+    PreviewShare {
+        user_id: String,
+        on: bool,
     },
     /// Receive the paused `track` of `user_id` again, on each of their devices.
     RetryPaused {
@@ -161,6 +171,8 @@ pub struct ControlsStatus {
     pub deafened: bool,
     /// The live microphone has given only silence since it opened; see [`SilentMic`].
     pub microphone_silent: bool,
+    /// The live microphone sends steady noise; see [`NoisyMic`].
+    pub microphone_noisy: bool,
     pub camera_live: bool,
     /// Why the camera last failed to start or change, until it next starts or is turned off.
     pub camera_failure: Option<CameraFailure>,
@@ -302,6 +314,14 @@ where
         session: &mut CallSession<M, G, S>,
     ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
 
+    /// Shares what `device` of `cameras` films. Nothing happens while a share is live.
+    fn start_camera<C: CameraBackend>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        cameras: &C,
+        device: &MediaDevice,
+    ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
+
     /// Shares the sound `scope` names, with no picture. Nothing happens while a share is live.
     fn start_sound(
         &mut self,
@@ -436,6 +456,7 @@ pub struct CallControls<A, C, X> {
     /// While deafened, whether the microphone was live before.
     deafened: Option<bool>,
     silent_mic: SilentMic,
+    noisy_mic: NoisyMic,
     camera_source: Source,
     camera_failure: Option<CameraFailure>,
     camera_failures: u32,
@@ -479,6 +500,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             microphone: Source::default(),
             overhearing: Overhearing::Closed,
             silent_mic,
+            noisy_mic: NoisyMic::default(),
             camera_source: Source::default(),
             deafened: None,
             camera_failure: None,
@@ -549,6 +571,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             deafened: self.deafened.is_some(),
             microphone_silent: self.microphone.live()
                 && self.silent_mic.is_silent(self.microphone.device.as_ref()),
+            microphone_noisy: self.microphone.live() && self.noisy_mic.is_noisy(),
             camera_live: self.camera_source.live(),
             camera_failure: self.camera_failure.clone(),
             microphone_device: self.microphone.device.clone(),
@@ -674,6 +697,15 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         let live = self.microphone.live() && !upstream;
         let device = live.then(|| self.microphone.device.clone());
         self.silent_mic.look(device, now)
+    }
+
+    /// Looks whether the live microphone sends steady noise; run on the call's 1 s tick. Music
+    /// is sent as it sounds, noise and all, so nothing is said of it. Returns whether
+    /// [`ControlsStatus::microphone_noisy`] changed.
+    pub fn check_noise(&mut self, voice: &VoiceControl) -> bool {
+        let quietest = voice.noise().take();
+        let told = self.microphone.live() && !voice.voice().music();
+        self.noisy_mic.look(quietest.filter(|_| told))
     }
 
     /// Ends the share the user started. Nothing to do when none is live.
@@ -1043,6 +1075,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 self.share.list_sounds().await;
                 Ok(())
             }
+            CallControlRequest::StartCameraShare(id) => self.share_camera(session, &id).await,
             CallControlRequest::StartSoundShare(scope) => {
                 let started = self.share.start_sound(session, scope).await;
                 self.share
@@ -1087,6 +1120,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             CallControlRequest::WatchShare { user_id, watched } => {
                 session.watch_share(&user_id, watched).await;
+                Ok(())
+            }
+            CallControlRequest::PreviewShare { user_id, on } => {
+                session.preview_share(&user_id, on, now).await;
                 Ok(())
             }
             CallControlRequest::RetryPaused { user_id, track } => {
@@ -1152,6 +1189,28 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             self.microphone.capture = Some(capture);
         }
         self.publish_or_stop_microphone(session).await
+    }
+
+    /// Shares the camera with `id`, of those last looked up.
+    async fn share_camera<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        id: &str,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareControl<M, G, S>,
+    {
+        let Some(device) = self.cameras.iter().find(|camera| camera.id == id) else {
+            tracing::warn!("the camera to share is not among those found");
+            return Ok(());
+        };
+        let started = self.share.start_camera(session, &self.camera, device).await;
+        self.share
+            .set_error(started.as_ref().err().map(|error| error_chain(error)));
+        started.map_err(ControlsError::Share)
     }
 
     async fn stop_microphone<M, G, S>(

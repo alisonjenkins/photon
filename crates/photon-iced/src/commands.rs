@@ -140,7 +140,7 @@ impl CommandArea {
         let (_, why) = self.refused.as_ref().filter(|(at, _)| Some(at) == draft)?;
         let line = text(why.problem()?)
             .size(look::size::SMALL)
-            .color(look::TEXT_2);
+            .style(look::quiet_text);
         if !matches!(why, CommandRead::Unknown(_)) {
             return Some(line.boxed());
         }
@@ -163,7 +163,7 @@ impl CommandArea {
             focusable_button(
                 row![
                     text(command.usage()).width(USAGE_WIDTH),
-                    text(command.about()).color(look::TEXT_2)
+                    text(command.about()).style(look::quiet_text)
                 ]
                 .spacing(8),
                 CommandMsg::Pick(index),

@@ -358,13 +358,28 @@ impl NegotiatedEncoder {
     }
 }
 
+/// The bitrate to tell a graphics driver that is not told the frame rate: it shares the bitrate
+/// out over [`DRIVER_FRAMERATE`] pictures a second, so with more of them each must get less.
+#[cfg(any(test, all(target_os = "linux", feature = "vaapi")))]
+fn driver_kbps(config: EncoderConfig) -> u32 {
+    config
+        .bitrate_kbps
+        .saturating_mul(DRIVER_FRAMERATE)
+        .checked_div(config.max_framerate.max(DRIVER_FRAMERATE))
+        .unwrap_or(config.bitrate_kbps)
+}
+
+/// What the VAAPI drivers take for the frame rate until they are told.
+#[cfg(any(test, all(target_os = "linux", feature = "vaapi")))]
+const DRIVER_FRAMERATE: u32 = 30;
+
 impl EncoderImpl {
     /// H.264 on the GPU where it starts, on the CPU otherwise. Never VP8: a caller that
     /// asked for H.264 has told the far end it will send H.264, and sending something else
     /// produces a peer that receives undecodable video with nothing to explain it.
     fn h264(config: EncoderConfig) -> Result<Self, CodecError> {
         #[cfg(all(target_os = "linux", feature = "vaapi"))]
-        match crate::vaapi::H264Encoder::new(config.width, config.height, config.bitrate_kbps) {
+        match crate::vaapi::H264Encoder::new(config.width, config.height, driver_kbps(config)) {
             Ok(encoder) => return Ok(Self::VaapiH264(encoder)),
             Err(error) => tracing::warn!(
                 %error,
@@ -506,6 +521,18 @@ mod tests {
         EncoderConfig, NegotiatedEncoder, PixelLayout, VideoCodec, VideoEncoder,
     };
     use photon_types::I420Frame;
+
+    /// A driver that takes 60 pictures for 30 sends each second twice what it was asked for.
+    #[test]
+    fn a_driver_is_asked_for_less_when_more_pictures_come_than_it_thinks() {
+        let kbps = |max_framerate| {
+            super::driver_kbps(EncoderConfig {
+                max_framerate,
+                ..config(1280, 720)
+            })
+        };
+        assert_eq!((kbps(60), kbps(30), kbps(10)), (250, 500, 500));
+    }
 
     fn frame(width: u32, height: u32) -> I420Frame {
         let (w, h) = (width as usize, height as usize);

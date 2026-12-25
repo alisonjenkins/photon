@@ -82,7 +82,7 @@ use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPictu
 
 use super::controls::{MediaTap, error_chain};
 use super::share_cut::{Cutter, ShareCutControl};
-use super::video_quality::{FRAMERATE, SendLimits, VideoQuality, VideoQualityControl};
+use super::video_quality::{SendLimits, VideoQuality, VideoQualityControl};
 use super::topic::TopicControl;
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
@@ -154,9 +154,9 @@ impl VideoProfile {
     }
 
     /// When the next picture may be sent after one at `sent`, for a user who picked fewer than
-    /// the capture gives; `None` where every picture is sent.
-    fn spaced_from(limits: SendLimits, sent: Instant) -> Option<Instant> {
-        if limits.framerate >= FRAMERATE {
+    /// the `captured` a second; `None` where every picture is sent.
+    fn spaced_from(limits: SendLimits, captured: u32, sent: Instant) -> Option<Instant> {
+        if limits.framerate >= captured {
             return None;
         }
         sent.checked_add(Duration::from_secs(1).checked_div(limits.framerate)?)
@@ -1240,9 +1240,11 @@ fn run_video(
             continue;
         };
         let limits = shared.quality.limits(stage.profile.track);
+        let captured = shared.quality.captured_rate(stage.profile.track);
         // Too soon for the rate picked: the newest picture waits here until it is time.
         if unsent.is_some()
-            && let Some(due) = sent_at.and_then(|at| VideoProfile::spaced_from(limits, at))
+            && let Some(due) =
+                sent_at.and_then(|at| VideoProfile::spaced_from(limits, captured, at))
             && started < due
         {
             wake_at = Some(due);
@@ -2350,6 +2352,20 @@ mod tests {
             lock(&recorder.announced).first().map(|(_, size)| *size),
             Some((2560, 1440))
         );
+    }
+
+    /// Pictures that came at 60 a second are thinned out once a quality of 30 is picked.
+    #[test]
+    fn a_smooth_share_is_sent_less_often_once_another_quality_is_picked() {
+        let sent = Instant::now();
+        let spaced = |quality: VideoQuality, captured| {
+            VideoProfile::spaced_from(quality.screen(), captured, sent).map(|due| due - sent)
+        };
+        let third = Duration::from_secs(1) / 30;
+        assert_eq!(spaced(VideoQuality::Smooth, 60), None);
+        assert_eq!(spaced(VideoQuality::Standard, 60), Some(third));
+        assert_eq!(spaced(VideoQuality::Standard, 30), None);
+        assert_eq!(spaced(VideoQuality::Smooth, 30), None, "all there is");
     }
 
     /// A still screen gives no new picture, and must not go dark when the quality changes.

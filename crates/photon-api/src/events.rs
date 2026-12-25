@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::accounts::AccountId;
 use crate::app_lock::PinChange;
 use crate::server_page::ServerPage;
 use crate::session::SessionFailure;
@@ -23,6 +24,11 @@ pub enum Event {
     SignInFailed(SessionFailure),
     /// A room the user is not reading has something new, and the user wants to be told.
     Notify(NotificationVm),
+    /// As [`Self::Notify`], for a room of an account that is signed in here and not in use.
+    NotifyOther {
+        account: AccountId,
+        notice: NotificationVm,
+    },
     /// Someone signed in to the account, and the user wants to be told: this line says who.
     NewSession(String),
     /// Play `sound` at `volume` percent (0 to 100) of its loudness as made. The core pushed it
@@ -45,6 +51,9 @@ pub enum Event {
     /// The user asked, from a page the core shows, to refuse every invite, or to take them again:
     /// [`InviteBlockApi::block_invites`](crate::invite_block::InviteBlockApi::block_invites).
     BlockInvites(bool),
+    /// The user chose, on a page the core shows, which pictures show without asking:
+    /// [`ShowMediaApi::set_show_media`](crate::show_media::ShowMediaApi::set_show_media).
+    ShowMedia(crate::show_media::ShowMedia),
     /// The user asked, away from the window, for the window: open it if it is closed.
     ShowWindow,
     /// The user asked, away from the window, to end the app.

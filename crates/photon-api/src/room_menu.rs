@@ -5,6 +5,8 @@
 //! is open for. A request that goes through closes the menu, and one that fails says so on it.
 //! [`RoomMenuApi::mark_notified_read`] is apart: a notification has no menu, nor has a key.
 
+use std::sync::Arc;
+
 use crate::RoomId;
 use crate::observable::Observable;
 use crate::rooms::RoomsFailure;
@@ -21,6 +23,10 @@ pub enum RoomTag {
     /// Below the other rooms.
     LowPriority,
 }
+
+/// The most characters in a heading of the user's own. Matrix takes 255 bytes for the tag that
+/// keeps it, and a character is at most four.
+pub const OWN_SECTION_MAX_CHARS: usize = 60;
 
 /// How long notifications are held back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -41,6 +47,10 @@ pub struct RoomMenuVm {
     pub tag: RoomTag,
     /// The room is archived: offer to bring it back.
     pub archived: bool,
+    /// The heading of the user's own that the room is under.
+    pub own_section: Option<Arc<str>>,
+    /// Every heading of the user's own, by name.
+    pub own_sections: Arc<[Arc<str>]>,
     /// Something in the room is unread, or the user marked it so: offer to mark it read, and
     /// otherwise unread.
     pub unread: bool,
@@ -79,6 +89,16 @@ pub trait RoomMenuApi: Sized {
     /// [`Archived`](crate::navigation::RoomFilter::Archived) one until something new is said
     /// in it. `None` as for [`Self::tag_room`].
     fn archive_room(&self, session: &Session<SignedIn>, archived: bool) -> Option<BoxFuture<()>>;
+
+    /// Put the menu's room under the heading `section`, a new one or one of
+    /// [`RoomMenuVm::own_sections`], or under none. A heading lasts while a room is under it.
+    /// `None` as for [`Self::tag_room`], and for a name that is blank or longer than
+    /// [`OWN_SECTION_MAX_CHARS`].
+    fn set_own_section(
+        &self,
+        session: &Session<SignedIn>,
+        section: Option<&str>,
+    ) -> Option<BoxFuture<()>>;
 
     /// Mute the menu's room, or let it notify as the account's default again. `None` as for
     /// [`Self::tag_room`].

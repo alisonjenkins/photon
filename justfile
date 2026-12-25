@@ -359,3 +359,7 @@ measure-call-load *cameras:
 # Sample a running process's RSS, PSS, threads and CPU ticks as CSV every 10 s (spec 016 R11)
 measure-footprint pid secs:
     ./scripts/measure-footprint.sh {{pid}} {{secs}}
+
+# What the graphics driver asks of the system while it decodes H.264; uses the card (spec 010)
+vaapi-syscall-trace *folder:
+    ./scripts/vaapi-syscall-trace.sh {{folder}}

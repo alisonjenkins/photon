@@ -14,6 +14,7 @@ pub mod authorities;
 pub mod avatars;
 pub mod call;
 mod call_log;
+mod call_overlay;
 mod call_story;
 mod calls;
 pub mod camera_backgrounds;
@@ -23,6 +24,7 @@ pub mod chat_log;
 pub mod client_port;
 mod clip_file;
 mod clip_in_hand;
+mod colour_filter;
 mod commands;
 pub mod device_check;
 pub mod download_name;
@@ -39,6 +41,7 @@ pub mod file_uri;
 mod find_server;
 pub mod formatted;
 mod forward;
+mod friends;
 mod ignore;
 mod space_rooms;
 mod invite_block;
@@ -86,6 +89,7 @@ mod playing;
 pub mod picture;
 pub mod places;
 mod picture_edit;
+pub mod planned_calls;
 pub mod polls;
 mod presence;
 pub mod present;
@@ -136,6 +140,7 @@ mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
+mod show_media;
 pub mod sign_out;
 mod snooze;
 mod smaller;
@@ -279,6 +284,7 @@ pub struct Core<P> {
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
+    friends: Arc<friends::FriendsShared>,
     ignore: Arc<ignore::IgnoreShared>,
     space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
@@ -292,6 +298,7 @@ pub struct Core<P> {
     report: Arc<report::ReportShared>,
     own_sounds: Arc<OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
+    show_media: Arc<show_media::ShowMediaShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -448,6 +455,7 @@ impl<P> Core<P> {
             find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
+            friends: Arc::new(friends::FriendsShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),
@@ -461,6 +469,7 @@ impl<P> Core<P> {
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
             status_end,
+            show_media: Arc::new(show_media::ShowMediaShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(not(target_arch = "wasm32"))]
@@ -625,6 +634,12 @@ impl<P> Core<P> {
         &self.speakers
     }
 
+    /// The platform hears all that the computer plays while a call's
+    /// [`voice::PlayedReference`] wants it: offer to cancel the echo of other apps too.
+    pub fn offer_all_sound_echo(&self) {
+        self.voice_page.offer_all_sound();
+    }
+
     /// Record calls with `recorder`, and offer to.
     pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
         self.calls.recording().use_recorder(recorder);
@@ -633,6 +648,22 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Turn down what `apps` play while people in a call speak, and offer to.
+    pub fn use_other_apps(&self, apps: Arc<dyn photon_platform::other_apps::OtherApps>) {
+        self.calls_page.use_other_apps(apps);
+    }
+
+    /// Give other apps their own volume back for good, as Photon is about to quit. Returns
+    /// once they have it.
+    pub fn let_other_apps_be(&self) {
+        self.calls_page.let_other_apps_be();
+    }
+
+    /// List the people in a call over other windows with `desktop`, and offer to.
+    pub fn use_overlay(&self, desktop: Arc<dyn photon_platform::overlay::Overlay>) {
+        self.calls_page.use_overlay(desktop);
     }
 
     /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a

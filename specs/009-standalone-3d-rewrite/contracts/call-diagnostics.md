@@ -59,7 +59,7 @@ them.
 
 | Field | Meaning |
 |---|---|
-| `media` | `audio` \| `video` |
+| `media` | `audio` \| `video` \| `video_on_card` (H.264 on the graphics card) |
 | `layers` | the parts of the confinement in force in the newest child, such as `syscalls+limits+files+network`; `na` before the first |
 | `children` | children started, the first ones included |
 | `crashes` | children that crashed, hung or sent an impossible answer |

@@ -15,7 +15,6 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem, RailUnread};
 use photon_api::space_folders::{FolderChange, RailRow, SpaceFolder, folder_of, rail_rows};
-use photon_api::style;
 
 use crate::dialogs::DialogMsg;
 use crate::focusable_button::focusable_button;
@@ -134,13 +133,13 @@ impl RailArea {
         let name = container(
             text(folder.title())
                 .size(look::size::CAPTION)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .wrapping(text::Wrapping::None),
         )
         .width(ICON)
         .clip(true);
         if folder.open {
-            let fold = icons::icon(Icon::ChevronUp, 16.0, look::TEXT_2).boxed();
+            let fold = icons::tinted(Icon::ChevronUp, 16.0, look::quiet).boxed();
             let inside = spaces.iter().map(|item| self.entry(item, pictures));
             return container(column![toggle(fold, false), name].extend(inside).spacing(6))
                 .style(open_folder)
@@ -150,7 +149,7 @@ impl RailArea {
         let faces = spaces
             .iter()
             .take(4)
-            .map(|item| face(item, SMALL_FACE, look::size::CAPTION, look::TEXT_2, pictures))
+            .map(|item| face(item, SMALL_FACE, look::size::CAPTION, look::quiet, pictures))
             .map(|face| container(face).center(SMALL_FACE).boxed());
         let faces = container(row(faces).spacing(2).wrap().vertical_spacing(2))
             .width(2.0_f32.mul_add(SMALL_FACE, 2.0))
@@ -172,7 +171,7 @@ pub const FOLDERS: &str = "Folders";
 /// The button under the spaces that makes another.
 fn new_space() -> Element<'static, Message> {
     let press = focusable_button(
-        container(icons::icon(Icon::Plus, 18.0, look::TEXT_2)).center(ICON),
+        container(icons::tinted(Icon::Plus, 18.0, look::quiet)).center(ICON),
         Message::Dialog(DialogMsg::OpenCreateSpace),
     )
     .padding(0)
@@ -199,7 +198,7 @@ fn face<'a>(
     item: &RailItem,
     size: f32,
     letters: impl Into<iced::Pixels>,
-    color: Color,
+    color: fn(&Theme) -> Color,
     pictures: &Pictures,
 ) -> Element<'a, Message> {
     let picture = item
@@ -209,14 +208,14 @@ fn face<'a>(
     round_picture(
         picture,
         size,
-        text(glyph(item)).size(letters).color(color).boxed(),
+        text(glyph(item)).size(letters).style(look::in_colour(color)).boxed(),
     )
 }
 
 /// One rail icon: its glyph on a button, primary when shown, with the entry's unread pill
 /// beside it (lit when the user is mentioned), or a quiet dot when only something quiet is new.
 fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a, Message> {
-    let color = if shown { look::TEXT } else { look::TEXT_2 };
+    let color = if shown { look::main } else { look::quiet };
     let face = face(item, FACE, look::size::TITLE, color, pictures);
     let press = focusable_button(
         container(face).center(ICON),
@@ -233,7 +232,7 @@ fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a,
 /// The pill beside an icon.
 fn mark<'a>(unread: RailUnread) -> Element<'a, Message> {
     match u64::from(unread.count) {
-        0 if unread.unread => container(text("•").size(14).color(look::TEXT_2)).boxed(),
+        0 if unread.unread => container(text("•").size(14).style(look::quiet_text)).boxed(),
         0 => iced::widget::Space::new().width(PILL).boxed(),
         count => container(
             text(photon_api::rooms::badge_text(count).unwrap_or_default())
@@ -247,9 +246,9 @@ fn mark<'a>(unread: RailUnread) -> Element<'a, Message> {
 }
 
 /// The frame around an open folder's button and spaces.
-fn open_folder(_: &Theme) -> container::Style {
+fn open_folder(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(look::color(style::FIELD_BACKGROUND))),
+        background: Some(Background::Color(look::field_fill(theme))),
         border: Border {
             radius: look::radius::CARD.into(),
             ..Border::default()

@@ -1,6 +1,6 @@
 //! The list of a room's files, over the fake client.
 #![cfg(feature = "fake")]
-#![allow(clippy::expect_used, clippy::panic)]
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 mod support;
 
@@ -138,4 +138,40 @@ fn a_file_sent_in_the_clear_is_marked_as_the_chat_marks_it() {
     block_on(core.open_room_files(&session, &RoomId::new(GAMES)));
     let marks: Vec<_> = list(&core).files.iter().map(|file| file.trust).collect();
     assert_eq!(marks, [Some(TrustIssue::NotEncrypted), None]);
+}
+
+#[test]
+fn videos_and_voice_messages_are_listed_too() {
+    let sent = |id: &str, content: ItemContent| {
+        let mut item = message_from_other(id, "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.content = content;
+        }
+        item
+    };
+    let video = ItemContent::Video {
+        name: "trip.mp4".to_owned(),
+        caption: None,
+        size: Some(3),
+        media: Media::plain("mxc://example.org/trip"),
+        width: None,
+        height: None,
+        length: None,
+    };
+    let voice = ItemContent::Voice {
+        name: "hello.ogg".to_owned(),
+        size: Some(3),
+        media: Media::plain("mxc://example.org/hello"),
+        length: None,
+        loudness: Vec::new(),
+    };
+    let client = fake_client().with_room(
+        room_summary(GAMES),
+        vec![sent("voice", voice), sent("video", video)],
+    );
+    let (core, session) = signed_in_core(&client);
+    block_on(core.open_room_files(&session, &RoomId::new(GAMES)));
+    let files = list(&core).files;
+    assert!(matches!(files[0].attachment, Attachment::Video { .. }));
+    assert!(matches!(files[1].attachment, Attachment::Voice { .. }));
 }

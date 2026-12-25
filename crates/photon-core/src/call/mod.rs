@@ -6,6 +6,7 @@ pub mod cut_off;
 pub mod delayed_leave;
 pub mod diagnostics;
 pub mod frames;
+pub mod heard_first;
 pub mod indicator;
 pub mod keys;
 pub mod locked_media;

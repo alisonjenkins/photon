@@ -5,6 +5,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{Notice, Notifier, OnClick};
 
+#[cfg(target_os = "linux")]
+mod replies;
+#[cfg(target_os = "linux")]
+use replies::Replies;
+
+/// Nothing can be written in a notification here.
+#[cfg(not(target_os = "linux"))]
+#[derive(Clone)]
+struct Replies;
+
+#[cfg(not(target_os = "linux"))]
+impl Replies {
+    fn new(_: OnClick) -> Self {
+        Self
+    }
+}
+
 /// The name the notification service shows as the sender.
 const APP_NAME: &str = "Photon";
 
@@ -15,6 +32,10 @@ const SHOWN_FOR_MS: u32 = 10_000;
 /// this many, new ones are shown with nothing to press, so a service that never reports a close
 /// cannot pile threads up.
 const MAX_WAITING: usize = 8;
+
+/// How long after a notification closed what was written in it may still come.
+#[cfg(target_os = "linux")]
+const REPLY_IS_LATE: std::time::Duration = std::time::Duration::from_secs(1);
 
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 
@@ -37,6 +58,7 @@ fn pressed(action: &str) -> Option<super::Pressed> {
 /// Shows notices through the desktop's notification service.
 pub struct DesktopNotifier {
     on_click: OnClick,
+    replies: Replies,
 }
 
 impl std::fmt::Debug for DesktopNotifier {
@@ -50,16 +72,20 @@ impl DesktopNotifier {
     /// button is.
     #[must_use]
     pub fn new(on_click: OnClick) -> Self {
-        Self { on_click }
+        Self {
+            replies: Replies::new(Arc::clone(&on_click)),
+            on_click,
+        }
     }
 }
 
 impl Notifier for DesktopNotifier {
     fn show(&self, notice: Notice) {
         let on_click = Arc::clone(&self.on_click);
+        let replies = self.replies.clone();
         let spawned = std::thread::Builder::new()
             .name("notification".to_owned())
-            .spawn(move || show_and_wait(&notice, &on_click));
+            .spawn(move || show_and_wait(&notice, &on_click, &replies));
         if let Err(error) = spawned {
             tracing::warn!(%error, "could not start the notification thread");
         }
@@ -99,7 +125,9 @@ fn body(text: &str) -> String {
         return text.to_owned();
     }
     let capabilities = notify_rust::get_capabilities()
-        .map_err(|error| tracing::debug!(%error, "the notification service did not say what it can do"))
+        .map_err(
+            |error| tracing::debug!(%error, "the notification service did not say what it can do"),
+        )
         .ok();
     body_for(text, capabilities.as_deref())
 }
@@ -110,7 +138,13 @@ fn body(text: &str) -> String {
     text.to_owned()
 }
 
-fn show_and_wait(notice: &Notice, on_click: &OnClick) {
+/// Whether the notification service has a field to answer in.
+#[cfg(target_os = "linux")]
+fn shows_reply_fields() -> bool {
+    notify_rust::get_capabilities().is_ok_and(|all| all.iter().any(|one| one == replies::REPLY))
+}
+
+fn show_and_wait(notice: &Notice, on_click: &OnClick, replies: &Replies) {
     let mut notification = notify_rust::Notification::new();
     notification
         .appname(APP_NAME)
@@ -126,12 +160,36 @@ fn show_and_wait(notice: &Notice, on_click: &OnClick) {
                 notification.action(MARK_READ, "Mark as read");
             }
         }
+        #[cfg(target_os = "linux")]
+        let service = (waits && notice.can_reply && shows_reply_fields())
+            .then(|| replies.ready())
+            .flatten();
+        #[cfg(target_os = "linux")]
+        if service.is_some() {
+            notification.action(replies::REPLY, "Reply");
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = replies;
         match notification.show() {
-            Ok(handle) if waits => handle.wait_for_action(|action| {
-                if let Some(pressed) = pressed(action) {
-                    on_click(notice.room_id.clone(), pressed);
+            Ok(handle) if waits => {
+                #[cfg(target_os = "linux")]
+                let asked = service.map(|service| (Some(service), handle.id()));
+                #[cfg(target_os = "linux")]
+                if let Some(asked) = &asked {
+                    replies.open(asked.clone(), &notice.room_id);
                 }
-            }),
+                handle.wait_for_action(|action| {
+                    if let Some(pressed) = pressed(action) {
+                        on_click(notice.room_id.clone(), pressed);
+                    }
+                });
+                #[cfg(target_os = "linux")]
+                if let Some(asked) = &asked {
+                    // An answer closes the notification, and may be heard after that.
+                    std::thread::sleep(REPLY_IS_LATE);
+                    replies.close(asked);
+                }
+            }
             Ok(_) => {}
             Err(error) => {
                 tracing::warn!(%error, room_id = %notice.room_id, "showing a notification failed");
@@ -141,7 +199,7 @@ fn show_and_wait(notice: &Notice, on_click: &OnClick) {
     }
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     {
-        let _ = (on_click, &WAITING, MAX_WAITING, Ordering::AcqRel);
+        let _ = (on_click, replies, &WAITING, MAX_WAITING, Ordering::AcqRel);
         if let Err(error) = notification.show().map(drop) {
             tracing::warn!(%error, room_id = %notice.room_id, "showing a notification failed");
         }
@@ -156,8 +214,7 @@ mod tests {
     #[test]
     fn a_body_is_shown_as_typed_whatever_the_service_reads() {
         let text = "<b>1 < 2</b> & <a href=\"https://example.test\">more</a>";
-        let escaped =
-            "&lt;b&gt;1 &lt; 2&lt;/b&gt; &amp; &lt;a href=\"https://example.test\"&gt;more&lt;/a&gt;";
+        let escaped = "&lt;b&gt;1 &lt; 2&lt;/b&gt; &amp; &lt;a href=\"https://example.test\"&gt;more&lt;/a&gt;";
         let can = |what: &[&str]| what.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
         assert_eq!(
             body_for(text, Some(&can(&["actions", READS_MARKUP]))),

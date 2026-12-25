@@ -15,6 +15,9 @@ use photon_api::navigation::{
 };
 use photon_api::people::{FoundPerson, PeopleVm};
 use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
+use photon_api::space_folders::RailRow;
+use photon_api::space_folders::SpaceFolder;
+use photon_api::space_folders::rail_rows;
 use photon_api::strings::MessageId;
 
 use crate::Core;
@@ -154,9 +157,19 @@ pub fn spaces_of(rows: &[RoomRow], rail: &[RailItem], room: &RoomId) -> Vec<Rail
     rail.iter().filter(holds).cloned().collect()
 }
 
-/// The entry to show after a move from `shown`: one of `rows`' rail.
-pub fn moved(rows: &[RoomRow], shown: &RailEntry, down: bool) -> RailEntry {
-    rail_moved(&rail_entries(rows), shown, down)
+/// The entry to show after a move along the rail of `nav`, whose `folders` keep their spaces
+/// together.
+fn moved(nav: &NavVm, folders: &[SpaceFolder], down: bool) -> RailEntry {
+    let rows = rail_rows(&nav.rail, folders);
+    let entries: Vec<RailEntry> = rows
+        .iter()
+        .flat_map(|row| match row {
+            RailRow::Entry(item) => std::slice::from_ref(item),
+            RailRow::Folder { spaces, .. } => spaces.as_slice(),
+        })
+        .map(|item| item.entry.clone())
+        .collect();
+    rail_moved(&entries, &nav.shown, down)
 }
 
 /// Whether `entry` is on the rail of `rows`.
@@ -315,7 +328,9 @@ impl<P> NavigationApi for Core<P> {
     }
 
     fn move_rail(&self, down: bool) {
-        self.rooms.move_rail(down);
+        let nav = self.navigation().snapshot();
+        let folders = self.space_folders.vm().snapshot();
+        self.rooms.show_rail_entry(moved(&nav, &folders, down));
     }
 
     fn spaces_of(&self, room: &RoomId) -> Vec<RailItem> {

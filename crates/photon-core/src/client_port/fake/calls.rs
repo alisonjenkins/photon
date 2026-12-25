@@ -66,6 +66,7 @@ pub enum FakeCallCommand {
     ShareScreen,
     CutShare(CutShare),
     ShareStream,
+    ShareCamera(String),
     ShareSound(AudioScope),
     StopShare,
     MarkShare(ShareMark),
@@ -77,6 +78,10 @@ pub enum FakeCallCommand {
     WatchShare {
         user_id: String,
         watched: bool,
+    },
+    PreviewShare {
+        user_id: String,
+        on: bool,
     },
     RetryPaused {
         user_id: String,
@@ -554,6 +559,9 @@ fn watch_share(calls: &Mutex<FakeCalls>, detail: &mut CallDetail, user_id: Strin
         user_id: user_id.clone(),
         watched,
     });
+    if detail.remote.previewing.as_ref() == Some(&user_id) {
+        detail.remote.previewing = None;
+    }
     let watching = &mut detail.remote.watching;
     watching.retain(|user| *user != user_id);
     if watched && detail.remote.sharing.contains(&user_id) {
@@ -562,9 +570,25 @@ fn watch_share(calls: &Mutex<FakeCalls>, detail: &mut CallDetail, user_id: Strin
     }
 }
 
+/// Record the preview and apply it; only a share that is not watched can be previewed.
+fn preview_share(calls: &Mutex<FakeCalls>, detail: &mut CallDetail, user_id: String, on: bool) {
+    lock(calls).commands.push(FakeCallCommand::PreviewShare {
+        user_id: user_id.clone(),
+        on,
+    });
+    let remote = &mut detail.remote;
+    let offered = remote.is_sharing(&user_id) && !remote.is_watching(&user_id);
+    if on && offered {
+        remote.previewing = Some(user_id);
+    } else if remote.previewing.as_ref() == Some(&user_id) {
+        remote.previewing = None;
+    }
+}
+
 /// Take the people who share a screen now; whoever stopped is no longer watched.
 fn set_sharers(detail: &mut CallDetail, users: Vec<String>) {
     detail.remote.watching.retain(|user| users.contains(user));
+    detail.remote.previewing.take_if(|user| !users.contains(user));
     detail.remote.sharing = users;
 }
 
@@ -725,6 +749,14 @@ async fn run_fake_call(
                 detail.controls.share_sounds = Some(fake_sounds());
                 status.publish_detail(detail.clone());
             }
+            Input::Request(CallControlRequest::StartCameraShare(id)) => {
+                let camera = detail.controls.cameras.iter().find(|camera| camera.id == id);
+                let shown = camera.map(|camera| ShareIndicator::for_camera(&camera.label));
+                record(FakeCallCommand::ShareCamera(id));
+                detail.controls.screen_live = shown.is_some();
+                detail.controls.screen_indicator = shown;
+                status.publish_detail(detail.clone());
+            }
             Input::Request(CallControlRequest::StartSoundShare(scope)) => {
                 record(FakeCallCommand::ShareSound(scope.clone()));
                 detail.controls.screen_live = true;
@@ -755,6 +787,10 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::WatchShare { user_id, watched }) => {
                 watch_share(&calls, &mut detail, user_id, watched);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::PreviewShare { user_id, on }) => {
+                preview_share(&calls, &mut detail, user_id, on);
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::RetryPaused { user_id, track }) => {

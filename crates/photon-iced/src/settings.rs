@@ -171,8 +171,8 @@ impl SettingsArea {
     pub fn opener(&self) -> Element<'_, Message> {
         focusable_button(
             row![
-                icons::icon(Icon::Settings, 15.0, look::TEXT_2),
-                text("Settings").size(look::size::SMALL).color(look::TEXT_2),
+                icons::tinted(Icon::Settings, 15.0, look::quiet),
+                text("Settings").size(look::size::SMALL).style(look::quiet_text),
             ]
             .spacing(6)
             .align_y(Center),
@@ -217,7 +217,7 @@ impl SettingsArea {
         let header = row![
             text("Settings")
                 .size(look::size::TITLE)
-                .color(look::TEXT),
+                .style(look::main_text),
             Space::new().width(Fill),
             focusable_button(
                 text("Close settings").size(look::size::SMALL),
@@ -232,7 +232,7 @@ impl SettingsArea {
             rows = rows.push(
                 text(failure.as_str())
                     .size(look::size::SMALL)
-                    .color(look::DANGER)
+                    .style(look::alarm_text)
                     .boxed(),
             );
         }
@@ -281,7 +281,7 @@ impl SettingsArea {
             return list.push(
                 text(NOTHING_FOUND)
                     .size(look::size::BODY)
-                    .color(look::TEXT_2)
+                    .style(look::quiet_text)
                     .boxed(),
             );
         }
@@ -290,7 +290,7 @@ impl SettingsArea {
                 container(
                     text(page.info.title)
                         .size(look::size::SMALL)
-                        .color(look::TEXT_2),
+                        .style(look::quiet_text),
                 )
                 .padding([8, 0])
                 .boxed(),
@@ -342,12 +342,12 @@ impl SettingsArea {
         let mut words = Column::new()
             .spacing(2)
             .width(Fill)
-            .push(text(line.label.as_str()).size(look::size::BODY).color(look::TEXT).boxed());
+            .push(text(line.label.as_str()).size(look::size::BODY).style(look::main_text).boxed());
         if let Some(hint) = &line.hint {
             words = words.push(
                 text(hint.as_str())
                     .size(look::size::SMALL)
-                    .color(look::TEXT_3)
+                    .style(look::faint_text)
                     .boxed(),
             );
         }
@@ -378,7 +378,7 @@ impl SettingsArea {
                 controls = controls.push(
                     text(value.as_str())
                         .size(look::size::BODY)
-                        .color(look::TEXT_2)
+                        .style(look::quiet_text)
                         .boxed(),
                 );
             }

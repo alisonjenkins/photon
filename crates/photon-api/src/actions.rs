@@ -81,6 +81,10 @@ user_actions! {
     PickSpace,
     /// Put spaces in folders on the rail.
     ArrangeSpaces,
+    /// Show the space below on the rail.
+    NextSpace,
+    /// Show the space above on the rail.
+    PreviousSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
@@ -111,6 +115,8 @@ user_actions! {
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.
     ArchiveRoom,
+    /// Put a room under a heading of the user's own in the list, or under none.
+    SetOwnSection,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
@@ -170,6 +176,10 @@ user_actions! {
     EndPoll,
     /// Start a poll.
     CreatePoll,
+    /// Plan a call for a time.
+    PlanCall,
+    /// Say whether one comes to a planned call.
+    AnswerPlannedCall,
     /// Open a message's thread.
     OpenThread,
     /// Attach a file to the draft.
@@ -253,6 +263,8 @@ user_actions! {
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
     HideCallReactions,
+    /// Hear a person over the others in calls, or like them again.
+    HearFirst,
     /// Say what the call is about.
     SetCallTopic,
     /// Open the device picker.
@@ -261,6 +273,8 @@ user_actions! {
     ToggleScreenShare,
     /// Share only a part of a screen or window, or mark another part of the live share.
     SharePart,
+    /// Share a second camera beside the user's own, as a screen is shared.
+    ShareCamera,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
     /// Share the sound of an application, with no picture.
@@ -273,6 +287,8 @@ user_actions! {
     FollowActiveTab,
     /// Show or fold the chat in a call.
     ToggleWatchChat,
+    /// Look at another person's shared screen before watching it, or stop.
+    PreviewShare,
     /// Watch another person's shared screen, or stop.
     WatchShare,
     /// Draw on a shared screen, or point at a place on it, for everybody who watches.
@@ -328,6 +344,10 @@ user_actions! {
     ModeratePerson,
     /// Ignore someone, or hear them again.
     IgnorePerson,
+    /// Make someone a friend, or no longer one, from their card.
+    SetFriend,
+    /// See who the friends are, and which of them are around.
+    OpenFriends,
     /// Let nothing someone writes notify, or let it again, from their card.
     MutePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.

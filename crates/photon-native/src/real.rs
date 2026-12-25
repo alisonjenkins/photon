@@ -225,7 +225,10 @@ impl CallBuilder for RealCallBuilder {
                 played.played().offer(samples, rate, channels);
                 played.tape().offer_heard(samples, rate, channels);
             })));
+            let voice = Arc::clone(status.voice());
+            crate::computer_sound::follow(&voice);
             run_call(parts, room_id, requests, status).await;
+            voice.played().follow_all(None);
             photon_media::playback_tap::set(None);
         })
     }

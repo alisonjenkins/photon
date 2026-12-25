@@ -207,19 +207,6 @@ impl RoomsShared {
         drop(state);
     }
 
-    /// Show the rail entry below (`down`) or above the shown one.
-    pub fn move_rail(&self, down: bool) {
-        let mut state = self.lock();
-        let rows = self.list.snapshot();
-        let next = navigation::moved(&rows, &state.shown, down);
-        if !state.how.rail_hidden && state.shown != next {
-            state.shown = next;
-            state.awaited = None;
-            self.publish_nav(&rows, &mut state);
-        }
-        drop(state);
-    }
-
     /// Hide the rail and list every chat, or show the rail again on Home.
     pub fn hide_rail(&self, hidden: bool) {
         let mut state = self.lock();
@@ -748,6 +735,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             PortTag::LowPriority => RoomTag::LowPriority,
         },
         archived: summary.marks.archived,
+        own_section: summary.marks.own_section.as_deref().map(Arc::from),
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {
@@ -760,6 +748,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),
         edit_room: summary.powers.edit_room.then(CanEditRoom::granted),
+        public: summary.public,
     }
 }
 
