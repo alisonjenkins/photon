@@ -1848,6 +1848,7 @@ fn process_transport_events(
                     &opus_data,
                     player.sink(),
                     Heard::of(&mid, video_router),
+                    || video_router.speaker(&mid),
                 );
                 video_router.count_inbound(&mid, false, decoded);
                 count_decoded_audio(diagnostics, &mid, decoded);

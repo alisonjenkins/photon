@@ -90,7 +90,8 @@ impl SoundPrefs {
                 SoundId::Mute | SoundId::Unmute => self.microphone,
                 SoundId::Mention => self.mentions,
                 SoundId::Ring => self.ringtone,
-                SoundId::Board(_) => true,
+                // Asked for, often from a game that covers the window.
+                SoundId::Board(_) | SoundId::ClipSaved => true,
             }
     }
 }

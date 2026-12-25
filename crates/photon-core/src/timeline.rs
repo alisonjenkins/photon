@@ -41,6 +41,8 @@ use crate::client_port::{
     ClientPortError, MessagesPort, OutgoingFile, OutgoingText, ReceiptsPort, ThreadsPort,
     TimelineUpdate, TypingPort, TypingUpdate,
 };
+use crate::hidden_words::Covers;
+use crate::hidden_words::HiddenWords;
 use crate::present::HiddenNotices;
 use crate::photo_details::without_details;
 use crate::poster::with_poster;
@@ -150,6 +152,8 @@ struct State {
     outgoing: OutgoingStatus,
     /// What links to rooms read as.
     names: LinkNames,
+    /// What is hidden for a word in it.
+    covers: Covers,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
     /// How the rows tell the time.
@@ -231,12 +235,29 @@ impl TimelineShared {
         }
     }
 
+    /// Hide messages with `words` from now on, among the rows shown already too.
+    pub fn hide_words(&self, words: &HiddenWords) {
+        let mut state = self.lock();
+        if state.covers.hide(words) {
+            self.publish(&mut state);
+        }
+    }
+
+    /// Show the message `event`.
+    pub fn uncover(&self, event: &EventId) {
+        let mut state = self.lock();
+        if state.covers.uncover(event) {
+            self.publish(&mut state);
+        }
+    }
+
     fn publish(&self, state: &mut State) {
         let clock = state.time.clock();
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         state.names.tell(&mut rows);
+        state.covers.cover(&mut rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new, unless the user marked the
         // room unread from a message in it.
@@ -321,6 +342,7 @@ impl TimelineShared {
             asked: state.asked.saturating_add(1),
             names: std::mem::take(&mut state.names),
             time: std::mem::take(&mut state.time),
+            covers: std::mem::take(&mut state.covers),
             hidden: state.hidden,
             ..State::default()
         };
@@ -815,6 +837,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn pump(&self) {
         self.sync_powers();
         self.timeline.pump(&self.port);
+        let timeline = self.timeline.vm();
+        let version = timeline.version();
+        if self.forum.wants(timeline.snapshot().room.as_ref(), version) {
+            self.forum.messages(version, &self.timeline.items());
+        }
         self.thread.pump(&self.port);
         self.kept_thread.pump_kept(&self.port);
     }
@@ -1023,6 +1050,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         });
         let shared = Arc::clone(&self.thread);
         let list = Arc::clone(&self.thread_list);
+        let forum = Arc::clone(&self.forum);
         let port = self.port.clone();
         let root = root.clone();
         let opened = port.open_thread(showing.room.clone(), root.to_string());
@@ -1030,6 +1058,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             async move {
                 shared.opened(&opening, opened.await)?;
                 list.opened(&root);
+                forum.opened(&root);
                 let marked = port.mark_thread_read(showing.room, root.to_string()).await;
                 if let Err(error) = marked {
                     tracing::debug!(%error, "the thread was not marked read");

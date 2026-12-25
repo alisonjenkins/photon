@@ -36,7 +36,10 @@ use crate::settings::sections::heard_first::KeptHeardFirst;
 use crate::settings::sections::lower_others::{KeptLowerOthers, LOWER_OTHERS, LowerOthers};
 use crate::settings::sections::ring_ask::{KeptRingAsk, RING_ASK};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
+use crate::settings::sections::share_clip;
+use crate::settings::sections::share_clip::CLIP_LENGTH;
 use crate::settings::sections::video_format;
+use crate::share_clip::Clips;
 use crate::speakers::SpeakerChoice;
 use crate::voice::OverhearChoice;
 
@@ -306,7 +309,7 @@ fn talking_muted_row(on: bool) -> Row {
 
 /// What of this page travels to another computer: not its devices, how loud each person is,
 /// nor what suits one connection.
-pub(crate) const fn moved() -> [Moved; 12] {
+pub(crate) const fn moved() -> [Moved; 13] {
     [
         Moved::whole::<CallLook>(),
         Moved::whole::<KeptLowerOthers>(),
@@ -318,6 +321,7 @@ pub(crate) const fn moved() -> [Moved; 12] {
         Moved::whole::<KeptLoudness>(),
         Moved::whole::<KeptAwake>(),
         Moved::whole::<KeptVoicePlaces>(),
+        Moved::whole::<share_clip::KeptClipLength>(),
         Moved::whole::<KeptTalkingMuted>(),
         Moved::whole::<KeptOverlay>(),
     ]
@@ -528,6 +532,7 @@ pub struct CallsPage {
     /// The places the call audio follows. Set once by the frontend, or there are none.
     voice_places: Mutex<Option<VoicePlaces>>,
     /// What every call's camera and share follow.
+    clips: Arc<Clips>,
     quality: Arc<VideoQualityControl>,
     /// Whom every call plays over the others.
     pub(super) heard_first: Arc<HeardFirst>,
@@ -551,11 +556,25 @@ impl CallsPage {
             overlay: CallOverlay::default(),
             even_loudness: Mutex::default(),
             voice_places: Mutex::default(),
+            clips: Arc::default(),
             quality: Arc::default(),
             heard_first: Arc::default(),
         };
         page.show(false);
         page
+    }
+
+    /// Keeps as much of the own share as the page says.
+    pub(crate) const fn clips(&self) -> &Arc<Clips> {
+        &self.clips
+    }
+
+    /// Offer clips of the own share, which go to `folder`.
+    pub(crate) fn offer_clips(&self, folder: std::path::PathBuf) {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.clips.use_folder(folder);
+        self.show(*held);
+        drop(held);
     }
 
     /// How the camera and a shared screen are sent, as the page says.
@@ -772,6 +791,11 @@ impl CallsPage {
         self.overlay.window_focused(focused);
     }
 
+    /// Photon was locked, or unlocked.
+    pub(crate) fn locked(&self, locked: bool) {
+        self.overlay.locked(locked);
+    }
+
     pub(super) fn show_again(&self) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         self.show(*held);
@@ -853,6 +877,7 @@ impl CallsPage {
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
+            (CLIP_LENGTH, Edit::Choose(index)) => share_clip::pick(&settings, *index)?,
             (LOWER_OTHERS, Edit::Choose(index)) if self.lower_others.is_offered() => {
                 settings.set(&KeptLowerOthers::at(*index).ok_or_else(|| unknown_row(row))?)
             }
@@ -905,6 +930,7 @@ impl CallsPage {
             rows.push(row);
             rows.extend(quality_rows(kept));
         }
+        share_clip::show(&self.clips, &settings, &mut rows);
         rows.extend(start_rows(
             settings.value::<KeptOn>().unwrap_or_default(),
         ));
@@ -949,6 +975,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();
+    settings.keep::<share_clip::KeptClipLength>();
     settings.keep::<KeptDevices>();
     settings.keep::<KeptLoudness>();
     settings.keep::<KeptLowerOthers>();

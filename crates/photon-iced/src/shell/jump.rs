@@ -57,6 +57,8 @@ impl<C: PhotonCore> Shell<C> {
         };
         self.notice = None;
         tracing::info!(%room, %event, "going to a message");
+        // A forum shows its posts, not its messages.
+        self.gui.forum.show_as_chat(Some(room.clone()));
         let other_room = self.gui.open_room_id() != Some(&room);
         let shown = self.core.show_message(session, room.clone(), event);
         let shown = Task::perform(shown, |result| Message::Jump(JumpMsg::Shown(result)));
@@ -64,7 +66,7 @@ impl<C: PhotonCore> Shell<C> {
             self.core.forget_invite_failure();
             self.gui.emoji.close();
             self.gui.show_open_room(room);
-            Task::batch([self.follow_side(), self.follow_pins()])
+            Task::batch([self.follow_side(), self.follow_pins(), self.follow_forum()])
         } else {
             Task::none()
         };

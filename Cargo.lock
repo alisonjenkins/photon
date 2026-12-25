@@ -9686,11 +9686,13 @@ dependencies = [
  "photon-network",
  "photon-platform",
  "photon-screen",
+ "photon-speech",
  "photon-types",
  "photon-voice",
  "photon-webrtc",
  "regex",
  "rustix 1.1.7",
+ "sha2 0.11.3",
  "symphonia",
  "tempfile",
  "thiserror 2.0.24",
@@ -9757,6 +9759,15 @@ dependencies = [
  "tokio",
  "tracing",
  "xcap",
+]
+
+[[package]]
+name = "photon-speech"
+version = "0.1.0"
+dependencies = [
+ "realfft",
+ "thiserror 2.0.24",
+ "tract-onnx",
 ]
 
 [[package]]

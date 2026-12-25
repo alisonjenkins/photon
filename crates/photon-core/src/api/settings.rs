@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::app_lock::LockAfter;
 use crate::background::BackgroundShared;
+use crate::hidden_words::HiddenWords;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::backup as backup_page;
@@ -52,6 +53,14 @@ impl<P> Core<P> {
                     return false;
                 };
                 self.events.push(Event::ShowMedia(choice));
+            }
+            Edit::Text(text) if row == privacy_page::HIDDEN_WORDS => {
+                let words = HiddenWords::read(text);
+                if let Err(error) = self.settings.set(&words) {
+                    tracing::warn!(%error, "the words to hide are not kept for the next launch");
+                }
+                self.hide_words(&words);
+                self.privacy_page().show();
             }
             Edit::Toggle(block) if row == privacy_page::BLOCK_INVITES => {
                 self.events.push(Event::BlockInvites(*block));

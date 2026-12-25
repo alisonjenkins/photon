@@ -53,6 +53,7 @@ pub(super) struct Shown {
     call_reactions: Seen,
     call_trust: Seen,
     camera_effects: Seen,
+    captions: Seen,
     connection: Seen,
     /// The choice of pictures, the room list, the timeline and the files page.
     covers: Seen<(u64, u64, u64, u64, u64)>,
@@ -63,6 +64,7 @@ pub(super) struct Shown {
     explore: Seen,
     export: Seen,
     find_server: Seen,
+    forum: Seen,
     forward: Seen,
     friends: Seen,
     identity_reset: Seen,
@@ -107,6 +109,7 @@ pub(super) struct Shown {
     session: Seen,
     sessions: Seen,
     settings: Seen,
+    share_clip: Seen,
     sign_out: Seen,
     source: Seen,
     space_folders: Seen,
@@ -173,6 +176,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_explore();
         self.show_export();
         self.show_find_server();
+        self.show_forum();
         self.show_forward();
         self.show_identity_reset();
         self.show_friends();
@@ -202,7 +206,9 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_reactions();
         self.show_call_trust();
         self.show_read_aloud();
+        self.show_captions();
         self.show_recording();
+        self.show_share_clip();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -413,6 +419,13 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_forum(&mut self) {
+        let forum = self.core.forum();
+        if self.shown.forum.moved(forum.version()) {
+            self.gui.forum.show(forum.snapshot().as_ref().as_ref());
+        }
+    }
+
     fn show_forward(&mut self) {
         let card = self.core.forwarding();
         let version = card.version();
@@ -569,7 +582,9 @@ impl<C: PhotonCore> Shell<C> {
         let mentions = self.core.mentions();
         let version = mentions.version();
         if self.shown.mentions.moved(version) {
-            self.gui.mentions_area().show(&mentions.snapshot());
+            let shown = mentions.snapshot();
+            self.gui.mentions_area().show(&shown);
+            self.gui.thread_window.mentions.show(&shown);
             tracing::debug!(version, "showed mention list");
         }
     }
@@ -717,6 +732,23 @@ impl<C: PhotonCore> Shell<C> {
         // After a new call cleared the stage, too.
         let may = self.core.may_take_out();
         self.gui.call_area().show_may_take_out(may);
+        let may_lock = self.core.may_lock_call();
+        self.gui.call_area().show_may_lock(may_lock);
+    }
+
+    fn show_share_clip(&mut self) {
+        let clip = self.core.share_clip();
+        if self.shown.share_clip.moved(clip.version()) {
+            self.gui.call_area().show_clip(&clip.snapshot());
+        }
+    }
+
+    fn show_captions(&mut self) {
+        let captions = self.core.captions();
+        let version = captions.version();
+        if self.shown.captions.moved(version) {
+            self.gui.call_area().show_captions(&captions.snapshot());
+        }
     }
 
     fn show_recording(&mut self) {
@@ -992,6 +1024,7 @@ impl<C: PhotonCore> Shell<C> {
         if let (Some(room), Some(root)) = (&thread.room, &thread.root) {
             let id = self.core.composer_draft_id(room.as_str(), Some(root.as_str()));
             window.composer.point_at(&id, &self.core.draft(&id));
+            window.mentions.bind(Some(id));
         }
     }
 
@@ -1006,6 +1039,8 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.timeline().show_timeline(&shown);
         let thread = thread.snapshot();
         self.gui.timeline_area().show_thread(&thread);
+        let rows = shown.rows.iter().chain(thread.rows.iter());
+        self.gui.timeline_area().videos.keep_shown(rows);
         self.point_composer(shown.room.as_ref());
         self.end_edit_of_deleted(&shown.rows);
         self.end_edit_of_deleted(&thread.rows);

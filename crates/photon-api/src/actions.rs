@@ -111,6 +111,8 @@ user_actions! {
     MarkRoomUnread,
     /// Copy a link to a room of the list.
     CopyRoomLink,
+    /// Show a link to a room of the list as a code for a phone to scan.
+    ShowRoomCode,
     /// Copy a link to the call this device is in.
     CopyCallLink,
     /// Make a room a favourite or low priority, or neither.
@@ -257,12 +259,18 @@ user_actions! {
     ToggleDeafen,
     /// Ask someone in the call to mute their microphone.
     AskToMute,
+    /// Lock the call to the people in it, or open it, as a moderator of its room.
+    LockCall,
+    /// Let someone who waits into a locked call.
+    LetIntoCall,
     /// Take someone out of the call, as a moderator of its room.
     TakeOutOfCall,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
+    /// Show what people in the call say, written down.
+    ShowCaptions,
     /// Record the call's sound to a file.
     RecordCall,
     /// Turn the camera on or off.
@@ -277,6 +285,8 @@ user_actions! {
     PickDevice,
     /// Share a screen or window, or stop.
     ToggleScreenShare,
+    /// Save the last moments of the own share as a video.
+    SaveClip,
     /// Share only a part of a screen or window, or mark another part of the live share.
     SharePart,
     /// Share a second camera beside the user's own, as a screen is shared.
@@ -339,10 +349,14 @@ user_actions! {
     ViewSource,
     /// Ask again for the key of a message that will not decrypt.
     AskForKey,
+    /// Show a message that is hidden for a word in it.
+    UncoverMessage,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Add, remove or choose the open room's addresses, or list it for anyone to find.
     ChangeAddresses,
+    /// Make the open room a forum, where each message starts a post, or a chat again.
+    SetForum,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
     /// Add, remove or move a room of a space.

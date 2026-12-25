@@ -26,6 +26,7 @@ mod identity_reset;
 pub use identity_reset::ResetBy;
 mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
+mod forum;
 mod reminders;
 mod search;
 mod timeouts;
@@ -220,6 +221,8 @@ pub enum Operation {
     PaginateForward,
     SearchMessages,
     Timeouts,
+    Forum,
+    SetForum,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -383,6 +386,8 @@ struct State {
     /// The ids of each room's pinned messages, oldest pin first.
     reminders: Vec<crate::Reminder>,
     timeouts: Vec<crate::Timeout>,
+    /// The rooms that are forums.
+    forums: HashSet<String>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -565,6 +570,7 @@ impl FakeClient {
                 threads_read: HashMap::new(),
                 reminders: Vec::new(),
                 timeouts: Vec::new(),
+                forums: HashSet::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -2568,6 +2574,17 @@ impl FakeClient {
         self.mark(Operation::TagRoom, room_id, |marks| marks.place = Some(place))
     }
 
+    /// Sort the space `room_id` among the others by `order`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn order_space(&self, room_id: &str, order: String) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| {
+            marks.space_order = Some(order);
+        })
+    }
+
     fn mark(
         &self,
         operation: Operation,
@@ -3434,6 +3451,25 @@ impl FakeClient {
             inviter.shared = state.rooms_with(&inviter.user_id);
             inviter
         }))
+    }
+
+    /// The rooms `user_id` invited the account to, as [`Self::with_inviter`] said, sorted.
+    #[must_use]
+    pub fn invites_from(&self, user_id: &str) -> Vec<String> {
+        let state = self.state();
+        let mut from: Vec<String> = state
+            .rooms
+            .iter()
+            .filter(|room| room.membership == Membership::Invited)
+            .filter(|room| {
+                let inviter = state.inviters.get(&room.room_id);
+                inviter.is_some_and(|inviter| inviter.user_id == user_id)
+            })
+            .map(|room| room.room_id.clone())
+            .collect();
+        drop(state);
+        from.sort();
+        from
     }
 
     /// Join the room `room_id` the account is invited to, and return its row.
