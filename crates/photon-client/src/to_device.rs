@@ -22,7 +22,7 @@ use photon_matrixrtc::to_device::{
 };
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use matrix_sdk::Client;
-use matrix_sdk::deserialized_responses::EncryptionInfo;
+use matrix_sdk::deserialized_responses::{EncryptionInfo, VerificationLevel, VerificationState};
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::ruma::events::{AnyToDeviceEvent, ToDeviceEventType};
 use matrix_sdk::ruma::serde::Raw;
@@ -263,6 +263,12 @@ fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option
         tracing::warn!("dropped a call key event from an unknown device");
         return None;
     };
+    // It leads to this computer's mouse and keyboard, so a device that a homeserver could have
+    // added to somebody's account by itself has no say in it.
+    if event_type == ControlWord::event_type() && !is_vouched_for(&info.verification_state) {
+        tracing::warn!("dropped a word about controlling a screen from an unverified device");
+        return None;
+    }
     let Ok(Some(content)) = raw.get_field::<Value>("content") else {
         tracing::warn!("dropped a call key event with no content");
         return None;
@@ -273,6 +279,15 @@ fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option
         device_id: device_id.to_string(),
         content,
     })
+}
+
+/// Whether the owner of the device vouches for it, and is who they were.
+const fn is_vouched_for(state: &VerificationState) -> bool {
+    matches!(
+        state,
+        VerificationState::Verified
+            | VerificationState::Unverified(VerificationLevel::UnverifiedIdentity)
+    )
 }
 
 /// One call's call key events, from a [`CallKeyInbox`].
@@ -330,6 +345,20 @@ mod tests {
             user_id: "@alice:example.org".to_owned(),
             device_id: "4L1C3".to_owned(),
             content: serde_json::json!({"room_id": room_id, "media_key": {"index": index}}),
+        }
+    }
+
+    #[test]
+    fn a_device_nobody_vouches_for_is_told_apart() {
+        use VerificationLevel::{UnsignedDevice, UnverifiedIdentity, VerificationViolation};
+        assert!(is_vouched_for(&VerificationState::Verified));
+        for (level, vouched) in [
+            (UnverifiedIdentity, true),
+            (UnsignedDevice, false),
+            (VerificationViolation, false),
+        ] {
+            let state = VerificationState::Unverified(level);
+            assert_eq!(is_vouched_for(&state), vouched, "{state:?}");
         }
     }
 

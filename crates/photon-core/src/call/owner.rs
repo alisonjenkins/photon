@@ -416,10 +416,12 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 }
                 Heard::Key(Some(event)) => {
                     if event.event_type == ControlWord::event_type() {
+                        // Nobody sees the screen while the call is cut off.
+                        let input = connected.then(|| controls.screen_input()).flatten();
                         let changed = control
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
-                            .heard(&event, &known, controls.screen_input().as_ref(), keys.now());
+                            .heard(&event, &known, input.as_ref(), keys.now());
                         if changed {
                             report(&session, &controls);
                         }
