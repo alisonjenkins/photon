@@ -277,11 +277,9 @@ fn the_sharers_camera_is_kept_over_their_screen_once_asked_for() {
         ui.into_messages().next()
     };
 
-    let Some(Message::Stage(show)) = press(&area, "Show their camera") else {
-        unreachable!("the button asks the stage")
-    };
-    assert_eq!(show, StageMsg::Presenter(true));
-    let _ = area.stage_update(show);
+    let show = press(&area, "Show their camera");
+    assert_eq!(show, Some(Message::Stage(StageMsg::Presenter(true))));
+    let _ = area.stage_update(StageMsg::Presenter(true));
     let hide = press(&area, "Hide their camera");
     assert_eq!(hide, Some(Message::Stage(StageMsg::Presenter(false))));
 
