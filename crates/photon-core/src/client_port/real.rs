@@ -47,6 +47,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod reminders;
 mod scheduled;
 mod saved;
 mod search;

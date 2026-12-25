@@ -65,6 +65,7 @@ mod room_files;
 mod room_info;
 mod room_menu;
 mod room_notify;
+mod reminders;
 mod scheduled;
 mod saved;
 mod search;

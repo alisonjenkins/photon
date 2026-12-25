@@ -87,6 +87,7 @@ use crate::space_rooms::SpaceRoomsArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
+use crate::remind::RemindArea;
 use crate::send_later::SendLaterArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
@@ -166,6 +167,7 @@ pub struct IcedFrontend {
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
+    pub(crate) remind: RemindArea,
     pub(crate) report: ReportArea,
     pub(crate) ring_ask: RingAskArea,
     pub(crate) ringing: RingingArea,
@@ -256,6 +258,7 @@ impl IcedFrontend {
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
+            remind: RemindArea::default(),
             send_later: SendLaterArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
@@ -514,7 +517,8 @@ impl IcedFrontend {
         }
         let next = self.link_warning.card();
         let next = next.or_else(|| self.report.card());
-        if let Some(card) = next.or_else(|| self.polls.card()) {
+        let next = next.or_else(|| self.polls.card());
+        if let Some(card) = next.or_else(|| self.remind.card()) {
             return Some(card);
         }
         if let Some(card) = self.send_later.card(&self.room_list) {
@@ -1145,6 +1149,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
         UserAction::SaveMessage => control("timeline.save_for_later"),
+        // Remind me in the message's action menu, and in the saved messages.
+        UserAction::RemindMe => control("timeline.remind_me"),
         UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
         // Read beside a text file in a message.

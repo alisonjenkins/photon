@@ -296,6 +296,8 @@ user_actions! {
     ToggleRoomInfo,
     /// Save a message for later, or take it off the list.
     SaveMessage,
+    /// Be reminded of a message later, or not any more.
+    RemindMe,
     /// List the messages saved for later.
     ListSaved,
     /// Save a chat to a file.

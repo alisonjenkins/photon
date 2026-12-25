@@ -44,6 +44,7 @@ use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::link_previews::LinkPreviewsApi;
 use crate::link_device::LinkDeviceApi;
+use crate::reminders::RemindersApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
@@ -182,6 +183,7 @@ pub trait PhotonCore:
     + LeaveApi
     + LinkPreviewsApi
     + LinkDeviceApi
+    + RemindersApi
     + ReportApi
     + LinksApi
     + EmojiApi
@@ -279,6 +281,7 @@ impl<T> PhotonCore for T where
         + LeaveApi
         + LinkPreviewsApi
         + LinkDeviceApi
+        + RemindersApi
         + ReportApi
         + LinksApi
         + EmojiApi
