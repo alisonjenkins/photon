@@ -548,7 +548,7 @@ mod tests {
         };
         let clip = with_empty_tracks(MOST_TRACKS - 2).expect("a video");
         assert_eq!((clip.pictures.len(), clip.sound.is_some()), (12, true));
-        assert_eq!(with_empty_tracks(MOST_TRACKS).err(), Some(Unreadable::NoPictures));
+        assert_eq!(with_empty_tracks(MOST_TRACKS).err(), Some(Unreadable::Empty));
     }
 
     /// Whatever a file says, no piece lies outside it and reading it ends.
