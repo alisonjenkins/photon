@@ -601,6 +601,14 @@ impl RoomsShared {
         });
     }
 
+    /// Turning down every invite from one person ended.
+    pub fn end_refusal(&self, failure: Option<RoomsFailure>) {
+        self.edit_vm(|vm| {
+            vm.invite.busy = false;
+            vm.invite.failure = failure;
+        });
+    }
+
     pub fn begin_invite(&self, accepting: bool) -> bool {
         let mut state = self.lock();
         if state.vm.invite.busy {
@@ -796,6 +804,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         archived: summary.marks.archived,
         own_section: summary.marks.own_section.as_deref().map(Arc::from),
         place: summary.marks.place,
+        space_order: summary.marks.space_order.as_deref().map(Arc::from),
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {

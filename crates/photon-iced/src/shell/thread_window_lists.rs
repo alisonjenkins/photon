@@ -1,0 +1,112 @@
+//! The lists over the field of the thread's own window: people to mention, and emoji by name.
+//!
+//! The core has one mention list, for the draft whose caret moved last. Each window's picker
+//! shows it only when that is its own draft.
+
+use iced::Task;
+use iced::widget::operation;
+use photon_api::PhotonCore;
+use photon_api::emoji::EmojiPick;
+
+use super::Held;
+use super::Message;
+use super::Shell;
+use crate::emoji_suggestions::EmojiSuggestionMsg;
+use crate::mentions::MentionMsg;
+use crate::suggestions::SuggestionKey;
+use crate::thread_window::FIELD_ID;
+
+impl<C: PhotonCore> Shell<C> {
+    /// The window's text or caret changed: offer what is being typed there.
+    pub(super) fn suggest_in_window(&mut self) -> Task<Message> {
+        let window = &mut self.gui.thread_window;
+        let Some(draft) = window.composer.draft().cloned() else {
+            return Task::none();
+        };
+        let caret = window.composer.caret();
+        let list = self.core.suggest_emoji(&window.composer.text(), caret);
+        window.emoji.show(&draft, list);
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let read = self.core.mention_caret(session, &draft, caret);
+        self.shown.reshow_mentions();
+        self.refresh();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, |()| Message::CoreChanged)
+        })
+    }
+
+    /// A `:` was just typed in the window: if it closes a name, put the emoji over it.
+    pub(super) fn finish_emoji_in_window(&mut self) {
+        let composer = &self.gui.thread_window.composer;
+        let pick = self.core.finish_emoji(&composer.text(), composer.caret());
+        if let Some(pick) = pick {
+            tracing::info!("emoji typed by name in the thread's window");
+            self.put_emoji_in_window(&pick);
+        }
+    }
+
+    /// Pass `key` to the window's open list. With none open it does nothing.
+    pub(super) fn suggestion_in_window(&mut self, key: SuggestionKey) -> Task<Message> {
+        let window = &self.gui.thread_window;
+        if window.emoji.is_open(window.composer.draft()) {
+            return self.pick_emoji_in_window(match key {
+                SuggestionKey::Accept => EmojiSuggestionMsg::PickHighlighted,
+                SuggestionKey::Dismiss => EmojiSuggestionMsg::Dismiss,
+                SuggestionKey::Next => EmojiSuggestionMsg::Down,
+                SuggestionKey::Previous => EmojiSuggestionMsg::Up,
+            });
+        }
+        self.pick_mention_in_window(match key {
+            SuggestionKey::Accept => MentionMsg::PickHighlighted,
+            SuggestionKey::Dismiss => MentionMsg::Dismiss,
+            SuggestionKey::Next => MentionMsg::Down,
+            SuggestionKey::Previous => MentionMsg::Up,
+        })
+    }
+
+    /// Act on the window's emoji list, and put any pick in the draft it was made for.
+    pub(super) fn pick_emoji_in_window(&mut self, message: EmojiSuggestionMsg) -> Task<Message> {
+        let window = &mut self.gui.thread_window;
+        let Some((draft, pick)) = window.emoji.update(message) else {
+            return Task::none();
+        };
+        if window.composer.draft() != Some(&draft) {
+            tracing::warn!("emoji pick dropped: the window shows another thread");
+            return Task::none();
+        }
+        tracing::info!("emoji picked in the thread's window");
+        self.put_emoji_in_window(&pick);
+        // A click on a row took the focus; writing goes on in the field.
+        Task::batch([operation::focus(FIELD_ID), self.suggest_in_window()])
+    }
+
+    /// Hand a message to the window's list of names, and any pick it makes to the core.
+    pub(super) fn pick_mention_in_window(&mut self, message: MentionMsg) -> Task<Message> {
+        let window = &mut self.gui.thread_window;
+        let Some((draft, target)) = window.mentions.update(message) else {
+            return Task::none();
+        };
+        if let Some(pick) = self.core.pick_mention(&draft, &target) {
+            tracing::info!("mention picked in the thread's window");
+            self.drafts_changed = true;
+            window.mentions.picked(pick);
+            if let Some(pick) = window.mentions.take_pick() {
+                window.composer.apply_pick(&pick);
+            }
+            self.gui.composer.follow(&draft, || self.core.draft(&draft));
+        } else {
+            tracing::warn!("mention pick refused: the list changed under it");
+        }
+        self.refresh();
+        operation::focus(FIELD_ID)
+    }
+
+    /// Put `pick` in the window's field and the core's draft.
+    fn put_emoji_in_window(&mut self, pick: &EmojiPick) {
+        let composer = &mut self.gui.thread_window.composer;
+        let edits = composer.replace(pick.start, pick.end, &pick.text);
+        self.edit_thread_draft(edits);
+    }
+}

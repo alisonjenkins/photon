@@ -898,6 +898,8 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
                 Decryption::UnableToDecrypt { reason } => crate::unreadable::unlock(reason),
                 _ => None,
             },
+            // The covers know, which are put on last.
+            uncover: false,
             report: is_reportable(event) && kind == RowKind::Message,
         },
         attachment: attachment(event),

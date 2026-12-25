@@ -1317,6 +1317,8 @@ pub struct CallChoices {
     pub quality: Arc<VideoQualityControl>,
     /// What the call is about; see [`crate::CallShared::topic`].
     pub topic: Arc<TopicControl>,
+    /// Keeps the last moments of a shared screen; see [`crate::CallShared::clips`].
+    pub clips: Arc<crate::share_clip::Clips>,
 }
 
 /// One call's encode-and-send pipeline. Give its sinks to the capture controls and its [`MediaTap`]

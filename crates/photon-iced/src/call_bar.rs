@@ -13,9 +13,11 @@ use photon_api::camera_effects::{
 use photon_api::ids::UserId;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
+use photon_api::captions::CaptionsVm;
 use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
+use photon_api::share_clip::ClipVm;
 use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::sounds::BoardSound;
@@ -60,6 +62,8 @@ pub enum CallBarMsg {
     NextShareAudio,
     /// Pause the own share, or go on with it.
     TogglePauseShare,
+    /// Save the last moments of the live share as a video.
+    SaveClip,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -76,6 +80,8 @@ pub enum CallBarMsg {
     React(CallEmoji),
     /// Play this sound into the call.
     PlaySound(BoardSound),
+    /// Show captions, or stop.
+    Captions(bool),
     /// Start recording the call, or stop.
     Record(bool),
     /// Put away what the last recording came to.
@@ -101,6 +107,8 @@ pub enum BarMenu {
     Share,
     /// The sounds to play into the call.
     Soundboard,
+    /// What captions need, and the button that fetches it.
+    Captions,
     /// What recording the call does, and the button that starts it.
     Recording,
 }
@@ -413,7 +421,7 @@ pub fn view<'a>(
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
-    recording: &RecordingVm,
+    (recording, captions, clip): (&RecordingVm, &CaptionsVm, &ClipVm),
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
@@ -465,7 +473,7 @@ pub fn view<'a>(
         controls = controls.push(with_menu(share, caret, card));
     }
     controls = controls.extend(obs_share(call, stream));
-    controls = controls.extend(call.local_share.iter().flat_map(share_controls));
+    controls = controls.extend(call.local_share.iter().flat_map(|share| share_controls(share, clip)));
     if call.local_share.is_some() {
         controls = controls.push(watchers(&call.share_watchers));
     }
@@ -477,6 +485,7 @@ pub fn view<'a>(
             call.mute.microphone_muted,
             &call.own_sounds,
         ))
+        .extend(crate::captions::button(captions, menu == Some(BarMenu::Captions)))
         .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(key_tip(
             icon_button(
@@ -571,9 +580,9 @@ fn has_share_menu(call: &CallVm) -> bool {
     !(crate::share_sound::is_live(call) || crate::share_camera::is_live(call))
 }
 
-/// The controls of a live share: pausing it, its audio, when there is a choice, and following
+/// The controls of a live share: pausing it, a clip of its last moments, its audio, when there is a choice, and following
 /// the tab where there is a picture of one.
-fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
+fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
             Icon::Volume,
@@ -595,7 +604,8 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     } else {
         control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
     };
-    std::iter::once(pause).chain(audio).chain(follow).collect()
+    let clip = crate::share_clip::button(clip);
+    std::iter::once(pause).chain(clip).chain(audio).chain(follow).collect()
 }
 
 /// How many people watch the own share, and who on hover. It is there from the start of the
@@ -635,7 +645,7 @@ fn open_card<'a>(
         (true, BarMenu::Background) => camera.map(backgrounds),
         // Each opens from its own control; see `call_reactions`, `recording`, `second_device`,
         // `share_part` and `soundboard`.
-        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
+        (_, BarMenu::Captions | BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -749,7 +759,7 @@ fn key_tip<'a>(
 }
 
 /// `control` with `words` in a tip over it while the pointer rests on it.
-fn tip<'a>(control: Element<'a, Message>, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn tip<'a>(control: Element<'a, Message>, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     tooltip(
         control,
         container(text(words).size(look::size::SMALL))
@@ -819,7 +829,12 @@ pub(crate) enum Style {
 }
 
 /// A control: its icon over a caption of `label`, which is also what it does.
-pub(crate) fn control(icon: Icon, label: &str, message: CallBarMsg, style: Style) -> Element<'_, Message> {
+pub(crate) fn control<'a>(
+    icon: Icon,
+    label: impl text::IntoFragment<'a>,
+    message: CallBarMsg,
+    style: Style,
+) -> Element<'a, Message> {
     icon_button(
         icon,
         label,
@@ -833,12 +848,12 @@ pub(crate) fn control(icon: Icon, label: &str, message: CallBarMsg, style: Style
     )
 }
 
-fn icon_button(
+fn icon_button<'a>(
     icon: Icon,
-    label: &str,
+    label: impl text::IntoFragment<'a>,
     message: Message,
     style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let face = column![
         // In the colour of the words beside it, as the button's own colour differs by look.
         icons::tinted(icon, ICON_SIZE, move |theme| {

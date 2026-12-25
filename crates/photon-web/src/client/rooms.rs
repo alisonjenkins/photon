@@ -408,6 +408,15 @@ impl RoomsPort for WebClientPort {
         self.forward("Reading the invite", move |port| port.inviter(room_id))
     }
 
+    fn invites_from(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Reading the invites", move |port| {
+            port.invites_from(user_id)
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Accepting the invite", move |port| {
             port.accept_invite(room_id)
@@ -483,6 +492,16 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Moving the room in the list", move |port| {
             port.place_room(room_id, place)
+        })
+    }
+
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the space", move |port| {
+            port.order_space(room_id, order)
         })
     }
 

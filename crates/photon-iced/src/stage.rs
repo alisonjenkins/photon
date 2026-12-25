@@ -10,8 +10,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::window;
+use iced::widget::popover;
+use iced::widget::popover::Position;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
-use iced::{Element, Length, Padding};
+use iced::{Element, Length};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
@@ -1052,7 +1054,7 @@ impl Stage {
                 stack(
                     std::iter::once(face)
                         .chain(paused)
-                        .chain(self.volume_layers(person, slot, frames, windows)),
+                        .chain([self.volume_layer(person, slot, frames, windows)]),
                 )
                 .boxed(),
             );
@@ -1086,18 +1088,18 @@ impl Stage {
         .boxed()
     }
 
-    /// The layers over a person's tile: a small speaker in its top right corner, and while
-    /// it is open the card under it, with their volume, the way to ask them to mute and, for a
-    /// camera, its own window. Nothing is stacked under the tile, so opening it moves no tile.
-    fn volume_layers<'a>(
+    /// The layer over a person's tile: a small speaker in its top right corner, and while it is
+    /// open the card under it, with their volume, the way to ask them to mute and, for a camera,
+    /// its own window. Nothing is stacked under the tile, so opening it moves no tile.
+    fn volume_layer<'a>(
         &self,
         person: &ParticipantRow,
         slot: &Slot,
         frames: &VideoFrames,
         windows: &Windows,
-    ) -> Vec<Element<'a, StageMsg>> {
+    ) -> Element<'a, StageMsg> {
         let user = &person.user;
-        let (volume, muted) = self.level(user);
+        let muted = self.level(user).1;
         let open = self.menu.as_ref() == Some(user);
         let speaker = focusable_button(
             icons::tinted(
@@ -1109,13 +1111,30 @@ impl Stage {
         )
         .padding(6)
         .style(look::over_video);
-        let corner = container(container(speaker).id(VOLUME_BUTTON))
+        let speaker = container(speaker).id(VOLUME_BUTTON);
+        // The card hangs right under the speaker that opened it, so the pointer barely moves.
+        // It floats over the window: a small tile would cut most of it off.
+        let card = open.then(|| self.person_card(person, slot, frames, windows));
+        let menu = popover(speaker, card)
+            .position(Position::Bottom)
+            .gap(4)
+            .on_close(StageMsg::ToggleMenu(user.clone()));
+        container(menu)
             .align_right(Length::Fill)
-            .padding(CORNER);
-        let mut layers = vec![corner.boxed()];
-        if !open {
-            return layers;
-        }
+            .padding(CORNER)
+            .boxed()
+    }
+
+    /// The card of `person`, which their tile's speaker opens.
+    fn person_card<'a>(
+        &self,
+        person: &ParticipantRow,
+        slot: &Slot,
+        frames: &VideoFrames,
+        windows: &Windows,
+    ) -> Element<'a, StageMsg> {
+        let user = &person.user;
+        let (volume, muted) = self.level(user);
         let percent = volume.percent();
         let id = user.clone();
         let card = row![
@@ -1174,24 +1193,10 @@ impl Stage {
         let card = card.extend(lines);
         let card = card.extend(self.beside_button(slot));
         let card = card.extend(self.order.buttons(slot));
-        let card = opaque(
-            container(card.push(self.first_button(user)).push(self.reactions_button(user)))
-                .padding([6, 10])
-                .style(look::raised),
-        );
-        // The card opens right under the speaker that opened it, so the pointer barely moves.
-        layers.push(
-            container(card)
-                .align_right(Length::Fill)
-                .padding(Padding {
-                    top: CORNER + SPEAKER + 4.0,
-                    right: CORNER,
-                    bottom: 0.0,
-                    left: CORNER,
-                })
-                .boxed(),
-        );
-        layers
+        container(card.push(self.first_button(user)).push(self.reactions_button(user)))
+            .padding([6, 10])
+            .style(look::raised)
+            .boxed()
     }
 
     /// What is known about `user`, for their card, with the way to verify them where that

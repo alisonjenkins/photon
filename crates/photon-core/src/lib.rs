@@ -20,6 +20,7 @@ mod calls;
 pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
+mod captions;
 pub mod chat_log;
 pub mod client_port;
 mod clip_file;
@@ -43,6 +44,7 @@ pub mod formatted;
 mod forward;
 mod friends;
 mod groups;
+mod hidden_words;
 mod ignore;
 mod space_rooms;
 mod invite_block;
@@ -144,6 +146,7 @@ mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
+pub mod share_clip;
 mod show_media;
 pub mod sign_out;
 mod snooze;
@@ -182,6 +185,7 @@ pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
+use hidden_words::HiddenWords;
 use mentions::MentionsShared;
 use photon_api::Observable;
 use photon_api::sealed::Sealed;
@@ -492,6 +496,7 @@ impl<P> Core<P> {
             obs_page,
         };
         core.hide_details_while_streaming();
+        core.go_quiet_while_locked();
         (core, Session::signed_out())
     }
 
@@ -503,6 +508,19 @@ impl<P> Core<P> {
             account.hide(hidden);
             accounts.hide(hidden);
             sessions.hide(hidden);
+        }));
+    }
+
+    /// What goes on outside the windows the lock covers stops with it: a message read aloud,
+    /// and the list of the people in the call.
+    fn go_quiet_while_locked(&self) {
+        let read_aloud = Arc::clone(&self.read_aloud);
+        let calls = Arc::clone(&self.calls_page);
+        self.events.lock().tell(Box::new(move |locked| {
+            calls.locked(locked);
+            if locked {
+                read_aloud.stop();
+            }
         }));
     }
 
@@ -526,6 +544,8 @@ impl<P> Core<P> {
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
+        settings.keep::<HiddenWords>();
+        self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.account_notify.use_settings(Arc::clone(&settings));
@@ -655,9 +675,20 @@ impl<P> Core<P> {
         self.voice_page.offer_all_sound();
     }
 
+    /// Offer to save the last moments of the own screen share, to `folder`.
+    pub fn offer_clips(&self, folder: std::path::PathBuf) {
+        self.calls_page.offer_clips(folder);
+    }
+
     /// Record calls with `recorder`, and offer to.
     pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
         self.calls.recording().use_recorder(recorder);
+    }
+
+    /// Write down calls with `captioner`, and offer to.
+    pub fn use_captioner(&self, captioner: Arc<dyn photon_platform::captions::Captioner>) {
+        let settings = Arc::clone(&self.settings);
+        self.calls.captions().use_captioner(captioner, settings);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.

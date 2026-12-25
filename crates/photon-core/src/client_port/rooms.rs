@@ -613,6 +613,20 @@ pub trait RoomsPort {
         Box::pin(async { Ok(None) })
     }
 
+    /// The ids of the rooms `user_id` invited the account to and that wait for an answer, from
+    /// what this device knows.
+    fn invites_from(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        drop(user_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the invites",
+            })
+        })
+    }
+
     /// Join the room `room_id` the account is invited to. The room list reports the new
     /// membership through [`Self::poll_room_list`].
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -727,6 +741,21 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Moving a room in the list",
+            })
+        })
+    }
+
+    /// Sort the space `room_id` among the top-level ones by `order`: up to 50 characters of
+    /// printable ASCII.
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, order));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Moving a space",
             })
         })
     }
@@ -899,6 +928,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).inviter(room_id)
     }
 
+    fn invites_from(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).invites_from(user_id)
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).accept_invite(room_id)
     }
@@ -957,6 +993,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         place: Place,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).place_room(room_id, place)
+    }
+
+    fn order_space(
+        &self,
+        room_id: String,
+        order: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).order_space(room_id, order)
     }
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

@@ -11,6 +11,7 @@ use crate::app_lock::AppLockApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::call_trust::CallTrustApi;
+use crate::call_lock::CallLockApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
@@ -28,6 +29,7 @@ use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::export::ExportApi;
 use crate::identity_reset::IdentityResetApi;
+use crate::hidden_words::HiddenWordsApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::invite_block::InviteBlockApi;
@@ -67,6 +69,7 @@ use crate::read_aloud::ReadAloudApi;
 use crate::removed::RemovedApi;
 use crate::ring_ask::RingAskApi;
 use crate::ring_in::RingInApi;
+use crate::captions::CaptionsApi;
 use crate::recording::RecordingApi;
 use crate::ringing::RingingApi;
 use crate::room_files::RoomFilesApi;
@@ -83,6 +86,7 @@ use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
+use crate::share_clip::ShareClipApi;
 use crate::show_media::ShowMediaApi;
 use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
@@ -136,9 +140,11 @@ pub trait PhotonCore:
     + IdentityResetApi
     + InviteApi
     + CallApi
+    + CallLockApi
     + CameraEffectsApi
     + ChatLogApi
     + ShareApi
+    + ShareClipApi
     + SettingsApi
     + SmallerApi
     + SoundsApi
@@ -180,6 +186,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + MuteAskApi
+    + HiddenWordsApi
     + IgnoreApi
     + InviteBlockApi
     + ShowMediaApi
@@ -218,6 +225,7 @@ pub trait PhotonCore:
     + RemovedApi
     + RingAskApi
     + RingInApi
+    + CaptionsApi
     + RecordingApi
     + RingingApi
     + AccountNotifyApi
@@ -244,9 +252,11 @@ impl<T> PhotonCore for T where
         + IdentityResetApi
         + InviteApi
         + CallApi
+        + CallLockApi
         + CameraEffectsApi
         + ChatLogApi
         + ShareApi
+        + ShareClipApi
         + SettingsApi
         + SmallerApi
         + SoundsApi
@@ -288,6 +298,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + MuteAskApi
+        + HiddenWordsApi
         + IgnoreApi
         + InviteBlockApi
         + ShowMediaApi
@@ -326,6 +337,7 @@ impl<T> PhotonCore for T where
         + RemovedApi
         + RingAskApi
         + RingInApi
+        + CaptionsApi
         + RecordingApi
         + RingingApi
         + AccountNotifyApi
