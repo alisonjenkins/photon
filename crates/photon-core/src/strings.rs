@@ -137,7 +137,7 @@ const fn later_text(id: MessageId) -> &'static str {
         MessageId::TakenOutOfCall => "A moderator took you out of the call.",
         MessageId::MaySpeakNow => "You can speak on the stage now. Your microphone is still off.",
         MessageId::StageNotChanged => "Who may speak in the call could not be changed.",
-        MessageId::InAGroupNow => "You are in a breakout room now. Only its people hear you.",
+        MessageId::InAGroupNow => "You are in a breakout room now. Those who use another app than Photon can still hear you.",
         MessageId::GroupChanged => "You left the breakout room.",
         MessageId::GroupsNotChanged => "The breakout rooms could not be changed.",
         MessageId::OnlySpeakersOnStage => {
@@ -355,7 +355,7 @@ mod tests {
         ),
         (
             MessageId::InAGroupNow,
-            "You are in a breakout room now. Only its people hear you.",
+            "You are in a breakout room now. Those who use another app than Photon can still hear you.",
         ),
         (
             MessageId::GroupChanged,
