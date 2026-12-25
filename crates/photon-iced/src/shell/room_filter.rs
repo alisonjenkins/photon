@@ -33,6 +33,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 focus(BUTTON)
             }
+            FilterMsg::Fold(section, folded) => {
+                self.core.fold_section(section, folded);
+                self.refresh();
+                Task::none()
+            }
             FilterMsg::HideSpaces(hidden) => {
                 self.gui.room_list.set_picking_filter(false);
                 self.core.hide_rail(hidden);

@@ -114,6 +114,7 @@ pub mod runtime;
 pub mod saved_file;
 mod saved;
 mod search;
+mod sections;
 mod session;
 mod sessions;
 pub mod session_meta;
@@ -468,10 +469,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
-        let (filter, sort) = room_filter::kept_in(&settings);
-        self.rooms.filter(filter);
-        self.rooms.sort(sort);
-        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.rooms.arrange(room_filter::kept_in(&settings));
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));

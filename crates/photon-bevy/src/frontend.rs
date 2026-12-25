@@ -370,6 +370,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ArrangeSpaces
             | UserAction::FilterRooms
             | UserAction::SortRooms
+            | UserAction::FoldSection
             | UserAction::MarkAllRead
             | UserAction::FixSpelling
             | UserAction::LearnWord
