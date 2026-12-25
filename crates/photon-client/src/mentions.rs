@@ -122,6 +122,10 @@ pub enum MessageStyle {
     Markdown,
     /// As it is written.
     Plain,
+    /// With its Markdown as formatting, and without notifying anyone (`m.notice`, which the
+    /// default push rules never notify of). It names nobody in `m.mentions`; the names in it are
+    /// links still.
+    Silent,
 }
 
 /// The content of a text message whose `body` mentions `mentions`.
@@ -158,9 +162,14 @@ pub fn styled_content(
     let content = match (style, formatted) {
         (MessageStyle::Action, Some(html)) => Content::emote_html(body, html),
         (MessageStyle::Action, None) => Content::emote_plain(body),
+        (MessageStyle::Silent, Some(html)) => Content::notice_html(body, html),
+        (MessageStyle::Silent, None) => Content::notice_plain(body),
         (_, Some(html)) => Content::text_html(body, html),
         (_, None) => Content::text_plain(body),
     };
+    if style == MessageStyle::Silent {
+        return content.add_mentions(Mentions::new());
+    }
     let mut marked = Mentions::with_user_ids(user_ids);
     marked.room = valid.iter().any(|(_, target)| *target == Valid::Room);
     content.add_mentions(marked)
@@ -588,6 +597,19 @@ mod tests {
         let plain = sent(MessageStyle::Plain);
         assert_eq!(plain["body"], "*waves*");
         assert!(plain.get("formatted_body").is_none());
+    }
+
+    #[test]
+    fn a_silent_message_is_a_notice_that_mentions_nobody() {
+        let body = "*psst* Bob";
+        let mentions = [at("@bob:example.org", body, 0, "Bob")];
+        let content = styled_content(body, &mentions, MessageStyle::Silent);
+        let sent = serde_json::to_value(content).unwrap();
+        assert_eq!(sent["msgtype"], "m.notice");
+        assert_eq!(sent["m.mentions"], serde_json::json!({}));
+        let html = sent["formatted_body"].as_str().unwrap();
+        assert!(html.contains("<em>psst</em>"), "{html}");
+        assert!(html.contains(BOB_LINK), "{html}");
     }
 
     #[test]

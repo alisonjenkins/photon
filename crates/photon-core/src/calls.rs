@@ -38,6 +38,7 @@ use crate::call::video_quality::VideoQualityControl;
 use crate::camera_effect::CameraEffectControl;
 use crate::device_check::CallStart;
 use crate::events::Events;
+use crate::recording::RecordingShared;
 use crate::request_ui_wake;
 use crate::runtime::KeyClock;
 use crate::settings::sections::calls::CallsPage;
@@ -91,6 +92,8 @@ pub struct CallShared {
     events: Arc<Events>,
     /// The settings page that offers the device picker while a call is held.
     page: Option<Arc<CallsPage>>,
+    /// The running call's recording, which ends with it.
+    recording: Arc<RecordingShared>,
     /// Who is in the call of the open room.
     presence: Mutex<Presence>,
     /// Held from reading the state to publishing the view model, so publishes keep order.
@@ -169,6 +172,7 @@ impl CallShared {
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
+            recording: Arc::new(RecordingShared::new(Arc::clone(&voice))),
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
@@ -199,6 +203,11 @@ impl CallShared {
     #[must_use]
     pub const fn voice(&self) -> &Arc<VoiceControl> {
         &self.voice
+    }
+
+    /// The running call's recording.
+    pub(crate) const fn recording(&self) -> &Arc<RecordingShared> {
+        &self.recording
     }
 
     /// Whether the user asked to be told when they talk while muted.
@@ -406,6 +415,7 @@ impl CallShared {
             // What is left of a sound would go out once the microphone is on again.
             self.voice.sounds().stop();
         }
+        self.recording.call(&vm);
         self.events.set_call(own_call(&vm));
         let left_alone = self
             .left_alone

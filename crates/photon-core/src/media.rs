@@ -205,7 +205,7 @@ impl<P> Core<P> {
 
     /// The media behind `key`: one in the open room or its list of files, with its thumbnail
     /// and decryption, or else plain media, which is what avatars are.
-    fn media_of(&self, key: &MediaKey) -> Media {
+    pub(crate) fn media_of(&self, key: &MediaKey) -> Media {
         self.timeline
             .media_for(key.as_str())
             .or_else(|| self.room_files.media_for(key.as_str()))
