@@ -165,6 +165,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     } = parts;
     let own = keys.own.clone();
     let quality = status.video_quality();
+    session.follow_quality(Arc::clone(&quality));
     let (incoming, mut keys) = keys.split();
     let mut incoming = Some(incoming);
     keys.tag(session.call_id().clone());

@@ -6,7 +6,9 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
+use photon_platform::call_media::PublishSpec;
 use photon_platform::call_media::TrackKind;
+use photon_platform::codec::VideoCodec;
 use serde::{Deserialize, Serialize};
 
 /// How a picture is weighed against the upload it takes.
@@ -120,6 +122,8 @@ impl VideoQuality {
 /// little data as it can (parity C8). Read for each picture, so it is numbers and no lock.
 #[derive(Debug, Default)]
 pub struct VideoQualityControl {
+    /// The codec picked, as [`Self::set_codec`] numbers it.
+    codec: AtomicU8,
     camera: AtomicU8,
     screen: AtomicU8,
     low_bandwidth: AtomicBool,
@@ -128,6 +132,29 @@ pub struct VideoQualityControl {
 }
 
 impl VideoQualityControl {
+    /// Send the pictures in `codec` from the next publish on; `None` leaves it to the call.
+    pub fn set_codec(&self, codec: Option<VideoCodec>) {
+        let number = match codec {
+            Some(VideoCodec::Vp8) => 1,
+            Some(VideoCodec::H264) => 2,
+            // Nothing here encodes the others.
+            Some(VideoCodec::Vp9 | VideoCodec::Av1) | None => 0,
+        };
+        self.codec.store(number, Ordering::Relaxed);
+    }
+
+    /// How `track` is to be published, given what was picked.
+    #[must_use]
+    pub fn publish_spec(&self, track: TrackKind) -> PublishSpec {
+        let video = matches!(track, TrackKind::Camera | TrackKind::Screen);
+        let codec = match self.codec.load(Ordering::Relaxed) {
+            1 if video => Some(VideoCodec::Vp8),
+            2 if video => Some(VideoCodec::H264),
+            _ => None,
+        };
+        PublishSpec { codec, size: None }
+    }
+
     /// Send the camera at `camera` and a shared screen at `screen` from the next picture.
     pub fn set(&self, camera: VideoQuality, screen: VideoQuality) {
         self.camera.store(camera.code(), Ordering::Relaxed);
@@ -204,6 +231,21 @@ mod tests {
                 assert_eq!(control.limits(TrackKind::Screen), screen.screen());
             }
         }
+    }
+
+    #[test]
+    fn a_picked_codec_is_for_pictures_only() {
+        let control = VideoQualityControl::default();
+        let codec = |track| control.publish_spec(track).codec;
+        assert_eq!(codec(TrackKind::Camera), None);
+        for picked in [VideoCodec::Vp8, VideoCodec::H264] {
+            control.set_codec(Some(picked));
+            assert_eq!(codec(TrackKind::Camera), Some(picked));
+            assert_eq!(codec(TrackKind::Screen), Some(picked));
+            assert_eq!(codec(TrackKind::Microphone), None);
+        }
+        control.set_codec(None);
+        assert_eq!(codec(TrackKind::Screen), None);
     }
 
     #[test]

@@ -30,6 +30,7 @@ use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::settings::sections::lower_others::{KeptLowerOthers, LOWER_OTHERS, LowerOthers};
 use crate::settings::sections::ring_ask::{KeptRingAsk, RING_ASK};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
+use crate::settings::sections::video_format;
 use crate::speakers::SpeakerChoice;
 use crate::voice::OverhearChoice;
 
@@ -810,6 +811,9 @@ impl CallsPage {
                 *picked = *listed.get(*index).ok_or_else(|| unknown_row(row))?;
                 settings.set(&kept)
             }
+            (video_format::VIDEO_FORMAT, Edit::Choose(index)) if SENDS_VIDEO_ITSELF => {
+                video_format::pick(&settings, *index)?
+            }
             (DEVICE_CHECK, Edit::Toggle(on)) if self.offers_check.load(Ordering::Relaxed) => {
                 settings.set(&KeptCheck {
                     before_joining: *on,
@@ -866,6 +870,9 @@ impl CallsPage {
             let low = settings.value::<KeptLowBandwidth>().unwrap_or_default().on;
             self.quality.set_low_bandwidth(low);
             rows.push(low_bandwidth_row(low));
+            let (row, codec) = video_format::shown(&settings);
+            self.quality.set_codec(codec);
+            rows.push(row);
             rows.extend(quality_rows(kept));
         }
         rows.extend(start_rows(
@@ -906,6 +913,7 @@ impl CallsPage {
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
     settings.keep::<super::hidden_reactions::HiddenReactions>();
+    settings.keep::<video_format::KeptVideoFormat>();
     settings.keep::<KeptVoicePlaces>();
     settings.keep::<KeptAwake>();
     settings.keep::<KeptCall>();
