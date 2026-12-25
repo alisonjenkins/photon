@@ -111,6 +111,7 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             "Moving the room in the list",
             |port, room| port.set_own_section(room, section),
             move |marks| marks.own_section = shown,
+            false,
         )
     }
 
