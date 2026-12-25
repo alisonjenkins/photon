@@ -837,7 +837,10 @@ fn icon_button(
     style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
 ) -> Element<'_, Message> {
     let face = column![
-        icons::tinted(icon, ICON_SIZE, look::main),
+        // In the colour of the words beside it, as the button's own colour differs by look.
+        icons::tinted(icon, ICON_SIZE, move |theme| {
+            style(theme, iced::widget::button::Status::Active).text_color
+        }),
         text(label).size(look::size::CAPTION)
     ]
     .spacing(4)

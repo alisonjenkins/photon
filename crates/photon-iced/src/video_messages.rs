@@ -30,8 +30,9 @@ use photon_api::voice_messages::VoiceState;
 use photon_api::voice_messages::clock;
 
 use crate::focusable_button::focusable_button;
+use crate::icons;
 use crate::icons::Icon;
-use crate::icons::icon;
+use crate::icons::tinted;
 use crate::image_viewer::fit_within;
 use crate::look;
 use crate::media::Pictures;
@@ -164,11 +165,11 @@ impl VideosArea {
         let shown = if goes {
             under
         } else {
-            let play = focusable_button(icon(Icon::Play, 28.0, look::TEXT), send(VideoMsg::Play(key.clone())))
-                .padding(14)
-                .style(look::secondary);
             // Seen on a picture of any colour.
-            let play = container(play).style(look::over_video);
+            let play = icons::icon(Icon::Play, 28.0, look::TEXT);
+            let play = focusable_button(play, send(VideoMsg::Play(key.clone())))
+                .padding(14)
+                .style(look::over_video);
             stack![under, container(play).center(Fill)]
                 .width(area.width)
                 .height(area.height)
@@ -233,7 +234,7 @@ impl VideosArea {
             (false, false) => None,
         };
         if let Some((sign, press)) = button {
-            let button = focusable_button(icon(sign, 14.0, look::TEXT), send(press))
+            let button = focusable_button(tinted(sign, 14.0, look::main), send(press))
                 .padding(6)
                 .style(look::secondary);
             line = line.push(button.boxed());
@@ -254,7 +255,7 @@ impl VideosArea {
             (None, Some(length)) => clock(length),
             (_, None) => String::new(),
         };
-        line.push(text(time).size(12).color(look::TEXT_2).boxed())
+        line.push(text(time).size(12).style(look::quiet_text).boxed())
             .boxed()
     }
 }
@@ -268,7 +269,7 @@ fn with_failure(
     if state != Some(VoiceState::Failed) {
         return lines;
     }
-    let failed = text(FAILED).size(12).color(look::DANGER).width(width);
+    let failed = text(FAILED).size(12).style(look::alarm_text).width(width);
     column![lines, failed].spacing(4).boxed()
 }
 

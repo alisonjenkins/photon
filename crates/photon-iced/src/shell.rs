@@ -538,6 +538,8 @@ pub enum Message {
     Suggestion(SuggestionKey),
     /// The room switcher card.
     Switcher(SwitcherMsg),
+    /// Whether the computer is set to light or dark windows.
+    SystemTheme(iced::theme::Mode),
     /// A key that can be the push-to-talk key went down or up.
     TalkKey(TalkKeyMsg),
     /// Wait for a person to come online and be told, or stop waiting.
@@ -667,6 +669,8 @@ pub struct Shell<C> {
     shown: Shown,
     /// The look, in the accent the user chose.
     theme: iced::Theme,
+    /// The computer is set to light windows, for a look that follows it.
+    light_computer: bool,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
     /// The gate's token between steps.
@@ -818,6 +822,7 @@ impl<C: PhotonCore> Shell<C> {
             background: None,
             shown: Shown::default(),
             theme: crate::look::theme(),
+            light_computer: false,
             sign_out: SignOutWait::default(),
             gate: GateArea::default(),
             vault: None,
@@ -1024,6 +1029,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(false),
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
+            Message::SystemTheme(mode) => self.system_theme(mode),
             Message::TalkKey(message) => self.talk_key(message),
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
             Message::TextFile(message) => self.text_file(message),
@@ -2524,7 +2530,7 @@ impl<C: PhotonCore> Shell<C> {
         self.core.appearance().snapshot().scale()
     }
 
-    /// Photon's look, in the accent the user chose.
+    /// The look and the accent the user chose.
     #[must_use]
     pub fn theme(&self) -> iced::Theme {
         self.theme.clone()
@@ -2533,8 +2539,9 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if self.is_covered() {
-            // Over the sky, not the user's own picture, which may be nobody else's business.
-            return iced::widget::stack![crate::backdrop::sky(), self.cover()].boxed();
+            // Not over the user's own picture, which may be nobody else's business.
+            let behind = crate::backdrop::behind(None, look::has_sky(&self.theme));
+            return iced::widget::stack![behind, self.cover()].boxed();
         }
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
             .spacing(GAP)
@@ -2567,7 +2574,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// `content` over the night sky, or the user's own picture.
     fn over_background<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
-        let behind = crate::backdrop::behind(self.background.as_ref());
+        let behind = crate::backdrop::behind(self.background.as_ref(), look::has_sky(&self.theme));
         iced::widget::stack![behind, content].boxed()
     }
 
@@ -2594,6 +2601,7 @@ impl<C: PhotonCore> Shell<C> {
         let watch = self.watch_subscription();
         Subscription::batch([
             Subscription::run(core_wakes),
+            iced::system::theme_changes().map(Message::SystemTheme),
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
             iced::event::listen_with(visits::mouse_button),
