@@ -108,6 +108,7 @@ pub(super) struct Shown {
     session: Seen,
     sessions: Seen,
     settings: Seen,
+    share_clip: Seen,
     sign_out: Seen,
     source: Seen,
     space_folders: Seen,
@@ -205,6 +206,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_read_aloud();
         self.show_captions();
         self.show_recording();
+        self.show_share_clip();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -721,6 +723,13 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.call_area().show_may_take_out(may);
         let may_lock = self.core.may_lock_call();
         self.gui.call_area().show_may_lock(may_lock);
+    }
+
+    fn show_share_clip(&mut self) {
+        let clip = self.core.share_clip();
+        if self.shown.share_clip.moved(clip.version()) {
+            self.gui.call_area().show_clip(&clip.snapshot());
+        }
     }
 
     fn show_captions(&mut self) {

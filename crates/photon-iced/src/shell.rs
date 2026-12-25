@@ -1371,6 +1371,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::SaveClip => self.core.save_clip(),
             CallBarMsg::Captions(on) => {
                 self.show_captions_of_call(on);
                 return Task::none();
@@ -1461,6 +1462,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::Captions(_)
             | CallBarMsg::Record(_)
+            | CallBarMsg::SaveClip
             | CallBarMsg::ForgetRecording
             | CallBarMsg::ShareCamera(_)
             | CallBarMsg::ShareSound(_)

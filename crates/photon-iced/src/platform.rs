@@ -187,6 +187,9 @@ fn assemble(
     core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
         photon_native::files::downloads_dir(),
     )));
+    if let Some(folder) = photon_native::files::downloads_dir() {
+        core.offer_clips(folder);
+    }
     if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
         core.use_captioner(Arc::new(captioner));
     }

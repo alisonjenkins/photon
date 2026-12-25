@@ -106,6 +106,7 @@ pub mod sessions;
 pub mod settings;
 pub mod settings_search;
 pub mod share;
+pub mod share_clip;
 pub mod share_cut;
 pub mod share_zoom;
 pub mod show_media;
