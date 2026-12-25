@@ -157,7 +157,7 @@ async fn room_list_publishes_the_joined_rooms() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn subscribing_a_room_asks_the_server_for_its_timeline() {
+async fn subscribing_rooms_asks_the_server_for_their_timelines() {
     use matrix_sdk::ruma::api::client::sync::sync_events::msc4186 as v5;
 
     let server = MatrixMockServer::new().await;
@@ -177,9 +177,9 @@ async fn subscribing_a_room_asks_the_server_for_its_timeline() {
         .await
         .expect("builds");
     handle.start().await;
-    let room = room_id!("!open:example.org");
+    let rooms = ["!open:example.org", "!kept:example.org"];
     handle
-        .subscribe_room(room.as_str())
+        .subscribe_rooms(&rooms)
         .await
         .expect("subscribes");
 
@@ -193,10 +193,9 @@ async fn subscribing_a_room_asks_the_server_for_its_timeline() {
             .await
             .expect("requests are recorded");
         subscribed = requests.iter().skip(scanned).any(|request| {
-            serde_json::from_slice::<serde_json::Value>(&request.body)
-                .ok()
-                .and_then(|body| body.get("room_subscriptions")?.get(room.as_str()).cloned())
-                .is_some()
+            let body = serde_json::from_slice::<serde_json::Value>(&request.body).ok();
+            let asked = body.as_ref().and_then(|body| body.get("room_subscriptions"));
+            asked.is_some_and(|asked| rooms.iter().all(|room| asked.get(room).is_some()))
         });
         scanned = requests.len();
         if subscribed {
@@ -207,7 +206,7 @@ async fn subscribing_a_room_asks_the_server_for_its_timeline() {
     handle.stop().await;
     assert!(
         subscribed,
-        "no sliding sync request subscribed to the open room"
+        "no sliding sync request subscribed to both rooms"
     );
 }
 

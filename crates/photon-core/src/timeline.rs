@@ -74,6 +74,27 @@ pub fn retry_delay(failures: u32) -> Duration {
         .map_or(MAX_RETRY_DELAY, |delay| delay.min(MAX_RETRY_DELAY))
 }
 
+/// The media named `key` of a picture or file among `items`.
+#[must_use]
+pub fn media_in(items: &[TimelineItem], key: &str) -> Option<Media> {
+    items.iter().find_map(|item| match &item.body {
+        ItemBody::Event(event) => match &event.content {
+            ItemContent::Image { media, .. }
+            | ItemContent::Sticker { media, .. }
+            | ItemContent::Voice { media, .. }
+            | ItemContent::Audio { media, .. }
+            | ItemContent::Video { media, .. }
+            | ItemContent::File { media, .. }
+                if media.key() == key =>
+            {
+                Some(media.clone())
+            }
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
 /// The event id of the newest event in `items` that the homeserver knows about.
 #[must_use]
 pub fn latest_remote_event(items: &[TimelineItem]) -> Option<&str> {
@@ -169,6 +190,8 @@ struct State {
     /// The user is told that going to a message, or back to the newest, is under way.
     past: Past,
     jump: Option<Jump>,
+    /// The replies the user went from to what they answer, the last one last.
+    replies: Vec<EventId>,
     /// Counts the jumps and the timelines asked for. Kept across rooms, so neither a jump's
     /// number nor a request's ticket is ever used twice.
     asked: u64,
@@ -289,6 +312,7 @@ impl TimelineShared {
             folds,
             past: state.around.is_some().then_some(state.past),
             jump: state.jump.clone(),
+            back: !state.replies.is_empty(),
             finding: state
                 .next
                 .as_ref()
@@ -306,22 +330,7 @@ impl TimelineShared {
     /// and the encryption details a bare key lacks.
     #[must_use]
     pub fn media_for(&self, key: &str) -> Option<Media> {
-        self.lock().items.iter().find_map(|item| match &item.body {
-            ItemBody::Event(event) => match &event.content {
-                ItemContent::Image { media, .. }
-                | ItemContent::Sticker { media, .. }
-                | ItemContent::Voice { media, .. }
-                | ItemContent::Audio { media, .. }
-                | ItemContent::Video { media, .. }
-                | ItemContent::File { media, .. }
-                    if media.key() == key =>
-                {
-                    Some(media.clone())
-                }
-                _ => None,
-            },
-            _ => None,
-        })
+        media_in(&self.lock().items, key)
     }
 
     /// Whether the open timeline has had its first `Reset`.

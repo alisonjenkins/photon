@@ -689,6 +689,7 @@ impl GuiHarness for Iced {
                 self.send(Message::CoreChanged)?;
             }
             UserAction::ShowMessage
+            | UserAction::BackToReply
             | UserAction::LoadNewer
             | UserAction::ShowLatest
             | UserAction::JumpToDate => {
@@ -825,6 +826,9 @@ impl GuiHarness for Iced {
             }
             UserAction::ShowMessage => {
                 support::click(self.shell()?, OLD_QUOTE);
+            }
+            UserAction::BackToReply => {
+                support::click(self.shell()?, photon_iced::jump::BACK_TO_REPLY);
             }
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
@@ -1141,6 +1145,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "PlayVoice",
         "ReadFile",
         "ShowMessage",
+        "BackToReply",
         "LoadNewer",
         "ShowLatest",
         "JumpToDate",
