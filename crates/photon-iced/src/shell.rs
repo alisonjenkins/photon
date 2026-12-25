@@ -64,6 +64,7 @@ use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
+use crate::call_topic::CallTopicMsg;
 use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
@@ -198,6 +199,7 @@ mod pins;
 mod polls;
 mod pop_out;
 mod presence;
+mod call_topic;
 mod quote;
 mod ring_ask;
 mod receipts;
@@ -274,6 +276,8 @@ pub enum Message {
     CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
     /// A leave ended, and the idle call is back.
     CallLeft(Handoff<Call<Idle>>),
+    /// Writing what the call is about.
+    CallTopic(CallTopicMsg),
     /// Stop a single sign-on that waits on the browser.
     CancelSso,
     /// Something on the cards layer.
@@ -839,6 +843,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
+            Message::CallTopic(message) => self.call_topic(message),
             Message::CancelSso => self.cancel_sso(),
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
             Message::CloseMembers => self.members_changed(true),

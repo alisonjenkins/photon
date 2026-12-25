@@ -47,6 +47,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CallApi", "leave", User(&[JoinOrLeaveCall])),
     ("CallApi", "list_devices", User(&[PickDevice])),
     ("CallApi", "place_voices", Gui(LOOP)),
+    ("CallApi", "set_call_topic", User(&[SetCallTopic])),
     ("CallApi", "set_camera_on", User(&[ToggleCamera])),
     ("CallApi", "set_deafened", User(&[ToggleDeafen])),
     ("CallApi", "set_microphone_muted", User(&[ToggleMicrophone])),
