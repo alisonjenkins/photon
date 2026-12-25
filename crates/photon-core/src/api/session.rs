@@ -42,6 +42,7 @@ impl<P> Core<P> {
         self.media.stop_playing();
         self.media.recorder.discard();
         self.media.texts.clear();
+        self.translations.clear();
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();

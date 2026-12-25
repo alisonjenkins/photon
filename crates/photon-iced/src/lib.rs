@@ -156,6 +156,7 @@ pub mod tile;
 pub mod tile_chrome;
 pub mod tile_order;
 pub mod timeline;
+pub mod translations;
 mod transfers;
 pub mod trust;
 pub mod typed;
