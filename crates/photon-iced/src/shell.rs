@@ -64,6 +64,7 @@ use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
+use crate::breakout::BreakoutMsg;
 use crate::call_lock::CallLockMsg;
 use crate::call_topic::CallTopicMsg;
 use crate::cards::CardsMsg;
@@ -87,6 +88,7 @@ use crate::explore::ExploreMsg;
 use crate::export::ExportMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::video_messages::VideoMsg;
+use crate::video_recording::VideoRecordingMsg;
 use crate::voice_messages::VoiceMessageMsg;
 use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
@@ -235,6 +237,7 @@ mod report;
 mod call_link;
 mod call_lock;
 mod call_reactions;
+mod breakout;
 mod call_stage;
 mod call_trust;
 mod recording;
@@ -279,6 +282,7 @@ mod unreadable;
 mod unsent;
 mod visibility;
 mod video_messages;
+mod video_recording;
 mod visits;
 mod voice;
 mod voice_messages;
@@ -318,6 +322,8 @@ pub enum Message {
     AnswerInvite(RoomId, bool),
     /// Something on the lock, or on the card that changes its PIN.
     AppLock(AppLockMsg),
+    /// Something about the breakout rooms of the call.
+    Breakout(BreakoutMsg),
     /// The chat's last call did not take place; call the other person now, for the same.
     CallBack(CallKind),
     /// Something in the call bar.
@@ -346,6 +352,8 @@ pub enum Message {
     Composer(ComposerMsg),
     /// Copy a link to the call this device is in.
     CopyCallLink,
+    /// Copy what someone is called on a game service, from their profile card.
+    CopyGameName(Arc<str>),
     /// The core published something new.
     CoreChanged,
     /// Make a new account on the homeserver's own page.
@@ -601,6 +609,7 @@ pub enum Message {
     Unreadable(UnreadableMsg),
     /// Something on the picture viewer.
     Video(VideoMsg),
+    VideoRecording(VideoRecordingMsg),
     Viewer(ViewerMsg),
     /// The mouse's back or forward button, and the window it was pressed in.
     VisitButton(Visit, window::Id),
@@ -947,6 +956,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::AppLock(message) => self.app_lock(message),
+            Message::Breakout(message) => self.breakout(message),
             Message::CallBack(kind) => self.call_back(kind),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -964,6 +974,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Command(message) => self.command(message),
             Message::Composer(message) => self.compose(message),
             Message::CopyCallLink => self.copy_call_link(),
+            Message::CopyGameName(name) => iced::clipboard::write(name.to_string()).discard(),
             Message::CoreChanged => self.core_changed(),
             Message::CreateAccount => self.submit_sso(true),
             Message::DeclineCall(room) => self.decline_call(&room),
@@ -1090,6 +1101,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
             Message::Video(message) => self.video_message(message),
+            Message::VideoRecording(message) => self.video_recording(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),
@@ -2143,6 +2155,7 @@ impl<C: PhotonCore> Shell<C> {
                 return Task::none();
             }
             StageMsg::LetSpeak(user, on) => return self.let_speak(&user, on),
+            StageMsg::MoveTo(user, group) => return self.move_to_group(&user, group),
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();

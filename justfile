@@ -63,6 +63,14 @@ test-call-homeservers:
     cd test-env && docker compose -f docker-compose.yml -f docker-compose.far.yml up -d --wait
     cargo test -p photon-headless --features test-control --test call_across_homeservers -- --ignored
 
+# What the app does with rooms and messages on the test homeserver, with several people and
+# devices (crates/photon-core/tests/*_on_homeserver.rs). It is left running, as above.
+test-homeserver:
+    cd test-env && ./configure-synapse.sh
+    cd test-env && docker compose up -d --wait synapse rtc-transports
+    cargo test -p photon-core --features fake --test rooms_on_homeserver \
+        --test messages_on_homeserver --test offline_on_homeserver -- --ignored
+
 # SC-005 against the new app: set PHOTON_KEYFRAME_WATCH_MS=600000 for the full ten minutes.
 test-native-keyframe-rate:
     cargo build -p photon-bevy --features test-control

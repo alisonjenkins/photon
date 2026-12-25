@@ -84,7 +84,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::OrderRoom => Ok("place_room"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
-        UserAction::ShowMessage => Ok("open_room_at"),
+        UserAction::BackToReply | UserAction::ShowMessage => Ok("open_room_at"),
         UserAction::JumpToDate => Ok("event_near"),
         UserAction::LoadNewer => Ok("paginate_forward"),
         UserAction::SearchMessages | UserAction::ShowMentions => Ok("search_messages"),
@@ -179,6 +179,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PreviewShare
         | UserAction::SetStage
         | UserAction::LetSpeak
+        | UserAction::SplitCall
+        | UserAction::MoveToGroup
+        | UserAction::EndGroups
         | UserAction::PushToTalk
         | UserAction::AskToMute
         | UserAction::LockCall
@@ -190,6 +193,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyCode
         | UserAction::CopyMessages
         | UserAction::ReadAloud
+        | UserAction::RecordVideo
         | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck
@@ -210,6 +214,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ShowShortcuts
         | UserAction::TakeScreenshot
         | UserAction::ShareSound
+        | UserAction::WriteOutVoice
         | UserAction::ShowSavedFile
         | UserAction::UncoverMessage => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
@@ -468,6 +473,7 @@ mod tests {
                 UserAction::PlayVoice,
                 UserAction::ReadFile,
                 UserAction::ShowMessage,
+                UserAction::BackToReply,
                 UserAction::LoadNewer,
                 UserAction::ShowLatest,
                 UserAction::JumpToDate,

@@ -419,6 +419,9 @@ impl Frontend for BevyFrontend {
             | UserAction::HearFirst
             | UserAction::SetStage
             | UserAction::LetSpeak
+            | UserAction::SplitCall
+            | UserAction::MoveToGroup
+            | UserAction::EndGroups
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::AskToMute
@@ -442,7 +445,9 @@ impl Frontend for BevyFrontend {
             | UserAction::SeeEdits
             | UserAction::ViewSource
             | UserAction::PlayVideo
+            | UserAction::WriteOutVoice
             | UserAction::PlayVoice
+            | UserAction::RecordVideo
             | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
@@ -518,6 +523,7 @@ impl Frontend for BevyFrontend {
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
             UserAction::ShowMessage
+            | UserAction::BackToReply
             | UserAction::LoadNewer
             | UserAction::ShowLatest
             | UserAction::JumpToDate => {

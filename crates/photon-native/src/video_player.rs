@@ -83,8 +83,11 @@ impl VideoPlayer for SandboxedVideoPlayer {
             .spawn(move || {
                 let _alone = speaker.lock().unwrap_or_else(PoisonError::into_inner);
                 let decoders = SandboxedDecoders::for_files();
-                let sound = match clip.sound.as_ref().map(|sound| sound.codec) {
+                let sound = match clip.sound.as_ref().map(|sound| &sound.codec) {
                     Some(SoundCodec::Mp3 { .. }) => TrackCodec::Mp3,
+                    Some(SoundCodec::Flac { .. }) => TrackCodec::Flac,
+                    Some(SoundCodec::Vorbis { .. }) => TrackCodec::Vorbis,
+                    Some(SoundCodec::Plain { .. }) => TrackCodec::Plain,
                     Some(SoundCodec::Opus) => TrackCodec::Opus,
                     Some(SoundCodec::Aac { .. }) | None => TrackCodec::Aac,
                 };
@@ -116,7 +119,8 @@ impl VideoPlayer for SandboxedVideoPlayer {
     }
 }
 
-const fn pictures_codec(clip: &VideoClip) -> TrackCodec {
+#[must_use]
+pub const fn pictures_codec(clip: &VideoClip) -> TrackCodec {
     match clip.codec {
         PictureCodec::Vp8 => TrackCodec::Vp8,
         PictureCodec::Vp9 => TrackCodec::Vp9,
@@ -146,9 +150,13 @@ fn first_picture(clip: &VideoClip, decoder: &mut impl Pictures) -> Option<I420Fr
 }
 
 /// Where the pictures come from. A trait so that a test can stand in for the decoder's child.
-trait Pictures {
+pub trait Pictures {
     /// Decode `packet`, or an empty one after the last, and give the next picture in the order
     /// they are shown, if one is ready.
+    ///
+    /// # Errors
+    ///
+    /// [`SandboxError`] when the decoder refused the packet, or its child ended.
     fn next(&mut self, packet: &[u8]) -> Result<Option<I420Frame>, SandboxError>;
 }
 
@@ -516,7 +524,8 @@ enum Run {
 }
 
 /// `picture` turned by `turn`.
-fn turned(picture: I420Frame, turn: Turn) -> I420Frame {
+#[must_use]
+pub fn turned(picture: I420Frame, turn: Turn) -> I420Frame {
     if turn == Turn::None {
         return picture;
     }

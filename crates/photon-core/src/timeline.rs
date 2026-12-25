@@ -190,6 +190,8 @@ struct State {
     /// The user is told that going to a message, or back to the newest, is under way.
     past: Past,
     jump: Option<Jump>,
+    /// The replies the user went from to what they answer, the last one last.
+    replies: Vec<EventId>,
     /// Counts the jumps and the timelines asked for. Kept across rooms, so neither a jump's
     /// number nor a request's ticket is ever used twice.
     asked: u64,
@@ -310,6 +312,7 @@ impl TimelineShared {
             folds,
             past: state.around.is_some().then_some(state.past),
             jump: state.jump.clone(),
+            back: !state.replies.is_empty(),
             finding: state
                 .next
                 .as_ref()
@@ -799,6 +802,7 @@ impl<P: MessagesPort + Clone + Send + 'static> Core<P> {
         let port = self.port.clone();
         let strip = self.strips_photo_details();
         let player = self.media.videos.hand.player();
+        let lasts = self.session_lasts();
         Box::pin(
             async move {
                 let bytes = if strip {
@@ -812,6 +816,11 @@ impl<P: MessagesPort + Clone + Send + 'static> Core<P> {
                 let details = sent_details::details(&bytes);
                 let bytes = Arc::new(bytes);
                 let details = with_poster(player, &bytes, details).await;
+                // Reading a video takes a while, and another account may be in use by now.
+                if !lasts() {
+                    tracing::warn!(room_id = %room, "file not sent: its account is no longer in use");
+                    return Err(SendFileFailed::Failed);
+                }
                 let sent = port.send_file(
                     room.clone(),
                     file.thread_root.map(|id| id.to_string()),

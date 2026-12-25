@@ -54,6 +54,40 @@ pub struct VoicePlaying {
     pub length: Option<Duration>,
 }
 
+/// How fast voice messages play. The pitch stays as it was.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum VoiceSpeed {
+    #[default]
+    Spoken,
+    /// Half as fast again.
+    Faster,
+    Double,
+}
+
+impl VoiceSpeed {
+    pub const ALL: [Self; 3] = [Self::Spoken, Self::Faster, Self::Double];
+
+    /// How many times as fast as it was spoken.
+    #[must_use]
+    pub const fn times(self) -> f32 {
+        match self {
+            Self::Spoken => 1.0,
+            Self::Faster => 1.5,
+            Self::Double => 2.0,
+        }
+    }
+
+    /// The one after it, and after the fastest the first again.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Spoken => Self::Faster,
+            Self::Faster => Self::Double,
+            Self::Double => Self::Spoken,
+        }
+    }
+}
+
 /// "1:05": how voice messages say a time.
 #[must_use]
 pub fn clock(time: Duration) -> String {
@@ -77,6 +111,12 @@ pub trait VoiceMessagesApi: Sized {
 
     /// Pause the one that plays, or give up fetching it.
     fn pause_voice(&self);
+
+    /// How fast they play.
+    fn voice_speed(&self) -> &Observable<VoiceSpeed>;
+
+    /// Play them at `speed` from now on, the one that plays too. It is kept.
+    fn set_voice_speed(&self, speed: VoiceSpeed);
 }
 
 #[cfg(test)]

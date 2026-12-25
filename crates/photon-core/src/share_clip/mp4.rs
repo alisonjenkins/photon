@@ -4,6 +4,8 @@
 use std::time::Duration;
 
 use super::h264::{Parameters, with_lengths};
+use photon_platform::video_player::SoundCodec;
+
 use super::moments::{Clip, PACKET, Piece};
 use super::weave::weave;
 
@@ -147,15 +149,13 @@ impl Track<'_> {
     }
 }
 
-/// What the numbers of a picture mean: the colours of a screen (sRGB), turned as BT.601 says,
-/// over the full range. Players take the narrower range of television unless they are told, and
-/// show the picture too dark.
-fn colours() -> Vec<u8> {
-    boxed(*b"colr", &[b"nclx", &[0, 1, 0, 13, 0, 6, 0x80]])
+/// What the numbers of a picture mean: see [`Clip::colours`].
+fn colours(colours: [u8; 7]) -> Vec<u8> {
+    boxed(*b"colr", &[b"nclx", &colours])
 }
 
 /// How the pictures are packed.
-fn h264_entry(size: (u32, u32), parameters: &Parameters) -> Vec<u8> {
+fn h264_entry(size: (u32, u32), parameters: &Parameters, meaning: [u8; 7]) -> Vec<u8> {
     let short = |of: usize| u16::try_from(of).unwrap_or(u16::MAX).to_be_bytes();
     let pixels = |of: u32| u16::try_from(of).unwrap_or(u16::MAX).to_be_bytes();
     // The profile, what it is limited to, and the level, as the sequence says them.
@@ -187,7 +187,7 @@ fn h264_entry(size: (u32, u32), parameters: &Parameters) -> Vec<u8> {
             &[0; 32],
             &[0, 24, 0xff, 0xff],
             &configuration,
-            &colours(),
+            &colours(meaning),
         ],
     )
 }
@@ -208,7 +208,34 @@ fn opus_entry() -> Vec<u8> {
     )
 }
 
+/// How the sound is packed: AAC-LC (ISO 14496-3), as the file it was taken from has it.
+fn aac_entry(rate_index: u8, channels: u8, rate: u32) -> Vec<u8> {
+    let [first, second] =
+        ((2_u16 << 11) | (u16::from(rate_index) << 7) | (u16::from(channels) << 3)).to_be_bytes();
+    // Descriptors, each a tag and a length before what it holds: the stream, its decoder (audio,
+    // of no said bitrate), what the decoder reads first, and how packets are timed.
+    let details = [
+        &[3, 25, 0, 0, 0, 4, 17, 0x40, 0x15][..],
+        &[0; 11],
+        &[5, 2, first, second, 6, 1, 2],
+    ]
+    .concat();
+    // The field holds rates that 16 bits hold; players take the rate from the descriptor.
+    let rate = u16::try_from(rate).map_or(0, |rate| u32::from(rate) << 16);
+    boxed(
+        *b"mp4a",
+        &[
+            &[0, 0, 0, 0, 0, 0, 0, 1],
+            &[0; 8],
+            &[0, channels, 0, 16, 0, 0, 0, 0],
+            &words(&[rate]),
+            &boxed(*b"esds", &[&words(&[0]), &details]),
+        ],
+    )
+}
+
 /// The file of `clip`, whose pictures `parameters` belong to.
+#[must_use]
 pub fn write(clip: &Clip, parameters: &Parameters) -> Vec<u8> {
     let pictures: Vec<Vec<u8>> = clip.pictures.iter().map(|piece| with_lengths(&piece.data)).collect();
     let mut tracks = vec![Track {
@@ -217,22 +244,38 @@ pub fn write(clip: &Clip, parameters: &Parameters) -> Vec<u8> {
         size: clip.size,
         kind: b"vide",
         about: boxed(*b"vmhd", &[&words(&[1, 0, 0])]),
-        entry: h264_entry(clip.size, parameters),
+        entry: h264_entry(clip.size, parameters, clip.colours),
         pieces: &clip.pictures,
         sizes: pictures.iter().map(|data| number(data.len())).collect(),
         end: clip.length,
     }];
     if let Some(last) = clip.sound.last() {
+        let (entry, scale, packet) = match clip.sound_codec {
+            SoundCodec::Aac {
+                rate_index,
+                channels,
+            } => {
+                let rate = clip.sound_codec.rate();
+                let packet = Duration::from_secs(1_024).checked_div(rate);
+                (aac_entry(rate_index, channels, rate), rate, packet.unwrap_or(PACKET))
+            }
+            // Nothing makes a clip with any other.
+            SoundCodec::Opus
+            | SoundCodec::Mp3 { .. }
+            | SoundCodec::Flac { .. }
+            | SoundCodec::Vorbis { .. }
+            | SoundCodec::Plain { .. } => (opus_entry(), SOUND_SCALE, PACKET),
+        };
         tracks.push(Track {
             id: 2,
-            scale: SOUND_SCALE,
+            scale,
             size: (0, 0),
             kind: b"soun",
             about: boxed(*b"smhd", &[&words(&[0, 0])]),
-            entry: opus_entry(),
+            entry,
             pieces: &clip.sound,
             sizes: clip.sound.iter().map(|piece| number(piece.data.len())).collect(),
-            end: last.at.saturating_add(PACKET),
+            end: last.at.saturating_add(packet),
         });
     }
 

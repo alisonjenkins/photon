@@ -3,15 +3,18 @@
 //! Pressing a bar plays from there. The core holds what plays
 //! ([`photon_api::voice_messages`]).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use iced::Center;
 use iced::Element;
 use iced::Fill;
+use iced::Fit;
 use iced::Theme;
 use iced::Widget as _;
 use iced::border;
+use iced::widget::Column;
 use iced::widget::Row;
 use iced::widget::container;
 use iced::widget::mouse_area;
@@ -20,8 +23,11 @@ use iced::widget::text;
 use photon_api::media::MediaKey;
 use photon_api::voice_messages::Loudness;
 use photon_api::voice_messages::VoicePlaying;
+use photon_api::voice_messages::VoiceSpeed;
 use photon_api::voice_messages::VoiceState;
 use photon_api::voice_messages::clock;
+use photon_api::voice_texts::VoiceText;
+use photon_api::voice_texts::VoiceTextsVm;
 
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
@@ -34,6 +40,20 @@ pub const FAILED: &str = "This voice message can't be played. Press play to try 
 
 /// Said while it is fetched.
 pub const LOADING: &str = "Loading…";
+
+/// Said before the speech model is fetched.
+const EXPLAINED: &str = "Writes out what is said, in English. This computer does it: the \
+    message is sent nowhere. It needs a speech model first, which it fetches once from \
+    huggingface.co.";
+
+/// Said while there are no words yet.
+pub const WRITING: &str = "Writing it out…";
+
+/// Said when there never were any.
+pub const NO_WORDS: &str = "No English words were heard in it.";
+
+/// How wide the words may get.
+const WIDEST: u32 = 480;
 
 /// How many bars its shape is drawn in.
 const BARS: u16 = 48;
@@ -55,6 +75,15 @@ pub enum VoiceMessageMsg {
     /// What was asked to play does, or cannot.
     Asked,
     Pause,
+    /// Write this one out as text; `fetch` says the speech model may be fetched for it.
+    WriteOut {
+        key: MediaKey,
+        fetch: bool,
+    },
+    /// Hide its text again.
+    HideText(MediaKey),
+    /// Play them all at this speed.
+    Speed(VoiceSpeed),
 }
 
 const fn send(message: VoiceMessageMsg) -> Message {
@@ -67,14 +96,29 @@ pub struct VoiceMessagesArea {
     /// They can play here. Otherwise each is drawn as a file.
     pub can_play: bool,
     playing: Option<VoicePlaying>,
+    /// How fast they play.
+    pub speed: VoiceSpeed,
+    /// They can be written out here.
+    writes: bool,
+    texts: HashMap<MediaKey, VoiceText>,
 }
 
 /// What the row of a voice message looks like, by which it is drawn anew.
-pub type Sight = (bool, Option<(u8, Duration, Option<Duration>)>);
+pub type Sight = (
+    [bool; 2],
+    VoiceSpeed,
+    Option<(u8, Duration, Option<Duration>)>,
+    Option<VoiceText>,
+);
 
 impl VoiceMessagesArea {
     pub fn show(&mut self, playing: Option<&VoicePlaying>) {
         self.playing = playing.cloned();
+    }
+
+    pub fn show_texts(&mut self, texts: &VoiceTextsVm) {
+        self.writes = texts.offered;
+        self.texts.clone_from(&texts.texts);
     }
 
     /// How the message `key` is doing, if it is the one in hand.
@@ -96,7 +140,8 @@ impl VoiceMessagesArea {
             };
             (state, playing.at, playing.length)
         });
-        (self.can_play, playing)
+        let text = self.texts.get(&MediaKey::new(key)).cloned();
+        ([self.can_play, self.writes], self.speed, playing, text)
     }
 
     /// The message `key`, which the sender says is `length` long and `loudness` loud.
@@ -131,19 +176,90 @@ impl VoiceMessagesArea {
             (None, Some(length)) => clock(length),
             (_, None) => String::new(),
         };
+        let written = self.texts.get(&media);
         let line = row![
             button,
             shape(&media, at, length, loudness),
             text(time).size(12).style(look::quiet_text),
+            speed_button(self.speed),
         ]
+        .extend(self.writes.then(|| write_button(&media, written)))
         .spacing(10)
         .align_y(Center);
-        if state == Some(VoiceState::Failed) {
-            let failed = text(FAILED).size(12).style(look::alarm_text);
-            return iced::widget::column![line, failed].spacing(4).boxed();
-        }
-        line.boxed()
+        let failed = (state == Some(VoiceState::Failed))
+            .then(|| text(FAILED).size(12).style(look::alarm_text).boxed());
+        Column::new()
+            .push(line.boxed())
+            .extend(failed)
+            .extend(written.map(|text| words(&media, text)))
+            .spacing(4)
+            .boxed()
     }
+}
+
+/// Writes the message out, or hides its text.
+fn write_button<'a>(key: &MediaKey, written: Option<&VoiceText>) -> Element<'a, Message> {
+    let again = matches!(written, None | Some(VoiceText::Failed { .. }));
+    let (label, press) = if again {
+        let write = VoiceMessageMsg::WriteOut {
+            key: key.clone(),
+            fetch: false,
+        };
+        ("Show as text", write)
+    } else {
+        ("Hide text", VoiceMessageMsg::HideText(key.clone()))
+    };
+    focusable_button(text(label).size(12), send(press))
+        .padding([4, 8])
+        .style(look::ghost)
+        .boxed()
+}
+
+/// Says how fast voice messages play, and goes to the next speed on a press.
+fn speed_button<'a>(speed: VoiceSpeed) -> Element<'a, Message> {
+    let label = text(format!("{}×", speed.times())).size(12).center();
+    // As wide with every speed, so that nothing beside it moves.
+    focusable_button(label.width(24), send(VoiceMessageMsg::Speed(speed.next())))
+        .padding([4, 6])
+        .style(look::ghost)
+        .boxed()
+}
+
+/// What is under the message: its words, or what they wait for.
+fn words<'a>(key: &MediaKey, written: &VoiceText) -> Element<'a, Message> {
+    let small = |words: String| text(words).size(12).style(look::quiet_text).boxed();
+    let body = |words: String| {
+        text(words)
+            .size(look::size::BODY)
+            .style(look::main_text)
+            .selectable(true)
+            .boxed()
+    };
+    let shown = match written {
+        VoiceText::NeedsModel { bytes } => {
+            let fetch = VoiceMessageMsg::WriteOut {
+                key: key.clone(),
+                fetch: true,
+            };
+            let label = format!("Fetch {} MB", bytes.div_ceil(1_000_000));
+            let fetch = focusable_button(text(label).size(look::size::SMALL), send(fetch))
+                .padding([6, 12])
+                .style(look::primary);
+            iced::widget::column![small(EXPLAINED.to_owned()), fetch]
+                .spacing(8)
+                .boxed()
+        }
+        VoiceText::Fetching { percent } => small(format!("Fetching the speech model: {percent} %")),
+        VoiceText::Writing(words) if words.is_empty() => small(WRITING.to_owned()),
+        VoiceText::Writing(words) => body(format!("{words}…")),
+        VoiceText::Written(words) if words.is_empty() => small(NO_WORDS.to_owned()),
+        VoiceText::Written(words) => body(words.to_string()),
+        VoiceText::Failed { reason } => text(format!("It could not be written out: {reason}."))
+            .size(12)
+            .style(look::alarm_text)
+            .boxed(),
+    };
+    container(shown).width(Fit.max(WIDEST)).boxed()
 }
 
 /// How loud bar `bar` of [`BARS`] is: the loudest of the steps it stands for.

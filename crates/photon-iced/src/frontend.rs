@@ -117,6 +117,7 @@ use crate::thread_window::ThreadWindowArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
+use crate::video_recording::FilmingArea;
 use crate::voice_recording::RecordingArea;
 use crate::watch::WatchArea;
 
@@ -209,6 +210,7 @@ pub struct IcedFrontend {
     pub(crate) timeline: TimelineArea,
     /// The video shown to everybody in the call.
     pub(crate) together: Option<TogetherVm>,
+    pub(crate) video_recording: FilmingArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
     pub(crate) voice: VoiceArea,
@@ -301,6 +303,7 @@ impl IcedFrontend {
             together: None,
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
+            video_recording: FilmingArea::default(),
             voice_recording: RecordingArea::default(),
             watch: WatchArea::default(),
         }
@@ -427,6 +430,8 @@ impl IcedFrontend {
         let placed = self
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
+        let side = self.side_page();
+        let tools_fit = self.panels.tools_fit(&placed, side.is_some());
         let base = layout::arrange(Areas {
             banner: column![
                 self.banner.view(),
@@ -465,10 +470,10 @@ impl IcedFrontend {
                     self.encryption.changed_identities(),
                     self.open_room.as_ref(),
                 ),
-                self.composer_unless_invited(),
+                self.composer_unless_invited(tools_fit),
             ]
             .boxed(),
-            side: self.side_page().map(|page| Side {
+            side: side.map(|page| Side {
                 page,
                 covers: !self.panels.side_fits(&placed),
             }),
@@ -822,7 +827,7 @@ impl IcedFrontend {
             .and_then(|room| self.room_list.row(room))
     }
 
-    fn composer_unless_invited(&self) -> Element<'_, Message> {
+    fn composer_unless_invited(&self, wide: bool) -> Element<'_, Message> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().boxed();
         }
@@ -835,11 +840,15 @@ impl IcedFrontend {
         if chat && self.forum.shows_posts(self.open_room.as_ref()) {
             START_A_POST.clone_into(&mut hint);
         }
-        let offers = self.voice_recording.offers(draft);
-        let composer = self.composer.view(self.suggesting(), offers, hint);
+        let offers = self.voice_recording.offers(draft) && !self.video_recording.is_for(draft);
+        let composer = self.composer.view(self.suggesting(), offers, hint, wide);
         // The column is there without a line too, or the field would lose the caret when one
         // comes or goes.
-        let line = self.voice_recording.view(draft, self.say);
+        let films = &self.video_recording.sources;
+        let line = self
+            .video_recording
+            .view(draft, self.call.video(), self.say)
+            .or_else(|| self.voice_recording.view(draft, films, self.say));
         let line = line.map(|line| iced::widget::container(line).padding(iced::padding::bottom(4)));
         column![line, composer].boxed()
     }
@@ -1163,7 +1172,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::LoadOlder => control("timeline.load_older"),
         // The quote above a reply, or a link to a message.
         UserAction::ShowMessage => control("timeline.quote"),
-        // The button after the last row of an older part of the room, and the pill over it.
+        // The button after the last row of an older part of the room, and the pills over it.
+        UserAction::BackToReply => control("timeline.back_to_reply"),
         UserAction::LoadNewer => control("timeline.load_newer"),
         UserAction::ShowLatest => control("timeline.latest"),
         // A day heading in the timeline, then a day on the card.
@@ -1183,7 +1193,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShowRoomCode => control("room_menu.show_code"),
         // Save in the action bar of a message with a picture or file.
         UserAction::PlayVideo => control("timeline.play_video"),
+        UserAction::WriteOutVoice => control("timeline.write_out_voice"),
         UserAction::PlayVoice => control("timeline.play_voice"),
+        UserAction::RecordVideo => control("composer.record_video"),
         UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
@@ -1223,6 +1235,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShowVideoToCall => control("timeline.video_to_call"),
         UserAction::WatchTogether => control("call.watch_together"),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
+        UserAction::SplitCall => control("call.breakout"),
+        UserAction::EndGroups => control("call.breakout.end"),
+        UserAction::MoveToGroup => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.group"),
+        ),
         UserAction::SetStage => control("call.stage"),
         UserAction::LetSpeak => WayIn::Menu(
             ControlId::new("call.tile_volume"),
@@ -1467,7 +1485,9 @@ mod tests {
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
             (UserAction::PlayVideo, control("timeline.play_video")),
+            (UserAction::WriteOutVoice, control("timeline.write_out_voice")),
             (UserAction::PlayVoice, control("timeline.play_voice")),
+            (UserAction::RecordVideo, control("composer.record_video")),
             (UserAction::RecordVoice, control("composer.record_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),
             (UserAction::SaveFile, control("timeline.save_file")),

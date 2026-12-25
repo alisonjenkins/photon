@@ -1,22 +1,36 @@
-//! Large pictures are made smaller before they are sent, when the card is told so.
+//! Large pictures and videos are made smaller before they are sent, when the card is told so.
 #![allow(clippy::expect_used)]
 
 mod support;
 
+use std::ops::ControlFlow;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use iced::futures::executor::block_on;
 use image::Rgb;
 use image::RgbImage;
+use photon_api::RoomId;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
+use photon_core::device_check::CheckDevices;
 use photon_iced::send_files::MAKE_SMALLER;
+use photon_iced::send_files::Place;
 use photon_iced::send_files::SEND_FILES;
+use photon_iced::send_files::SendFilesArea;
 use photon_iced::send_files::SendFilesMsg;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
+use photon_native::files::FoundFile;
+use photon_platform::fake::FakeAudioDevices;
+use photon_platform::fake::FakeCallEncoders;
+use photon_platform::fake::FakeCamera;
+use photon_platform::video_player::VideoClip;
+use photon_platform::video_reader::VideoReader;
+use photon_types::I420Frame;
 use support::click;
 use support::client;
 use support::room;
@@ -47,9 +61,9 @@ fn names(client: &FakeClient) -> Vec<String> {
     let items = block_on(client.open_timeline(GENERAL)).expect("the room's timeline");
     let name = |body: &ItemBody| match body {
         ItemBody::Event(event) => match &event.content {
-            ItemContent::Image { body: name, .. } | ItemContent::File { name, .. } => {
-                Some(name.clone())
-            }
+            ItemContent::Image { body: name, .. }
+            | ItemContent::File { name, .. }
+            | ItemContent::Video { name, .. } => Some(name.clone()),
             _ => None,
         },
         _ => None,
@@ -100,4 +114,56 @@ fn the_choice_is_not_offered_for_files_it_does_nothing_to() {
     let (shell, _) = dropped(&[notes]);
     assert!(shows(&shell, "notes.txt"));
     assert!(!shows(&shell, MAKE_SMALLER));
+}
+
+/// Reads no video.
+struct NoReader;
+
+impl VideoReader for NoReader {
+    fn read(
+        &self,
+        _: &VideoClip,
+        _: &mut dyn FnMut(Duration, I420Frame) -> ControlFlow<()>,
+    ) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_large_video_is_offered_where_it_can_be_made_smaller() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let film = folder.path().join("film.mp4");
+    std::fs::write(&film, vec![0; 4_000_000]).expect("the file is written");
+    let (mut shell, client) = dropped(&[film]);
+    assert!(!shows(&shell, MAKE_SMALLER), "nothing here decodes it");
+
+    shell.core().use_video_reader(Arc::new(NoReader));
+    shell.core().device_checks().use_devices(CheckDevices {
+        audio: Arc::new(FakeAudioDevices::default()),
+        camera: Arc::new(FakeCamera::default()),
+        encoders: Arc::new(FakeCallEncoders::new()),
+    });
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, MAKE_SMALLER);
+    click(&mut shell, SEND_FILES);
+    assert_eq!(names(&client), ["film.mp4"], "what cannot be read goes as it is");
+}
+
+#[test]
+fn the_card_says_how_far_a_video_is() {
+    let mut area = SendFilesArea::default();
+    let place = Place {
+        room: RoomId::new(GENERAL),
+        thread: None,
+    };
+    let film = FoundFile {
+        path: PathBuf::from("film.mp4"),
+        filename: "film.mp4".to_owned(),
+        bytes: 4_000_000,
+    };
+    area.add(place, vec![Ok(film)]);
+    let _ = area.start();
+    area.shrinking = Some(40);
+    let mut card = iced_test::simulator(area.card().expect("the card"));
+    assert!(card.find("Making the video smaller: 40 %").is_ok());
 }

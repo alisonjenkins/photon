@@ -186,9 +186,21 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
             "she/her".into(),
         )),
     );
+    let accounts = |typed: &str| {
+        Message::Profile(ProfileMsg::Field(
+            ProfileDraftField::GameAccounts,
+            typed.into(),
+        ))
+    };
+    send(&mut shell, accounts("Ali99"));
+    click(&mut shell, "Save");
+    let refused = ProfileSaveFailure::NotGameAccounts.to_string();
+    assert!(shows(&shell, &refused), "it says how to write one");
+    send(&mut shell, accounts("Steam: Ali99"));
     click(&mut shell, "Save");
 
     assert!(!shows(&shell, "Save"), "the editor stayed open");
+    assert!(shows(&shell, "Steam: Ali99"), "the game account is missing");
     assert!(
         shows(&shell, "Alice"),
         "the card does not show the new name"

@@ -35,6 +35,8 @@ struct Held {
     said: CallStage,
     /// Stops hearing of the stage.
     follows: Option<AbortHandle>,
+    /// Counts the calls, so that what was asked for in one is not sent in the next.
+    call: u64,
 }
 
 impl Held {
@@ -111,26 +113,42 @@ impl StageShared {
 
     /// The call is over, and its stage with it.
     pub fn over(&self) {
-        let held = std::mem::take(&mut *self.held());
-        if let Some(follows) = held.follows {
+        let mut held = self.held();
+        let next = Held {
+            call: held.call.wrapping_add(1),
+            ..Held::default()
+        };
+        let before = std::mem::replace(&mut *held, next);
+        drop(held);
+        if let Some(follows) = before.follows {
             follows.abort();
         }
         self.publish();
     }
 
-    /// The room says this of its stage. Who is heard now, and whether that lets this user speak.
-    pub fn heard(&self, stage: CallStage) -> (Speakers, bool) {
-        let speakers = if stage.on {
-            Speakers::only(stage.invited.union(&stage.hosts).cloned().collect())
-        } else {
-            Speakers::default()
-        };
+    /// The room says this of its stage. Whether that lets this user speak.
+    pub fn heard(&self, stage: CallStage) -> bool {
         let listened = self.vm.snapshot().listening;
         self.change(|held| {
             held.said = stage.clone();
             held.stage = stage;
         });
-        (speakers, listened && !self.vm.snapshot().listening)
+        listened && !self.vm.snapshot().listening
+    }
+
+    /// Who is heard, as the room last said.
+    pub fn speakers(&self) -> Speakers {
+        let said = self.held().said.clone();
+        if said.on {
+            Speakers::only(said.invited.union(&said.hosts).cloned().collect())
+        } else {
+            Speakers::default()
+        }
+    }
+
+    /// The number of the call that runs now, or of none after the last one.
+    pub fn call(&self) -> u64 {
+        self.held().call
     }
 
     /// Show the stage as asked for, before the room says so.
@@ -185,12 +203,14 @@ mod tests {
         let shared = StageShared::default();
         let _follows = shared.begin("@bob:x");
         assert!(!shared.vm().snapshot().listening);
-        let (speakers, lets) = shared.heard(stage(&[]));
+        let lets = shared.heard(stage(&[]));
+        let speakers = shared.speakers();
         assert!(shared.vm().snapshot().listening && !lets);
         assert!(speakers.hears("@gm:x") && !speakers.hears("@bob:x"));
-        let (speakers, lets) = shared.heard(stage(&["@bob:x"]));
+        let lets = shared.heard(stage(&["@bob:x"]));
+        let speakers = shared.speakers();
         assert!(lets && speakers.hears("@bob:x"));
-        assert!(!shared.heard(stage(&["@bob:x"])).1, "nothing new");
+        assert!(!shared.heard(stage(&["@bob:x"])), "nothing new");
     }
 
     #[test]

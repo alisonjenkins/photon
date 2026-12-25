@@ -2310,7 +2310,14 @@ impl RowParts for RowLines<'_> {
         .align_y(iced::Alignment::Center);
         self.push(match quoted {
             Some(event) => {
-                let go = Message::Jump(JumpMsg::ShowMessage(event.clone()));
+                let answered = event.clone();
+                let go = Message::Jump(self.event.map_or_else(
+                    || JumpMsg::ShowMessage(event.clone()),
+                    |reply| JumpMsg::ShowAnswered {
+                        reply: reply.clone(),
+                        answered,
+                    },
+                ));
                 focusable_button(line, go).padding(0).style(bare).boxed()
             }
             None => line.boxed(),

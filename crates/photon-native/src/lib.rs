@@ -90,9 +90,13 @@ pub mod upstream;
 #[cfg(target_os = "linux")]
 pub mod video_player;
 #[cfg(target_os = "linux")]
+pub mod video_reader;
+#[cfg(target_os = "linux")]
 pub mod voice;
 #[cfg(target_os = "linux")]
 pub mod voice_player;
+#[cfg(target_os = "linux")]
+pub mod voice_writer;
 #[cfg(target_os = "linux")]
 pub mod wire;
 

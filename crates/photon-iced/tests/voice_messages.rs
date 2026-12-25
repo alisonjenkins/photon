@@ -15,12 +15,19 @@ use photon_core::FakeCore;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::voice_messages::FAILED;
+use photon_iced::voice_messages::NO_WORDS;
 use photon_iced::voice_messages::VoiceMessageMsg;
+use photon_iced::voice_messages::WRITING;
+use photon_platform::fake::FakeCaptioner;
+use photon_platform::voice_player::HowToPlay;
 use photon_platform::voice_player::TellVoice;
 use photon_platform::voice_player::VoiceClip;
 use photon_platform::voice_player::VoicePlayer;
 use photon_platform::voice_player::VoiceProgress;
 use photon_platform::voice_player::VoiceRun;
+use photon_platform::voice_writer::TellWords;
+use photon_platform::voice_writer::VoiceWords;
+use photon_platform::voice_writer::VoiceWriter;
 use support::click;
 use support::client;
 use support::message_from_bob;
@@ -36,7 +43,7 @@ const NAME: &str = "Voice message.ogg";
 struct Recorder(Mutex<Option<TellVoice>>);
 
 impl VoicePlayer for Recorder {
-    fn play(&self, _: VoiceClip, _: Duration, tell: TellVoice) -> VoiceRun {
+    fn play(&self, _: VoiceClip, _: HowToPlay, tell: TellVoice) -> VoiceRun {
         *self.0.lock().expect("not poisoned") = Some(tell);
         VoiceRun::default()
     }
@@ -115,6 +122,16 @@ fn a_voice_message_shows_its_time_and_how_far_it_is() {
 }
 
 #[test]
+fn a_press_changes_the_speed_of_all_voice_messages() {
+    let mut shell = opened(Some(Arc::default()));
+    click(&mut shell, "1×");
+    click(&mut shell, "1.5×");
+    assert!(shows(&shell, "2×"));
+    click(&mut shell, "2×");
+    assert!(shows(&shell, "1×"));
+}
+
+#[test]
 fn one_that_will_not_play_says_so() {
     let player = Arc::new(Recorder::default());
     let mut shell = opened(Some(Arc::clone(&player)));
@@ -130,4 +147,62 @@ fn it_is_a_file_where_it_cannot_play() {
     let shell = opened(None);
     assert!(shows(&shell, NAME));
     assert!(!shows(&shell, "1:05"));
+}
+
+/// Keeps what tells of the last message written out.
+#[derive(Default)]
+struct Writer(Mutex<Option<TellWords>>);
+
+impl VoiceWriter for Writer {
+    fn write(&self, _: VoiceClip, tell: TellWords) -> VoiceRun {
+        *self.0.lock().expect("not poisoned") = Some(tell);
+        VoiceRun::default()
+    }
+}
+
+impl Writer {
+    fn says(&self, shell: &mut Shell<FakeCore>, words: VoiceWords) {
+        let tell = self.0.lock().expect("not poisoned").clone();
+        tell.expect("it is written")(words);
+        send(shell, Message::CoreChanged);
+    }
+}
+
+fn writing(captioner: FakeCaptioner) -> (Shell<FakeCore>, Arc<Writer>) {
+    let mut shell = opened(Some(Arc::default()));
+    let writer = Arc::new(Writer::default());
+    let with: Arc<dyn VoiceWriter> = Arc::<Writer>::clone(&writer);
+    shell.core().use_speech_model(Arc::new(captioner), Some(with));
+    send(&mut shell, Message::CoreChanged);
+    (shell, writer)
+}
+
+#[test]
+fn it_can_be_shown_as_text_and_the_text_hidden() {
+    let (mut shell, writer) = writing(FakeCaptioner::default());
+    click(&mut shell, "Show as text");
+    assert!(shows(&shell, WRITING));
+    writer.says(&mut shell, VoiceWords::SoFar("Hello".to_owned()));
+    assert!(shows(&shell, "Hello…"));
+    writer.says(&mut shell, VoiceWords::All("Hello there.".to_owned()));
+    assert!(shows(&shell, "Hello there."));
+    click(&mut shell, "Hide text");
+    assert!(!shows(&shell, "Hello there."));
+    click(&mut shell, "Show as text");
+    writer.says(&mut shell, VoiceWords::All(String::new()));
+    assert!(shows(&shell, NO_WORDS));
+}
+
+#[test]
+fn the_speech_model_is_fetched_after_a_press() {
+    let (mut shell, _writer) = writing(FakeCaptioner::without_model(149_000_000));
+    click(&mut shell, "Show as text");
+    assert!(shows(&shell, "Fetch 149 MB"));
+    click(&mut shell, "Hide text");
+    assert!(!shows(&shell, "Fetch 149 MB"));
+}
+
+#[test]
+fn text_is_not_offered_where_nothing_can_write_it() {
+    assert!(!shows(&opened(Some(Arc::default())), "Show as text"));
 }

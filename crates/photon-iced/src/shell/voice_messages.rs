@@ -1,4 +1,4 @@
-//! Playing voice messages.
+//! Playing voice messages, and writing them out.
 
 use iced::Task;
 use photon_api::PhotonCore;
@@ -16,6 +16,15 @@ impl<C: PhotonCore> Shell<C> {
                 None
             }
             VoiceMessageMsg::Asked => None,
+            VoiceMessageMsg::WriteOut { key, fetch } => Some(self.core.write_out_voice(&key, fetch)),
+            VoiceMessageMsg::HideText(key) => {
+                self.core.hide_voice_text(&key);
+                None
+            }
+            VoiceMessageMsg::Speed(speed) => {
+                self.core.set_voice_speed(speed);
+                None
+            }
         };
         self.refresh();
         asked.map_or_else(Task::none, |asked| {

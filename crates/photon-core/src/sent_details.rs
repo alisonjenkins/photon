@@ -9,9 +9,10 @@ use image::ImageResult;
 use image::metadata::Orientation;
 use photon_client::MediaDetails;
 
-use crate::mp3;
+use crate::clip_file::plain_song;
 use crate::mp4;
 use crate::ogg_opus;
+use crate::ogg_vorbis;
 
 /// What `file` says about itself. Nothing for a kind this does not know. Only its headers are
 /// read; no picture is decoded.
@@ -26,8 +27,10 @@ pub fn details(file: &[u8]) -> MediaDetails {
         };
     }
     let length = if file.starts_with(b"OggS") {
-        ogg_opus::read(file).ok().map(|clip| clip.lasts())
-    } else if let Some((_, length)) = mp3::read(file) {
+        ogg_vorbis::read(file)
+            .map(|song| song.length)
+            .or_else(|| ogg_opus::read(file).ok().map(|clip| clip.lasts()))
+    } else if let Some((_, length)) = plain_song(file) {
         Some(length)
     } else {
         return mp4::said(file);

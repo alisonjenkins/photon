@@ -109,6 +109,14 @@ impl SettingsArea {
         }
     }
 
+    /// Closes the screen, with nothing half typed left in it.
+    pub fn close(&mut self) {
+        self.open = false;
+        self.search.clear();
+        self.failure = None;
+        self.drafts.clear();
+    }
+
     /// Shows why the core did not apply the last edit.
     pub fn refused(&mut self, reason: String) {
         self.failure = Some(reason);
@@ -256,7 +264,7 @@ impl SettingsArea {
         column![
             header,
             row![
-                column![search, scrollable(nav).height(Fill)]
+                column![search, scrollable(nav).spacing(look::space::BESIDE_BAR).height(Fill)]
                     .spacing(8)
                     .width(NAV_WIDTH),
                 container(Space::new().width(1).height(Fill)).style(look::hairline),

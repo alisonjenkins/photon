@@ -129,6 +129,20 @@ fn use_what_the_desktop_has(core: &RealCore) {
     }
 }
 
+/// Recordings and clips go to Downloads, and speech is written down on this computer.
+fn use_recordings(core: &RealCore) {
+    core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
+        photon_native::files::downloads_dir(),
+    )));
+    if let Some(folder) = photon_native::files::downloads_dir() {
+        core.offer_clips(folder);
+    }
+    if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
+        let writer = Arc::new(captioner.writer());
+        core.use_speech_model(Arc::new(captioner), Some(writer));
+    }
+}
+
 fn assemble(
     wired: Wired,
     alerts: Alerts,
@@ -184,15 +198,7 @@ fn assemble(
         core.use_idle_watch(Arc::from(watch));
     }
     core.offer_all_sound_echo();
-    core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
-        photon_native::files::downloads_dir(),
-    )));
-    if let Some(folder) = photon_native::files::downloads_dir() {
-        core.offer_clips(folder);
-    }
-    if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
-        core.use_captioner(Arc::new(captioner));
-    }
+    use_recordings(&core);
     if let Some(apps) = photon_native::other_apps::os_other_apps() {
         core.use_other_apps(apps);
     }
@@ -217,6 +223,9 @@ fn assemble(
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    if let Some(screen) = photon_native::screen::for_recording(core.calls().video_quality()) {
+        core.use_screen_recording(screen);
+    }
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
     use_desktop(&core, executor);
     // Who is in the open room's call, for its join button.

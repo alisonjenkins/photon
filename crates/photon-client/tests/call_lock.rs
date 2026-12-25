@@ -124,3 +124,19 @@ async fn a_lock_the_homeserver_refuses_is_an_error_and_changes_nothing() {
         .expect_err("the homeserver said no");
     assert_eq!(lock_in(&watch).await, None);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_joined_before_the_room_is_known_has_the_lock_once_it_is() {
+    let server = MatrixMockServer::new().await;
+    answer(&server, "GET", 200, &lock("@amy:example.org")).await;
+    answer(&server, "PUT", 200, &json!({ "event_id": "$lock" })).await;
+    let client = server.client_builder().build().await;
+    let watch = CallMemberWatch::start(&client, ROOM).with_lock();
+    assert_eq!(lock_in(&watch).await, None);
+
+    let joined = JoinedRoomBuilder::new(room_id!("!call:example.org"));
+    server.sync_room(&client, joined).await;
+    assert_eq!(lock_in(&watch).await, Some(lock("@amy:example.org")));
+    watch.write_lock(lock("@bob:example.org")).await.unwrap();
+    assert_eq!(lock_in(&watch).await, Some(lock("@bob:example.org")));
+}

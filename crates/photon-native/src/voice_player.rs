@@ -18,6 +18,8 @@ use photon_media::audio_playback::AudioPlayer;
 use photon_media::audio_playback::AudioSink;
 use photon_media::audio_playback::SharedSink;
 use photon_media::audio_playback::shared_sink_progress;
+use photon_media::stretch::Stretcher;
+use photon_platform::voice_player::HowToPlay;
 use photon_platform::voice_player::TellVoice;
 use photon_platform::voice_player::VoiceClip;
 use photon_platform::voice_player::VoicePlayer;
@@ -64,7 +66,7 @@ impl std::fmt::Debug for SandboxedVoicePlayer {
 }
 
 impl VoicePlayer for SandboxedVoicePlayer {
-    fn play(&self, clip: VoiceClip, from: Duration, tell: TellVoice) -> VoiceRun {
+    fn play(&self, clip: VoiceClip, how: HowToPlay, tell: TellVoice) -> VoiceRun {
         let run = VoiceRun::default();
         let stopped = run.stopped();
         let speaker = Arc::clone(&self.speaker);
@@ -77,7 +79,7 @@ impl VoicePlayer for SandboxedVoicePlayer {
                     return;
                 }
                 let decoder = SandboxedDecoders::for_files().audio(None);
-                feed(decoder, &clip, from, &stopped, &*tell, &mut Output::default());
+                feed(decoder, &clip, how, &stopped, &*tell, &mut Output::default());
             });
         if let Err(error) = spawned {
             tracing::error!(%error, "could not start the thread that plays a voice message");
@@ -158,11 +160,22 @@ pub(crate) fn silence(lasts: Duration) -> AudioFrame {
     }
 }
 
-/// Play `clip` from `from` on `speaker`, and `tell` how it goes, until it ends or `stopped`.
+/// `frame` as `faster` makes it, where there is one that takes it.
+fn sped_up(faster: Option<&mut Stretcher>, frame: AudioFrame) -> AudioFrame {
+    match faster {
+        Some(faster) if faster.takes(&frame) => AudioFrame {
+            data: faster.take(&frame.data),
+            ..frame
+        },
+        _ => frame,
+    }
+}
+
+/// Play `clip` on `speaker` as `how` says, and `tell` how it goes, until it ends or `stopped`.
 fn feed(
     decoder: Result<Decoder, RemoteDecodeError>,
     clip: &VoiceClip,
-    from: Duration,
+    how: HowToPlay,
     stopped: &dyn Fn() -> bool,
     tell: &dyn Fn(VoiceProgress),
     speaker: &mut impl Speaker,
@@ -174,9 +187,11 @@ fn feed(
             return tell(VoiceProgress::Failed);
         }
     };
-    let (first, starts) = clip.packet_at(from);
+    let (first, starts) = clip.packet_at(how.from);
     let (warm, _) = clip.packet_at(starts.saturating_sub(PREROLL));
-    // How much was handed over, and how much of that was heard when it was last told.
+    let speed = how.speed.max(1.0);
+    let mut faster = (speed > 1.0).then(|| Stretcher::new(speed, 2));
+    // How much of the message was handed over, and how much of that was heard when it was last told.
     let mut handed = Duration::ZERO;
     let mut told = Duration::ZERO;
     let mut refused: u32 = 0;
@@ -206,19 +221,24 @@ fn feed(
                 silence(packet.lasts())
             }
         };
-        if !speaker.play(frame) {
+        if !speaker.play(sped_up(faster.as_mut(), frame)) {
             return tell(VoiceProgress::Failed);
         }
         handed = handed.saturating_add(packet.lasts());
-        let heard = handed.saturating_sub(LEAD);
-        speaker.wait_until(heard);
+        let spent = handed.div_f32(speed).saturating_sub(LEAD);
+        speaker.wait_until(spent);
+        let heard = spent.mul_f32(speed);
         if heard.saturating_sub(told) >= TELL_EVERY && !stopped() {
             told = heard;
             tell(VoiceProgress::At(starts.saturating_add(heard)));
         }
     }
+    if let Some(faster) = &mut faster {
+        let data = faster.finish();
+        let _ = speaker.play(AudioFrame { data, ..silence(Duration::ZERO) });
+    }
     let _ = speaker.play(silence(LEAD));
-    speaker.wait_until(handed);
+    speaker.wait_until(handed.div_f32(speed));
     if !stopped() {
         let failed = refused > 0 && !sounded;
         tell(if failed { VoiceProgress::Failed } else { VoiceProgress::Ended });
@@ -284,12 +304,21 @@ mod tests {
     }
 
     /// Play `clip` from `from` and return what was heard and told.
-    fn played(clip: &VoiceClip, from: u64, mut heard: Heard) -> (Heard, Vec<VoiceProgress>) {
+    fn played(clip: &VoiceClip, from: u64, heard: Heard) -> (Heard, Vec<VoiceProgress>) {
+        let from = ms(from);
+        played_as(clip, HowToPlay { from, speed: 1.0 }, heard)
+    }
+
+    fn played_as(
+        clip: &VoiceClip,
+        how: HowToPlay,
+        mut heard: Heard,
+    ) -> (Heard, Vec<VoiceProgress>) {
         let told = RefCell::new(Vec::new());
         feed(
             Ok(Box::new(Echo)),
             clip,
-            ms(from),
+            how,
             &|| false,
             &|progress| told.borrow_mut().push(progress),
             &mut heard,
@@ -313,6 +342,20 @@ mod tests {
         assert_eq!(heard.waited, ms(600));
         // The message, and the silence behind it.
         assert_eq!(heard.frames.len(), 31);
+    }
+
+    #[test]
+    fn at_twice_the_speed_it_takes_half_the_time_and_tells_its_own() {
+        let how = HowToPlay {
+            from: ms(0),
+            speed: 2.0,
+        };
+        let (heard, told) = played_as(&clip([1; 60]), how, Heard::default());
+        assert_eq!(heard.waited, ms(600));
+        assert_eq!(told.first(), Some(&VoiceProgress::At(ms(200))));
+        assert_eq!(told.last(), Some(&VoiceProgress::Ended));
+        let last = told.iter().rev().nth(1);
+        assert!(matches!(last, Some(VoiceProgress::At(at)) if *at >= ms(900)), "{last:?}");
     }
 
     #[test]
@@ -351,7 +394,8 @@ mod tests {
         let mut heard = Heard::default();
         let stopped = || true;
         let clip = clip([1; 60]);
-        feed(Ok(Box::new(Echo)), &clip, ms(0), &stopped, &tell, &mut heard);
+        let how = HowToPlay { from: ms(0), speed: 1.0 };
+        feed(Ok(Box::new(Echo)), &clip, how, &stopped, &tell, &mut heard);
         assert_eq!((told.into_inner(), heard.frames.len()), (0, 0));
     }
 }

@@ -36,7 +36,7 @@ impl<P: MessagesPort> VideosApi for Core<P> {
     }
 
     fn play_video(&self, key: &MediaKey, from: Option<Duration>) -> BoxFuture<()> {
-        self.media.voice.pause();
+        self.media.voice.hand.pause();
         let hand = Arc::clone(&self.media.videos.hand);
         self.play_for_all(key, from);
         let Asked::Fetch(turn) = ClipInHand::ask(&hand, key, from) else {
