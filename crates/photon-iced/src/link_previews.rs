@@ -36,7 +36,8 @@ pub fn wanted(preview: &LinkPreview) -> Option<Wanted> {
     Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
 }
 
-/// The card of the page at `href`; a press opens it. Its height does not change as the
+/// The card of the page at `href`; a press opens it. Its last line is the site that opens,
+/// whatever the page calls itself. Its height does not change as the
 /// picture loads.
 #[must_use]
 pub fn card<'a>(
@@ -61,6 +62,7 @@ pub fn card<'a>(
                 .boxed(),
         )
         .extend(preview.description.as_ref().map(small))
+        .push(small(&preview.opens))
         .spacing(2)
         .width(Fill);
     let mut card = row![words].spacing(10);
