@@ -17,7 +17,7 @@ use photon_codec::h264_codec::H264Decoder;
 use photon_codec::vaapi::Display;
 use photon_codec::vaapi::h264_decode::H264Decoder as CardDecoder;
 use photon_codec::vaapi::status::Status;
-use photon_codec::{AacDecoder, Mp3Decoder, OpusDecoder, VideoDecoder, Vp8Decoder};
+use photon_codec::{AacDecoder, Mp3Decoder, OpusDecoder, SongDecoder, SongFormat, VideoDecoder, Vp8Decoder};
 use photon_types::dmabuf::{DmaBufLease, DmaBufPlane, LeaseKey, MAX_PLANES};
 use photon_types::{I420Frame, PlaintextMedia};
 use rustix::net::{RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
@@ -218,6 +218,7 @@ enum Decoder {
     OnCard(Box<CardDecoder>),
     Aac(Box<AacDecoder>),
     Mp3(Box<Mp3Decoder>),
+    Song(Box<SongDecoder>),
     /// With the pictures that are out and were not asked for yet.
     H264File(H264Decoder, VecDeque<I420Frame>),
 }
@@ -256,10 +257,17 @@ impl Decoder {
                 .map_err(|_| Refusal::Start),
             TrackCodec::Aac => Ok(Self::Aac(Box::default())),
             TrackCodec::Mp3 => Ok(Self::Mp3(Box::default())),
+            TrackCodec::Flac => Ok(Self::song(SongFormat::Flac)),
+            TrackCodec::Vorbis => Ok(Self::song(SongFormat::Vorbis)),
+            TrackCodec::Plain => Ok(Self::song(SongFormat::Plain)),
             TrackCodec::H264File => H264Decoder::for_file()
                 .map(|decoder| Self::H264File(decoder, VecDeque::new()))
                 .map_err(|_| Refusal::Start),
         }
+    }
+
+    fn song(format: SongFormat) -> Self {
+        Self::Song(Box::new(SongDecoder::new(format)))
     }
 
     fn decode(&mut self, packet: &PlaintextMedia, lend: bool) -> Result<Decoded, Refusal> {
@@ -277,6 +285,12 @@ impl Decoder {
                     .map_err(|_| Refusal::Packet);
             }
             Self::Mp3(decoder) => {
+                return decoder
+                    .decode(packet)
+                    .map(|frame| Decoded::Samples(frame.data))
+                    .map_err(|_| Refusal::Packet);
+            }
+            Self::Song(decoder) => {
                 return decoder
                     .decode(packet)
                     .map(|frame| Decoded::Samples(frame.data))

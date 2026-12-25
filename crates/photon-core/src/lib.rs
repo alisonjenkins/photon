@@ -39,6 +39,7 @@ mod export;
 pub mod export_file;
 pub mod file_uri;
 mod find_server;
+mod flac;
 pub mod formatted;
 mod forward;
 mod friends;
@@ -76,6 +77,7 @@ pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 mod ogg_opus;
+mod ogg_vorbis;
 pub mod outside_keys;
 mod online_waits;
 mod own_reactions;
@@ -174,6 +176,7 @@ mod visits;
 pub mod voice;
 mod voice_recording;
 pub mod watch_calm;
+mod wav;
 mod webm;
 
 use std::sync::Arc;

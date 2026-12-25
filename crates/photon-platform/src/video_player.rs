@@ -57,7 +57,7 @@ pub enum Turn {
 }
 
 /// How the sound is packed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SoundCodec {
     /// AAC-LC.
     Aac {
@@ -69,6 +69,13 @@ pub enum SoundCodec {
     /// MPEG layer III, each packet with its header, of this many samples a second.
     Mp3 { rate: u32 },
     Opus,
+    /// With what the file says of its stream (STREAMINFO).
+    Flac { rate: u32, header: Arc<[u8]> },
+    /// With the identification and the setup the file starts with.
+    Vorbis { rate: u32, header: Arc<[u8]> },
+    /// Samples as they are, little end first. The header is the rate in four bytes, the
+    /// channels, the bits of a sample, and 1 if it is a number with a point.
+    Plain { rate: u32, header: [u8; 7] },
 }
 
 /// The rates AAC can have, in samples a second.
@@ -80,10 +87,13 @@ const AAC_RATES: [u32; 13] = [
 impl SoundCodec {
     /// How many samples a second it is decoded to.
     #[must_use]
-    pub fn rate(self) -> u32 {
+    pub fn rate(&self) -> u32 {
         match self {
-            Self::Aac { rate_index, .. } => AAC_RATES.get(usize::from(rate_index)).copied(),
-            Self::Mp3 { rate } => Some(rate),
+            Self::Aac { rate_index, .. } => AAC_RATES.get(usize::from(*rate_index)).copied(),
+            Self::Mp3 { rate }
+            | Self::Flac { rate, .. }
+            | Self::Vorbis { rate, .. }
+            | Self::Plain { rate, .. } => Some(*rate),
             Self::Opus => None,
         }
         .unwrap_or(48_000)
@@ -154,12 +164,14 @@ impl VideoClip {
     pub fn sound(&self, index: usize) -> Option<Vec<u8>> {
         let sound = self.sound.as_ref()?;
         let piece = *sound.packets.get(index)?;
-        let mut packet = match sound.codec {
+        let mut packet = match &sound.codec {
             SoundCodec::Aac {
                 rate_index,
                 channels,
-            } => adts_header(rate_index, channels, piece.len)?.to_vec(),
+            } => adts_header(*rate_index, *channels, piece.len)?.to_vec(),
             SoundCodec::Mp3 { .. } | SoundCodec::Opus => Vec::new(),
+            SoundCodec::Flac { header, .. } | SoundCodec::Vorbis { header, .. } => led_by(header)?,
+            SoundCodec::Plain { header, .. } => led_by(header)?,
         };
         packet.extend_from_slice(self.bytes(piece)?);
         Some(packet)
@@ -174,6 +186,12 @@ impl VideoClip {
             .rposition(|piece| piece.key && piece.at <= at)
             .unwrap_or(0)
     }
+}
+
+/// The start of a packet that brings `header`: how long that is, and then itself.
+fn led_by(header: &[u8]) -> Option<Vec<u8>> {
+    let length = u16::try_from(header.len()).ok()?.to_be_bytes();
+    Some([&length, header].concat())
 }
 
 /// The header of a packet of AAC-LC that holds `len` bytes; `None` when it cannot say so.
