@@ -61,6 +61,7 @@ mod media_previews;
 mod mention_names;
 mod join;
 mod join_requests;
+mod keeping;
 mod kept_drafts;
 mod mentions;
 mod moderation;

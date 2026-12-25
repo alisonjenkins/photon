@@ -335,7 +335,8 @@ impl RoomsPort for RealPort {
                     EditRoomError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
                     EditRoomError::NotAPicture
                     | EditRoomError::InvalidLevel { .. }
-                    | EditRoomError::Request(_) => ClientPortError::Failed {
+                    | EditRoomError::Request(_)
+                    | EditRoomError::Keeping(_) => ClientPortError::Failed {
                         operation: "Changing the room",
                         source: cause(&error),
                     },

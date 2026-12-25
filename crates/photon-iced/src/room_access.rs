@@ -115,7 +115,11 @@ impl AccessArea {
                 )
             },
         ));
-        if let Some(keeping) = access.keeps {
+        // While nothing is deleted there is only the button beside the people.
+        let keeping = access.keeps.filter(|keeping| {
+            keeping.real.is_some() || self.open == Some(AccessList::Keeps)
+        });
+        if let Some(keeping) = keeping {
             lines.extend(self.list(AccessList::Keeps, keeping.line(), panel.may.keeps, || {
                 let choices = KeepFor::ALL.into_iter().map(|keep| {
                     let now = keeping.asked == keep.age();
@@ -125,6 +129,22 @@ impl AccessArea {
             }));
         }
         lines
+    }
+
+    /// The button that asks how long messages last, where none are deleted yet and this account
+    /// may have them be.
+    #[must_use]
+    pub fn delete_opener(&self, panel: &RoomInfoVm) -> Option<Element<'static, Message>> {
+        let keeping = panel.access?.keeps?;
+        let closed = self.open != Some(AccessList::Keeps);
+        (closed && panel.may.keeps && keeping.real.is_none()).then(|| {
+            focusable_button(
+                text("Delete old messages…").size(look::size::SMALL),
+                send(AccessMsg::Toggle(AccessList::Keeps)),
+            )
+            .style(look::secondary)
+            .boxed()
+        })
     }
 
     /// `line` as words, or as the button that opens the choices for an account that may choose.
@@ -149,7 +169,11 @@ impl AccessArea {
             return lines;
         }
         let (choices, note) = choices();
-        let rows = choices.into_iter().map(|(label, edit, now)| {
+        // A question takes the place of the other choices, so that its answers stay in view.
+        let shown = choices
+            .into_iter()
+            .filter(|(_, edit, _)| self.asked.as_ref().is_none_or(|asked| asked == edit));
+        let rows = shown.map(|(label, edit, now)| {
             let chosen = self.asked.as_ref().map_or(now, |asked| *asked == edit);
             focusable_button(
                 text(label).size(look::size::BODY),

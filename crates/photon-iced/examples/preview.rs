@@ -10,6 +10,7 @@
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_ACCOUNTS=1` signs a second account in on this device, with something new, and opens the
 //! list of both.
+//! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
@@ -39,6 +40,8 @@ use photon_api::RoomId;
 use photon_api::app_lock::AppLockApi;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
+use photon_api::keeping::KeepFor;
+use photon_api::edit_room::RoomEdit;
 use photon_api::session::Password;
 use photon_client::Poll;
 use photon_client::PollAnswer;
@@ -59,6 +62,9 @@ use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
+use photon_iced::room_access::AccessList;
+use photon_iced::room_access::AccessMsg;
+use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 use photon_platform::call_media::TrackKind;
@@ -875,6 +881,14 @@ fn run() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
                     Task::done(Message::OpenProfile(UserId::new(USER)))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_DELETE").map_or_else(Task::none, |_| {
+                    let list = AccessMsg::Toggle(AccessList::Keeps);
+                    let ask = AccessMsg::Pick(RoomEdit::Keeps(KeepFor::Month));
+                    let then = |message| Task::done(Message::RoomInfo(RoomInfoMsg::Access(message)));
+                    Task::done(Message::RoomInfo(RoomInfoMsg::Toggle)).chain(then(list)).chain(then(ask))
                 }),
             )
             .chain(

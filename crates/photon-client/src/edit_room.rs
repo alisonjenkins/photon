@@ -9,7 +9,9 @@ use photon_api::room_access::{JoinChoice, WhoReads};
 use photon_api::room_rules::RoomAction;
 
 use crate::SignedIn;
-use crate::room_access::{history_rule, join_rule, joins_from, keeping_rule};
+use crate::room_access::{history_rule, join_rule, joins_from};
+use crate::keeping::RuleError;
+use crate::keeping::keep_for;
 use crate::room_rules::set_needed;
 
 /// Which of a room's details the account may change.
@@ -61,6 +63,8 @@ pub enum EditRoomError {
     InvalidLevel { level: i64 },
     #[error("the homeserver did not take the change")]
     Request(#[source] matrix_sdk::Error),
+    #[error("how long messages last was not changed")]
+    Keeping(#[source] RuleError),
 }
 
 /// The type of the picture in `bytes`, from how it starts, of those every client shows.
@@ -142,8 +146,8 @@ pub async fn edit_room(
             require(&room, action, level).await
         }
         RoomEdit::Keeps(keep) => {
-            let rule = keeping_rule(keep);
-            room.privacy_settings().update_room_retention(rule).await
+            keep_for(&room, keep).await.map_err(EditRoomError::Keeping)?;
+            Ok(())
         }
     }
     .map_err(EditRoomError::Request)?;

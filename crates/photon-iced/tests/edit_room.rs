@@ -216,7 +216,7 @@ fn what_a_role_may_do_is_only_read_without_the_power() {
 #[test]
 fn deleting_old_messages_is_asked_about_first() {
     let (mut shell, _) = in_general(true, b"");
-    click(&mut shell, "Old messages: kept");
+    click(&mut shell, "Delete old messages…");
     click(&mut shell, "After 30 days");
     follow(&mut shell);
     assert!(!shows(&shell, "Old messages: deleted after 30 days"), "it was not asked");
@@ -227,5 +227,6 @@ fn deleting_old_messages_is_asked_about_first() {
     click(&mut shell, "Old messages: deleted after 30 days");
     click(&mut shell, "Keep them");
     follow(&mut shell);
-    assert!(shows(&shell, "Old messages: kept"));
+    assert!(shows(&shell, "Delete old messages…"));
+    assert!(!shows(&shell, "Old messages: kept"));
 }

@@ -2,18 +2,19 @@
 
 use std::pin::pin;
 
-use futures_util::FutureExt as _;
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 use matrix_sdk::notification_settings::NotificationSettings;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::events::room::member::SyncRoomMemberEvent;
 use matrix_sdk::{EncryptionState, Room};
+use photon_api::keeping::Keeping;
 use photon_api::room_access::RoomAccess;
 use photon_api::room_notify::RoomNotify;
 
 use crate::bots::people_and_bots;
 use crate::edit_room::edit_powers;
+use crate::keeping::keeping;
 use crate::join_requests::{JoinRequest, join_requests};
 use crate::room_access::{let_in, room_access};
 use crate::room_notify::room_notify;
@@ -100,27 +101,41 @@ pub async fn room_details(
     let settings = room.client().notification_settings().await;
     let mut push_rules = settings.subscribe_to_changes();
     // Asked for only while waiting, so a slow answer does not hold back the rest.
-    let client = room.client();
-    let mut limits = pin!(client.retention_configuration().fuse());
+    let mut keeps = known.as_ref().and_then(|known| known.access.keeps);
+    let mut ask = known.is_some();
+    let told = || room.retention().and_then(|rule| rule.max_lifetime());
+    let mut rule = told();
     loop {
-        let details = read(&room, &settings).await;
+        let details = read(&room, &settings, keeps).await;
         if known.as_ref() != Some(&details) {
             return Ok(details);
         }
         let rules_changed = pin!(push_rules.recv());
         let someone_moved = pin!(people.next());
-        let limits_known = limits.as_mut().map(|limits| {
-            if let Err(error) = limits {
-                tracing::debug!(%error, "how long messages may last was not read");
+        let (asking, last) = (ask, keeps);
+        let asked = pin!(async {
+            if asking {
+                keeping(&room, last).await
+            } else {
+                std::future::pending().await
             }
         });
-        let other_changes = select(select(rules_changed, someone_moved), limits_known);
+        let other_changes = select(select(rules_changed, someone_moved), asked);
         let goes_on = match select(pin!(changes.next()), other_changes).await {
             Either::Left((info, _)) => info.is_some(),
+            Either::Right((Either::Right((answer, _)), _)) => {
+                keeps = answer;
+                ask = false;
+                true
+            }
             // Missed changes are changes too; the read above sees them all. The rules cannot
             // close while `settings` is held, nor the members' events while `member_events` is.
             Either::Right(_) => true,
         };
+        // Sync tells of a new rule, but not of one from before this account's last start.
+        let now = told();
+        ask |= now != rule;
+        rule = now;
         if !goes_on {
             return Err(RoomDetailsError::Closed {
                 room_id: room_id.to_owned(),
@@ -129,7 +144,11 @@ pub async fn room_details(
     }
 }
 
-async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
+async fn read(
+    room: &Room,
+    settings: &NotificationSettings,
+    keeps: Option<Keeping>,
+) -> RoomDetails {
     let summary = RoomSummary::from_room(room).await;
     let levels = room.power_levels_or_default().await;
     let me = room.own_user_id();
@@ -142,7 +161,7 @@ async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
             EncryptionState::Unknown => None,
             state => Some(state.is_encrypted()),
         },
-        access: room_access(room),
+        access: room_access(room, keeps),
         let_in: let_in(room),
         levels: room_levels(&levels, me),
         people,

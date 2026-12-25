@@ -323,6 +323,7 @@ fn how_long_messages_last_is_shown_and_changed_where_the_homeserver_does_it() {
 
     client.set_access(GAMES, RoomAccess::default());
     assert!(block_on(core.follow_room_info().expect("it is followed")));
+    port.take_requests();
     let edits = vec![RoomEdit::Keeps(KeepFor::Day)];
     assert!(block_on(core.edit_room(&session, edits).expect("it ends")));
     assert!(port.take_requests().is_empty(), "nothing would do it");

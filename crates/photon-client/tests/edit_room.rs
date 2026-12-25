@@ -167,19 +167,34 @@ async fn how_long_messages_last_is_known_once_the_homeserver_says_it_does_that()
         })))
         .mount(alice.server.server())
         .await;
+    let week = KeepFor::Week.age().expect("an age");
+    wiremock::Mock::given(method("GET"))
+        .and(path_regex("/state/m.room.retention/$"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "max_lifetime": week.as_millis() })),
+        )
+        .up_to_n_times(1)
+        .mount(alice.server.server())
+        .await;
+    wiremock::Mock::given(method("GET"))
+        .and(path_regex("/state/m.room.retention/$"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "errcode": "M_NOT_FOUND" })))
+        .mount(alice.server.server())
+        .await;
     let first = room_details(&alice.session, ROOM, None).await.expect("known");
     assert_eq!(first.access.keeps, None, "opening waited for the homeserver");
-    let second = room_details(&alice.session, ROOM, Some(first));
-    let second = tokio::time::timeout(std::time::Duration::from_secs(20), second)
-        .await
-        .expect("it changes")
-        .expect("known");
-    let keeping = Keeping {
-        asked: None,
-        real: Some(month),
+    let next = async |known| {
+        let next = room_details(&alice.session, ROOM, Some(known));
+        let next = tokio::time::timeout(std::time::Duration::from_secs(20), next).await;
+        next.expect("it changes").expect("known")
     };
-    assert_eq!(second.access.keeps, Some(keeping));
+    let second = next(first).await;
+    let keeping = |asked, real| Some(Keeping { asked, real: Some(real) });
+    assert_eq!(second.access.keeps, keeping(Some(week), week));
     assert!(second.may.keeps);
+    // Without a rule of the room's own, the homeserver's usual one holds.
+    let third = next(second).await;
+    assert_eq!(third.access.keeps, keeping(None, month));
 }
 
 #[tokio::test]
