@@ -158,6 +158,7 @@ use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::text_file::TextFileMsg;
 use crate::thread_list::ThreadListMsg;
+use crate::thread_window::ThreadWindowMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
@@ -258,6 +259,7 @@ mod switcher;
 mod sync;
 mod text_file;
 mod thread_list;
+mod thread_window;
 mod typed;
 mod unread_from;
 mod unreadable;
@@ -548,6 +550,8 @@ pub enum Message {
     TextFile(TextFileMsg),
     /// Something about the list of the open room's threads.
     ThreadList(ThreadListMsg),
+    /// Something about the thread that has a window of its own.
+    ThreadWindow(ThreadWindowMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -1034,6 +1038,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
             Message::TextFile(message) => self.text_file(message),
             Message::ThreadList(message) => self.thread_list(message),
+            Message::ThreadWindow(message) => self.thread_window(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -1265,6 +1270,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_link());
         tasks.push(self.follow_phone_sign_in());
         tasks.push(self.gui.call_area().close_dead_windows());
+        tasks.push(self.close_dead_thread_window());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
         tasks.push(self.load_link_previews());
@@ -1869,6 +1875,7 @@ impl<C: PhotonCore> Shell<C> {
                 break;
             }
         }
+        self.gui.thread_window.composer.follow(&draft, || self.core.draft(&draft));
     }
 
     /// Put `event`'s text, `body`, in the composer, whose next send replaces it.
@@ -2006,14 +2013,20 @@ impl<C: PhotonCore> Shell<C> {
     /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
         let played = self.gui.timeline_area().playing();
-        let request = self.gui.timeline_area().update(message);
-        let (event, key) = match request {
+        match self.gui.timeline_area().update(message) {
+            Some(request) => self.timeline_request(request),
             // The pointer came to an animated picture, or left it: nothing else asks for its
             // frames or drops them.
-            None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
-            None => return Task::none(),
-            Some(TimelineRequest::Pictures) => return self.picture_covered(),
-            Some(TimelineRequest::Reply { event, .. }) => {
+            None if self.gui.timeline_area().playing() != played => self.load_pictures(),
+            None => Task::none(),
+        }
+    }
+
+    /// Do what a message or its actions ask for.
+    fn timeline_request(&mut self, request: TimelineRequest) -> Task<Message> {
+        let (event, key) = match request {
+            TimelineRequest::Pictures => return self.picture_covered(),
+            TimelineRequest::Reply { event, .. } => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
                     return Task::none();
                 };
@@ -2026,10 +2039,10 @@ impl<C: PhotonCore> Shell<C> {
                     quote::selected(event),
                 ]);
             }
-            Some(TimelineRequest::Edit { event, body, cap }) => {
+            TimelineRequest::Edit { event, body, cap } => {
                 return self.start_edit(event, &body, cap);
             }
-            Some(TimelineRequest::Delete { event, cap, reason }) => {
+            TimelineRequest::Delete { event, cap, reason } => {
                 let Held::SignedIn(session) = &self.session else {
                     tracing::debug!("delete ignored: nobody is signed in");
                     return Task::none();
@@ -2046,45 +2059,48 @@ impl<C: PhotonCore> Shell<C> {
                     result,
                 });
             }
-            Some(TimelineRequest::OpenThread { root }) => {
+            TimelineRequest::OpenThread { root } => {
                 let Held::SignedIn(session) = &self.session else {
                     tracing::debug!("thread ignored: nobody is signed in");
                     return Task::none();
                 };
+                if let Some(raised) = self.raise_thread(&root) {
+                    return raised;
+                }
                 tracing::info!("opening a thread");
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
             }
-            Some(TimelineRequest::ShowPicture { key }) => {
+            TimelineRequest::ShowPicture { key } => {
                 self.core.show_picture(key);
                 return self.picture_covered();
             }
-            Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
-            Some(TimelineRequest::CopyPermalink { room, event }) => {
+            TimelineRequest::OpenLink { href } => return self.open_link(&href),
+            TimelineRequest::CopyPermalink { room, event } => {
                 return self.copy_permalink(&room, &event);
             }
-            Some(TimelineRequest::CopyText { text }) => {
+            TimelineRequest::CopyText { text } => {
                 return iced::clipboard::write(text.to_string()).discard();
             }
-            Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
-            Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
-            Some(TimelineRequest::CancelSend { message }) => return self.cancel_send(&message),
-            Some(TimelineRequest::DeleteUnsent { message }) => {
+            TimelineRequest::PickEmoji { event } => return self.open_emoji_picker(event),
+            TimelineRequest::RetrySend { message } => return self.retry_send(&message),
+            TimelineRequest::CancelSend { message } => return self.cancel_send(&message),
+            TimelineRequest::DeleteUnsent { message } => {
                 return self.delete_unsent(&message);
             }
-            Some(TimelineRequest::LoadOlder) => return self.load_older(),
-            Some(TimelineRequest::Land) => return self.land(),
-            Some(TimelineRequest::PlaceLine) => return self.place_line(),
-            Some(TimelineRequest::JumpToLine) => {
+            TimelineRequest::LoadOlder => return self.load_older(),
+            TimelineRequest::Land => return self.land(),
+            TimelineRequest::PlaceLine => return self.place_line(),
+            TimelineRequest::JumpToLine => {
                 return receipts::jump_to_line(self.gui.timeline_area().scroll_id());
             }
-            Some(TimelineRequest::CloseThread) => {
+            TimelineRequest::CloseThread => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
                 self.refresh();
                 return Task::none();
             }
-            Some(TimelineRequest::React { event, key }) => (event, key),
+            TimelineRequest::React { event, key } => (event, key),
         };
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("reaction ignored: nobody is signed in");
@@ -2624,7 +2640,7 @@ impl<C: PhotonCore> Shell<C> {
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
             self.held_call_window(),
-            iced::event::listen_with(receipts::window_focus),
+            self.focus_changes(),
             iced::event::listen_with(crate::send_files::dropped),
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),

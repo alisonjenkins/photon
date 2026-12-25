@@ -75,6 +75,10 @@ impl<C: PhotonCore> Shell<C> {
         if self.is_covered() {
             return self.escape_covered();
         }
+        // The cards are the main window's.
+        if self.gui.thread_window.id() == Some(id) {
+            return Task::none();
+        }
         self.gui
             .call_area()
             .escape(id)

@@ -68,8 +68,23 @@ pub trait ThreadsPort: MessagesPort {
     /// Stop following the open thread, if any.
     fn close_thread(&self) {}
 
+    /// Keep the open thread as the one [`Self::poll_kept_thread`] follows, in place of any kept
+    /// before, whichever room or thread opens next. False when none is open, or the port keeps
+    /// none.
+    fn keep_thread(&self) -> bool {
+        false
+    }
+
+    /// As [`Self::poll_thread`], of the kept thread.
+    fn poll_kept_thread(&self) -> Option<ThreadUpdate> {
+        None
+    }
+
+    /// Stop following the kept thread, if any.
+    fn let_go_of_thread(&self) {}
+
     /// Send a plain-text reply into the thread at `root` in `room_id`, which must be the
-    /// open thread. Resolves once it is queued.
+    /// open thread or the kept one. Resolves once it is queued.
     fn send_thread_text(
         &self,
         room_id: String,
@@ -138,6 +153,18 @@ impl<T: ThreadsPort + ?Sized> ThreadsPort for std::sync::Arc<T> {
 
     fn close_thread(&self) {
         (**self).close_thread();
+    }
+
+    fn keep_thread(&self) -> bool {
+        (**self).keep_thread()
+    }
+
+    fn poll_kept_thread(&self) -> Option<ThreadUpdate> {
+        (**self).poll_kept_thread()
+    }
+
+    fn let_go_of_thread(&self) {
+        (**self).let_go_of_thread();
     }
 
     fn send_thread_text(
