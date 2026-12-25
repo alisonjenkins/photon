@@ -272,7 +272,7 @@ pub fn in_order(rows: &mut [&RoomRow], inside: &Inside<'_>, sort: RoomSort) {
 }
 
 /// Where `row` comes in its section by hand: after every room that has a place when it has none.
-fn by_hand(row: &RoomRow) -> (bool, Option<Place>) {
+const fn by_hand(row: &RoomRow) -> (bool, Option<Place>) {
     (row.place.is_none(), row.place)
 }
 
