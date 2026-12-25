@@ -140,11 +140,11 @@ pub struct Stage {
     also_large: Vec<Slot>,
     order: TileOrder,
     menu: Option<UserId>,
+    /// The person with the open menu was asked to mute since it opened.
+    asked: bool,
     /// How the person whose card is open reaches this device.
     connection: Option<ConnectionVm>,
     hidden: Hidden,
-    /// The person with the open menu was asked to mute since it opened.
-    asked: bool,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.

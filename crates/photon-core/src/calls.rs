@@ -724,16 +724,16 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         share_prompt: share_prompt_of(&detail.controls),
         // The open room's call is not the running call's; the service adds it.
         presence: None,
-        missing_servers: missing_servers::vms(&detail.missing_sfus),
-        unsupported: detail.unsupported.vms().into(),
-        second_device: detail.second_device,
-        obs_endpoint: None,
-        remote_shares: remote_shares_of(&detail.remote),
         mute_asks: detail
             .mute_asks
             .iter()
             .map(|user| UserId::new(user.as_str()))
             .collect(),
+        missing_servers: missing_servers::vms(&detail.missing_sfus),
+        unsupported: detail.unsupported.vms().into(),
+        second_device: detail.second_device,
+        obs_endpoint: None,
+        remote_shares: remote_shares_of(&detail.remote),
         share_watchers: detail
             .share_watchers
             .iter()
