@@ -113,6 +113,7 @@ mod report;
 mod room_alerts;
 mod room_filter;
 mod room_files;
+mod room_habits;
 mod room_info;
 mod room_rules;
 pub mod room_label;
@@ -209,6 +210,7 @@ fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::streamer::StreamerPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
     settings.show(telemetry_page::page(None));
+    settings.keep::<room_habits::RoomHabits>();
 }
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:

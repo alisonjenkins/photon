@@ -37,6 +37,7 @@ use crate::client_port::{ClientPortError, RoomsPort};
 use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
+use crate::room_habits::Likely;
 use crate::sections::unfolded;
 use crate::settings::sections::notifications::NotificationPrefs;
 use crate::tray::TrayShared;
@@ -327,16 +328,19 @@ impl RoomsShared {
     }
 
     /// The switcher's rows for what was typed, marked where `call` is, and who was `found`.
-    pub fn switcher(&self, query: &str, call: &CallVm, found: &PeopleVm) -> SwitcherVm {
+    /// Equal matches go in the order of the habits in `likely`.
+    pub fn switcher(
+        &self,
+        query: &str,
+        call: &CallVm,
+        found: &PeopleVm,
+        mut likely: Likely,
+    ) -> SwitcherVm {
         let state = self.lock();
-        let rows = self.list.snapshot();
-        navigation::switcher_of(
-            &rows,
-            query,
-            navigation::open_room(&state.vm.open),
-            call,
-            found,
-        )
+        likely.open = navigation::open_room(&state.vm.open).cloned();
+        likely.before = state.visits.before(likely.open.as_ref()).cloned();
+        drop(state);
+        navigation::switcher_of(&self.list.snapshot(), query, call, found, likely)
     }
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
@@ -1034,6 +1038,7 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         room: RoomId,
     ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
         let shared = Arc::clone(&self.rooms);
+        self.note_opening(&room);
         let (seq, invited) = shared.begin_open(&room);
         let span = tracing::info_span!("rooms.open", %room, invited);
         if invited {

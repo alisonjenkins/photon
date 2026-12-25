@@ -95,6 +95,7 @@ impl<P: SessionPort> Core<P> {
         // Kept by room, of whichever account: with another one signed in, it may be that one's.
         if self.is_last_account() {
             crate::room_alerts::forget(&self.settings);
+            crate::room_habits::forget(&self.settings);
             self.events.snoozer().forget_rooms();
         }
         self.call_log.forget();
