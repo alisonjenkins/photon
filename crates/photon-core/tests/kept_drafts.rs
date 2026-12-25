@@ -7,6 +7,7 @@ mod support;
 use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::drafts::DraftEdit;
 use photon_api::drafts::DraftsApi;
 use photon_api::drafts::MentionTarget;
@@ -110,6 +111,36 @@ fn a_room_picked_into_a_draft_is_still_a_link_after_a_restart() {
 
     let (core, _session) = launch(&client);
     assert_eq!(core.outgoing_mentions(&composer(ROOM)), sent);
+}
+
+#[test]
+fn a_group_picked_into_a_draft_still_means_its_people_after_a_restart() {
+    let amy = "@amy:example.org".to_owned();
+    let member = photon_client::RoomMember {
+        user_id: amy.clone(),
+        display_name: None,
+        avatar: None,
+        power_level: 0,
+    };
+    let raiders = photon_client::Group {
+        name: "Raiders".to_owned(),
+        members: vec![amy.clone()],
+    };
+    let client = client()
+        .with_members(ROOM, vec![member])
+        .with_groups(ROOM, vec![raiders]);
+    let (core, session) = launch(&client);
+    write(&core, &composer(ROOM), "@rai");
+    let read = core.mention_caret(&session, &composer(ROOM), 4);
+    block_on(read.expect("the members are read"));
+    let group = MentionTarget::Group([UserId::new(amy)].into());
+    core.pick_mention(&composer(ROOM), &group)
+        .expect("the group is offered");
+    assert!(keep(&core, &session));
+
+    let (core, _session) = launch(&client);
+    let sent = core.outgoing_mentions(&composer(ROOM));
+    assert_eq!(sent.first().map(|mention| &mention.target), Some(&group));
 }
 
 #[test]

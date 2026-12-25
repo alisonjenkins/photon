@@ -106,6 +106,7 @@ use crate::link_device::LinkMsg;
 use crate::link_warning::LinkWarningMsg;
 use crate::report::ReportMsg;
 use crate::friends::FriendsMsg;
+use crate::groups::GroupsMsg;
 use crate::ring_ask::RingAskMsg;
 use crate::ignore::IgnoreMsg;
 use crate::moderation::ModerationMsg;
@@ -136,6 +137,7 @@ use crate::saved::SavedMsg;
 use crate::saved_line;
 use crate::search::SearchMsg;
 use crate::selection::SelectionMsg;
+use crate::send_files::At;
 use crate::send_files::SendFilesMsg;
 use crate::remind::RemindMsg;
 use crate::send_later::SendLaterMsg;
@@ -170,6 +172,7 @@ use crate::unreadable::UnreadableMsg;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
+use crate::watch_together::TogetherMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
@@ -197,6 +200,7 @@ mod identity_reset;
 mod idle;
 use idle::IdleNews;
 mod friends;
+mod groups;
 mod ignore;
 mod join;
 mod jump;
@@ -233,6 +237,7 @@ mod report;
 mod call_link;
 mod call_lock;
 mod call_reactions;
+mod call_stage;
 mod call_trust;
 mod recording;
 mod ring_in;
@@ -281,6 +286,7 @@ mod voice;
 mod voice_messages;
 mod voice_recording;
 mod watch;
+mod watch_together;
 mod woken;
 mod zoom;
 
@@ -396,6 +402,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Someone's groups in a room.
+    Groups(GroupsMsg),
     /// Resetting the account's identity.
     IdentityReset(IdentityResetMsg),
     /// Something about who is ignored.
@@ -460,6 +468,9 @@ pub enum Message {
     Pins(PinsMsg),
     /// Something about a planned call.
     PlannedCall(PlannedCallMsg),
+    /// An invitation to the game that runs, for the draft it was asked from; `None` when no
+    /// game does.
+    PlayInvite(DraftId, Option<String>),
     /// Something about polls.
     Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
@@ -516,6 +527,8 @@ pub enum Message {
     Sessions(SessionsMsg),
     /// Pick one's own presence from one's own card.
     SetPresence(PresenceChoice),
+    /// Give the call a stage, or take it away.
+    SetStage(bool),
     /// Something on the settings screen.
     Settings(SettingsMsg),
     /// Something on a share prompt.
@@ -578,6 +591,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something about the video shown to the call.
+    Together(TogetherMsg),
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
     /// Show a message that is hidden for a word in it.
@@ -978,6 +993,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Friends(message) => self.friends(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Groups(message) => self.groups(message),
             Message::IdentityReset(message) => self.identity_reset(message),
             Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),
@@ -1009,6 +1025,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::PlannedCall(message) => self.planned_call(message),
+            Message::PlayInvite(draft, invitation) => {
+                self.write_play_invite(draft, invitation.as_deref())
+            }
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
@@ -1032,11 +1051,12 @@ impl<C: PhotonCore> Shell<C> {
             Message::Saved(message) => self.saved(message),
             Message::Search(message) => self.search(message),
             Message::Selection(message) => self.selection(message),
-            Message::SendFiles(message) => self.send_files(message),
+            Message::SendFiles(message) => self.send_files(At::Main, message),
             Message::SendLater(message) => self.send_later(message),
             Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
+            Message::SetStage(on) => self.set_stage(on),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
             Message::SharePart(message) => self.share_part(message),
@@ -1066,6 +1086,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Together(message) => self.together(message),
             Message::Typed(message) => self.typed(message),
             Message::Uncover(event) => self.uncover(&event),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
@@ -1634,6 +1655,7 @@ impl<C: PhotonCore> Shell<C> {
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
+                Event::ReadOlderMessages => tasks.push(self.index_messages()),
                 Event::ShowWindow => tasks.push(self.bring_back()),
                 Event::Quit => tasks.push(self.quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
@@ -1687,7 +1709,7 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.picture_edit.is_open() {
             return self.edit_picture(PictureEditMsg::Cancel);
         } else if self.gui.send_files.is_open() {
-            return self.send_files(SendFilesMsg::Cancel);
+            return self.send_files(At::Main, SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.ring_ask.is_open() {
@@ -1857,15 +1879,18 @@ impl<C: PhotonCore> Shell<C> {
                 composer.show_draft(&draft, &self.core.draft(&draft));
                 self.typing()
             }
-            ComposerMsg::Attach => self.choose_file(),
-            ComposerMsg::Paste => self.paste(),
-            ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::Attach => self.choose_file(At::Main),
+            ComposerMsg::Paste => self.paste(At::Main),
+            ComposerMsg::Pasted(pasted) => self.pasted(At::Main, pasted),
             ComposerMsg::EditPicture(message) => self.edit_picture(message),
             ComposerMsg::Screenshot => self.take_screenshot(),
             ComposerMsg::ScreenshotTaken { draft, taken } => self.screenshot_taken(&draft, taken),
             ComposerMsg::Quote { event, selected } => self.quote(&event, &selected),
-            ComposerMsg::PasteAsText => self.paste_as_text(),
-            ComposerMsg::RemoveAttachment => self.remove_attachment(),
+            ComposerMsg::PasteAsText => self.paste_as_text(At::Main),
+            ComposerMsg::RemoveAttachment => {
+                self.remove_attachment(At::Main);
+                Task::none()
+            }
         }
     }
 
@@ -1881,7 +1906,7 @@ impl<C: PhotonCore> Shell<C> {
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
-        if self.long_paste(&draft, &action) {
+        if self.long_paste(At::Main, &draft, &action) {
             return Task::none();
         }
         let typed_colon = emoji_suggestions::types_colon(&action);
@@ -2007,6 +2032,8 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.composer_area().sending();
         // What was sent shows among the newest messages, unless it is in the open thread.
         let latest = if self.gui.timeline_area().thread_root().is_none() {
+            // A post just written shows, whatever its tag.
+            self.gui.forum.show_tag(None);
             self.show_latest()
         } else {
             Task::none()
@@ -2189,6 +2216,7 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 return Task::none();
             }
+            StageMsg::LetSpeak(user, on) => return self.let_speak(&user, on),
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
@@ -2387,6 +2415,7 @@ impl<C: PhotonCore> Shell<C> {
         if close {
             self.core.close_profile();
             self.core.close_moderation();
+            self.core.close_groups();
         }
         self.refresh();
         Task::none()
@@ -2402,6 +2431,12 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%user, "opening profile card");
         let fetch = self.core.open_profile(session, user.clone(), room.clone());
         self.core.close_moderation();
+        self.core.close_groups();
+        let groups = room.clone().map_or_else(Task::none, |room| {
+            Task::perform(self.core.open_groups(session, room, user.clone()), |()| {
+                Message::Groups(GroupsMsg::Done)
+            })
+        });
         let place = room.map_or_else(Task::none, |room| self.open_moderation(room, user));
         self.refresh();
         let fetch = fetch.map_or_else(Task::none, |fetch| {
@@ -2410,6 +2445,7 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([
             fetch,
             place,
+            groups,
             self.read_ignored(),
             self.read_friends(),
             self.presence_refresh(),
@@ -2696,7 +2732,7 @@ impl<C: PhotonCore> Shell<C> {
             self.calm_subscription(),
             self.held_call_window(),
             self.focus_changes(),
-            iced::event::listen_with(crate::send_files::dropped),
+            self.dropped_files(),
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.drafts_due(),

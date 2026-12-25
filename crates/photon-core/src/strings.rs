@@ -134,6 +134,11 @@ const fn later_text(id: MessageId) -> &'static str {
         MessageId::NoGpuAdapter => "No usable graphics adapter was found",
         MessageId::NoGpuAdapterHelp => NO_GPU_ADAPTER_HELP,
         MessageId::TakenOutOfCall => "A moderator took you out of the call.",
+        MessageId::MaySpeakNow => "You can speak on the stage now. Your microphone is still off.",
+        MessageId::StageNotChanged => "Who may speak in the call could not be changed.",
+        MessageId::OnlySpeakersOnStage => {
+            "This call has a stage and you are listening. Raise your hand to ask to speak."
+        }
         // `text` answers every other id itself; the pins test that none is blank.
         _ => "",
     }
@@ -144,7 +149,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 102] = [
+    const PINNED: [(MessageId, &str); 105] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -330,6 +335,18 @@ mod tests {
         (
             MessageId::TakenOutOfCall,
             "A moderator took you out of the call.",
+        ),
+        (
+            MessageId::MaySpeakNow,
+            "You can speak on the stage now. Your microphone is still off.",
+        ),
+        (
+            MessageId::OnlySpeakersOnStage,
+            "This call has a stage and you are listening. Raise your hand to ask to speak.",
+        ),
+        (
+            MessageId::StageNotChanged,
+            "Who may speak in the call could not be changed.",
         ),
     ];
 

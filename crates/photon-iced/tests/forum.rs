@@ -13,8 +13,10 @@ use photon_core::FakeCore;
 use photon_iced::composer::ComposerMsg;
 use photon_iced::forum::AS_CHAT;
 use photon_iced::forum::AS_POSTS;
+use photon_iced::forum::EVERY_TAG;
 use photon_iced::forum::MAKE_CHAT;
 use photon_iced::forum::MAKE_FORUM;
+use photon_iced::forum::PINNED;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::timeline::CLOSE_THREAD;
@@ -118,4 +120,62 @@ fn a_chat_becomes_a_forum_and_a_chat_again_in_the_room_panel() {
     click(&mut shell, MAKE_CHAT);
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, AS_CHAT));
+}
+
+/// General as a forum with posts of three kinds, "Friday" pinned.
+fn tagged() -> Shell<FakeCore> {
+    let items = vec![
+        said("a", "[Raid] Friday", None),
+        said("b", "[Help] No sound", None),
+        said("c", "Hello", None),
+    ];
+    let client = client().with_room(room(GENERAL, "General"), items);
+    opened(client.with_forum(GENERAL).with_pinned(GENERAL, &["$a"]))
+}
+
+#[test]
+fn a_tag_shows_only_its_posts() {
+    let mut shell = tagged();
+    assert!(shows(&shell, "Friday") && shows(&shell, "No sound"));
+
+    click(&mut shell, "Help");
+    assert!(shows(&shell, "No sound"));
+    assert!(!shows(&shell, "Friday") && !shows(&shell, "Hello"));
+
+    click(&mut shell, EVERY_TAG);
+    assert!(shows(&shell, "Friday") && shows(&shell, "Hello"));
+}
+
+#[test]
+fn a_new_post_shows_even_when_another_tag_was_picked() {
+    let mut shell = tagged();
+    click(&mut shell, "Help");
+    let text = std::sync::Arc::new("Meet up".to_owned());
+    let edit = ComposerMsg::Edit(Action::Edit(Edit::Paste(text)));
+    send(&mut shell, Message::Composer(edit));
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Meet up"));
+}
+
+#[test]
+fn a_pinned_post_says_so() {
+    let shell = tagged();
+    assert!(shows(&shell, &format!("{PINNED} \u{b7} Raid")));
+}
+
+#[test]
+fn a_forum_without_tags_has_nothing_to_pick() {
+    let shell = opened(games().with_forum(GENERAL));
+    assert!(!shows(&shell, EVERY_TAG));
+}
+
+#[test]
+fn a_pinned_answer_is_in_the_banner_and_pinned_posts_are_not() {
+    let pinned = |events: &[&str]| {
+        let client = games().with_forum(GENERAL).with_pinned(GENERAL, events);
+        shows(&opened(client), "Pinned message")
+    };
+    assert!(pinned(&["$r1"]));
+    assert!(!pinned(&["$maps"]));
 }

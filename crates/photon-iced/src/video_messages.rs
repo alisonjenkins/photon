@@ -25,6 +25,7 @@ use iced::widget::shader;
 use iced::widget::slider;
 use iced::widget::stack;
 use iced::widget::text;
+use photon_api::EventId;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::timeline::Attachment;
@@ -46,6 +47,8 @@ use crate::shell::Message;
 use crate::tile::VideoTile;
 use crate::timeline::THUMBNAIL_BOX;
 use crate::video::VideoFrames;
+use crate::watch_together::SHOW;
+use crate::watch_together::TogetherMsg;
 
 /// Said of one that would not play.
 pub const FAILED: &str =
@@ -112,6 +115,8 @@ const fn send(message: VideoMsg) -> Message {
 pub struct VideosArea {
     /// They can play here. Otherwise each is drawn as a file.
     pub can_play: bool,
+    /// This user is in the call of the open room, and can show it a video.
+    pub to_call: bool,
     playing: Option<VideoPlaying>,
     /// Where the bar is held, and of which video.
     moving: Option<(MediaKey, Duration)>,
@@ -204,26 +209,69 @@ impl VideosArea {
 
     /// What the height of the row of `key` hangs on besides its message.
     #[must_use]
-    pub fn sight(&self, key: &str) -> (bool, bool) {
+    pub fn sight(&self, key: &str) -> (bool, bool, bool) {
         let failed = self
             .of(key)
             .is_some_and(|playing| playing.state == VoiceState::Failed);
-        (self.can_play, failed)
+        (self.can_play, failed, self.to_call)
     }
 
     /// `video`, or a song, without its name and caption, which the row's text says; `None` for another kind of attachment.
     #[must_use]
-    pub fn view<'a>(&self, video: &Attachment, pictures: &Pictures) -> Option<Element<'a, Message>> {
+    pub fn view<'a>(
+        &self,
+        video: &Attachment,
+        event: Option<&EventId>,
+        pictures: &Pictures,
+    ) -> Option<Element<'a, Message>> {
         if let Attachment::Audio { key, length, .. } = video {
             let state = self.of(key).map(|playing| playing.state);
             let key = MediaKey::new(Arc::clone(key));
             let line = self.controls(&key, state, *length, SONG_WIDTH, Kind::Song);
             return Some(with_failure(line, state, SONG_WIDTH));
         }
+        let Attachment::Video { width, height, .. } = video else {
+            return None;
+        };
+        let room = area(width.zip(*height));
+        let mut row = self.sized(video, room, pictures)?;
+        if let Some(event) = event.filter(|_| self.to_call) {
+            let show = Message::Together(TogetherMsg::Show(event.clone()));
+            let button = focusable_button(text(SHOW).size(look::size::SMALL), show)
+                .padding([4, 10])
+                .style(look::secondary);
+            row = column![row, button.boxed()].spacing(4).boxed();
+        }
+        Some(row)
+    }
+
+    /// The video as large as its place lets it, for the people of a call who watch it together.
+    #[must_use]
+    pub fn large<'a>(&'a self, video: &'a Attachment, pictures: &'a Pictures) -> Element<'a, Message> {
+        responsive(move |room| {
+            let said = match video {
+                Attachment::Video { width, height, .. } => width.zip(*height),
+                _ => None,
+            };
+            // Below the video are its bar and a gap.
+            let room = Size::new(room.width, (room.height - BAR_HEIGHT - 4.0).max(0.0));
+            let shown = self.sized(video, filled(said.unwrap_or(USUAL), room), pictures);
+            container(shown.unwrap_or_else(|| iced::widget::Space::new().boxed()))
+                .center_x(Fill)
+                .boxed()
+        })
+        .boxed()
+    }
+
+    /// A video on `area`, over the controls that go with it.
+    fn sized<'a>(
+        &self,
+        video: &Attachment,
+        area: Size,
+        pictures: &Pictures,
+    ) -> Option<Element<'a, Message>> {
         let Attachment::Video {
             key,
-            width,
-            height,
             length,
             pictured,
             ..
@@ -235,7 +283,6 @@ impl VideosArea {
         let state = in_hand.map(|playing| playing.state);
         // Its pictures are on the card while that is open.
         let here = in_hand.is_some() && self.enlarged().is_none_or(|large| large.as_str() != &**key);
-        let area = area(width.zip(*height));
         let key = MediaKey::new(Arc::clone(key));
         let poster = pictured.then(|| pictures.get(&key, PictureSize::Thumbnail));
         let shown = self.screen(&key, here, poster.flatten(), area);

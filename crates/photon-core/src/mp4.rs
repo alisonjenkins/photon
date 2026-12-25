@@ -15,6 +15,8 @@ use photon_platform::video_player::SoundCodec;
 use photon_platform::video_player::Turn;
 use photon_platform::video_player::VideoClip;
 
+mod fragments;
+
 /// The most pictures or packets of sound read of one track: over four hours at 60 a second.
 const MOST_PIECES: usize = 1_000_000;
 /// The most tracks looked at. A video has one of pictures, one of sound, and perhaps a few of
@@ -190,10 +192,21 @@ pub fn said(file: &[u8]) -> MediaDetails {
         let lasts = rest.number(wide)?;
         time(lasts, scale).filter(|length| lasts != unknown && !length.is_zero())
     });
-    let mut tracks = movie.boxes().filter(|(name, _)| *name == *b"trak");
+    let tracks = || movie.boxes().filter(|(name, _)| *name == *b"trak");
+    // One written bit by bit says too little, or nothing: it lasts until its last fragment.
+    let last = || {
+        let last_of = |track: Bytes<'_>| {
+            let scale = scale_of(track.at(&[b"mdia", b"mdhd"])?)?;
+            let number = fragments::number_of(track)?;
+            let mut pieces = Vec::new();
+            fragments::add(&mut pieces, file, (movie, number), scale, Default::default());
+            pieces.iter().map(|piece| piece.at).max()
+        };
+        tracks().take(MOST_TRACKS).filter_map(|(_, track)| last_of(track)).max()
+    };
     MediaDetails {
-        size: tracks.find_map(|(_, track)| size_of(track)),
-        length,
+        size: tracks().find_map(|(_, track)| size_of(track)),
+        length: length.max(last()),
         poster: None,
     }
 }
@@ -457,7 +470,6 @@ fn sound_format(format: [u8; 4], entry: Bytes<'_>) -> Option<SoundCodec> {
 /// [`Unreadable`] when it holds none this can play.
 pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
     let file = file.into();
-    let size = file.len();
     let movie = Bytes(&file).find(*b"moov").ok_or(Unreadable::NotMp4)?;
     let movie_scale = movie.find(*b"mvhd").and_then(scale_of).ok_or(Unreadable::Damaged)?;
     let mut pictures = None;
@@ -475,7 +487,14 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
         let Some((kind, table, scale, format, entry)) = parts else {
             continue;
         };
-        let placed = || pieces(table, scale, starts(track, movie_scale, scale), size);
+        let placed = || {
+            let starts = starts(track, movie_scale, scale);
+            let mut pieces = pieces(table, scale, starts, file.len())?;
+            if let Some(number) = fragments::number_of(track) {
+                fragments::add(&mut pieces, &file, (movie, number), scale, starts);
+            }
+            Some(pieces)
+        };
         if kind == b"vide" && pictures.is_none() {
             let codec = (format == *b"avc1").then(|| h264(entry)).flatten();
             unknown |= codec.is_none();

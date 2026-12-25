@@ -407,6 +407,7 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::BlockInvites(_) => "block-invites",
         Event::ShowMedia(_) => "show-media",
         Event::ClearSearchIndex => "clear-search-index",
+        Event::ReadOlderMessages => "read-older-messages",
         Event::ShowWindow => "show-window",
         Event::Quit => "quit",
         Event::Copy(_) => "copy",

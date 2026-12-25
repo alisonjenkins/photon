@@ -14,6 +14,8 @@ use crate::Sender;
 #[cfg(not(target_arch = "wasm32"))]
 mod index;
 #[cfg(not(target_arch = "wasm32"))]
+mod older;
+#[cfg(not(target_arch = "wasm32"))]
 mod reactions;
 #[cfg(not(target_arch = "wasm32"))]
 mod words;
@@ -25,6 +27,56 @@ pub use index::{
     ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
     search_messages,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use older::read_older;
+
+/// How far back messages are read onto this device, to read and search them without a server.
+/// Shortest first.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeepBack {
+    /// About three months, which the SDK reads by itself.
+    #[default]
+    Quarter,
+    Year,
+    /// To the start of every room, or as far back as the server goes.
+    Everything,
+}
+
+impl KeepBack {
+    pub const ALL: [Self; 3] = [Self::Quarter, Self::Year, Self::Everything];
+
+    /// How old the oldest message wanted is; `None` for any age.
+    #[must_use]
+    pub const fn reach(self) -> Option<std::time::Duration> {
+        match self {
+            Self::Quarter => Some(std::time::Duration::from_hours(91 * 24)),
+            Self::Year => Some(std::time::Duration::from_hours(365 * 24)),
+            Self::Everything => None,
+        }
+    }
+
+    /// The same word in every version, to keep in a file.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Quarter => "quarter",
+            Self::Year => "year",
+            Self::Everything => "everything",
+        }
+    }
+}
 
 /// What to look for. Every part that is set must match.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

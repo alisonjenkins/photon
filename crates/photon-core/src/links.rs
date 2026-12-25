@@ -3,12 +3,13 @@
 //!
 //! [`link_spans`] finds the links in a message's text when the core formats its row.
 //! [`classify`] says where a link goes: a message or room in Matrix, or a web page. Only
-//! `http`, `https`, `mailto` and `matrix` links are ever found or opened; anything else stays
-//! plain text.
+//! `http`, `https`, `mailto` and `matrix` links are ever found or opened, and two kinds of
+//! `steam` ones that are written out; anything else stays plain text.
 
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
+use photon_api::games::is_steam_link;
 use photon_api::links::{LinkGo, LinkSpan};
 use photon_api::{EventId, RoomId, UserId};
 use regex::Regex;
@@ -95,7 +96,7 @@ const SAFE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "matrix"];
 /// A link candidate: a safe scheme and the rest up to white space, or a bare `www.` host.
 static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
     #[allow(clippy::expect_used, reason = "a fixed pattern, covered by the tests")]
-    Regex::new(r#"(?i)\b(?:(?:https?://|mailto:|matrix:)|www\.)[^\s<>"]+"#)
+    Regex::new(r#"(?i)\b(?:(?:https?://|mailto:|matrix:|steam://)|www\.)[^\s<>"]+"#)
         .expect("the link pattern compiles")
 });
 
@@ -153,7 +154,7 @@ fn href_for(text: &str) -> Option<String> {
     } else {
         text.to_owned()
     };
-    is_safe(&href).then_some(href)
+    (is_safe(&href) || is_steam_link(&href)).then_some(href)
 }
 
 /// Whether `href` is a link Photon may open: a safe scheme, something after it, and no
@@ -191,13 +192,16 @@ pub enum LinkTarget {
     },
     /// A room.
     Room { room: RoomRef, via: Vec<String> },
-    /// Anything else safe, for the system browser or mail app.
+    /// Anything else safe, for the system browser, the mail app or Steam.
     Web(String),
 }
 
 /// Where `href` goes, or `None` when it is not a link Photon opens.
 #[must_use]
 pub fn classify(href: &str) -> Option<LinkTarget> {
+    if is_steam_link(href) {
+        return Some(LinkTarget::Web(href.to_owned()));
+    }
     if !is_safe(href) {
         return None;
     }
@@ -666,5 +670,16 @@ mod tests {
         let href = "https://example.org";
         let target = classify(href).expect("a safe link");
         assert_eq!(go(target, href, joined_a), LinkGo::Outside(href.into()));
+    }
+
+    #[test]
+    fn a_steam_lobby_is_a_link_and_other_steam_addresses_are_text() {
+        let lobby = "steam://joinlobby/504230/109775240917178912/76561197960287930";
+        let body = format!("join {lobby}, or steam://run/504230//-x");
+        let found: Vec<_> = link_spans(&body).into_iter().map(|link| link.href).collect();
+        assert_eq!(found, [lobby.into()]);
+        assert_eq!(classify(lobby), Some(LinkTarget::Web(lobby.to_owned())));
+        assert_eq!(classify("steam://run/504230"), None);
+        assert!(!is_safe(lobby), "a link with other words over it would hide where it goes");
     }
 }
