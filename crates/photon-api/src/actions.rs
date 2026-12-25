@@ -255,6 +255,8 @@ user_actions! {
     SharePart,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
+    /// Share the sound of an application, with no picture.
+    ShareSound,
     /// Step to the next share audio source.
     NextShareAudio,
     /// Pause the own share, or go on with it.
@@ -363,6 +365,12 @@ user_actions! {
     OpenSettings,
     /// Change one setting.
     EditSetting,
+    /// Lock Photon behind the PIN.
+    LockApp,
+    /// Type the PIN that unlocks Photon.
+    UnlockApp,
+    /// Set, replace or remove the PIN.
+    ChangePin,
     /// Save the diagnostics file.
     SaveDiagnostics,
     /// Show the shortcuts card.

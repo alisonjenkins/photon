@@ -50,6 +50,8 @@ use crate::sounds::synth;
 use crate::voice::VoiceControl;
 use crate::call::topic::TopicControl;
 
+pub mod share_sounds;
+
 /// What a running call reports beyond [`CallVm`], and how often it changed.
 #[derive(Debug, Default)]
 struct DetailSlot {
@@ -745,6 +747,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         microphone_silent: detail.controls.microphone_silent,
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
+        share_sounds: share_sounds::shown(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
         // The open room's call is not the running call's; the service adds it.
         presence: None,
@@ -786,6 +789,7 @@ fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
         .map(|user| RemoteShareVm {
             user: UserId::new(user.as_str()),
             watching: remote.is_watching(user),
+            sound_only: remote.sound_only.contains(user),
         })
         .collect()
 }
@@ -856,6 +860,7 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
             VideoIndicator::Stream { name } => SharedVideo::Stream {
                 name: name.as_str().into(),
             },
+            VideoIndicator::SoundOnly => SharedVideo::SoundOnly,
         },
         audio: match &indicator.audio {
             AudioIndicator::Application { name, .. } => SharedAudio::Application {
