@@ -264,7 +264,7 @@ impl SettingsArea {
         column![
             header,
             row![
-                column![search, scrollable(nav).height(Fill)]
+                column![search, scrollable(nav).spacing(look::space::BESIDE_BAR).height(Fill)]
                     .spacing(8)
                     .width(NAV_WIDTH),
                 container(Space::new().width(1).height(Fill)).style(look::hairline),
