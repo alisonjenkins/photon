@@ -49,6 +49,7 @@ pub struct FakePort {
     diffs: Arc<Mutex<VecDeque<Vec<ListDiff<RoomSummary>>>>>,
     timeline: Arc<Mutex<OpenTimeline>>,
     thread: Arc<Mutex<OpenThread>>,
+    kept_thread: Arc<Mutex<OpenThread>>,
     verification: Arc<Mutex<VecDeque<VerificationUpdate>>>,
     sent: Arc<Mutex<Vec<OutgoingText>>>,
     /// The name of each request made of the port, oldest first.
@@ -93,6 +94,7 @@ impl FakePort {
             diffs: Arc::default(),
             timeline: Arc::default(),
             thread: Arc::default(),
+            kept_thread: Arc::default(),
             verification: Arc::default(),
             sent: Arc::default(),
             requests: Arc::default(),
@@ -286,13 +288,19 @@ impl FakePort {
     }
 
     fn push_thread_reply(&self, room_id: &str, root: &str, reply: Option<TimelineItem>) {
-        let mut thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner);
-        let is_open = thread
-            .open
-            .as_ref()
-            .is_some_and(|(room, open_root)| room == room_id && open_root == root);
-        if is_open && let Some(value) = reply {
-            thread.diffs.push_back(vec![ListDiff::PushBack { value }]);
+        let Some(value) = reply else {
+            return;
+        };
+        for thread in [&self.thread, &self.kept_thread] {
+            let mut thread = thread.lock().unwrap_or_else(PoisonError::into_inner);
+            let is_open = thread
+                .open
+                .as_ref()
+                .is_some_and(|(room, open_root)| room == room_id && open_root == root);
+            if is_open {
+                let value = value.clone();
+                thread.diffs.push_back(vec![ListDiff::PushBack { value }]);
+            }
         }
     }
 

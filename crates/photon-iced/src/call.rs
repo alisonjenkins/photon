@@ -70,6 +70,7 @@ impl CallView for CallArea {
             self.topic = TopicField::default();
         }
         self.stage.show_marks(&call.share_marks);
+        self.stage.show_control(&call.control.of, call.own_screen.as_ref());
         self.stage.show_notices(&call.unsupported);
         self.stage.set_previewed(call.share_preview.clone());
         self.stage.show_volumes(&call.volumes);

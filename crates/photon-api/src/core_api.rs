@@ -76,6 +76,7 @@ use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
 use crate::scheduled::ScheduledApi;
 use crate::saved::SavedApi;
+use crate::screen_control::ScreenControlApi;
 use crate::search::SearchApi;
 use crate::server_page::ServerPageApi;
 use crate::session::SessionApi;
@@ -98,6 +99,7 @@ use crate::sync::SyncApi;
 use crate::take_out::TakeOutApi;
 use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
+use crate::thread_window::ThreadWindowApi;
 use crate::timeline::TimelineApi;
 use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
@@ -171,6 +173,7 @@ pub trait PhotonCore:
     + ExportApi
     + FindServerApi
     + ScheduledApi
+    + ScreenControlApi
     + SearchApi
     + ServerPageApi
     + SessionsApi
@@ -207,6 +210,7 @@ pub trait PhotonCore:
     + TakeOutApi
     + TextFileApi
     + ThreadListApi
+    + ThreadWindowApi
     + CommandsApi
     + ConnectionApi
     + DeleteSeveralApi
@@ -277,6 +281,7 @@ impl<T> PhotonCore for T where
         + ExportApi
         + FindServerApi
         + ScheduledApi
+        + ScreenControlApi
         + SearchApi
         + ServerPageApi
         + SessionsApi
@@ -313,6 +318,7 @@ impl<T> PhotonCore for T where
         + TakeOutApi
         + TextFileApi
         + ThreadListApi
+        + ThreadWindowApi
         + CommandsApi
         + ConnectionApi
         + DeleteSeveralApi

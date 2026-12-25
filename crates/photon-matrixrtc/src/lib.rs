@@ -16,6 +16,7 @@ pub mod membership;
 pub mod membership_send;
 pub mod namespace;
 pub mod peer_word;
+pub mod screen_control;
 pub mod sfu_grant;
 pub mod sfu_plan;
 pub mod share_mark;

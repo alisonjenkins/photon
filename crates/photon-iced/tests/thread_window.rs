@@ -1,0 +1,179 @@
+//! A thread in a window of its own: moving it there, reading and answering it from another
+//! room, and closing it. No window is opened; the shell only records which one it asked for.
+
+#![allow(clippy::expect_used)]
+
+mod support;
+
+use iced::widget::text_editor::Action;
+use iced::widget::text_editor::Edit;
+use iced::window;
+use iced_test::simulator;
+use photon_client::ItemBody;
+use photon_core::FakeCore;
+use photon_iced::composer::ComposerMsg;
+use photon_iced::shell::Message;
+use photon_iced::shell::Shell;
+use photon_iced::thread_window::NO_COMMANDS;
+use photon_iced::thread_window::OPEN;
+use photon_iced::thread_window::ThreadWindowMsg;
+use photon_iced::timeline::CLOSE_THREAD;
+use support::click;
+use support::client;
+use support::message_from_bob;
+use support::room;
+use support::send;
+use support::shell;
+use support::shows;
+
+const GENERAL: &str = "!general:example.org";
+const GAMES: &str = "!games:example.org";
+
+/// A shell in General with the thread of "plans?", which has the reply "friday", open.
+fn in_a_thread() -> Shell<FakeCore> {
+    let mut root = message_from_bob("m1", "plans?");
+    if let ItemBody::Event(event) = &mut root.body {
+        event.thread_replies = 1;
+    }
+    let mut reply = message_from_bob("m2", "friday");
+    if let ItemBody::Event(event) = &mut reply.body {
+        event.thread_root = Some("$m1".to_owned());
+    }
+    let client = client()
+        .with_room(room(GENERAL, "General"), vec![root, reply])
+        .with_room(room(GAMES, "Games"), vec![message_from_bob("g1", "chess")]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "1 reply");
+    send(&mut shell, Message::CoreChanged);
+    shell
+}
+
+/// The same, with the thread moved to its window.
+fn moved() -> (Shell<FakeCore>, window::Id) {
+    let mut shell = in_a_thread();
+    click(&mut shell, OPEN);
+    send(&mut shell, Message::CoreChanged);
+    let id = shell.gui().thread_window().id().expect("a window");
+    (shell, id)
+}
+
+fn window_shows(shell: &Shell<FakeCore>, id: window::Id, text: &str) -> bool {
+    simulator(shell.view_of(id)).find(text).is_ok()
+}
+
+fn write(shell: &mut Shell<FakeCore>, text: &str) {
+    for c in text.chars() {
+        let edit = ComposerMsg::Edit(Action::Edit(Edit::Insert(c)));
+        send(
+            shell,
+            Message::ThreadWindow(ThreadWindowMsg::Composer(edit)),
+        );
+    }
+}
+
+fn answer(shell: &mut Shell<FakeCore>) {
+    let message = ThreadWindowMsg::Composer(ComposerMsg::Send);
+    send(shell, Message::ThreadWindow(message));
+    send(shell, Message::CoreChanged);
+}
+
+#[test]
+fn the_thread_moves_to_its_window_and_the_room_comes_back() {
+    let (shell, id) = moved();
+
+    assert!(window_shows(&shell, id, "friday"));
+    assert!(
+        !shows(&shell, CLOSE_THREAD),
+        "the thread stayed in the main window"
+    );
+    assert!(shows(&shell, "1 reply"), "the room did not come back");
+    assert_eq!(shell.title(id), "Thread in General \u{b7} Photon");
+}
+
+#[test]
+fn it_is_answered_while_another_room_is_open() {
+    let (mut shell, id) = moved();
+    click(&mut shell, "Games");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "chess"));
+
+    write(&mut shell, "saturday");
+    answer(&mut shell);
+
+    assert!(window_shows(&shell, id, "friday"));
+    assert!(
+        window_shows(&shell, id, "saturday"),
+        "the answer is not in the thread"
+    );
+    assert!(
+        !shows(&shell, "saturday"),
+        "the answer went to the open room"
+    );
+    let gui = shell.gui();
+    assert_eq!(gui.thread_window().composer.text(), "");
+}
+
+#[test]
+fn both_windows_keep_their_own_words() {
+    let (mut shell, _) = moved();
+    let edit = ComposerMsg::Edit(Action::Edit(Edit::Insert('r')));
+    send(&mut shell, Message::Composer(edit));
+
+    write(&mut shell, "t");
+
+    assert_eq!(shell.gui().thread_window().composer.text(), "t");
+    assert_eq!(shell.gui().composer_area().text(), "r");
+}
+
+#[test]
+fn a_command_is_not_sent_as_a_message() {
+    let (mut shell, id) = moved();
+
+    write(&mut shell, "/leave");
+    answer(&mut shell);
+
+    assert!(window_shows(&shell, id, NO_COMMANDS));
+    assert_eq!(shell.gui().thread_window().composer.text(), "/leave");
+}
+
+#[test]
+fn opening_the_same_thread_again_leaves_it_in_its_window() {
+    let (mut shell, id) = moved();
+
+    click(&mut shell, "1 reply");
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(!shows(&shell, CLOSE_THREAD), "the thread opened twice");
+    assert_eq!(shell.gui().thread_window().id(), Some(id));
+}
+
+#[test]
+fn closing_the_window_lets_the_thread_go_back_to_the_room() {
+    let (mut shell, id) = moved();
+
+    send(&mut shell, Message::CloseRequested(id));
+
+    assert_eq!(shell.gui().thread_window().id(), None);
+    click(&mut shell, "1 reply");
+    send(&mut shell, Message::CoreChanged);
+    assert!(
+        shows(&shell, CLOSE_THREAD),
+        "the thread does not open any more"
+    );
+}
+
+#[test]
+fn a_window_the_desktop_took_lets_the_thread_go() {
+    let (mut shell, id) = moved();
+    click(&mut shell, "Games");
+    send(&mut shell, Message::CoreChanged);
+
+    send(&mut shell, Message::WindowClosed(id));
+
+    assert_eq!(shell.gui().thread_window().id(), None);
+    assert!(shows(&shell, "chess"));
+}
