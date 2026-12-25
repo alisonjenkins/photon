@@ -7,6 +7,7 @@ use photon_types::AudioFrame;
 use photon_types::PlaintextMedia;
 use symphonia_codec_aac::AacDecoder as Symphonia;
 use symphonia_core::audio::Channels;
+use symphonia_core::audio::GenericAudioBufferRef;
 use symphonia_core::audio::layouts;
 use symphonia_core::codecs::audio::AudioCodecParameters;
 use symphonia_core::codecs::audio::AudioDecoder as _;
@@ -88,23 +89,28 @@ impl AacDecoder {
             return Err(AacError::Header);
         };
         let packet = PacketRef::new(0, Timestamp::ZERO, Duration::ZERO, sound);
-        let mut data: Vec<f32> = Vec::new();
-        decoder.decode_ref(&packet)?.copy_to_vec_interleaved(&mut data);
-        for sample in &mut data {
-            // Nothing after this may meet one that is not a number.
-            if !sample.is_finite() {
-                *sample = 0.0;
-            }
+        Ok(stereo(&decoder.decode_ref(&packet)?, kind.rate, kind.stereo))
+    }
+}
+
+/// `sound`, which is mono unless `is_stereo`, as stereo.
+pub(crate) fn stereo(sound: &GenericAudioBufferRef<'_>, rate: u32, is_stereo: bool) -> AudioFrame {
+    let mut data: Vec<f32> = Vec::new();
+    sound.copy_to_vec_interleaved(&mut data);
+    for sample in &mut data {
+        // Nothing after this may meet one that is not a number.
+        if !sample.is_finite() {
+            *sample = 0.0;
         }
-        if !kind.stereo {
-            data = data.into_iter().flat_map(|sample| [sample, sample]).collect();
-        }
-        Ok(AudioFrame {
-            sample_rate: kind.rate,
-            channels: 2,
-            data,
-            timestamp_us: 0,
-        })
+    }
+    if !is_stereo {
+        data = data.into_iter().flat_map(|sample| [sample, sample]).collect();
+    }
+    AudioFrame {
+        sample_rate: rate,
+        channels: 2,
+        data,
+        timestamp_us: 0,
     }
 }
 

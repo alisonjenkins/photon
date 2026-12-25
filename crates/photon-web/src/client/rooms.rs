@@ -511,6 +511,20 @@ impl ProfilesPort for WebClientPort {
         self.forward("Reading who you chat with", |port| port.chat_partners())
     }
 
+    fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Reading your friends", move |port| port.friends())
+    }
+
+    fn set_friend(
+        &self,
+        user_id: String,
+        friend: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Changing your friends", move |port| {
+            port.set_friend(user_id, friend)
+        })
+    }
+
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         self.forward("Reading who you ignore", move |port| port.ignored_people())
     }
