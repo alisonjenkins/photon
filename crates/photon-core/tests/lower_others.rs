@@ -54,7 +54,7 @@ fn core_with(apps: &Arc<Apps>, index: usize) -> FakeCore {
 }
 
 fn choose(core: &FakeCore, index: usize) -> Result<(), photon_api::settings::SettingsEditError> {
-    core.edit_setting("calls", "lower-others", Edit::Choose(index)).map(|_| ())
+    core.edit_setting("calls", "lower-others", Edit::Choose(index))
 }
 
 /// A call with Bob in which `speaking` talk.
