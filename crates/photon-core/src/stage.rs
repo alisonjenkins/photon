@@ -35,6 +35,8 @@ struct Held {
     said: CallStage,
     /// Stops hearing of the stage.
     follows: Option<AbortHandle>,
+    /// Counts the calls, so that what was asked for in one is not sent in the next.
+    call: u64,
 }
 
 impl Held {
@@ -111,8 +113,14 @@ impl StageShared {
 
     /// The call is over, and its stage with it.
     pub fn over(&self) {
-        let held = std::mem::take(&mut *self.held());
-        if let Some(follows) = held.follows {
+        let mut held = self.held();
+        let next = Held {
+            call: held.call.wrapping_add(1),
+            ..Held::default()
+        };
+        let before = std::mem::replace(&mut *held, next);
+        drop(held);
+        if let Some(follows) = before.follows {
             follows.abort();
         }
         self.publish();
@@ -131,6 +139,11 @@ impl StageShared {
             held.stage = stage;
         });
         (speakers, listened && !self.vm.snapshot().listening)
+    }
+
+    /// The number of the call that runs now, or of none after the last one.
+    pub fn call(&self) -> u64 {
+        self.held().call
     }
 
     /// Show the stage as asked for, before the room says so.

@@ -77,16 +77,22 @@ impl<P: CallsPort> Core<P> {
 }
 
 impl<P: CallsPort + Clone + Send + 'static> Core<P> {
-    /// Tell the room the stage as it was last asked for.
+    /// Tell the room the stage as it was last asked for, unless the call ends before its turn
+    /// comes: what is held then is not about this call.
     fn send_stage(&self, call: &Call<Joined>, span: tracing::Span) -> BoxFuture<()> {
         let room = call.room().to_string();
         let port = self.port.clone();
         let calls = Arc::clone(&self.calls);
+        let asked_in = calls.stage().call();
         Box::pin(
             async move {
                 let sending = Arc::clone(calls.stage().sending());
                 let _turn = sending.lock().await;
                 let invited = calls.stage().invited();
+                if calls.stage().call() != asked_in {
+                    tracing::info!("the call is over, and the stage stays as it was");
+                    return;
+                }
                 if let Err(error) = port.set_call_stage(room, invited).await {
                     tracing::warn!(%error, "the stage was not changed");
                     calls.stage().not_sent();
