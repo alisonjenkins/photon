@@ -52,6 +52,20 @@ Applying constitution II: every counter that comes in pairs separates "never ask
 `keys_received`, `reconnects`, `cameras_paused` (remote cameras the SFU was asked not to send
 now, because nobody can see them).
 
+## Per kind of decoded media
+
+The confined decoder children (spec 010), counted since the app started, as every call shares
+them.
+
+| Field | Meaning |
+|---|---|
+| `media` | `audio` \| `video` |
+| `layers` | the parts of the confinement in force in the newest child, such as `syscalls+limits+files+network`; `na` before the first |
+| `children` | children started, the first ones included |
+| `crashes` | children that crashed, hung or sent an impossible answer |
+| `packets` / `packets_dropped` | packets handed over, and those of them not decoded |
+| `round_trip_us` | microseconds from handing a packet over to having the result, smoothed over about 64 packets |
+
 ## Export (FR-026)
 
 "Save diagnostics" writes one file: these lines for recent calls, plus the last log lines

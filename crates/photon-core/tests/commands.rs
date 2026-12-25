@@ -9,18 +9,25 @@ use photon_api::RoomId;
 use photon_api::commands::Command;
 use photon_api::commands::CommandRead;
 use photon_api::commands::CommandsApi;
+use photon_api::commands::Offer;
 use photon_api::drafts::DraftEdit;
 use photon_api::drafts::DraftsApi;
+use photon_api::links::LinkGo;
+use photon_api::links::LinksApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::timeline::TimelineApi;
+use photon_client::ItemBody;
+use photon_client::ItemContent;
 use photon_client::MessageStyle;
 use photon_client::RoomPowers;
+use photon_client::TimelineItem;
 use photon_core::FakeCore;
 use photon_core::client_port::RoomsPort;
 use support::block_on;
 use support::fake_client;
 use support::fake_core;
 use support::fresh_signed_in;
+use support::message_from_other;
 use support::room_summary;
 
 const ROOM: &str = "!room:example.org";
@@ -78,11 +85,82 @@ fn only_a_moderator_is_offered_and_allowed_a_ban() {
         core.suggest_commands(id, 3).map(|list| list.results)
     };
     let (core, id) = written("/ba", true);
-    assert_eq!(offered(&core, &id), Some(vec![Command::Ban]));
+    assert_eq!(offered(&core, &id), Some(vec![Offer::Photon(Command::Ban)]));
     let (core, id) = written("/ban @bob:example.org", false);
     assert_eq!(offered(&core, &id), None);
     assert_eq!(
         core.read_command(&id),
         Some(CommandRead::NotAllowed(Command::Ban))
     );
+}
+
+/// `body` said by a bot, as bots say things, with `html` for its formatting.
+fn notice(id: &str, body: &str, html: Option<&str>) -> TimelineItem {
+    let mut item = message_from_other(id, body);
+    if let ItemBody::Event(event) = &mut item.body {
+        event.content = ItemContent::Notice {
+            body: body.to_owned(),
+        };
+        event.formatted = html.map(Into::into);
+    }
+    item
+}
+
+/// The room with `said` in it open, and `text` in its composer.
+fn among(said: Vec<TimelineItem>, text: &str) -> (FakeCore, DraftId) {
+    let core = fake_core(&fake_client().with_room(room_summary(ROOM), said));
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    block_on(core.port().open_room(ROOM.to_owned())).expect("the room opens");
+    core.show_room(Some(ROOM));
+    core.pump();
+    let id = DraftId::Composer(RoomId::new(ROOM));
+    let text = text.to_owned();
+    core.edit_draft(&id, DraftEdit::Insert { at: 0, text })
+        .expect("the text goes in");
+    (core, id)
+}
+
+/// What is offered for `text` in a room where a person and a bot named commands.
+fn offered_among(text: &str) -> Vec<String> {
+    let said = vec![
+        message_from_other("person", "!hello there"),
+        notice("old", "!help shows this, !hero is gone", None),
+        notice(
+            "new",
+            "!help or !headlines <topic>",
+            Some("<code>!help</code> or <code>!headlines top &lt;topic&gt;</code>"),
+        ),
+    ];
+    let (core, id) = among(said, text);
+    let list = core.suggest_commands(&id, text.len());
+    let offers = list.into_iter().flat_map(|list| list.results);
+    offers.map(|offer| offer.usage().to_owned()).collect()
+}
+
+#[test]
+fn typing_an_exclamation_mark_offers_what_bots_have_named_the_newest_first() {
+    assert_eq!(offered_among("!"), ["!help", "!headlines top", "!hero"]);
+    assert_eq!(offered_among("!HEAD"), ["!headlines top"]);
+    assert!(offered_among("!help").is_empty(), "Enter sends it");
+    assert!(offered_among("!hello").is_empty(), "a person said that");
+    assert!(offered_among("so !he").is_empty());
+}
+
+#[test]
+fn a_command_is_a_link_in_what_a_bot_says_and_nowhere_else() {
+    let said = vec![
+        message_from_other("person", "try !help"),
+        notice("bot", "try !help", None),
+    ];
+    let (core, _) = among(said, "x");
+    let rows = &core.timeline().snapshot().rows;
+    let hrefs: Vec<_> = rows
+        .iter()
+        .map(|row| row.links.iter().map(|link| link.href.to_string()).collect::<Vec<_>>())
+        .collect();
+    assert_eq!(hrefs, [vec![], vec!["command:!help".to_owned()]]);
+    let go = core.classify_link("command:!help");
+    assert_eq!(go, Some(LinkGo::Write("!help".into())));
 }

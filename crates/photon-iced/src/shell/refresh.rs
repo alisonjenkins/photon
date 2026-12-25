@@ -37,6 +37,7 @@ use super::Shell;
 #[derive(Debug, Default)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub(super) struct Shown {
+    accounts: Seen,
     app_lock: Seen,
     /// How large everything is drawn, to tell what a change makes of the window.
     appearance: Seen<Appearance>,
@@ -196,6 +197,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_saved();
         self.show_search();
         self.show_session();
+        self.show_accounts();
         self.show_sessions();
         self.show_settings();
         self.show_sign_out();
@@ -779,7 +781,18 @@ impl<C: PhotonCore> Shell<C> {
             if form && let Some(server) = self.core.last_server() {
                 self.gui.sign_in_area().offer_server(&server);
             }
+            // Between a sign-out and the next sign-in there is nothing to read yet.
+            if !matches!(session.state, SessionState::SigningIn | SessionState::SigningOut) {
+                self.core.read_accounts();
+            }
             tracing::debug!(version, "showed session");
+        }
+    }
+
+    fn show_accounts(&mut self) {
+        let accounts = self.core.accounts();
+        if self.shown.accounts.moved(accounts.version()) {
+            self.gui.accounts.show(&accounts.snapshot());
         }
     }
 

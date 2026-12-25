@@ -80,6 +80,8 @@ impl std::fmt::Debug for CopyText {
 /// A surface a frontend owns and the core can only ask it to open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
+    /// The card that lists the accounts signed in on this device.
+    Accounts,
     /// Setting up or restoring the recovery key.
     Recovery,
     /// The list of the account's sessions.

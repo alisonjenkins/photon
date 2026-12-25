@@ -2,6 +2,7 @@
 //! with the Bevy one by numbers. It implements `photon_api::Frontend` and draws every
 //! area; an action it does not offer yet is declined in `IcedFrontend::way_in`.
 
+pub mod accounts;
 pub mod addresses;
 pub mod alerts;
 pub mod app_lock;
@@ -65,6 +66,7 @@ pub mod logging;
 pub mod members;
 pub mod mentions;
 pub mod moderation;
+pub mod mute_ask;
 pub mod near_rows;
 pub mod new_sessions;
 pub mod own_picture;
@@ -106,6 +108,7 @@ pub mod second_device;
 pub mod sessions;
 pub mod settings;
 pub mod share;
+pub mod share_sound;
 pub mod share_part;
 pub mod share_window;
 pub mod share_zoom;
