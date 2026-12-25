@@ -296,10 +296,8 @@ impl CallShared {
     pub(crate) fn tell_who_is_heard(&self) {
         let within = self.groups.within(unix_now_ms());
         let speakers = self.stage.speakers().of(within);
-        let mut heard = lock(&self.heard);
-        if *heard != speakers {
-            heard.clone_from(&speakers);
-            // Under the lock, so that the call hears them in this order.
+        let before = std::mem::replace(&mut *lock(&self.heard), speakers.clone());
+        if before != speakers {
             self.send(CallControlRequest::SetSpeakers(speakers));
         }
     }
