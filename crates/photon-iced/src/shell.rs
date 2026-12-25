@@ -66,6 +66,7 @@ use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
+use crate::call_lock::CallLockMsg;
 use crate::call_topic::CallTopicMsg;
 use crate::cards::CardsMsg;
 use crate::composer;
@@ -201,6 +202,7 @@ mod key_check;
 mod keys;
 mod leave;
 mod link_device;
+mod captions;
 mod links;
 mod members;
 mod message_keys;
@@ -225,6 +227,7 @@ mod receipts;
 mod refresh;
 mod report;
 mod call_link;
+mod call_lock;
 mod call_reactions;
 mod call_trust;
 mod recording;
@@ -261,7 +264,9 @@ mod sync;
 mod text_file;
 mod thread_list;
 mod thread_window;
+mod thread_window_lists;
 mod typed;
+mod uncover;
 mod unread_from;
 mod unreadable;
 mod unsent;
@@ -313,6 +318,8 @@ pub enum Message {
     CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
     /// A leave ended, and the idle call is back.
     CallLeft(Handoff<Call<Idle>>),
+    /// The call's lock: see [`CallLockMsg`].
+    CallLock(CallLockMsg),
     /// Writing what the call is about.
     CallTopic(CallTopicMsg),
     /// Stop a single sign-on that waits on the browser.
@@ -565,6 +572,8 @@ pub enum Message {
     },
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
+    /// Show a message that is hidden for a word in it.
+    Uncover(EventId),
     /// Mark the open room unread from this message on.
     UnreadFrom(EventId),
     /// Something about a message that will not decrypt.
@@ -921,6 +930,10 @@ impl<C: PhotonCore> Shell<C> {
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
+            Message::CallLock(message) => {
+                self.call_lock(&message);
+                Task::none()
+            }
             Message::CallTopic(message) => self.call_topic(message),
             Message::CancelSso => self.cancel_sso(),
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
@@ -1044,6 +1057,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::Uncover(event) => self.uncover(&event),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
             Message::Video(message) => self.video_message(message),
@@ -1358,6 +1372,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
             }
+            CallBarMsg::SaveClip => self.core.save_clip(),
+            CallBarMsg::Captions(on) => {
+                self.show_captions_of_call(on);
+                return Task::none();
+            }
             CallBarMsg::Record(on) => return self.record_call(on),
             CallBarMsg::ForgetRecording => {
                 self.core.forget_recording();
@@ -1442,7 +1461,9 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::RaiseHand(_)
+            | CallBarMsg::Captions(_)
             | CallBarMsg::Record(_)
+            | CallBarMsg::SaveClip
             | CallBarMsg::ForgetRecording
             | CallBarMsg::ShareCamera(_)
             | CallBarMsg::ShareSound(_)
@@ -1698,6 +1719,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.saved(SavedMsg::Close);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.timeline.videos.enlarged().is_some() {
+            self.gui.timeline_area().videos.close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.app_lock.is_open() {

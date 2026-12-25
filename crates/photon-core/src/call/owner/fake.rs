@@ -1,5 +1,6 @@
 //! The call builder over the platform fakes, for headless tests and a build with no network.
 
+use photon_matrixrtc::call_lock::CallLock;
 use photon_matrixrtc::membership_send::SendError;
 use photon_matrixrtc::sfu_grant::{GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError};
 use photon_types::MediaDevice;
@@ -24,6 +25,7 @@ use super::{CallBuilder, CallParts, run_call};
 use crate::call::controls::{
     CallControlRequest, CallControls, ControlsStatus, ShareChange, ShareControl, ShareState,
 };
+use crate::call::door::{Door, DoorChange, DoorState, Present, changed_content};
 use crate::call::keys::KeyClock;
 use crate::call::keys::KeyExchange;
 use crate::call::participants::{JoinEpoch, Joined, ParticipantsPort};
@@ -109,6 +111,10 @@ struct HarnessState {
     /// How far a test moved the call's clock past real time, in milliseconds.
     clock_skip_ms: u64,
     peers: Vec<ParticipantId>,
+    /// The lock on the call.
+    lock: Option<CallLock>,
+    /// The next change of the lock is refused.
+    refuse_lock: bool,
     /// How many times each peer has joined anew since it was first listed.
     rejoins: Vec<(ParticipantId, u64)>,
     sent: Vec<ToDeviceMessage>,
@@ -179,6 +185,38 @@ impl ParticipantsPort for HarnessPeers {
             }
         })
     }
+
+    fn door(&self) -> BoxFuture<'_, DoorState> {
+        let state = lock(&self.0);
+        let door = DoorState::of(state.lock.as_ref(), OWN_USER, &joined_now(&state));
+        drop(state);
+        Box::pin(async move { door })
+    }
+
+    fn change_door(&self, change: DoorChange) -> BoxFuture<'_, Result<(), String>> {
+        let mut state = lock(&self.0);
+        let refused = std::mem::take(&mut state.refuse_lock);
+        if !refused {
+            let users = state.peers.iter().map(|peer| peer.user_id.clone());
+            let present: Vec<Present> = users
+                .chain([OWN_USER.to_owned()])
+                .map(|user_id| Present {
+                    user_id,
+                    at_ms: Some(1),
+                })
+                .collect();
+            if let Some(content) = changed_content(change, state.lock.as_ref(), &present) {
+                state.lock = CallLock::of(&content);
+            }
+        }
+        drop(state);
+        Box::pin(async move {
+            if refused {
+                return Err("refused by the test".to_owned());
+            }
+            Ok(())
+        })
+    }
 }
 
 /// The harness's participants, each with the join it is on.
@@ -197,6 +235,7 @@ fn joined_now(state: &HarnessState) -> Vec<Joined> {
                 member_id: None,
             },
             topic: None,
+            door: Door::between(state.lock.as_ref(), OWN_USER, &peer.user_id),
             identities: Vec::new(),
             music: false,
             sfu: state.sfus.get(peer).cloned(),
@@ -587,6 +626,21 @@ impl FakeCallHarness {
     /// Replaces what the call's media reports of the tracks that arrive.
     pub fn set_inbound(&self, inbound: Vec<InboundTrackStats>) {
         lock(&self.state).inbound = inbound;
+    }
+
+    /// The lock on the call, for a test to read or change as somebody else would.
+    #[must_use]
+    pub fn call_lock(&self) -> Option<CallLock> {
+        lock(&self.state).lock.clone()
+    }
+
+    pub fn set_call_lock(&self, call_lock: Option<CallLock>) {
+        lock(&self.state).lock = call_lock;
+    }
+
+    /// The homeserver refuses the next change of the lock.
+    pub fn refuse_lock(&self) {
+        lock(&self.state).refuse_lock = true;
     }
 
     /// Queue a report that `media` cannot be shown; the session hands it out once.

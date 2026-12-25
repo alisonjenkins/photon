@@ -9,12 +9,15 @@ use photon_api::RoomId;
 use photon_api::rooms::{Membership, RoomOpenState, RoomRow, RoomsVm};
 
 use crate::focusable_button::focusable_button;
+use crate::ignore::IgnoreMsg;
 use crate::shell::Message;
 
 /// The core's `MessageId::InviteNotice`.
 const NOTICE: &str = "You are invited to join this room.";
 const ACCEPT: &str = "Accept";
 const DECLINE: &str = "Decline";
+const REFUSE: &str = "Decline and ignore them";
+const REFUSE_COST: &str = "Declines every invite from them, and hides their messages and new invites on all your devices. You can stop ignoring them in Settings.";
 const JOINING: &str = "Joining… This can take a few minutes when the room is big.";
 const DECLINING: &str = "Declining…";
 
@@ -47,6 +50,12 @@ pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, M
             .boxed(),
         )
     };
+    if let Some(inviter) = state.inviter.as_ref().filter(|_| !invite.busy) {
+        let refuse = Message::Ignore(IgnoreMsg::Refuse(inviter.user.clone()));
+        lines = lines
+            .push(focusable_button(text(REFUSE), refuse).boxed())
+            .push(text(REFUSE_COST).size(13).boxed());
+    }
     if let Some(failure) = &invite.failure {
         lines = lines.push(text(failure.to_string()).boxed());
     }

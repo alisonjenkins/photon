@@ -2,6 +2,7 @@
 
 use iced::Task;
 use photon_api::PhotonCore;
+use photon_api::timeline::Attachment;
 
 use super::Message;
 use super::Shell;
@@ -25,6 +26,40 @@ impl<C: PhotonCore> Shell<C> {
                     return Task::none();
                 };
                 Some(self.core.play_video(&key, Some(to)))
+            }
+            VideoMsg::Larger(key) => {
+                let shown = self.core.timeline().snapshot();
+                let thread = self.core.thread().snapshot();
+                let rows = shown.rows.iter().chain(thread.rows.iter());
+                let mut found = rows.filter_map(|row| row.attachment.as_ref());
+                let video = found.find(|video| {
+                    matches!(video, Attachment::Video { key: its, .. } if **its == *key.as_str())
+                });
+                let Some(video) = video else {
+                    return Task::none();
+                };
+                videos.enlarge(video.clone());
+                (!videos.goes(&key)).then(|| self.core.play_video(&key, None))
+            }
+            VideoMsg::Close => {
+                videos.close();
+                None
+            }
+            VideoMsg::Toggle => {
+                let Some(key) = videos.enlarged() else {
+                    return Task::none();
+                };
+                let next = if videos.goes(&key) {
+                    VideoMsg::Pause
+                } else {
+                    VideoMsg::Play(key)
+                };
+                return self.video_message(next);
+            }
+            VideoMsg::Skip { back } => {
+                let key = videos.enlarged();
+                let to = key.and_then(|key| Some((videos.skip(&key, back)?, key)));
+                to.map(|(to, key)| self.core.play_video(&key, Some(to)))
             }
             VideoMsg::Asked => None,
         };

@@ -1,7 +1,13 @@
 //! The folders of the spaces rail, kept between launches on this computer.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::rooms::RoomRow;
 use photon_api::space_folders::FolderChange;
 use photon_api::space_folders::FolderId;
 use photon_api::space_folders::SpaceFolder;
@@ -37,17 +43,35 @@ impl Setting for SavedFolders {
 #[derive(Debug)]
 pub struct SpaceFoldersShared {
     vm: Observable<Vec<SpaceFolder>>,
+    /// Held while a move is with the homeserver.
+    moving: Arc<AtomicBool>,
+}
+
+/// A move with the homeserver; another may begin once it is dropped.
+#[derive(Debug)]
+pub struct Moving(Arc<AtomicBool>);
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl SpaceFoldersShared {
     pub fn new() -> Self {
         Self {
             vm: Observable::new(Vec::new(), request_ui_wake),
+            moving: Arc::default(),
         }
     }
 
     pub const fn vm(&self) -> &Observable<Vec<SpaceFolder>> {
         &self.vm
+    }
+
+    /// Begin a move, unless one is going.
+    pub fn begin_move(&self) -> Option<Moving> {
+        (!self.moving.swap(true, Ordering::AcqRel)).then(|| Moving(Arc::clone(&self.moving)))
     }
 
     /// Keep the folders in `settings`, and show the ones kept there.
@@ -69,6 +93,29 @@ impl SpaceFoldersShared {
         self.vm.publish(folders.clone());
         Some(folders)
     }
+}
+
+/// The orders to give so that `spaces` come in this order on the rail: only those that change.
+/// When each has one already they are dealt out anew, which changes no more than those that
+/// moved. Otherwise all get new ones.
+pub fn orders(spaces: &[RoomId], rows: &[RoomRow]) -> Vec<(RoomId, String)> {
+    let before: Vec<Option<&str>> = spaces
+        .iter()
+        .map(|space| rows.iter().find(|row| row.id == *space)?.space_order.as_deref())
+        .collect();
+    let taken: BTreeSet<&str> = before.iter().copied().flatten().collect();
+    let dealt: Vec<String> = if taken.len() == spaces.len() {
+        taken.into_iter().map(ToOwned::to_owned).collect()
+    } else {
+        (1..=spaces.len()).map(|nth| format!("{nth:05}")).collect()
+    };
+    spaces
+        .iter()
+        .zip(dealt)
+        .zip(before)
+        .filter(|((_, order), before)| *before != Some(order.as_str()))
+        .map(|((space, order), _)| (space.clone(), order))
+        .collect()
 }
 
 fn apply(folders: &mut Vec<SpaceFolder>, change: FolderChange) {

@@ -139,6 +139,7 @@ fn millis(time: Duration) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::call::door::Door;
     use crate::call::participants::JoinEpoch;
 
     const NOW: u64 = 1_000_000;
@@ -155,6 +156,7 @@ mod tests {
             participant: device(name),
             topic: topic.map(|(text, at)| CallTopic::new(text, at)),
             epoch: JoinEpoch::default(),
+            door: Door::Open,
             identities: Vec::new(),
             music: false,
             sfu: None,

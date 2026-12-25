@@ -12,6 +12,7 @@ use std::sync::Arc;
 use super::Held;
 use super::Message;
 use super::Shell;
+use super::emoji_suggestions::types_colon;
 use super::receipts;
 use crate::composer::ComposerMsg;
 use crate::thread_window::FIELD_ID;
@@ -27,6 +28,9 @@ impl<C: PhotonCore> Shell<C> {
             ThreadWindowMsg::Open => self.move_thread(),
             ThreadWindowMsg::Opened => operation::focus(FIELD_ID),
             ThreadWindowMsg::Composer(message) => self.write_in_window(message),
+            ThreadWindowMsg::Emoji(message) => self.pick_emoji_in_window(message),
+            ThreadWindowMsg::Mention(message) => self.pick_mention_in_window(message),
+            ThreadWindowMsg::Suggestion(key) => self.suggestion_in_window(key),
             ThreadWindowMsg::Timeline(message) => self.act_in_window(message),
         }
     }
@@ -82,9 +86,13 @@ impl<C: PhotonCore> Shell<C> {
     fn write_in_window(&mut self, message: ComposerMsg) -> Task<Message> {
         match message {
             ComposerMsg::Edit(action) => {
+                let typed_colon = types_colon(&action);
                 let edits = self.gui.thread_window.composer.perform(action);
                 self.edit_thread_draft(edits);
-                Task::none()
+                if typed_colon {
+                    self.finish_emoji_in_window();
+                }
+                self.suggest_in_window()
             }
             ComposerMsg::Send => self.send_from_window(),
             ComposerMsg::Sent {
@@ -106,7 +114,7 @@ impl<C: PhotonCore> Shell<C> {
                 composer.follow(&draft, || self.core.draft(&draft));
                 self.gui.composer.follow(&draft, || self.core.draft(&draft));
                 self.drafts_changed = true;
-                Task::none()
+                self.suggest_in_window()
             }
             // The window has the field alone.
             _ => Task::none(),
@@ -115,7 +123,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand `edits` of the window's draft to the core, and show them in the main window too
     /// when it has the same thread open.
-    fn edit_thread_draft(&mut self, edits: Vec<photon_api::drafts::DraftEdit>) {
+    pub(super) fn edit_thread_draft(&mut self, edits: Vec<photon_api::drafts::DraftEdit>) {
         let composer = &mut self.gui.thread_window.composer;
         let Some(draft) = composer.draft().cloned() else {
             return;

@@ -15,6 +15,7 @@ use iced::widget::text;
 use photon_api::phone_sign_in::PhoneSignInVm;
 
 use crate::focusable_button::focusable_button;
+use crate::link_device::CODE_SIZE;
 use crate::link_device::code_picture;
 use crate::link_device::digits_line;
 use crate::link_device::quiet;
@@ -104,7 +105,7 @@ impl PhoneSignInArea {
                 .push(say(
                     "On a phone where you are signed in, open the app's settings, choose to link a new device, and scan this code.",
                 ))
-                .extend(self.code.as_ref().map(code_picture)),
+                .extend(self.code.as_ref().map(|code| code_picture(code, CODE_SIZE))),
             PhoneSignInVm::Digits => card
                 .push(say("Type the two digits your phone shows."))
                 .push(digits_line(

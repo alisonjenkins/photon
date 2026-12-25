@@ -1,0 +1,16 @@
+[package]
+name = "photon-speech"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Turns speech into words on this computer, for the captions of a call (spec 021 B16)"
+
+[dependencies]
+# The Fourier transform of the sound the model reads. Pure Rust, already in the tree. MIT/Apache-2.0.
+realfft = "3.5"
+thiserror = { workspace = true }
+# Runs the speech model: pure Rust, no `unsafe` of ours. MIT/Apache-2.0.
+tract-onnx = "0.23.12"
+
+[lints]
+workspace = true
