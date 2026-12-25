@@ -79,11 +79,11 @@ impl ForgetExpired {
 #[derive(Debug, thiserror::Error)]
 enum ForgetError {
     #[error("the messages kept on this device could not be read")]
-    Store(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Store(#[source] Box<matrix_sdk::Error>),
     #[error("the messages kept on this device could not be deleted")]
     Cache(#[from] matrix_sdk::event_cache::EventCacheError),
     #[error("the room's newest message could not be deleted")]
-    Newest(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Newest(#[source] Box<matrix_sdk::Error>),
     #[cfg(not(target_arch = "wasm32"))]
     #[error("old messages could not be deleted from the search")]
     Index(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -197,11 +197,11 @@ async fn older_than(
 ) -> Result<Vec<TimelineEvent>, ForgetError> {
     let store = client.event_cache_store().lock().await;
     let (MappedCrossProcessLockState::Clean(store) | MappedCrossProcessLockState::Dirty(store)) =
-        store.map_err(|error| ForgetError::Store(error.into()))?;
+        store.map_err(|error| ForgetError::Store(Box::new(error.into())))?;
     store
         .find_events_with_state_key_before_timestamp(room.room_id(), None, until)
         .await
-        .map_err(|error| ForgetError::Store(error.into()))
+        .map_err(|error| ForgetError::Store(Box::new(error.into())))
 }
 
 /// Read the newest messages of the emptied `room`, for the room list and for its next opening.
@@ -260,7 +260,7 @@ async fn forget_newest(room: &Room, until: u64) -> Result<(), ForgetError> {
         (info, RoomInfoNotableUpdateReasons::empty())
     })
     .await
-    .map_err(|error| ForgetError::Newest(error.into()))
+    .map_err(|error| ForgetError::Newest(Box::new(error.into())))
 }
 
 /// `event` as it is once deleted; `None` when it is that already.
