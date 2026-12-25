@@ -308,6 +308,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RoomMenuApi", "mark_notified_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_unread", User(&[MarkRoomUnread])),
+    ("RoomMenuApi", "move_room", User(&[OrderRoom])),
     ("RoomMenuApi", "mute_room", User(&[SetRoomNotify])),
     (
         "RoomMenuApi",
@@ -316,6 +317,7 @@ const METHODS: &[(&str, &str, By)] = &[
             ArchiveRoom,
             MarkRoomRead,
             MarkRoomUnread,
+            OrderRoom,
             SetOwnSection,
             SetRoomNotify,
             TagRoom,

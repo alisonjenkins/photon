@@ -4,6 +4,7 @@ use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::RoomsPort;
 use crate::rail::heading_order;
+use crate::room_order::Step;
 use crate::room_label::is_unread;
 use crate::rooms::failure_of;
 use crate::rooms::port_tag;
@@ -12,6 +13,7 @@ use photon_api::RoomId;
 use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
+use photon_api::room_menu::RoomMove;
 use photon_api::room_menu::RoomTag;
 use photon_api::room_menu::Snooze;
 use photon_api::room_notify::NotifyMode;
@@ -21,6 +23,7 @@ use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_client::RoomMarks;
+use photon_client::RoomTag as PortTag;
 use std::sync::Arc;
 use tracing::Instrument;
 
@@ -45,6 +48,8 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             archived: row.archived,
             own_section: row.own_section.clone(),
             own_sections: own_sections(&rows),
+            may_move_up: self.step(&rows, room, RoomMove::Up).is_some(),
+            may_move_down: self.step(&rows, room, RoomMove::Down).is_some(),
             unread: is_unread(row),
             muted: false,
             snoozed: self.events.snoozer().room_until(room),
@@ -81,7 +86,10 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         self.mark_room(
             "Moving the room in the list",
             |port, room| port.set_room_tag(room, tag),
-            move |marks| marks.tag = tag,
+            move |marks| {
+                marks.tag = tag;
+                marks.place = None;
+            },
             false,
         )
     }
@@ -110,9 +118,49 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         self.mark_room(
             "Moving the room in the list",
             |port, room| port.set_own_section(room, section),
-            move |marks| marks.own_section = shown,
+            move |marks| {
+                marks.own_section = shown;
+                // A favourite's place is the one among the favourites.
+                if marks.tag != PortTag::Favourite {
+                    marks.place = None;
+                }
+            },
             false,
         )
+    }
+
+    fn move_room(&self, _: &Session<SignedIn>, step: RoomMove) -> Option<BoxFuture<()>> {
+        let (_, room) = self.room_menu.asked()?;
+        let rows = self.rooms.list().snapshot();
+        let step = self.step(&rows, &room, step)?;
+        let (generation, room) = self.room_menu.begin()?;
+        let places = step.places();
+        let span = tracing::info_span!("room_menu.move", %room, places = places.len());
+        // One after the other: each is a room of its own to the homeserver, and one that fails
+        // leaves those before it in the order they were given.
+        let asked: Vec<_> = places
+            .into_iter()
+            .map(|(room, place)| {
+                let asked = self.port.place_room(room.to_string(), place);
+                (room, place, asked)
+            })
+            .collect();
+        let menu = Arc::clone(&self.room_menu);
+        let rooms = Arc::clone(&self.rooms);
+        Some(Box::pin(
+            async move {
+                for (room, place, asked) in asked {
+                    if let Err(error) = asked.await {
+                        let failure = failure_of(&error, "Moving the room in the list");
+                        menu.ended(generation, Some(failure));
+                        return;
+                    }
+                    rooms.mark(&room, |marks| marks.place = Some(place));
+                }
+                menu.ended(generation, None);
+            }
+            .instrument(span),
+        ))
     }
 
     fn mute_room(&self, _: &Session<SignedIn>, muted: bool) -> Option<BoxFuture<()>> {
@@ -191,6 +239,12 @@ fn own_sections(rows: &[RoomRow]) -> Arc<[Arc<str>]> {
 }
 
 impl<P: RoomsPort> Core<P> {
+    /// `room` one `step` on under its heading, or `None` when it cannot go there.
+    fn step(&self, rows: &[RoomRow], room: &RoomId, step: RoomMove) -> Option<Step> {
+        let nav = self.rooms.nav().snapshot();
+        Step::of(rows, &nav.visible, nav.sort, room, step)
+    }
+
     /// Ask `request` of the port for the menu's room. Once it is done `mark` shows in the list,
     /// which the homeserver reports only with a later sync. The request `reads` the room when
     /// it takes away whatever kept it unread.

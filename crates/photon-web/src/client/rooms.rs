@@ -8,6 +8,7 @@
 use photon_client::{SpaceChildEdit, SpaceChildren};
 use super::*;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
 use photon_client::AddressChange;
 use photon_client::AddressEdit;
@@ -432,6 +433,16 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Moving the room in the list", move |port| {
             port.set_own_section(room_id, section)
+        })
+    }
+
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the room in the list", move |port| {
+            port.place_room(room_id, place)
         })
     }
 

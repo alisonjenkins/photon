@@ -383,6 +383,7 @@ impl Frontend for BevyFrontend {
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
             | UserAction::SetOwnSection
+            | UserAction::OrderRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll

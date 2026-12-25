@@ -110,6 +110,7 @@ mod room_info;
 mod room_rules;
 pub mod room_label;
 mod room_menu;
+mod room_order;
 pub mod room_panel;
 mod room_search;
 pub mod room_step;

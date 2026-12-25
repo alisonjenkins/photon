@@ -401,6 +401,13 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::SendLater(at));
                 support::send(shell, Message::SendLater(SendLaterMsg::Open));
             }
+            UserAction::OrderRoom => {
+                // Another favourite, to move past.
+                let mut other = support::room("!other:example.org", "Other");
+                other.marks.tag = photon_client::RoomTag::Favourite;
+                drop(self.port.client().clone().with_room(other, vec![]));
+                self.signed_in_shell()?;
+            }
             UserAction::AskToJoin => {
                 let room = photon_client::FoundRoom {
                     room_id: "!asking:other.org".to_owned(),
@@ -722,6 +729,10 @@ impl GuiHarness for Iced {
                 support::click(shell, photon_iced::room_menu::ADD_SECTION);
             }
             UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
+            UserAction::OrderRoom => {
+                self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?;
+                self.pick_in_room_menu(photon_iced::room_menu::MOVE_DOWN)?;
+            }
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
@@ -1053,6 +1064,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "TagRoom",
         "ArchiveRoom",
         "SetOwnSection",
+        "OrderRoom",
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",
