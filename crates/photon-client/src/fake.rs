@@ -143,6 +143,7 @@ pub enum Operation {
     Typing,
     CreateRoom,
     AcceptInvite,
+    Inviter,
     PublicRooms,
     SpaceRooms,
     SpaceChildren,
@@ -361,6 +362,8 @@ struct State {
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
+    /// Who sent the invites that say so, by room.
+    inviters: HashMap<String, crate::Inviter>,
     /// The newest reply each thread was read up to, by its room and its root.
     threads_read: HashMap<(String, String), String>,
     /// How the homeserver has an identity reset proven.
@@ -421,6 +424,19 @@ struct State {
 }
 
 impl State {
+    /// The rooms of the list that `user_id` is a member of.
+    fn rooms_with(&self, user_id: &str) -> Vec<String> {
+        self.rooms
+            .iter()
+            .filter(|room| {
+                self.members
+                    .get(&room.room_id)
+                    .is_some_and(|members| members.iter().any(|member| member.user_id == user_id))
+            })
+            .map(|room| room.room_id.clone())
+            .collect()
+    }
+
     /// Take `room_id` off the list with its timeline, as a left room goes.
     fn drop_room(&mut self, room_id: &str) -> Result<(), FakeError> {
         let before = self.rooms.len();
@@ -530,6 +546,7 @@ impl FakeClient {
                 notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
+                inviters: HashMap::new(),
                 threads_read: HashMap::new(),
                 reminders: Vec::new(),
                 saved_later: Vec::new(),
@@ -1877,17 +1894,7 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::MutualRooms)?;
         Self::signed_in(&state, Operation::MutualRooms)?;
-        Ok(state
-            .rooms
-            .iter()
-            .filter(|room| {
-                state
-                    .members
-                    .get(&room.room_id)
-                    .is_some_and(|members| members.iter().any(|member| member.user_id == user_id))
-            })
-            .map(|room| room.room_id.clone())
-            .collect())
+        Ok(state.rooms_with(user_id))
     }
 
     /// The name `user_id` has in `room_id`: their `display_name` among the members given with
@@ -3250,6 +3257,35 @@ impl FakeClient {
         state.rooms.push(summary.clone());
         drop(state);
         Ok(summary)
+    }
+
+    /// The invite to `room_id` was sent by `user_id`, who calls themselves `name`.
+    #[must_use]
+    pub fn with_inviter(self, room_id: &str, user_id: &str, name: Option<&str>) -> Self {
+        self.state().inviters.insert(
+            room_id.to_owned(),
+            crate::Inviter {
+                user_id: user_id.to_owned(),
+                name: name.map(str::to_owned),
+                shared: Vec::new(),
+            },
+        );
+        self
+    }
+
+    /// Who sent the invite to `room_id`, as [`Self::with_inviter`] said.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn inviter(&self, room_id: &str) -> Result<Option<crate::Inviter>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Inviter)?;
+        Self::signed_in(&state, Operation::Inviter)?;
+        Ok(state.inviters.get(room_id).cloned().map(|mut inviter| {
+            inviter.shared = state.rooms_with(&inviter.user_id);
+            inviter
+        }))
     }
 
     /// Join the room `room_id` the account is invited to, and return its row.

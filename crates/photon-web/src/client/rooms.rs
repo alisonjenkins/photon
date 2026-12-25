@@ -13,6 +13,7 @@ use photon_client::AddressChange;
 use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
@@ -365,6 +366,13 @@ impl RoomsPort for WebClientPort {
         self.forward("Taking back the request", move |port| {
             port.take_back_request(room_id)
         })
+    }
+
+    fn inviter(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Option<Inviter>, ClientPortError>> {
+        self.forward("Reading the invite", move |port| port.inviter(room_id))
     }
 
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

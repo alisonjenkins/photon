@@ -7,6 +7,7 @@ use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_client::CallIntent;
+use photon_client::Inviter;
 use photon_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
     RoomMarks, RoomPrivacy as PortPrivacy, RoomSummary, RoomTag as PortTag, UnreadCounts,
@@ -20,7 +21,7 @@ use photon_api::navigation::{
 use photon_api::people::PeopleVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::{
-    Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
+    Activity, CallPerson, InviterVm, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
     RoomsVm, UnreadBadge,
 };
 use photon_api::room_menu::RoomTag;
@@ -511,6 +512,7 @@ impl RoomsShared {
         if state.missed.remove(room.as_str()) {
             self.publish_rooms(&mut state);
         }
+        state.vm.inviter = None;
         let invited = state.rooms.iter().any(|summary| {
             summary.room_id == room.as_str() && summary.membership == PortMembership::Invited
         });
@@ -525,6 +527,33 @@ impl RoomsShared {
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         (state.open_seq, invited)
+    }
+
+    /// Say who sent the invite that request `seq` opened, and which of the rooms
+    /// shared with them the list knows. Nothing when another room was opened or the invite answered since.
+    fn invited_by(&self, seq: u64, who: Inviter) {
+        let mut state = self.lock();
+        if state.open_seq != seq || !matches!(state.vm.open, RoomOpenState::Invited { .. }) {
+            return;
+        }
+        let both_in = || {
+            state
+                .rooms
+                .iter()
+                .filter(|room| who.shared.contains(&room.room_id))
+        };
+        let chat = both_in().any(|room| room.kind == PortKind::Direct);
+        let names = both_in()
+            .filter(|room| room.kind != PortKind::Direct)
+            .map(|room| Arc::from(room.display_name.as_str()))
+            .collect();
+        state.vm.inviter = Some(InviterVm {
+            user: UserId::new(who.user_id),
+            name: who.name.map(Arc::from),
+            chat,
+            shared: names,
+        });
+        self.vm.publish(state.vm.clone());
     }
 
     /// Record how request `seq` ended, unless a newer request replaced it, or the port
@@ -990,7 +1019,20 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         let (seq, invited) = shared.begin_open(&room);
         let span = tracing::info_span!("rooms.open", %room, invited);
         if invited {
-            return Box::pin(std::future::ready(Ok(room)));
+            let read = self.port.inviter(room.to_string());
+            return Box::pin(
+                async move {
+                    match read.await {
+                        Ok(Some(who)) => shared.invited_by(seq, who),
+                        Ok(None) => {}
+                        Err(error) => {
+                            tracing::warn!(%error, "who sent the invite was not read");
+                        }
+                    }
+                    Ok(room)
+                }
+                .instrument(span),
+            );
         }
         // Who is in the room's call is wanted while it opens: the call button shows by then.
         self.calls.follow_room(Some(&room));

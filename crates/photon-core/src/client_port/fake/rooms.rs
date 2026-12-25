@@ -12,6 +12,7 @@ use photon_client::AddressChange;
 use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
@@ -714,6 +715,19 @@ impl RoomsPort for FakePort {
                 .take_back_request(&room_id)
                 .await
                 .map_err(|error| map_error("Taking back the request", error))
+        })
+    }
+
+    fn inviter(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Option<Inviter>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .inviter(&room_id)
+                .await
+                .map_err(|error| map_error("Reading the invite", error))
         })
     }
 

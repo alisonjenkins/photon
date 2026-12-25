@@ -260,6 +260,58 @@ pub struct InviteActivity {
     pub failure: Option<RoomsFailure>,
 }
 
+/// Who sent the open invite, and how the account knows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviterVm {
+    pub user: UserId,
+    /// The name they gave themselves. Anyone can take any name, so [`Self::from_line`] always
+    /// has their user id too.
+    pub name: Option<Arc<str>>,
+    /// The account has a direct chat with them.
+    pub chat: bool,
+    /// The names of the other rooms both have joined, in room-list order.
+    pub shared: Arc<[Arc<str>]>,
+}
+
+/// The most shared rooms named; the rest are counted.
+const SHARED_NAMED: usize = 3;
+
+impl InviterVm {
+    /// Who they are: `From Bob (@bob:example.org)`.
+    #[must_use]
+    pub fn from_line(&self) -> String {
+        match &self.name {
+            Some(name) => format!("From {name} ({})", self.user),
+            None => format!("From {}", self.user),
+        }
+    }
+
+    /// How the account knows them. This device may not know everyone in a big room, so finding
+    /// nothing is not said to be certain.
+    #[must_use]
+    pub fn known_line(&self) -> String {
+        let named = self
+            .shared
+            .iter()
+            .take(SHARED_NAMED)
+            .map(AsRef::as_ref)
+            .collect::<Vec<&str>>();
+        let mut rooms = named.join(", ");
+        let more = self.shared.len().saturating_sub(named.len());
+        if more > 0 {
+            rooms = format!("{rooms} and {more} more");
+        }
+        match (self.chat, rooms.is_empty()) {
+            (true, true) => "You have a direct chat with them.".to_owned(),
+            (true, false) => format!("You have a direct chat with them, and are both in: {rooms}"),
+            (false, false) => format!("You are both in: {rooms}"),
+            (false, true) => {
+                "No rooms you share with them were found. They may be a stranger.".to_owned()
+            }
+        }
+    }
+}
+
 /// Where opening a room stands. The core owns it; a GUI shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum RoomOpenState {
@@ -296,6 +348,8 @@ pub struct RoomsVm {
     pub create: Activity,
     pub start_dm: Activity,
     pub invite: InviteActivity,
+    /// Who sent the open invite, once read.
+    pub inviter: Option<InviterVm>,
 }
 
 /// What the core offers for rooms.
@@ -378,6 +432,39 @@ pub trait RoomsApi: Sized {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invite_always_has_the_senders_user_id() {
+        let mut from = InviterVm {
+            user: UserId::new("@mal:example.org"),
+            name: Some(Arc::from("Bob")),
+            chat: false,
+            shared: Arc::new([]),
+        };
+        assert_eq!(from.from_line(), "From Bob (@mal:example.org)");
+        from.name = None;
+        assert_eq!(from.from_line(), "From @mal:example.org");
+    }
+
+    #[test]
+    fn an_invite_says_how_the_sender_is_known() {
+        let line = |chat, rooms: &[&str]| {
+            InviterVm {
+                user: UserId::new("@bob:example.org"),
+                name: None,
+                chat,
+                shared: rooms.iter().map(|room| Arc::from(*room)).collect(),
+            }
+            .known_line()
+        };
+        assert!(line(false, &[]).contains("may be a stranger"));
+        assert_eq!(line(true, &[]), "You have a direct chat with them.");
+        assert_eq!(line(false, &["A", "B", "C"]), "You are both in: A, B, C");
+        assert_eq!(
+            line(true, &["A", "B", "C", "D", "E"]),
+            "You have a direct chat with them, and are both in: A, B, C and 2 more"
+        );
+    }
 
     #[test]
     fn the_badge_counts_to_99_then_caps() {
