@@ -79,6 +79,14 @@ impl SignInView for SignInArea {
     }
 }
 
+/// What the window says while the account is on its way in or out, where the form stands.
+fn waiting<'a>(says: &'a str) -> Element<'a, Message> {
+    container(text(says))
+        .center_x(iced::Fill)
+        .padding([48, 0])
+        .boxed()
+}
+
 impl SignInArea {
     /// Show where finding the homeserver stands. A user ID it was found from goes on into the
     /// username.
@@ -179,8 +187,8 @@ impl SignInArea {
         }
         Some(match &self.session.state {
             SessionState::SignedIn => return None,
-            SessionState::SigningIn => text("Signing in…").boxed(),
-            SessionState::SigningOut => text("Signing out…").boxed(),
+            SessionState::SigningIn => waiting("Signing in…"),
+            SessionState::SigningOut => waiting("Signing out…"),
             SessionState::SignedOut => self.form(None, instead),
             SessionState::Failed(failure) => self.form(Some(failure.to_string()), instead),
         })
