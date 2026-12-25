@@ -436,6 +436,7 @@ fn set_presence(app: &mut App, room_id: &str, people: usize) {
         presence: Some(CallPresenceVm {
             room: RoomId::new(room_id),
             people,
+            topic: None,
         }),
         ..shown_call(app).clone()
     };

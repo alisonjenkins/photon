@@ -6,12 +6,17 @@
 //! open and what it offers is the core's ([`photon_api::room_menu::RoomMenuApi`]).
 
 use iced::Element;
+use iced::Fit;
 use iced::Widget as _;
 use iced::widget::Column;
+use iced::widget::column;
 use iced::widget::container;
 use iced::widget::popover;
 use iced::widget::popover::Position;
+use iced::widget::row;
+use iced::widget::scrollable;
 use iced::widget::text;
+use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
@@ -27,6 +32,8 @@ use crate::shell::Message;
 pub enum RoomMenuMsg {
     /// Archive its room, or bring it back.
     Archive(bool),
+    /// Go back from the headings to the rest of the menu.
+    Back,
     /// Close the menu.
     Close,
     /// Copy a link to its room.
@@ -49,6 +56,12 @@ pub enum RoomMenuMsg {
     Marked,
     /// Hold back notifications about its messages for a while, or no longer.
     Snooze(Option<Snooze>),
+    /// The name of a new heading was typed.
+    NewSection(String),
+    /// Pick a heading of the user's own for its room.
+    PickSection,
+    /// Put its room under this heading of the user's own, or under none.
+    Section(Option<String>),
     /// Keep its room under a tag.
     Tag(RoomTag),
 }
@@ -78,6 +91,24 @@ pub fn unsnooze(until: &str) -> String {
     format!("Unmute (until {until})")
 }
 
+/// The line that opens the headings of the user's own.
+pub const OWN_SECTION: &str = "Put under a heading…";
+/// What the headings page offers for a room under one.
+pub const NO_SECTION: &str = "No heading";
+/// The button that makes the heading typed.
+pub const ADD_SECTION: &str = "Add";
+const BACK: &str = "Back";
+/// The field for the name of a new heading.
+pub const SECTION_FIELD: &str = "room-menu-section";
+
+/// The open menu, and the page of it that shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenMenu {
+    pub vm: RoomMenuVm,
+    /// While the user picks a heading of their own: the new name typed so far.
+    pub section: Option<String>,
+}
+
 /// The name the row of `room` takes the keyboard focus by.
 #[must_use]
 pub fn row_id(room: &RoomId) -> String {
@@ -90,10 +121,15 @@ pub fn row_id(room: &RoomId) -> String {
 pub(crate) fn under<'a>(
     row: Element<'a, Message>,
     room: &RoomId,
-    menu: Option<&RoomMenuVm>,
+    menu: Option<&'a OpenMenu>,
     open: bool,
 ) -> Element<'a, Message> {
-    let card = menu.filter(|menu| menu.room == *room).map(|menu| card(menu, open));
+    let card = menu
+        .filter(|menu| menu.vm.room == *room)
+        .map(|menu| {
+            let picking = menu.section.as_ref();
+            picking.map_or_else(|| card(&menu.vm, open), |typed| sections(&menu.vm, typed))
+        });
     popover(row, card)
         .position(Position::Bottom)
         .gap(2)
@@ -124,6 +160,7 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
         .push(line(mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed())
         .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
         .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
+        .push(line(OWN_SECTION, Message::RoomMenu(RoomMenuMsg::PickSection)).boxed())
         .push(line(archive, Message::RoomMenu(RoomMenuMsg::Archive(!menu.archived))).boxed());
     // A room that is muted has nothing to hold back.
     if !menu.muted {
@@ -140,6 +177,65 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
         .push(line(COPY_LINK, Message::RoomMenu(RoomMenuMsg::CopyLink(menu.room.clone()))).boxed())
         .extend(open.then(|| line(CLOSE_ROOM, Message::RoomMenu(RoomMenuMsg::CloseRoom)).boxed()))
         .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
+    raised(lines.boxed(), menu)
+}
+
+/// The page that picks a heading of the user's own: those there are, and a field for another.
+fn sections<'a>(menu: &RoomMenuVm, typed: &'a str) -> Element<'a, Message> {
+    let pick = |section| Message::RoomMenu(RoomMenuMsg::Section(section));
+    let mut names: Vec<Element<'a, Message>> = Vec::new();
+    for name in menu.own_sections.iter() {
+        let here = menu.own_section.as_ref() == Some(name);
+        let name = name.to_string();
+        let row = focusable_button(
+            text(name.clone()).size(look::size::SMALL),
+            pick(Some(name)),
+        );
+        names.push(
+            row.width(iced::Fill)
+                .padding([5, 10])
+                .style(if here {
+                    look::selected_row
+                } else {
+                    look::plain_row
+                })
+                .boxed(),
+        );
+    }
+    if menu.own_section.is_some() {
+        names.push(line(NO_SECTION, pick(None)).boxed());
+    }
+    let add = pick(Some(typed.to_owned()));
+    let field = text_input("New heading", typed)
+        .id(SECTION_FIELD)
+        .on_input(|name| Message::RoomMenu(RoomMenuMsg::NewSection(name)))
+        .on_submit(add.clone())
+        .size(look::size::SMALL)
+        .style(look::field);
+    let new = row![
+        field,
+        focusable_button(text(ADD_SECTION).size(look::size::SMALL), add).padding([5, 10])
+    ]
+    .spacing(4);
+    let lines = Column::new()
+        .spacing(2)
+        .push(line(BACK, Message::RoomMenu(RoomMenuMsg::Back)).boxed())
+        // The menu is no taller than the list, however many headings there are.
+        .push(
+            scrollable(Column::with_children(names).spacing(2))
+                .height(Fit.max(SECTIONS_HEIGHT))
+                .boxed(),
+        )
+        .push(new.boxed());
+    raised(lines.boxed(), menu)
+}
+
+/// How tall the list of headings grows before it scrolls.
+const SECTIONS_HEIGHT: f32 = 160.0;
+
+/// `lines` as the menu's card, with why the last request failed under them.
+fn raised<'a>(lines: Element<'a, Message>, menu: &RoomMenuVm) -> Element<'a, Message> {
+    let mut lines = column![lines].spacing(2);
     if let Some(failure) = &menu.failure {
         lines = lines.push(
             container(

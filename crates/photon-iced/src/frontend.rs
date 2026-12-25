@@ -87,6 +87,7 @@ use crate::space_rooms::SpaceRoomsArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
+use crate::remind::RemindArea;
 use crate::send_later::SendLaterArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
@@ -166,6 +167,7 @@ pub struct IcedFrontend {
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
+    pub(crate) remind: RemindArea,
     pub(crate) report: ReportArea,
     pub(crate) ring_ask: RingAskArea,
     pub(crate) ringing: RingingArea,
@@ -256,6 +258,7 @@ impl IcedFrontend {
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
+            remind: RemindArea::default(),
             send_later: SendLaterArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
@@ -416,7 +419,7 @@ impl IcedFrontend {
                 self.call_view()
             } else {
                 let stage = column![
-                    self.screen_share.view(self.call.vm()),
+                    self.screen_share.view(self.call.vm(), self.call.video()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
                     iced::widget::container(self.call_view())
@@ -514,7 +517,8 @@ impl IcedFrontend {
         }
         let next = self.link_warning.card();
         let next = next.or_else(|| self.report.card());
-        if let Some(card) = next.or_else(|| self.polls.card()) {
+        let next = next.or_else(|| self.polls.card());
+        if let Some(card) = next.or_else(|| self.remind.card()) {
             return Some(card);
         }
         if let Some(card) = self.send_later.card(&self.room_list) {
@@ -965,6 +969,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),
         UserAction::ArchiveRoom => control("room_menu.archive"),
+        UserAction::SetOwnSection => control("room_menu.own_section"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
@@ -1043,6 +1048,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyPermalink => control("timeline.copy_link"),
         UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
+        UserAction::PlayVideo => control("timeline.play_video"),
         UserAction::PlayVoice => control("timeline.play_voice"),
         UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
@@ -1082,13 +1088,16 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
         UserAction::SharePart => control("call_bar.share_part"),
+        UserAction::ShareCamera => control("call_bar.share_camera"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
         UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
+        UserAction::PreviewShare => control("call.preview_share"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
+        UserAction::DrawOnShare => control("call.draw_on_share"),
         // Retry on the tile of the person whose stream is paused.
         UserAction::RetryPausedMedia => control("call.retry_paused"),
         // A person's Volume button on their tile, then its slider.
@@ -1145,6 +1154,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
         UserAction::SaveMessage => control("timeline.save_for_later"),
+        // Remind me in the message's action menu, and in the saved messages.
+        UserAction::RemindMe => control("timeline.remind_me"),
         UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
         // Read beside a text file in a message.
@@ -1288,6 +1299,7 @@ mod tests {
             (UserAction::PickMention, control("composer.mention")),
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
+            (UserAction::PlayVideo, control("timeline.play_video")),
             (UserAction::PlayVoice, control("timeline.play_voice")),
             (UserAction::RecordVoice, control("composer.record_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),

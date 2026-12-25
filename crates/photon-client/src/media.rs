@@ -47,6 +47,12 @@ impl Media {
         )
     }
 
+    /// Whether the sender sent a small picture of it.
+    #[must_use]
+    pub const fn has_thumbnail(&self) -> bool {
+        self.thumbnail.is_some()
+    }
+
     /// The uploaded file's `mxc://` URI. Identifies the media; it is not fetchable directly.
     #[must_use]
     pub fn key(&self) -> &str {

@@ -40,6 +40,8 @@ enum SavedSort {
 enum SavedSection {
     Invites,
     Favourites,
+    /// The rooms under this heading of the user's own.
+    Own(String),
     Rooms,
     /// The rooms of the space with this id.
     Space(String),
@@ -53,6 +55,7 @@ struct RoomListChoice {
     sort: SavedSort,
     folded: BTreeSet<SavedSection>,
     spaces_hidden: bool,
+    favourites_everywhere: bool,
 }
 
 impl Setting for RoomListChoice {
@@ -84,6 +87,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
     let section = |saved| match saved {
         SavedSection::Invites => RoomSection::Invites,
         SavedSection::Favourites => RoomSection::Favourites,
+        SavedSection::Own(name) => RoomSection::Own(name.into()),
         SavedSection::Rooms => RoomSection::Rooms,
         SavedSection::Space(id) => RoomSection::Space(RoomId::new(id)),
         SavedSection::LowPriority => RoomSection::LowPriority,
@@ -91,6 +95,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
     Arrangement {
         filter,
         sort,
+        favourites_everywhere: kept.favourites_everywhere,
         folded: kept.folded.into_iter().map(section).collect(),
         rail_hidden: kept.spaces_hidden,
     }
@@ -119,11 +124,17 @@ impl<P> Core<P> {
         self.keep_choice(|kept| kept.sort = sort);
     }
 
+    /// Keep whether favourites show in every list for the next launch.
+    pub(crate) fn keep_favourites_everywhere(&self, everywhere: bool) {
+        self.keep_choice(|kept| kept.favourites_everywhere = everywhere);
+    }
+
     /// Keep which sections are `folded` for the next launch.
     pub(crate) fn keep_folded(&self, folded: &BTreeSet<RoomSection>) {
         let section = |section: &RoomSection| match section {
             RoomSection::Invites => SavedSection::Invites,
             RoomSection::Favourites => SavedSection::Favourites,
+            RoomSection::Own(name) => SavedSection::Own(name.to_string()),
             RoomSection::Rooms => SavedSection::Rooms,
             RoomSection::Space(id) => SavedSection::Space(id.to_string()),
             RoomSection::LowPriority => SavedSection::LowPriority,

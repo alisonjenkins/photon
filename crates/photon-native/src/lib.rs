@@ -47,6 +47,8 @@ pub mod otlp;
 #[cfg(target_os = "linux")]
 pub mod obs;
 #[cfg(target_os = "linux")]
+pub mod other_apps;
+#[cfg(target_os = "linux")]
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod real;
@@ -75,6 +77,8 @@ pub mod stream_share;
 pub mod tray;
 #[cfg(target_os = "linux")]
 pub mod upstream;
+#[cfg(target_os = "linux")]
+pub mod video_player;
 #[cfg(target_os = "linux")]
 pub mod voice;
 #[cfg(target_os = "linux")]

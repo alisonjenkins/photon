@@ -120,6 +120,8 @@ impl RoomMenuShared {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use photon_api::room_menu::RoomTag;
 
     use super::*;
@@ -135,6 +137,8 @@ mod tests {
             room: RoomId::new(room),
             tag: RoomTag::None,
             archived: false,
+            own_section: None,
+            own_sections: Arc::default(),
             unread: false,
             muted: false,
             snoozed: None,

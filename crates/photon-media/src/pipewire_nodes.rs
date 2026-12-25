@@ -349,7 +349,7 @@ pub fn list_audio_sources() -> Result<Vec<PipewireAudioSource>, PipewireError> {
     Ok(sources)
 }
 
-type Props = HashMap<String, String>;
+pub(crate) type Props = HashMap<String, String>;
 
 /// Everything gathered from the registry and node info events, mapped by
 /// [`audio_source_from_props`] only after the loop has finished.
@@ -407,7 +407,7 @@ impl AudioGlobals {
     }
 }
 
-fn dict_to_props(dict: &pipewire::spa::utils::dict::DictRef) -> Props {
+pub(crate) fn dict_to_props(dict: &pipewire::spa::utils::dict::DictRef) -> Props {
     dict.iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect()
@@ -416,7 +416,7 @@ fn dict_to_props(dict: &pipewire::spa::utils::dict::DictRef) -> Props {
 /// Quit `mainloop` once `deadline` has passed, and say so through the returned flag.
 ///
 /// The timer must stay alive for as long as the deadline should hold.
-fn arm_deadline(
+pub(crate) fn arm_deadline(
     mainloop: &pipewire::main_loop::MainLoopRc,
     deadline: Duration,
 ) -> (pipewire::loop_::TimerSource<'_>, Rc<Cell<bool>>) {
@@ -440,7 +440,7 @@ fn arm_deadline(
 }
 
 /// Send a core sync and run the mainloop until its reply (or the deadline) arrives.
-fn run_until_synced(
+pub(crate) fn run_until_synced(
     mainloop: &pipewire::main_loop::MainLoopRc,
     core: &pipewire::core::CoreRc,
     timed_out: &Rc<Cell<bool>>,
@@ -519,7 +519,7 @@ fn node_prop<'a>(global: &'a Props, info: Option<&'a Props>, key: &str) -> Optio
 }
 
 /// The id of the client global that owns a node, from `client.id`.
-fn node_client_id(global: &Props, info: Option<&Props>) -> Option<u32> {
+pub(crate) fn node_client_id(global: &Props, info: Option<&Props>) -> Option<u32> {
     node_prop(global, info, "client.id").and_then(|id| id.parse().ok())
 }
 
@@ -527,7 +527,7 @@ fn node_client_id(global: &Props, info: Option<&Props>) -> Option<u32> {
 ///
 /// `client_sec_pid` is the `pipewire.sec.pid` of the node's owning client; it is dropped for
 /// `pipewire-pulse` clients because that pid is the pulse daemon's, not the application's.
-fn audio_source_from_props(
+pub(crate) fn audio_source_from_props(
     id: u32,
     global: &Props,
     info: Option<&Props>,

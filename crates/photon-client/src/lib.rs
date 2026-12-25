@@ -15,6 +15,7 @@ use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
+mod account_news;
 mod account_notify;
 mod addresses;
 mod ask_for_key;
@@ -110,6 +111,7 @@ pub mod verification;
 pub use authorities::{Authorities, AuthoritiesError, Authority};
 pub use connection::{CertificateProblem, Connection};
 pub use own_certificate::{OwnCertificate, OwnCertificateError};
+pub use account_news::{AccountNews, AccountNewsWatch, NewsKind};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };
@@ -209,7 +211,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
@@ -224,7 +226,8 @@ pub use scheduled::keep_scheduled;
 pub use scheduled::kept_scheduled;
 pub use scheduled::send_to_room;
 pub use saved::{
-    MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
+    DueReminders, KeptReminders, MOST_SAVED, Reminder, SAVED_TYPE, SavedError, SavedMessage, SavedRef, reminders, saved_messages, saved_refs,
+    set_reminder, set_saved, take_reminders,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::{

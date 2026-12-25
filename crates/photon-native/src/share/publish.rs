@@ -19,7 +19,7 @@ use photon_platform::call_media::{
 };
 use photon_platform::encoded_share::EncodedShareSource;
 use photon_platform::{
-    BoxFuture, CaptureStartError, CaptureStopError, ScreenCaptureBackend, ShareSource,
+    BoxFuture, CaptureHandle, CaptureStartError, CaptureStopError, ScreenCaptureBackend, ShareSource,
     VideoFrameSink,
 };
 use photon_types::CorrelationId;
@@ -136,7 +136,7 @@ pub enum ShareStopError {
 /// A screen share that is capturing and published.
 #[derive(Debug)]
 pub struct ScreenShare {
-    /// The captured monitor or window; `None` for a share that arrives encoded.
+    /// The captured monitor or window; `None` for a camera and a share that arrives encoded.
     source: Option<ShareSource>,
     /// Published alongside the picture by the share itself (an encoded stream's own audio),
     /// unlike [`ShareAudio`], which the controls start from a backend.
@@ -197,6 +197,38 @@ impl ScreenShare {
             .start(source.clone(), sink)
             .await
             .map_err(ShareStartError::Capture)?;
+        Self::publish_capture(transport, Some(source), capture, call_id, span).await
+    }
+
+    /// Publish what `capture` of a camera already delivers to the screen's sink.
+    ///
+    /// # Errors
+    ///
+    /// [`ShareStartError::Publish`] when the transport refuses, after which the capture is
+    /// stopped.
+    pub async fn start_camera<T: ShareTransport>(
+        transport: &mut T,
+        capture: CaptureHandle,
+    ) -> Result<Self, ShareStartError> {
+        let call_id = transport.call_id().to_string();
+        let span = tracing::info_span!(
+            "share.start",
+            call_id = %call_id,
+            source_kind = "camera",
+            track_id = tracing::field::Empty,
+        );
+        Self::publish_capture(transport, None, capture, call_id, &span)
+            .instrument(span.clone())
+            .await
+    }
+
+    async fn publish_capture<T: ShareTransport>(
+        transport: &mut T,
+        source: Option<ShareSource>,
+        capture: CaptureHandle,
+        call_id: String,
+        span: &tracing::Span,
+    ) -> Result<Self, ShareStartError> {
         // On a failed publish `capture` drops here, which stops it.
         let track_id = transport
             .publish(TrackKind::Screen)
@@ -205,7 +237,7 @@ impl ScreenShare {
         span.record("track_id", track_id.0.as_str());
         tracing::info!("screen track published");
         Ok(Self {
-            source: Some(source),
+            source,
             own_audio: false,
             track_id,
             feed: Box::new(CapturedFeed::new(capture)),
