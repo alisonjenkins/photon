@@ -27,6 +27,7 @@ mod call_alerts;
 mod call_reactions;
 mod call_trust;
 mod call_members;
+mod sticky_members;
 mod chat_history;
 mod connection;
 mod create_room;
