@@ -11,13 +11,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use photon_api::camera_effects::{BlurStrength, CameraEffect, Rgb};
+use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraFilter, Rgb};
 use photon_platform::camera_effect::{
     Backdrop, CameraEffectBackends, FrameEffect, InFront, NoCameraEffects,
 };
 use photon_types::I420Frame;
 
 use crate::call::controls::error_chain;
+use crate::colour_filter::ColourFilter;
 use crate::low_light::LowLight;
 use crate::soft_focus::SoftFocus;
 
@@ -30,6 +31,8 @@ struct Control {
     brighten: bool,
     /// Soften skin.
     soften: bool,
+    /// The colours of the picture.
+    filter: CameraFilter,
     backends: Backends,
 }
 
@@ -57,6 +60,7 @@ impl Default for CameraEffectControl {
                 in_front: InFront::default(),
                 brighten: false,
                 soften: false,
+                filter: CameraFilter::None,
                 backends: Arc::new(NoCameraEffects),
             }),
             version: AtomicU64::new(0),
@@ -130,6 +134,26 @@ impl CameraEffectControl {
             .soften
     }
 
+    /// Send the picture in the colours of `filter` from the next one on.
+    pub fn set_filter(&self, filter: CameraFilter) {
+        let before = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::replace(&mut state.filter, filter)
+        };
+        if before != filter {
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// The colours the picture is sent in now.
+    #[must_use]
+    pub fn filter(&self) -> CameraFilter {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .filter
+    }
+
     /// Make effects with `backends` from the next picture; the one running now is dropped.
     pub fn set_backends(&self, backends: Backends) {
         self.state
@@ -200,6 +224,8 @@ pub struct CameraEffectRunner {
     low_light: Option<LowLight>,
     /// Softens skin, once the picture is as bright as it will be.
     soft_focus: Option<SoftFocus>,
+    /// Changes the colours last, so a background gets them too.
+    filter: Option<ColourFilter>,
     /// When this worker first ran an effect: the clock for pictures that carry no time.
     started: Option<Instant>,
 }
@@ -222,6 +248,7 @@ impl CameraEffectRunner {
             effect: None,
             low_light: None,
             soft_focus: None,
+            filter: None,
             started: None,
         }
     }
@@ -241,6 +268,7 @@ impl CameraEffectRunner {
                 .control
                 .softens()
                 .then(|| self.soft_focus.take().unwrap_or_default());
+            self.filter = ColourFilter::of(self.control.filter());
             self.effect =
                 backdrop.and_then(|backdrop| match backends.effect(&backdrop, in_front) {
                     Ok(effect) => Some(effect),
@@ -254,18 +282,27 @@ impl CameraEffectRunner {
                     }
                 });
         }
-        self.effect.is_some() || self.low_light.is_some() || self.soft_focus.is_some()
+        self.changes()
     }
 
-    /// Brighten and soften `frame` if asked to, and run the effect on `frame`, which reached the worker at `now`, in place. One that fails
-    /// is dropped until the choice changes, and `frame` goes on as it was.
+    /// Whether anything is done to pictures.
+    const fn changes(&self) -> bool {
+        self.effect.is_some()
+            || self.low_light.is_some()
+            || self.soft_focus.is_some()
+            || self.filter.is_some()
+    }
+
+    /// Brighten and soften `frame`, which reached the worker at `now`, if asked to, run the
+    /// effect on it in place, and put the filter on what comes out. An effect that fails is
+    /// dropped until the choice changes, and `frame` goes on as it was.
     ///
     /// A picture decoded or converted on the way here carries no time (0). It is given the
     /// time since this worker's first picture, so the effect can tell pictures apart: with
     /// every picture at 0 the effect read them all as one moment and never looked for the
     /// person again after the first (seen 2026-12-21: the mask stayed where it started).
     pub fn apply(&mut self, frame: &mut I420Frame, now: Instant) {
-        if self.effect.is_none() && self.low_light.is_none() && self.soft_focus.is_none() {
+        if !self.changes() {
             return;
         }
         if frame.timestamp_us() == 0 {
@@ -279,15 +316,17 @@ impl CameraEffectRunner {
         if let Some(soft_focus) = self.soft_focus.as_mut() {
             soft_focus.apply(frame);
         }
-        let Some(effect) = self.effect.as_mut() else {
-            return;
-        };
-        if let Err(error) = effect.apply(frame) {
+        if let Some(effect) = self.effect.as_mut()
+            && let Err(error) = effect.apply(frame)
+        {
             tracing::warn!(
                 error = %error_chain(&error),
                 "camera.effect failed; the camera is sent as it is until the effect changes"
             );
             self.effect = None;
+        }
+        if let Some(filter) = &self.filter {
+            filter.apply(frame);
         }
     }
 }
@@ -304,7 +343,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
-    use photon_api::camera_effects::{BackgroundId, BlurStrength, CameraEffect, Rgb};
+    use photon_api::camera_effects::{BackgroundId, BlurStrength, CameraEffect, CameraFilter, Rgb};
     use photon_platform::camera_effect::{
         Backdrop, CameraEffectBackends, EffectError, FrameEffect, InFront,
     };
@@ -474,6 +513,34 @@ mod tests {
         let mut picture = textured.clone();
         runner.apply(&mut picture, Instant::now());
         assert_eq!(picture.y(), textured.y());
+    }
+
+    #[test]
+    fn a_filter_colours_the_background_too_and_needs_none() {
+        let (control, _) = painted(None);
+        let mut runner = CameraEffectRunner::new(Arc::clone(&control));
+        control.set_filter(CameraFilter::Warm);
+        assert!(runner.refresh());
+        let mut picture = frame();
+        runner.apply(&mut picture, Instant::now());
+        assert_ne!(picture.planes_mut().1, [128]);
+
+        // One that makes everything vivid, over a backdrop of the shade 200.
+        control.set_filter(CameraFilter::Vivid);
+        let bright = Backdrop::Colour {
+            red: 200,
+            green: 0,
+            blue: 0,
+        };
+        control.set(Some(bright));
+        assert!(runner.refresh());
+        let mut picture = frame();
+        runner.apply(&mut picture, Instant::now());
+        assert!(luma(&picture) > 200);
+
+        control.set_filter(CameraFilter::None);
+        control.set(None);
+        assert!(!runner.refresh());
     }
 
     #[test]

@@ -50,11 +50,6 @@ struct State {
     running: bool,
 }
 
-/// Whether `call` rings here, and is not only told of.
-const fn rings(call: &CallNotification) -> bool {
-    call.ring && (call.direct || call.by_name)
-}
-
 const fn kind_of(intent: CallIntent) -> CallKind {
     match intent {
         CallIntent::Audio => CallKind::Voice,
@@ -236,7 +231,7 @@ impl RingingShared {
             }
             CallAlert::Started(call) => self.started(call, attention),
             CallAlert::Past { call, sent_ms } => {
-                if rings(&call) {
+                if call.rings() {
                     let room = RoomId::new(call.room_id.as_str());
                     self.log.rang_unheard(&room, kind_of(call.intent), sent_ms);
                 }
@@ -245,7 +240,7 @@ impl RingingShared {
     }
 
     fn started(&self, call: CallNotification, attention: Attention<'_>) {
-        let rings = rings(&call);
+        let rings = call.rings();
         let caller = person_of(&call.caller);
         let kind = kind_of(call.intent);
         // A ringing call has its card in the window; a quiet one has only this, unless the

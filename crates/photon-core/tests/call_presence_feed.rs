@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use photon_matrixrtc::membership_send::{JoinParams, join_content};
+use photon_matrixrtc::topic::CallTopic;
 use photon_platform::BoxFuture;
 use photon_platform::call_media::ParticipantId;
 use photon_core::call::participants::{CallMemberSource, SyncParticipants};
@@ -30,6 +31,20 @@ fn id(user: &str, device: &str) -> ParticipantId {
 }
 
 fn member(user: &str, device: &str) -> Value {
+    member_about(user, device, None)
+}
+
+fn now_ms() -> u64 {
+    u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_millis(),
+    )
+    .expect("fits")
+}
+
+fn member_about(user: &str, device: &str, topic: Option<&CallTopic>) -> Value {
     let content = join_content(&JoinParams {
         user_id: user,
         device_id: device,
@@ -37,21 +52,14 @@ fn member(user: &str, device: &str) -> Value {
         livekit_alias: "!room:example.test",
         intent: "video",
         expires_ms: LIFETIME_MS,
-        topic: None,
+        topic,
         music: false,
     });
-    let now = u64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("after 1970")
-            .as_millis(),
-    )
-    .expect("fits");
     json!({
         "type": TYPE,
         "state_key": format!("_{user}_{device}_m.call"),
         "sender": user,
-        "origin_server_ts": now,
+        "origin_server_ts": now_ms(),
         "content": content,
     })
 }
@@ -166,6 +174,7 @@ fn reading(room: &str, people: usize) -> PresenceReading {
     PresenceReading {
         room_id: room.to_owned(),
         people,
+        topic: None,
     }
 }
 
@@ -271,6 +280,31 @@ async fn a_room_the_feed_refuses_shows_nothing_and_is_asked_again_next_time() {
     assert_eq!(feed.0.load(Ordering::SeqCst), 2);
 }
 
+#[tokio::test(start_paused = true)]
+async fn what_a_call_is_about_is_read_and_followed_without_joining_it() {
+    let feed = ScriptedState::default();
+    let about = |text, at| CallTopic::new(text, at);
+    let raid = about("Raid night", now_ms());
+    let old = about("Homework", 1);
+    feed.set(
+        ROOM,
+        vec![
+            member_about("@amy:example.test", "A1", Some(&raid)),
+            member_about("@bob:example.test", "B1", Some(&old)),
+        ],
+    );
+    let mut watcher = watcher(&feed);
+    follow(&mut watcher, Some(ROOM)).await;
+    let topic = |watcher: &PresenceWatcher| watcher.reading().and_then(|reading| reading.topic);
+    assert_eq!(topic(&watcher).as_deref(), Some("Raid night"));
+
+    // The same people, and one of them took the topic away.
+    let taken = about("", now_ms().saturating_add(1));
+    feed.set(ROOM, vec![member_about("@amy:example.test", "A1", Some(&taken))]);
+    settle().await;
+    assert_eq!(watcher.reading(), Some(reading(ROOM, 1)));
+}
+
 mod through_the_call_service {
     //! The call service watches the open room's call and publishes the count on `CallVm`.
 
@@ -301,6 +335,7 @@ mod through_the_call_service {
         CallPresenceVm {
             room: RoomId::new(room),
             people,
+            topic: None,
         }
     }
 

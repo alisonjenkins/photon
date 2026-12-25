@@ -165,6 +165,9 @@ pub const fn default_chord(action: Action) -> KeyChord {
         // Every browser's back and forward.
         Action::RoomBack => KeyChord::alt(ArrowLeft),
         Action::RoomForward => KeyChord::alt(ArrowRight),
+        // Discord's step between servers.
+        Action::PreviousSpace => KeyChord::ctrl(ArrowUp).with_alt(),
+        Action::NextSpace => KeyChord::ctrl(ArrowDown).with_alt(),
         Action::ShortcutsHelp => KeyChord::ctrl(Slash),
         // Slack, Discord and Element.
         Action::OpenSettings => KeyChord::ctrl(Comma),
@@ -217,6 +220,8 @@ pub const fn description(action: Action) -> &'static str {
         Action::MarkRoomRead => "Mark this room read",
         Action::RoomBack => "Go back to the last room",
         Action::RoomForward => "Go forward again",
+        Action::PreviousSpace => "Previous space",
+        Action::NextSpace => "Next space",
         Action::ShortcutsHelp => "Keyboard shortcuts",
         Action::OpenSettings => "Settings",
         Action::StartChat => "Start a chat",
@@ -256,6 +261,8 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::MarkRoomRead
         | Action::RoomBack
         | Action::RoomForward
+        | Action::PreviousSpace
+        | Action::NextSpace
         | Action::ShortcutsHelp
         | Action::OpenSettings
         | Action::StartChat
@@ -605,6 +612,8 @@ mod tests {
         assert_eq!(label(Action::NextMention), "Ctrl+Alt+Shift+\u{2193}");
         assert_eq!(label(Action::RoomBack), "Alt+\u{2190}");
         assert_eq!(label(Action::RoomForward), "Alt+\u{2192}");
+        assert_eq!(label(Action::PreviousSpace), "Ctrl+Alt+\u{2191}");
+        assert_eq!(label(Action::NextSpace), "Ctrl+Alt+\u{2193}");
         assert_eq!(label(Action::ShortcutsHelp), "Ctrl+/");
         assert_eq!(label(Action::ToggleMicrophone), "Ctrl+Shift+M");
         assert_eq!(label(Action::Upload), "Ctrl+Shift+U");

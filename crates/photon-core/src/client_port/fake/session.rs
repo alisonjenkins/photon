@@ -15,7 +15,18 @@ use photon_client::PhoneStep;
 use super::*;
 use crate::client_port::SessionPort;
 use crate::client_port::session::phone_failed;
+use crate::places::OtherNews;
 use crate::places::SavedAccount;
+
+impl FakePort {
+    /// Deliver `news` for `account`, which is not in use, with the next poll.
+    pub fn deliver_other_news(&self, account: AccountId, news: photon_client::AccountNews) {
+        self.other_news
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(OtherNews { account, news });
+    }
+}
 
 impl SessionPort for FakePort {
     fn find_server(
@@ -157,5 +168,21 @@ impl SessionPort for FakePort {
                 .set_account_aside()
                 .map_err(|error| map_error("Switching accounts", error))
         })
+    }
+    fn follow_other_accounts(&self) -> BoxFuture<'static, ()> {
+        self.log_request("follow_other_accounts");
+        Box::pin(async {})
+    }
+
+    fn leave_other_accounts(&self) -> BoxFuture<'static, ()> {
+        self.log_request("leave_other_accounts");
+        Box::pin(async {})
+    }
+
+    fn poll_other_account(&self) -> Option<OtherNews> {
+        self.other_news
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
     }
 }

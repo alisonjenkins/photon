@@ -286,6 +286,22 @@ impl MessagesPort for RealPort {
         })
     }
 
+    fn plan_call(
+        &self,
+        room_id: String,
+        plan: photon_client::PlannedCall,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .plan_call(&plan, &words)
+                .await
+                .map_err(|error| map_timeline("Planning a call", &room_id, &error))
+        })
+    }
+
     fn forward_message(
         &self,
         room_id: String,

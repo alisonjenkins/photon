@@ -47,16 +47,16 @@ pub fn line<'a>(changed: &ChangedIdentities, open: Option<&RoomId>) -> Element<'
     let words = column![
         text(words(person, changed.people.len()))
             .size(look::size::SMALL)
-            .color(if person.was_verified {
-                look::DANGER
+            .style(if person.was_verified {
+                look::alarm_text
             } else {
-                look::TEXT_2
+                look::quiet_text
             }),
     ]
     .extend(changed.error.as_ref().map(|error| {
         text(error.to_string())
             .size(look::size::SMALL)
-            .color(look::DANGER)
+            .style(look::alarm_text)
             .boxed()
     }));
     container(

@@ -52,7 +52,7 @@ pub fn faces<'a>(readers: &ReadersRow, pictures: &Pictures) -> Element<'a, Messa
         faces = faces.push(
             text(format!("+{}", readers.more))
                 .size(look::size::SMALL)
-                .color(look::TEXT_3)
+                .style(look::faint_text)
                 .boxed(),
         );
     }

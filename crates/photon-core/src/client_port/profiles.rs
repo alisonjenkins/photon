@@ -118,6 +118,29 @@ pub trait ProfilesPort {
         })
     }
 
+    /// The ids of the account's friends, asked of the homeserver. Ports that cannot say so.
+    fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading your friends",
+            })
+        })
+    }
+
+    /// Make `user_id` a friend, or no longer one; returns the ids of the friends then.
+    fn set_friend(
+        &self,
+        user_id: String,
+        friend: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let _ = (user_id, friend);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing your friends",
+            })
+        })
+    }
+
     /// The ids of the people the account ignores, asked of the homeserver. Ports that cannot
     /// say so.
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
@@ -154,6 +177,29 @@ pub trait ProfilesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing who may invite you",
+            })
+        })
+    }
+
+    /// Which pictures the account wants shown: what this device last knew, or when `ask` is set,
+    /// what the homeserver says now. Ports that keep no choice show them all.
+    fn show_media(
+        &self,
+        ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        let _ = ask;
+        Box::pin(async { Ok(photon_client::ShowMedia::Always) })
+    }
+
+    /// Choose which pictures the account wants shown.
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = choice;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing which pictures show",
             })
         })
     }
@@ -219,6 +265,18 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         (**self).find_people(term, limit)
     }
 
+    fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).friends()
+    }
+
+    fn set_friend(
+        &self,
+        user_id: String,
+        friend: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).set_friend(user_id, friend)
+    }
+
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         (**self).ignored_people()
     }
@@ -237,5 +295,19 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
 
     fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).block_invites(block)
+    }
+
+    fn show_media(
+        &self,
+        ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        (**self).show_media(ask)
+    }
+
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_show_media(choice)
     }
 }

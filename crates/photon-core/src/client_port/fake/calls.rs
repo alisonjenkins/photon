@@ -66,6 +66,7 @@ pub enum FakeCallCommand {
     ShareScreen,
     CutShare(CutShare),
     ShareStream,
+    ShareCamera(String),
     ShareSound(AudioScope),
     StopShare,
     MarkShare(ShareMark),
@@ -746,6 +747,14 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::ListShareSounds) => {
                 detail.controls.share_sounds = Some(fake_sounds());
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::StartCameraShare(id)) => {
+                let camera = detail.controls.cameras.iter().find(|camera| camera.id == id);
+                let shown = camera.map(|camera| ShareIndicator::for_camera(&camera.label));
+                record(FakeCallCommand::ShareCamera(id));
+                detail.controls.screen_live = shown.is_some();
+                detail.controls.screen_indicator = shown;
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::StartSoundShare(scope)) => {

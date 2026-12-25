@@ -13,6 +13,8 @@ pub mod awake;
 pub mod camera_effects;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
+mod computer_sound;
+#[cfg(target_os = "linux")]
 mod desktop_entry;
 #[cfg(target_os = "linux")]
 pub mod device_check;
@@ -47,7 +49,11 @@ pub mod otlp;
 #[cfg(target_os = "linux")]
 pub mod obs;
 #[cfg(target_os = "linux")]
+pub mod other_apps;
+#[cfg(target_os = "linux")]
 pub mod outside_keys;
+#[cfg(target_os = "linux")]
+pub mod overlay;
 #[cfg(target_os = "linux")]
 pub mod real;
 #[cfg(target_os = "linux")]

@@ -39,8 +39,10 @@ impl<P> Core<P> {
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
+        self.friends.clear();
         self.space_rooms.close();
         self.invite_block.clear();
+        self.show_media.clear();
         self.people.forget();
         self.thread_list.close();
         self.pins.close();
@@ -67,6 +69,7 @@ impl<P> Core<P> {
         self.sync.reset();
         self.reacted.clear();
         self.removed.clear();
+        self.accounts.changed_hands();
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
         self.ringing.clear();

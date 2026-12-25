@@ -10,7 +10,7 @@ use thiserror::Error;
 /// Bytes in a [`Request`].
 pub const REQUEST_BYTES: usize = 16;
 /// Bytes in a [`Reply`].
-pub const REPLY_BYTES: usize = 24;
+pub const REPLY_BYTES: usize = 56;
 
 const KIB: u32 = 1024;
 const MIB: u32 = 1024 * KIB;
@@ -26,6 +26,9 @@ pub const MAX_SAMPLES: u32 = 48 * 120 * 2;
 pub enum MediaKind {
     Audio,
     Video,
+    /// H.264 on the graphics card. In a child of its own, as its driver needs more of the
+    /// system than the software decoders do.
+    VideoOnCard,
 }
 
 impl MediaKind {
@@ -35,12 +38,13 @@ impl MediaKind {
         match self {
             Self::Audio => "audio",
             Self::Video => "video",
+            Self::VideoOnCard => "video-on-card",
         }
     }
 
     #[must_use]
     pub fn from_argument(argument: &str) -> Option<Self> {
-        [Self::Audio, Self::Video]
+        [Self::Audio, Self::Video, Self::VideoOnCard]
             .into_iter()
             .find(|kind| kind.as_argument() == argument)
     }
@@ -51,7 +55,7 @@ impl MediaKind {
     pub const fn packet_room(self) -> u32 {
         match self {
             Self::Audio => 64 * KIB,
-            Self::Video => 8 * MIB,
+            Self::Video | Self::VideoOnCard => 8 * MIB,
         }
     }
 
@@ -61,7 +65,7 @@ impl MediaKind {
     pub const fn output_room(self) -> u32 {
         match self {
             Self::Audio => 64 * KIB,
-            Self::Video => 54 * MIB,
+            Self::Video | Self::VideoOnCard => 54 * MIB,
         }
     }
 
@@ -70,8 +74,13 @@ impl MediaKind {
     pub const fn memory_budget(self) -> u64 {
         match self {
             Self::Audio => 128 * 1024 * 1024,
-            Self::Video => 1024 * 1024 * 1024,
+            Self::Video | Self::VideoOnCard => 1024 * 1024 * 1024,
         }
+    }
+
+    #[must_use]
+    pub const fn is_video(self) -> bool {
+        matches!(self, Self::Video | Self::VideoOnCard)
     }
 }
 
@@ -139,9 +148,17 @@ pub enum Request {
         track: u32,
         codec: TrackCodec,
         len: u32,
+        /// The picture may be lent from the card's memory: [`Reply::Lent`].
+        lend: bool,
     },
     /// Drop `track`'s decoder. Not answered.
     Forget { track: u32 },
+    /// Nobody reads this lent picture of `track` any more. Not answered.
+    Return {
+        track: u32,
+        generation: u32,
+        surface: u32,
+    },
 }
 
 /// Parts of the confinement a child can report.
@@ -189,16 +206,19 @@ pub enum SetupStep {
     Landlock,
     Limits,
     Syscalls,
+    /// Opening the graphics card's decoder.
+    Driver,
 }
 
 impl SetupStep {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Descriptors,
         Self::Privileges,
         Self::SingleThread,
         Self::Landlock,
         Self::Limits,
         Self::Syscalls,
+        Self::Driver,
     ];
 
     const fn code(self) -> u8 {
@@ -209,6 +229,7 @@ impl SetupStep {
             Self::Landlock => 4,
             Self::Limits => 5,
             Self::Syscalls => 6,
+            Self::Driver => 7,
         }
     }
 }
@@ -251,12 +272,41 @@ pub enum Reply {
         y_stride: u32,
         uv_stride: u32,
     },
+    /// The packet completed this picture, still in the card's memory. Its buffers came with the
+    /// message, and are the child's again after [`Request::Return`].
+    Lent { seq: u32, picture: LentPicture },
     /// The packet held `samples` interleaved stereo `f32`s, now in the shared buffer.
     Samples { seq: u32, samples: u32 },
     /// The packet was taken and completed nothing.
     Nothing { seq: u32 },
     /// The packet was not taken.
     Refused { seq: u32, refusal: Refusal },
+    /// Stopped at system call number `call`, whose second argument was `second`, and about to
+    /// exit.
+    Forbidden { call: u32, second: u32 },
+}
+
+/// Where a lent picture is in the buffers that came with it. NV12, always.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LentPicture {
+    pub width: u32,
+    pub height: u32,
+    /// How the card orders the pixels: a DRM format modifier.
+    pub modifier: u64,
+    /// Luma, then chroma.
+    pub planes: [LentPlane; 2],
+    /// These two name the picture when it is returned.
+    pub generation: u32,
+    pub surface: u32,
+}
+
+/// One plane of a [`LentPicture`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LentPlane {
+    /// Which of the buffers it is in.
+    pub object: u32,
+    pub offset: u32,
+    pub pitch: u32,
 }
 
 /// A message this module could not have written.
@@ -272,6 +322,8 @@ pub enum WireError {
 
 const DECODE: u8 = 1;
 const FORGET: u8 = 2;
+const DECODE_TO_LEND: u8 = 3;
+const RETURN: u8 = 4;
 
 const READY: u8 = 1;
 const SETUP_FAILED: u8 = 2;
@@ -279,6 +331,8 @@ const PICTURE: u8 = 3;
 const SAMPLES: u8 = 4;
 const NOTHING: u8 = 5;
 const REFUSED: u8 = 6;
+const FORBIDDEN: u8 = 7;
+const LENT: u8 = 8;
 
 /// `[tag, detail, 0, 0]` followed by little-endian words. `N` is 4 more than the words' bytes.
 fn pack<const N: usize>(tag: u8, detail: u8, words: &[u32]) -> [u8; N] {
@@ -321,8 +375,17 @@ impl Request {
                 track,
                 codec,
                 len,
-            } => pack(DECODE, codec.code(), &[seq, track, len]),
+                lend,
+            } => {
+                let tag = if lend { DECODE_TO_LEND } else { DECODE };
+                pack(tag, codec.code(), &[seq, track, len])
+            }
             Self::Forget { track } => pack(FORGET, 0, &[0, track, 0]),
+            Self::Return {
+                track,
+                generation,
+                surface,
+            } => pack(RETURN, 0, &[generation, track, surface]),
         }
     }
 
@@ -332,13 +395,19 @@ impl Request {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, WireError> {
         let (tag, detail, [seq, track, len]) = unpack::<REQUEST_BYTES, 3>(bytes)?;
         let request = match tag {
-            DECODE => Self::Decode {
+            DECODE | DECODE_TO_LEND => Self::Decode {
                 seq,
                 track,
                 codec: TrackCodec::from_code(detail).ok_or(WireError::Value)?,
                 len,
+                lend: tag == DECODE_TO_LEND,
             },
             FORGET => Self::Forget { track },
+            RETURN => Self::Return {
+                track,
+                generation: seq,
+                surface: len,
+            },
             other => return Err(WireError::Kind(other)),
         };
         // Anything set that the message has no use for.
@@ -362,9 +431,33 @@ impl Reply {
                 y_stride,
                 uv_stride,
             } => pack(PICTURE, 0, &[seq, width, height, y_stride, uv_stride]),
+            Self::Lent { seq, picture } => {
+                let [low, high] = halves(picture.modifier);
+                let [y, uv] = picture.planes;
+                pack(
+                    LENT,
+                    0,
+                    &[
+                        seq,
+                        picture.width,
+                        picture.height,
+                        low,
+                        high,
+                        y.object,
+                        y.offset,
+                        y.pitch,
+                        uv.object,
+                        uv.offset,
+                        uv.pitch,
+                        picture.generation,
+                        picture.surface,
+                    ],
+                )
+            }
             Self::Samples { seq, samples } => pack(SAMPLES, 0, &[seq, samples]),
             Self::Nothing { seq } => pack(NOTHING, 0, &[seq]),
             Self::Refused { seq, refusal } => pack(REFUSED, refusal.code(), &[seq]),
+            Self::Forbidden { call, second } => pack(FORBIDDEN, 0, &[call, second]),
         }
     }
 
@@ -373,7 +466,8 @@ impl Reply {
     /// [`WireError`] when the bytes are not a reply. The child that sent them can no longer
     /// be trusted.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, WireError> {
-        let (tag, detail, [first, second, third, fourth, fifth]) = unpack::<REPLY_BYTES, 5>(bytes)?;
+        let (tag, detail, words) = unpack::<REPLY_BYTES, 13>(bytes)?;
+        let [first, second, third, fourth, fifth, ..] = words;
         let reply = match tag {
             READY if detail <= Layers::ALL => Self::Ready {
                 layers: Layers(detail),
@@ -404,6 +498,11 @@ impl Reply {
                     .find(|refusal| refusal.code() == detail)
                     .ok_or(WireError::Value)?,
             },
+            FORBIDDEN => Self::Forbidden {
+                call: first,
+                second,
+            },
+            LENT => lent(words),
             READY => return Err(WireError::Value),
             other => return Err(WireError::Kind(other)),
         };
@@ -411,6 +510,48 @@ impl Reply {
             return Err(WireError::Value);
         }
         Ok(reply)
+    }
+}
+
+/// The low half, then the high one.
+fn halves(value: u64) -> [u32; 2] {
+    [value & u64::from(u32::MAX), value >> 32].map(|half| u32::try_from(half).unwrap_or_default())
+}
+
+/// The words of a [`Reply::Lent`].
+fn lent(words: [u32; 13]) -> Reply {
+    let [
+        seq,
+        width,
+        height,
+        low,
+        high,
+        planes @ ..,
+        generation,
+        surface,
+    ] = words;
+    let [y_object, y_offset, y_pitch, uv_object, uv_offset, uv_pitch] = planes;
+    Reply::Lent {
+        seq,
+        picture: LentPicture {
+            width,
+            height,
+            modifier: u64::from(high) << 32 | u64::from(low),
+            planes: [
+                LentPlane {
+                    object: y_object,
+                    offset: y_offset,
+                    pitch: y_pitch,
+                },
+                LentPlane {
+                    object: uv_object,
+                    offset: uv_offset,
+                    pitch: uv_pitch,
+                },
+            ],
+            generation,
+            surface,
+        },
     }
 }
 
@@ -433,9 +574,7 @@ pub fn picture_bytes(
         return None;
     }
     let luma = y_stride.checked_mul(height)?;
-    let chroma = uv_stride
-        .checked_mul(height.div_ceil(2))?
-        .checked_mul(2)?;
+    let chroma = uv_stride.checked_mul(height.div_ceil(2))?.checked_mul(2)?;
     luma.checked_add(chroma).filter(|&bytes| bytes <= room)
 }
 
@@ -443,13 +582,27 @@ pub fn picture_bytes(
 #[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{
-        Layers, MediaKind, REPLY_BYTES, REQUEST_BYTES, Refusal, Reply, Request, SetupStep,
-        TrackCodec, WireError, picture_bytes,
+        Layers, LentPicture, LentPlane, MediaKind, REPLY_BYTES, REQUEST_BYTES, Refusal, Reply,
+        Request, SetupStep, TrackCodec, WireError, picture_bytes,
     };
 
     #[test]
     fn requests_survive_the_trip() {
-        let mut requests = vec![Request::Forget { track: 9 }];
+        let mut requests = vec![
+            Request::Forget { track: 9 },
+            Request::Return {
+                track: 9,
+                generation: 3,
+                surface: u32::MAX,
+            },
+            Request::Decode {
+                seq: 1,
+                track: 2,
+                codec: TrackCodec::H264,
+                len: 4,
+                lend: true,
+            },
+        ];
         for codec in [
             TrackCodec::Opus,
             TrackCodec::Vp8,
@@ -464,6 +617,7 @@ mod tests {
                 track: 2,
                 codec,
                 len: u32::MAX,
+                lend: false,
             });
         }
         for request in requests {
@@ -486,6 +640,33 @@ mod tests {
             },
             Reply::Samples { seq: 5, samples: 6 },
             Reply::Nothing { seq: 7 },
+            Reply::Forbidden {
+                call: 16,
+                second: 9,
+            },
+            // Every number different, so that none can take another's place.
+            Reply::Lent {
+                seq: 1,
+                picture: LentPicture {
+                    width: 2,
+                    height: 3,
+                    modifier: 0x0200_0000_0000_0405,
+                    planes: [
+                        LentPlane {
+                            object: 4,
+                            offset: 5,
+                            pitch: 6,
+                        },
+                        LentPlane {
+                            object: 7,
+                            offset: 8,
+                            pitch: 9,
+                        },
+                    ],
+                    generation: 10,
+                    surface: 11,
+                },
+            },
         ];
         replies.extend(SetupStep::ALL.map(|step| Reply::SetupFailed { step, errno: 13 }));
         replies.extend(Refusal::ALL.map(|refusal| Reply::Refused { seq: 8, refusal }));
@@ -526,10 +707,10 @@ mod tests {
     fn unknown_layers_kinds_and_reasons_are_refused() {
         for (tag, detail, error) in [
             (0, 0, WireError::Kind(0)),
-            (7, 0, WireError::Kind(7)),
+            (9, 0, WireError::Kind(9)),
             (1, 16, WireError::Value),
             (2, 0, WireError::Value),
-            (2, 7, WireError::Value),
+            (2, 8, WireError::Value),
             (6, 4, WireError::Value),
         ] {
             let mut bytes = [0; REPLY_BYTES];

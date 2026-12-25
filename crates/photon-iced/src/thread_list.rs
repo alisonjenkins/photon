@@ -102,7 +102,7 @@ impl ThreadListArea {
 fn quiet<'a>(words: &'static str) -> Element<'a, Message> {
     text(words)
         .size(look::size::SMALL)
-        .color(look::TEXT_2)
+        .style(look::quiet_text)
         .boxed()
 }
 
@@ -120,7 +120,7 @@ fn thread(thread: &ThreadRow) -> Element<'_, Message> {
     let small = |words: String| {
         text(words)
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .boxed()
     };
     let bold = iced::Font {

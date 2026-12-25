@@ -131,6 +131,7 @@ pub enum Operation {
     VotePoll,
     EndPoll,
     CreatePoll,
+    PlanCall,
     Forward,
     React,
     Edit,
@@ -199,10 +200,14 @@ pub enum Operation {
     TagRoom,
     MarkUnread,
     FindPeople,
+    Friends,
     Ignored,
+    SetFriend,
     SetIgnored,
     InvitesBlocked,
     BlockInvites,
+    ShowMedia,
+    SetShowMedia,
     EventContext,
     EventNear,
     PaginateForward,
@@ -346,8 +351,12 @@ struct State {
     bots: HashMap<String, Vec<String>>,
     /// The ids of the people the account ignores, sorted.
     ignored: BTreeSet<String>,
+    /// The account's friends.
+    friends: BTreeSet<String>,
     /// Whether every invite is refused; `None` for a homeserver that cannot.
     invites_blocked: Option<bool>,
+    /// Which pictures show without asking.
+    show_media: crate::ShowMedia,
     /// Who is banned from each room, by room id.
     banned: HashMap<String, Vec<RoomMember>>,
     /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
@@ -512,7 +521,9 @@ impl FakeClient {
                 bots: HashMap::new(),
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
+                friends: BTreeSet::new(),
                 invites_blocked: Some(false),
+                show_media: crate::ShowMedia::default(),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),
@@ -619,6 +630,46 @@ impl FakeClient {
             .collect())
     }
 
+    /// Make `user_id` a friend already.
+    #[must_use]
+    pub fn with_friend(self, user_id: &str) -> Self {
+        self.state().friends.insert(user_id.to_owned());
+        self
+    }
+
+    /// The account's friends.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn friends(&self) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Friends)?;
+        Self::signed_in(&state, Operation::Friends)?;
+        Ok(state.friends.iter().cloned().collect())
+    }
+
+    /// Make `user_id` a friend, or no longer one, and return who is then a friend.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_friend(
+        &self,
+        user_id: &str,
+        friend: bool,
+    ) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetFriend)?;
+        Self::signed_in(&state, Operation::SetFriend)?;
+        if friend {
+            state.friends.insert(user_id.to_owned());
+        } else {
+            state.friends.remove(user_id);
+        }
+        Ok(state.friends.iter().cloned().collect())
+    }
+
     /// Ignore `user_id` already.
     #[must_use]
     pub fn with_ignored(self, user_id: &str) -> Self {
@@ -688,6 +739,38 @@ impl FakeClient {
         Self::check(&mut state, Operation::BlockInvites)?;
         Self::signed_in(&state, Operation::BlockInvites)?;
         state.invites_blocked = Some(block);
+        Ok(())
+    }
+
+    /// Have chosen which pictures show already.
+    #[must_use]
+    pub fn with_show_media(self, choice: crate::ShowMedia) -> Self {
+        self.state().show_media = choice;
+        self
+    }
+
+    /// Which pictures show without asking.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn show_media(&self) -> Result<crate::ShowMedia, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ShowMedia)?;
+        Self::signed_in(&state, Operation::ShowMedia)?;
+        Ok(state.show_media)
+    }
+
+    /// Choose which pictures show without asking.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_show_media(&self, choice: crate::ShowMedia) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetShowMedia)?;
+        Self::signed_in(&state, Operation::SetShowMedia)?;
+        state.show_media = choice;
         Ok(())
     }
 
@@ -1250,12 +1333,7 @@ impl FakeClient {
                 ItemBody::Event(event) => Some(event),
                 _ => None,
             })
-            .filter(|event| {
-                matches!(
-                    event.content,
-                    ItemContent::Image { .. } | ItemContent::File { .. }
-                )
-            })
+            .filter(|event| crate::room_files::is_file(&event.content))
             .filter_map(|event| {
                 Some(SentFile {
                     event_id: remote_id(event)?.to_owned(),
@@ -2304,6 +2382,20 @@ impl FakeClient {
         self.append_own(room_id, Operation::CreatePoll, content, None, None)
     }
 
+    /// Plan the call `plan` in `room_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn plan_call(
+        &self,
+        room_id: &str,
+        plan: &crate::PlannedCall,
+    ) -> Result<(), FakeError> {
+        let content = ItemContent::PlannedCall(plan.clone());
+        self.append_own(room_id, Operation::PlanCall, content, None, None)
+    }
+
     /// Send a read receipt for `room_id`: its unread counts go back to zero.
     ///
     /// # Errors
@@ -2379,6 +2471,19 @@ impl FakeClient {
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn set_room_archived(&self, room_id: &str, archived: bool) -> Result<(), FakeError> {
         self.mark(Operation::TagRoom, room_id, |marks| marks.archived = archived)
+    }
+
+    /// Put `room_id` under the heading `section`, or under none.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_own_section(
+        &self,
+        room_id: &str,
+        section: Option<String>,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
     }
 
     fn mark(
@@ -2963,6 +3068,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             versions: crate::RoomVersions::default(),
+            public: false,
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,
@@ -3202,6 +3308,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             versions: crate::RoomVersions::default(),
+            public: false,
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,
@@ -3310,6 +3417,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             versions: crate::RoomVersions::default(),
+            public: false,
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,
