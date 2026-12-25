@@ -57,6 +57,8 @@ pub enum ReconnectPhase {
 pub enum CallError {
     #[error("membership event was never sent: {reason}")]
     MembershipNotSent { reason: String },
+    #[error("the room does not let this account join calls")]
+    NotAllowed,
     #[error("JWT service refused the token request: {reason}")]
     JwtRefused { reason: String },
     #[error("SFU unreachable: {reason}")]
@@ -98,6 +100,8 @@ pub enum CallEvent {
     StepDone(JoinStep),
     /// A `Joining` sub-step failed.
     StepFailed { step: JoinStep, reason: String },
+    /// The room refused our membership: this account may not join calls in it.
+    JoinRefused,
     /// The SFU signalling connection dropped.
     SignallingLost,
     /// The running reconnect attempt succeeded.
@@ -221,6 +225,9 @@ impl CallMachine {
             )),
             (CallState::Joining(progress), CallEvent::StepDone(step)) => {
                 Self::on_step_done(*progress, *step)
+            }
+            (CallState::Joining(_), CallEvent::JoinRefused) => {
+                Some((CallState::Failed(CallError::NotAllowed), Vec::new()))
             }
             (CallState::Joining(_), CallEvent::StepFailed { step, reason }) => Some((
                 CallState::Failed(match step {

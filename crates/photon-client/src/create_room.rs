@@ -5,10 +5,12 @@
 //! may read it.
 
 use matrix_sdk::ruma::api::client::room::Visibility;
+use matrix_sdk::ruma::api::client::room::create_room::RoomPowerLevelsContentOverride;
 use matrix_sdk::ruma::api::client::room::create_room::v3::{Request, RoomPreset};
-use matrix_sdk::ruma::events::InitialStateEvent;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
-use matrix_sdk::ruma::{IdParseError, OwnedUserId, UserId};
+use matrix_sdk::ruma::events::{InitialStateEvent, TimelineEventType};
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{IdParseError, Int, OwnedUserId, RoomVersionId, UserId, int};
 
 use crate::SignedIn;
 
@@ -92,6 +94,35 @@ pub fn request(room: &NewRoom) -> Result<Request, CreateRoomError> {
     Ok(request)
 }
 
+/// What each event needs in a new room, as a homeserver sets it by itself, but with calls open to
+/// everyone: without this only the room's moderators could join one. The whole list is sent, as
+/// it takes the place of the homeserver's own.
+fn levels(privacy: RoomPrivacy, version: &RoomVersionId) -> RoomPowerLevelsContentOverride {
+    // Where creators stand above every admin, only they replace the room by a new one.
+    let creators_above = version
+        .rules()
+        .is_some_and(|rules| rules.authorization.explicitly_privilege_room_creators);
+    let replace = if creators_above { int!(150) } else { int!(100) };
+    let mut events: Vec<(TimelineEventType, Int)> = vec![
+        (TimelineEventType::CallMember, int!(0)),
+        (TimelineEventType::RoomAvatar, int!(50)),
+        (TimelineEventType::RoomCanonicalAlias, int!(50)),
+        (TimelineEventType::RoomEncryption, int!(100)),
+        (TimelineEventType::RoomHistoryVisibility, int!(100)),
+        (TimelineEventType::RoomName, int!(50)),
+        (TimelineEventType::RoomPowerLevels, int!(100)),
+        (TimelineEventType::RoomServerAcl, int!(100)),
+        (TimelineEventType::RoomTombstone, replace),
+    ];
+    if privacy == RoomPrivacy::Public {
+        // A call of the old kind rings everyone in the room.
+        events.push((TimelineEventType::CallInvite, int!(50)));
+    }
+    let mut levels = RoomPowerLevelsContentOverride::new();
+    levels.events = events.into_iter().collect();
+    levels
+}
+
 /// Create `room` on the signed-in account's homeserver and return its id. The creator is joined; the room
 /// reaches the room list with the next sync.
 ///
@@ -111,7 +142,24 @@ pub fn request(room: &NewRoom) -> Result<Request, CreateRoomError> {
     fields(session_id = %signed_in.session_id, privacy = ?room.privacy, invites = room.invite.len())
 )]
 pub async fn create_room(signed_in: &SignedIn, room: &NewRoom) -> Result<String, CreateRoomError> {
-    let request = request(room)?;
+    let mut request = request(room)?;
+    // Named in the request too, so that the levels and the room are of the same version.
+    match signed_in
+        .client
+        .homeserver_capabilities()
+        .room_versions()
+        .await
+    {
+        Ok(versions) => {
+            let version = versions.default;
+            request.power_level_content_override = Raw::new(&levels(room.privacy, &version)).ok();
+            request.room_version = Some(version);
+        }
+        Err(error) => tracing::warn!(
+            %error,
+            "the homeserver did not say its room version; only moderators may join calls in the new room"
+        ),
+    }
     let created = signed_in
         .client
         .create_room(request)
@@ -153,6 +201,29 @@ mod tests {
         assert_eq!(request.preset, Some(RoomPreset::PublicChat));
         assert_eq!(request.visibility, Visibility::Public);
         assert!(request.initial_state.is_empty());
+    }
+
+    #[test]
+    fn everyone_may_join_calls_in_a_new_room_and_the_rest_stays_with_its_admins() {
+        for (privacy, old_calls) in [(RoomPrivacy::Private, None), (RoomPrivacy::Public, Some(50))]
+        {
+            let levels = levels(privacy, &RoomVersionId::V10);
+            let sent = serde_json::to_value(&levels).expect("json");
+            let events = &sent["events"];
+            assert_eq!(events["org.matrix.msc3401.call.member"], 0);
+            assert_eq!(events["m.room.power_levels"], 100);
+            assert_eq!(events["m.room.name"], 50);
+            assert_eq!(events["m.room.tombstone"], 100);
+            assert_eq!(events["m.call.invite"].as_i64(), old_calls);
+            assert_eq!(sent.as_object().map(serde_json::Map::len), Some(1));
+        }
+    }
+
+    #[test]
+    fn only_creators_replace_a_room_whose_version_puts_them_above_admins() {
+        let levels = levels(RoomPrivacy::Private, &RoomVersionId::V12);
+        let sent = serde_json::to_value(&levels).expect("json");
+        assert_eq!(sent["events"]["m.room.tombstone"], 150);
     }
 
     #[test]
