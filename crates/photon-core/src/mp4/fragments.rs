@@ -47,12 +47,9 @@ fn flagged(mut held: Bytes<'_>) -> Option<(u32, Bytes<'_>)> {
     Some((held.u32()? & 0x00ff_ffff, held))
 }
 
-/// Reads the next number if `flag` says that it is there.
-fn said(rest: &mut Bytes<'_>, flags: u32, flag: u32) -> Option<Option<u32>> {
-    if flags & flag == 0 {
-        return Some(None);
-    }
-    rest.u32().map(Some)
+/// Reads the next number if `flag` says that it is there, and gives `usual` if not.
+fn said_or(usual: u32, rest: &mut Bytes<'_>, flags: u32, flag: u32) -> Option<u32> {
+    if flags & flag == 0 { Some(usual) } else { rest.u32() }
 }
 
 /// A track while its fragments are read.
@@ -73,23 +70,22 @@ impl Track<'_> {
     fn run(&mut self, held: Bytes<'_>, base: usize, from: usize, usual: Usual) -> Option<usize> {
         let (flags, mut rest) = flagged(held)?;
         let count = rest.u32()?;
-        let mut start = match said(&mut rest, flags, 1)? {
-            Some(offset) => {
-                let offset = i32::from_be_bytes(offset.to_be_bytes());
-                base.checked_add_signed(isize::try_from(offset).ok()?)?
-            }
-            None => from,
+        let mut start = if flags & 1 == 1 {
+            base.checked_add_signed(isize::try_from(rest.i32()?).ok()?)?
+        } else {
+            from
         };
-        let mut first = said(&mut rest, flags, 4)?;
-        for _ in 0..count {
+        // The first may be told apart from the others.
+        let first = said_or(usual.flags, &mut rest, flags, 4)?;
+        for index in 0..count {
             if self.pieces.len() >= MOST_PIECES {
                 return None;
             }
-            let lasts = said(&mut rest, flags, 0x100)?.unwrap_or(usual.lasts);
-            let len = said(&mut rest, flags, 0x200)?.unwrap_or(usual.size);
-            let own = said(&mut rest, flags, 0x400)?;
-            let shift = said(&mut rest, flags, 0x800)?.unwrap_or(0);
-            let flags = first.take().or(own).unwrap_or(usual.flags);
+            let lasts = said_or(usual.lasts, &mut rest, flags, 0x100)?;
+            let len = said_or(usual.size, &mut rest, flags, 0x200)?;
+            let own = said_or(usual.flags, &mut rest, flags, 0x400)?;
+            let shift = said_or(0, &mut rest, flags, 0x800)?;
+            let own = if index == 0 && flags & 4 != 0 { first } else { own };
             let len = usize::try_from(len).ok()?;
             let end = start.checked_add(len).filter(|&end| end <= self.size)?;
             // A shift may be back in time, written as such whatever the version says.
@@ -100,7 +96,7 @@ impl Track<'_> {
                 start,
                 len,
                 at: at.saturating_add(waits).saturating_sub(skips),
-                key: flags & NEEDS_OTHERS == 0,
+                key: own & NEEDS_OTHERS == 0,
             });
             self.decoded_at = self.decoded_at.checked_add(u64::from(lasts))?;
             start = end;
@@ -127,11 +123,11 @@ impl Track<'_> {
                 behind = None;
                 continue;
             }
-            said(&mut rest, flags, 2)?;
+            said_or(0, &mut rest, flags, 2)?;
             let usual = Usual {
-                lasts: said(&mut rest, flags, 8)?.unwrap_or(self.usual.lasts),
-                size: said(&mut rest, flags, 0x10)?.unwrap_or(self.usual.size),
-                flags: said(&mut rest, flags, 0x20)?.unwrap_or(self.usual.flags),
+                lasts: said_or(self.usual.lasts, &mut rest, flags, 8)?,
+                size: said_or(self.usual.size, &mut rest, flags, 0x10)?,
+                flags: said_or(self.usual.flags, &mut rest, flags, 0x20)?,
             };
             if let Some((version, mut from)) = part.find(*b"tfdt").and_then(Bytes::versioned) {
                 self.decoded_at = from.number(version == 1)?;
