@@ -1,10 +1,13 @@
 //! Which messages are hidden for a word in them.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
 use photon_api::EventId;
+use photon_api::formatted::Block;
+use photon_api::formatted::TextRun;
 use photon_api::hidden_words::COVER;
 use photon_api::hidden_words::COVERED_QUOTE;
 use photon_api::timeline::Attachment;
@@ -102,7 +105,7 @@ impl Covers {
                 row.quote = Some(COVERED_QUOTE.into());
                 row.acts.uncover = true;
             }
-            if row.acts.report && said(row).into_iter().any(hides) {
+            if row.acts.report && said(row).iter().any(|text| hides(text)) {
                 row.body = COVER.into();
                 row.mentions = Arc::default();
                 row.links = Arc::default();
@@ -116,18 +119,58 @@ impl Covers {
     }
 }
 
-/// What the sender wrote in `row`. The body of a file also says what it is, in Photon's words.
-fn said(row: &TimelineRow) -> Vec<&str> {
+/// What the sender wrote in `row`, as it is drawn. The body of a file also says what it is, in
+/// Photon's words.
+fn said(row: &TimelineRow) -> Vec<Cow<'_, str>> {
+    let mut said: Vec<Cow<'_, str>> = Vec::new();
     match &row.attachment {
-        None => vec![&row.body],
-        Some(Attachment::Voice { .. }) => Vec::new(),
-        Some(Attachment::Image { name, .. } | Attachment::Sticker { name, .. }) => vec![name],
+        None => said.push((&*row.body).into()),
+        Some(Attachment::Voice { .. }) => {}
+        Some(Attachment::Image { name, .. } | Attachment::Sticker { name, .. }) => {
+            said.push((&**name).into());
+        }
         Some(
             Attachment::Video { name, caption, .. }
             | Attachment::Audio { name, caption, .. }
             | Attachment::File { name, caption, .. },
-        ) => std::iter::once(&**name).chain(caption.as_deref()).collect(),
+        ) => {
+            said.push((&**name).into());
+            said.extend(caption.as_deref().map(Cow::from));
+        }
     }
+    if let Some(formatted) = &row.formatted {
+        said_in(&formatted.blocks, &mut said);
+    }
+    if let Some(poll) = &row.poll {
+        said.push((&*poll.question).into());
+        said.extend(poll.answers.iter().map(|answer| Cow::from(&*answer.text)));
+    }
+    said.extend(row.planned_call.as_ref().map(|call| Cow::from(&*call.title)));
+    said
+}
+
+/// Adds the text of `blocks` to `said`, each paragraph in one piece: a word may be formatted in
+/// part.
+fn said_in<'a>(blocks: &'a [Block], said: &mut Vec<Cow<'a, str>>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(text) | Block::Heading { text, .. } => said_in_runs(text, said),
+            Block::Table(table) => {
+                let cells = table.rows.iter().flat_map(|row| row.iter());
+                cells.for_each(|cell| said_in_runs(cell, said));
+            }
+            Block::Code(code) => said.push((&*code.code).into()),
+            Block::Quote(blocks) => said_in(blocks, said),
+            Block::List { items, .. } => items.iter().for_each(|item| said_in(item, said)),
+            Block::Rule => {}
+        }
+    }
+}
+
+fn said_in_runs<'a>(runs: &'a [TextRun], said: &mut Vec<Cow<'a, str>>) {
+    said.push(runs.iter().map(|run| &*run.text).collect::<String>().into());
+    let reasons = runs.iter().filter_map(|run| run.spoiler.as_ref()?.reason.as_deref());
+    said.extend(reasons.map(Cow::from));
 }
 
 fn lower(text: &str) -> String {
