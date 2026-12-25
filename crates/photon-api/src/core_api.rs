@@ -97,6 +97,7 @@ use crate::sync::SyncApi;
 use crate::take_out::TakeOutApi;
 use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
+use crate::thread_window::ThreadWindowApi;
 use crate::timeline::TimelineApi;
 use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
@@ -207,6 +208,7 @@ pub trait PhotonCore:
     + TakeOutApi
     + TextFileApi
     + ThreadListApi
+    + ThreadWindowApi
     + CommandsApi
     + ConnectionApi
     + DeleteSeveralApi
@@ -313,6 +315,7 @@ impl<T> PhotonCore for T where
         + TakeOutApi
         + TextFileApi
         + ThreadListApi
+        + ThreadWindowApi
         + CommandsApi
         + ConnectionApi
         + DeleteSeveralApi

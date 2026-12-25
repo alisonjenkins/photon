@@ -118,6 +118,8 @@ struct Live {
     rooms: Option<RoomListUpdates>,
     timeline: Option<OpenTimeline>,
     thread: Option<OpenThread>,
+    /// The thread that stays open whichever room is.
+    kept_thread: Option<OpenThread>,
     verification: Option<ActiveVerification>,
     incoming: IncomingRequests,
     pending: VecDeque<VerificationUpdate>,
@@ -280,6 +282,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         rooms,
         timeline,
         thread,
+        kept_thread,
         verification,
         incoming,
         pending,
@@ -304,6 +307,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         rooms,
         timeline,
         thread,
+        kept_thread,
         verification,
         incoming,
         pending,
@@ -579,6 +583,7 @@ impl Inner {
             pending: VecDeque::new(),
             timeline: None,
             thread: None,
+            kept_thread: None,
             call_keys,
             call_alerts,
             call_reactions,
@@ -723,7 +728,7 @@ fn map_restore(error: &SessionRestoreError) -> ClientPortError {
 }
 
 /// The sender for a message to `room_id`, or to its thread at `thread_root`, which must be the
-/// open one: a thread timeline's sender is what puts a message in the thread.
+/// open one or the kept one: a thread timeline's sender is what puts a message in the thread.
 fn live_sender(
     live: Option<&Live>,
     room_id: &str,
@@ -741,9 +746,10 @@ fn live_sender(
                 })
         },
         |root| {
-            live.thread
-                .as_ref()
-                .filter(|open| open.room_id == room_id && open.root == root)
+            [&live.thread, &live.kept_thread]
+                .into_iter()
+                .flatten()
+                .find(|open| open.room_id == room_id && open.root == root)
                 .map(|open| open.sender.clone())
                 .ok_or(ClientPortError::Failed {
                     operation: "Replying in the thread",

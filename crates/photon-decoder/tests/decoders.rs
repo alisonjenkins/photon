@@ -176,7 +176,7 @@ mod files {
 
     #[test]
     fn pictures_come_out_in_the_order_they_are_shown_and_none_is_lost() {
-        let mut decoder = decoders().file_pictures();
+        let mut decoder = decoders().file_pictures(TrackCodec::H264File);
         let packets = packets();
         let mut bright: Vec<u8> = packets
             .iter()
@@ -188,6 +188,17 @@ mod files {
         assert_eq!((bright.len(), packets.len()), (12, 12));
         assert!(bright.is_sorted(), "{bright:?}");
         assert!(bright.last() > bright.first(), "{bright:?}");
+    }
+
+    #[test]
+    fn a_picture_of_vp9_comes_out() {
+        let mut decoder = decoders().file_pictures(TrackCodec::Vp9);
+        assert!(decoder.decode(&[1, 2, 3]).is_err());
+        let picture = include_bytes!("data/key.vp9");
+        let Output::Picture(picture) = decoder.decode(picture).expect("a picture") else {
+            panic!("no picture");
+        };
+        assert_eq!((picture.width(), picture.height()), (64, 48));
     }
 
     #[test]

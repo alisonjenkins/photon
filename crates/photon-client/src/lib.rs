@@ -63,6 +63,7 @@ mod media_previews;
 mod mention_names;
 mod join;
 mod join_requests;
+mod keeping;
 mod kept_drafts;
 mod mentions;
 mod moderation;
@@ -105,6 +106,7 @@ mod space_children;
 mod space_rooms;
 mod threads;
 mod timeline;
+mod timeouts;
 mod to_device;
 mod typing;
 mod unsent;
@@ -258,6 +260,7 @@ pub use space_children::{
     space_children,
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;
 pub use timeline::{

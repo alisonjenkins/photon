@@ -346,7 +346,7 @@ impl RoomInfoArea {
                 picked: |user| send(RoomInfoMsg::PickPerson(user)),
                 add: None,
             };
-            lines.push(picker.view(INVITE_FIELD, sends, pictures));
+            lines.push(picker.view_among(INVITE_FIELD, sends, pictures, &panel.there));
             lines.extend(panel.invite_note().map(|note| {
                 text(note)
                     .size(look::size::SMALL)
@@ -432,11 +432,13 @@ impl RoomInfoArea {
         if let Some(people) = panel.people_line().filter(|_| self.space) {
             lines = lines.push(quiet(people));
         } else if let Some(people) = panel.people_line() {
-            lines = lines.push(
+            let people =
                 focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
                     .style(look::secondary)
-                    .boxed(),
-            );
+                    .boxed();
+            // Beside it, so that leaving stays in view in a low window.
+            let people = row![people].extend(self.access.delete_opener(panel));
+            lines = lines.push(people.spacing(8).align_y(Center).boxed());
         }
         lines = lines.extend(crate::join_requests::lines(panel, pictures));
         lines = lines.extend(space_lines(&self.spaces.0, &self.spaces.1));
@@ -673,6 +675,7 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            there: Arc::default(),
             requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,

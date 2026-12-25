@@ -27,6 +27,7 @@ use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use support::block_on;
 use support::fake_client;
+use support::fresh_signed_in;
 use support::signed_in_core;
 
 const ROOM: &str = "!room:example.org";
@@ -232,4 +233,17 @@ fn a_dropped_message_and_those_of_an_account_that_signed_out_are_gone() {
     assert_eq!(rows(&core).len(), 1);
     block_on(core.sign_out(session));
     assert!(rows(&core).is_empty());
+}
+
+#[test]
+fn a_message_is_not_sent_once_its_account_is_no_longer_in_use() {
+    let client = client();
+    let (core, session) = launch(&client);
+    put_aside(&core, &session, &composer(ROOM), "hello", &in_minutes(5));
+    let id = rows(&core)[0].id;
+    let sending = core.send_scheduled_now(&session, id).expect("it is there");
+    drop(block_on(core.sign_out(session)));
+    let _next = fresh_signed_in(&core);
+    block_on(sending);
+    assert!(sent(&core).is_empty());
 }

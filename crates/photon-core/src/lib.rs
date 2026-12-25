@@ -159,6 +159,7 @@ mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
+mod timeouts;
 mod tray;
 mod typing;
 mod unread;
@@ -171,6 +172,7 @@ pub mod voice;
 mod voice_recording;
 pub mod watch_calm;
 mod watch_together;
+mod webm;
 
 use std::sync::Arc;
 
@@ -236,6 +238,8 @@ pub struct Core<P> {
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
+    /// The thread that stays open whichever room is.
+    kept_thread: Arc<thread::ThreadShared>,
     thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
@@ -267,6 +271,7 @@ pub struct Core<P> {
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     reminders: Arc<reminders::RemindersShared>,
+    timeouts: Arc<timeouts::TimeoutsShared>,
     scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -411,6 +416,7 @@ impl<P> Core<P> {
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
+            kept_thread: Arc::new(thread::ThreadShared::new()),
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
@@ -444,6 +450,7 @@ impl<P> Core<P> {
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             reminders: Arc::new(reminders::RemindersShared::new()),
+            timeouts: Arc::new(timeouts::TimeoutsShared::new()),
             scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
@@ -544,6 +551,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.kept_thread.use_time(&prefs);
         self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);

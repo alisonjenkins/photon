@@ -125,7 +125,7 @@ impl RemindArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
-        let small = |line: &'static str| text(line).size(look::size::SMALL).color(look::TEXT_2);
+        let small = |line: &'static str| text(line).size(look::size::SMALL).style(look::quiet_text);
         let mut lines = Column::<Element<'_, Message>>::new()
             .spacing(10)
             .push(text(TITLE).size(20).boxed());

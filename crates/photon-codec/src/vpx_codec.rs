@@ -615,10 +615,25 @@ impl Vp8Decoder {
     /// Returns [`CodecErrorKind::DecoderInit`] if the underlying libvpx decoder fails to
     /// initialize.
     pub fn new() -> Result<Self, CodecError> {
+        // SAFETY: this returns the address of a table that is part of libvpx.
+        Self::of(unsafe { vpx_sys::vpx_codec_vp8_dx() })
+    }
+
+    /// Create a decoder of VP9 instead, which libvpx decodes through the same calls. Its
+    /// errors name VP8 too.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn vp9() -> Result<Self, CodecError> {
+        // SAFETY: as in `new`.
+        Self::of(unsafe { vpx_sys::vpx_codec_vp9_dx() })
+    }
+
+    fn of(decodes: *const vpx_sys::vpx_codec_iface_t) -> Result<Self, CodecError> {
         use std::mem::MaybeUninit;
         use vpx_sys::{
             VPX_CODEC_OK, VPX_DECODER_ABI_VERSION, vpx_codec_dec_cfg_t, vpx_codec_dec_init_ver,
-            vpx_codec_vp8_dx,
         };
 
         // SAFETY: `ctx` and `cfg` are plain-old-data FFI structs; libvpx
@@ -635,7 +650,7 @@ impl Vp8Decoder {
 
             let ret = vpx_codec_dec_init_ver(
                 ctx.as_mut_ptr(),
-                vpx_codec_vp8_dx(),
+                decodes,
                 cfg.as_ptr(),
                 0,
                 abi_version,
@@ -645,7 +660,7 @@ impl Vp8Decoder {
                 tracing::error!(
                     error_kind = "decoder_init",
                     vpx_error_code = ?ret,
-                    "Failed to initialize VP8 decoder"
+                    "Failed to initialize a VP8 or VP9 decoder"
                 );
                 return Err(CodecError::new(
                     Codec::Vp8,
@@ -715,7 +730,7 @@ impl Vp8Decoder {
                     buffer_len = data.len(),
                     error_kind = "decode",
                     vpx_error_code = ?ret,
-                    "VP8 decode failed"
+                    "VP8 or VP9 decode failed"
                 );
                 return Err(CodecError::new(Codec::Vp8, CodecErrorKind::Decode(VpxStatus(ret))));
             }

@@ -1,0 +1,155 @@
+//! A thread kept open on its own while other rooms are read.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use photon_api::EventId;
+use photon_api::RoomId;
+use photon_api::leave::LeaveApi;
+use photon_api::rooms::RoomsApi;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
+use photon_api::thread_window::ThreadWindowApi;
+use photon_api::timeline::MessageStyle;
+use photon_api::timeline::OutgoingMessage;
+use photon_api::timeline::TimelineApi;
+use photon_api::timeline::TimelineError;
+use photon_client::ItemBody;
+use photon_core::FakeCore;
+use photon_core::client_port::RoomsPort;
+use support::block_on;
+use support::fake_client;
+use support::fake_core;
+use support::fresh_signed_in;
+use support::message_from_other;
+use support::room_summary;
+
+const ROOM: &str = "!plans:example.org";
+const OTHER: &str = "!other:example.org";
+
+fn message(body: &str) -> OutgoingMessage {
+    OutgoingMessage {
+        body: body.to_owned(),
+        thread_root: None,
+        in_reply_to: None,
+        mentions: Vec::new(),
+        style: MessageStyle::Markdown,
+    }
+}
+
+/// A core with the thread of `$root`, "plans?" and "friday", open in [`ROOM`].
+fn in_a_thread() -> (FakeCore, Session<SignedIn>) {
+    let client = fake_client();
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    let mut reply = message_from_other("r", "friday");
+    if let ItemBody::Event(event) = &mut reply.body {
+        event.thread_root = Some("$root".to_owned());
+    }
+    let items = vec![message_from_other("root", "plans?"), reply];
+    let _ = client
+        .with_room(room_summary(ROOM), items)
+        .with_room(room_summary(OTHER), vec![message_from_other("o", "hello")]);
+    block_on(core.start_room_list(&session)).expect("the room list opens");
+    core.poll_room_list(&session);
+    show(&core, ROOM);
+    block_on(core.open_thread(&session, &EventId::new("$root"))).expect("the thread opens");
+    (core, session)
+}
+
+fn show(core: &FakeCore, room: &str) {
+    block_on(core.port().open_room(room.to_owned())).expect("the room opens");
+    core.show_room(Some(room));
+    core.pump();
+}
+
+fn kept(core: &FakeCore) -> Vec<String> {
+    let rows = core.kept_thread().snapshot().rows.to_vec();
+    rows.iter().map(|row| row.body.to_string()).collect()
+}
+
+#[test]
+fn a_kept_thread_leaves_the_room_and_stays_when_another_opens() {
+    let (core, _) = in_a_thread();
+    core.pump();
+
+    assert!(core.keep_thread());
+
+    assert_eq!(core.thread().snapshot().root, None);
+    show(&core, OTHER);
+    let vm = core.kept_thread().snapshot();
+    assert_eq!(vm.room, Some(RoomId::new(ROOM)));
+    assert_eq!(vm.root, Some(EventId::new("$root")));
+    assert_eq!(kept(&core), ["plans?", "friday"]);
+}
+
+#[test]
+fn a_reply_reaches_the_kept_thread_from_another_room() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    core.keep_thread();
+    show(&core, OTHER);
+
+    let sent = block_on(core.send_to_kept_thread(&session, message("saturday")));
+    core.pump();
+
+    assert_eq!(sent, Ok(()));
+    assert_eq!(kept(&core), ["plans?", "friday", "saturday"]);
+    assert_eq!(core.timeline().snapshot().rows.len(), 1);
+}
+
+#[test]
+fn a_thread_still_loading_is_not_kept() {
+    let (core, _) = in_a_thread();
+
+    assert!(!core.keep_thread());
+
+    assert_eq!(core.thread().snapshot().root, Some(EventId::new("$root")));
+    assert_eq!(core.kept_thread().snapshot().root, None);
+}
+
+#[test]
+fn with_no_thread_open_the_kept_one_stays() {
+    let (core, _) = in_a_thread();
+    core.pump();
+    core.keep_thread();
+
+    assert!(!core.keep_thread());
+
+    assert_eq!(kept(&core), ["plans?", "friday"]);
+}
+
+#[test]
+fn letting_go_of_the_thread_ends_it() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    core.keep_thread();
+
+    core.let_go_of_thread();
+    let sent = block_on(core.send_to_kept_thread(&session, message("saturday")));
+    core.pump();
+
+    assert_eq!(sent, Err(TimelineError::NoRoomOpen));
+    assert_eq!(core.kept_thread().snapshot().room, None);
+    assert!(kept(&core).is_empty());
+}
+
+#[test]
+fn leaving_its_room_ends_the_kept_thread_and_leaving_another_does_not() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    core.keep_thread();
+    show(&core, OTHER);
+    let leave = |room: &str| {
+        let check = core.ask_leave(&session, RoomId::new(room));
+        block_on(check.expect("the card opens"));
+        block_on(core.confirm_leave(&session).expect("it leaves")).expect("left");
+    };
+
+    leave(OTHER);
+    assert!(core.kept_thread().snapshot().root.is_some());
+
+    leave(ROOM);
+    assert_eq!(core.kept_thread().snapshot().root, None);
+}

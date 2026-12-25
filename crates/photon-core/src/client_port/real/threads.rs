@@ -125,21 +125,35 @@ impl ThreadsPort for RealPort {
 
     fn poll_thread(&self) -> Option<ThreadUpdate> {
         let mut live = self.inner.live();
-        let open = live.as_mut()?.thread.as_mut()?;
-        let diffs = open.handle.updates.try_next()?;
-        let (room_id, root) = (open.room_id.clone(), open.root.clone());
-        drop(live);
-        Some(ThreadUpdate {
-            room_id,
-            root,
-            diffs,
-        })
+        live.as_mut()?.thread.as_mut()?.next()
     }
 
     fn close_thread(&self) {
         self.inner.thread_opens.cancel();
         if let Some(live) = self.inner.live().as_mut() {
             live.thread = None;
+        }
+    }
+
+    fn keep_thread(&self) -> bool {
+        self.inner.live().as_mut().is_some_and(|live| {
+            let open = live.thread.take();
+            let keeps = open.is_some();
+            if keeps {
+                live.kept_thread = open;
+            }
+            keeps
+        })
+    }
+
+    fn poll_kept_thread(&self) -> Option<ThreadUpdate> {
+        let mut live = self.inner.live();
+        live.as_mut()?.kept_thread.as_mut()?.next()
+    }
+
+    fn let_go_of_thread(&self) {
+        if let Some(live) = self.inner.live().as_mut() {
+            live.kept_thread = None;
         }
     }
 
@@ -151,25 +165,24 @@ impl ThreadsPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .thread
-                .as_ref()
-                .filter(|open| open.room_id == room_id && open.root == root)
-                .map(|open| open.sender.clone());
             // A thread timeline's sender is what puts the reply in the thread.
-            let sender = sender.ok_or(ClientPortError::Failed {
-                operation: "Replying in the thread",
-                source: Box::new(crate::client_port::Cause(
-                    "that thread is not open".to_owned(),
-                )),
-            })?;
+            let sender = live_sender(inner.live().as_ref(), &room_id, Some(&root))?;
             sender
                 .send_text(&body)
                 .await
                 .map_err(|error| map_timeline("Replying in the thread", &room_id, &error))
+        })
+    }
+}
+
+impl OpenThread {
+    /// The next batch of its diffs, or `None` when nothing is waiting.
+    fn next(&mut self) -> Option<ThreadUpdate> {
+        let diffs = self.handle.updates.try_next()?;
+        Some(ThreadUpdate {
+            room_id: self.room_id.clone(),
+            root: self.root.clone(),
+            diffs,
         })
     }
 }

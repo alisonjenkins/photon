@@ -6,12 +6,14 @@
 //! pictures and files).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_TIMEOUT=1` asks how long to time Ada out of General.
 //! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_ACCOUNTS=1` signs a second account in on this device, with something new, and opens the
 //! list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
+//! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
@@ -26,6 +28,7 @@
 //! `PREVIEW_VIDEO=clip.mp4` ends General with that video, or that song.
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
+//! `PREVIEW_LOOK=1` draws in the second look on the appearance page, and so on.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -35,10 +38,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::Task;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi as _;
 use photon_api::RoomId;
+use photon_api::edit_room::RoomEdit;
+use photon_api::keeping::KeepFor;
 use photon_api::app_lock::AppLockApi;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
+use photon_api::moderation::ModerationStep;
+use photon_api::moderation::TimeoutLength;
 use photon_api::session::Password;
 use photon_client::Poll;
 use photon_client::PollAnswer;
@@ -59,8 +68,12 @@ use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
+use photon_iced::moderation::ModerationMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::room_access::AccessList;
+use photon_iced::room_access::AccessMsg;
+use photon_iced::room_info::RoomInfoMsg;
 use photon_platform::call_media::TrackKind;
 use photon_platform::fake::FakeSecretStore;
 use photon_types::I420Frame;
@@ -609,6 +622,10 @@ fn client() -> FakeClient {
     let general = RoomSummary {
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
+        powers: photon_client::RoomPowers {
+            edit_room: std::env::var_os("PREVIEW_DELETE").is_some(),
+            ..photon_client::RoomPowers::default()
+        },
         ..room("!general:example.org", "General", 0)
     };
     client
@@ -710,7 +727,11 @@ fn general_members() -> Vec<RoomMember> {
     ]
     .into_iter()
     .map(|(user_id, name)| RoomMember {
-        power_level: 0,
+        power_level: if user_id == USER && std::env::var_os("PREVIEW_TIMEOUT").is_some() {
+            100
+        } else {
+            0
+        },
         user_id: user_id.to_owned(),
         display_name: name.map(ToOwned::to_owned),
         // Grace has a picture, as in the timeline; the others keep their initials.
@@ -854,6 +875,12 @@ fn run() -> iced::Result {
     {
         eprintln!("the preview camera did not start: {error}");
     }
+    // The place of a look in the list on the appearance page.
+    if let Some(look) = std::env::var("PREVIEW_LOOK").ok().and_then(|look| look.parse().ok())
+        && let Err(error) = core.edit_setting("appearance", "look", Edit::Choose(look))
+    {
+        eprintln!("no such look: {error}");
+    }
     #[cfg(target_os = "linux")]
     {
         let voice = photon_native::voice_player::SandboxedVoicePlayer::default();
@@ -893,6 +920,17 @@ fn run() -> iced::Result {
                 }),
             )
             .chain(
+                std::env::var_os("PREVIEW_TIMEOUT").map_or_else(Task::none, |_| {
+                    let ask = ModerationStep::TimeOut(TimeoutLength::Hour);
+                    let ask = Message::Moderation(ModerationMsg::Ask(ask));
+                    Task::done(Message::OpenProfile(UserId::new("@ada:example.org"))).chain(
+                        Task::perform(tokio::time::sleep(Duration::from_secs(5)), move |()| {
+                            ask.clone()
+                        }),
+                    )
+                }),
+            )
+            .chain(
                 std::env::var_os("PREVIEW_ACCOUNTS").map_or_else(Task::none, |_| {
                     Task::done(Message::Accounts(AccountsMsg::Open))
                 }),
@@ -909,6 +947,19 @@ fn run() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_DELETE").map_or_else(Task::none, |_| {
+                    let access = |message| Message::RoomInfo(RoomInfoMsg::Access(message));
+                    let ask = RoomEdit::Keeps(KeepFor::Month);
+                    let later = |seconds, message: Message| {
+                        let wait = tokio::time::sleep(Duration::from_secs(seconds));
+                        Task::perform(wait, move |()| message.clone())
+                    };
+                    later(3, Message::RoomInfo(RoomInfoMsg::Toggle))
+                        .chain(later(6, access(AccessMsg::Toggle(AccessList::Keeps))))
+                        .chain(Task::done(access(AccessMsg::Pick(ask))))
                 }),
             )
             .chain(

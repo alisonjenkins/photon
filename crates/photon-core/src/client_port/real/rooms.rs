@@ -14,6 +14,7 @@ use photon_client::AddressError;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
 use photon_client::MemberPowers;
+use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::ModerationError;
 use photon_client::RoomMember;
@@ -46,8 +47,10 @@ use photon_client::Inviter;
 use photon_client::invited_members;
 use photon_client::inviter;
 use photon_client::pins;
+use photon_client::end_due_timeouts;
 use photon_client::member_powers;
 use photon_client::moderate;
+use photon_client::timeouts;
 use photon_client::room_addresses;
 use photon_client::room_bots;
 use photon_client::room_details;
@@ -337,7 +340,8 @@ impl RoomsPort for RealPort {
                     EditRoomError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
                     EditRoomError::NotAPicture
                     | EditRoomError::InvalidLevel { .. }
-                    | EditRoomError::Request(_) => ClientPortError::Failed {
+                    | EditRoomError::Request(_)
+                    | EditRoomError::Keeping(_) => ClientPortError::Failed {
                         operation: "Changing the room",
                         source: cause(&error),
                     },
@@ -408,6 +412,29 @@ impl RoomsPort for RealPort {
             moderate(&signed_in, &room_id, &user_id, moderation)
                 .await
                 .map_err(|error| moderation_error(&error, "Changing their place in the room", room_id))
+        })
+    }
+
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            timeouts(&signed_in)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading who is timed out", String::new()))
+        })
+    }
+
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            end_due_timeouts(&signed_in, now)
+                .await
+                .map_err(|error| moderation_error(&error, "Ending a timeout", String::new()))
         })
     }
 
@@ -954,7 +981,8 @@ fn moderation_error(
         ModerationError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
         ModerationError::InvalidUserId { .. }
         | ModerationError::InvalidLevel { .. }
-        | ModerationError::Request(_) => ClientPortError::Failed {
+        | ModerationError::Request(_)
+        | ModerationError::Unreadable(_) => ClientPortError::Failed {
             operation,
             source: cause(error),
         },
