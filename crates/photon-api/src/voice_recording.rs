@@ -53,13 +53,13 @@ pub trait VoiceRecordingApi: Sized {
     fn record_voice(&self, draft: &DraftId) -> BoxFuture<()>;
 
     /// Let go of the microphone, and keep what was recorded.
-    fn stop_recording(&self);
+    fn stop_voice(&self);
 
     /// Let go of the microphone, and of what was recorded.
-    fn discard_recording(&self);
+    fn discard_voice(&self);
 
     /// Send the recording to its composer's room or thread, as the answer that composer
     /// makes, if any. It stops first. How it goes shows in [`Self::voice_recording`], which
     /// is `None` once it is on its way.
-    fn send_recording(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
+    fn send_voice(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
 }

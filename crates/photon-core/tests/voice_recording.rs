@@ -183,7 +183,7 @@ impl World {
     }
 
     fn send(&self) {
-        block_on(self.core.send_recording(&self.session));
+        block_on(self.core.send_voice(&self.session));
         self.core.pump();
     }
 
@@ -206,7 +206,7 @@ fn what_is_recorded_goes_out_as_a_voice_message() {
     world.hears(0.5);
     let heard = world.reaches(Duration::from_millis(900));
     assert!(heard.level > 80, "half of full scale: {heard:?}");
-    world.core.stop_recording();
+    world.core.stop_voice();
     assert_eq!(world.state(), Some(RecordingState::Stopped));
     assert_eq!(world.open_now(), 0, "the microphone is let go of");
     world.send();
@@ -281,7 +281,7 @@ fn a_discarded_one_is_gone_and_a_new_one_starts_at_nothing() {
     world.record(&composer(ROOM));
     world.hears(0.5);
     world.reaches(Duration::from_millis(400));
-    world.core.discard_recording();
+    world.core.discard_voice();
     assert_eq!((world.now(), world.open_now()), (None, 0));
     world.send();
     assert!(world.last_row().attachment.is_none(), "nothing to send");

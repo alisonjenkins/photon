@@ -40,15 +40,15 @@ impl<C: PhotonCore> Shell<C> {
                 None
             }
             VoiceRecordingMsg::Stop => {
-                self.core.stop_recording();
+                self.core.stop_voice();
                 None
             }
             VoiceRecordingMsg::Send => match &self.session {
-                Held::SignedIn(session) => Some(self.core.send_recording(session)),
+                Held::SignedIn(session) => Some(self.core.send_voice(session)),
                 _ => None,
             },
             VoiceRecordingMsg::Discard => {
-                self.core.discard_recording();
+                self.core.discard_voice();
                 None
             }
         };

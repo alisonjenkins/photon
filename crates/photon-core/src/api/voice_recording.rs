@@ -47,15 +47,15 @@ impl<P: MessagesPort + Clone + MaybeSend + 'static> VoiceRecordingApi for Core<P
         )
     }
 
-    fn stop_recording(&self) {
+    fn stop_voice(&self) {
         self.media.recorder.stop();
     }
 
-    fn discard_recording(&self) {
+    fn discard_voice(&self) {
         self.media.recorder.discard();
     }
 
-    fn send_recording(&self, _session: &Session<SignedIn>) -> BoxFuture<()> {
+    fn send_voice(&self, _session: &Session<SignedIn>) -> BoxFuture<()> {
         let taken = Arc::clone(&self.media.recorder);
         let replies = Arc::clone(&self.replies);
         let port = self.port.clone();

@@ -849,7 +849,7 @@ impl<C: PhotonCore> Shell<C> {
         // The microphone never hears for a chat that is not on screen.
         if area.hears_for_another(self.gui.composer.draft()) {
             tracing::info!("another chat is on screen; the recording stops");
-            self.core.stop_recording();
+            self.core.stop_voice();
         }
     }
 

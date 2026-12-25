@@ -430,11 +430,11 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VoiceMessagesApi", "play_voice", User(&[PlayVoice])),
     ("VoiceMessagesApi", "plays_voice_messages", Gui(SHOWN)),
     ("VoiceMessagesApi", "voice_playing", Gui(SHOWN)),
-    ("VoiceRecordingApi", "discard_recording", User(&[RecordVoice])),
+    ("VoiceRecordingApi", "discard_voice", User(&[RecordVoice])),
     ("VoiceRecordingApi", "record_voice", User(&[RecordVoice])),
     ("VoiceRecordingApi", "records_voice", Gui(SHOWN)),
-    ("VoiceRecordingApi", "send_recording", User(&[RecordVoice])),
-    ("VoiceRecordingApi", "stop_recording", User(&[RecordVoice])),
+    ("VoiceRecordingApi", "send_voice", User(&[RecordVoice])),
+    ("VoiceRecordingApi", "stop_voice", User(&[RecordVoice])),
     ("VoiceRecordingApi", "voice_recording", Gui(SHOWN)),
 ];
 
