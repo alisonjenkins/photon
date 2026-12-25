@@ -60,7 +60,9 @@ pub async fn find_people(
 }
 
 /// The people the account has direct chats with, the one with the newest message first, from this
-/// device's store. A bot that keeps a chat going, such as a bridge's, is not one of them.
+/// device's store.
+///
+/// A bot that keeps a chat going, such as a bridge's, is not one of them.
 /// Someone the store cannot tell about is there by their user id alone.
 #[cfg_attr(
     target_arch = "wasm32",
