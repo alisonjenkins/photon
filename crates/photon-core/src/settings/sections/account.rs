@@ -32,6 +32,8 @@ pub const OPEN_SERVER_PAGE: &str = "open-server-page";
 pub const OPEN_CLOSE_ACCOUNT: &str = "open-close-account";
 /// The button that opens the card that signs another device in.
 pub const LINK_DEVICE: &str = "link-device";
+/// The button that opens the card of the accounts on this device.
+pub const OPEN_ACCOUNTS: &str = "open-accounts";
 /// The button that opens the sign-out card.
 pub const SIGN_OUT: &str = "sign-out";
 
@@ -42,6 +44,7 @@ pub fn surface_of(action: &str) -> Option<Surface> {
         OPEN_RECOVERY => Some(Surface::Recovery),
         OPEN_SESSIONS => Some(Surface::Sessions),
         LINK_DEVICE => Some(Surface::LinkDevice),
+        OPEN_ACCOUNTS => Some(Surface::Accounts),
         SIGN_OUT => Some(Surface::SignOut),
         _ => None,
     }
@@ -93,6 +96,12 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidde
     ]
 }
 
+fn accounts_row() -> Row {
+    Row::note("accounts", "Other accounts")
+        .hint("Stay signed in to more than one, and switch between them.")
+        .action(OPEN_ACCOUNTS, "Switch or add…")
+}
+
 /// What the page was last built from.
 #[derive(Debug, Default)]
 struct Seen {
@@ -100,6 +109,8 @@ struct Seen {
     status: Option<EncryptionStatus>,
     /// Streamer mode hides who the user is.
     hidden: bool,
+    /// More than one account can be signed in on this device.
+    accounts: bool,
 }
 
 /// Keeps the account page in step with the session and encryption state. The session and
@@ -138,6 +149,11 @@ impl AccountPage {
         self.change(|seen| seen.hidden = hidden);
     }
 
+    /// Whether more than one account can be signed in on this device.
+    pub fn accounts(&self, several: bool) {
+        self.change(|seen| seen.accounts = several);
+    }
+
     /// The encryption status changed.
     pub fn encryption(&self, status: Option<&EncryptionStatus>) {
         self.change(|seen| seen.status = status.cloned());
@@ -148,10 +164,12 @@ impl AccountPage {
     fn change(&self, change: impl FnOnce(&mut Seen)) {
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         change(&mut seen);
-        let page = Page {
-            info: PAGE,
-            rows: rows(seen.user.as_ref(), seen.status.as_ref(), seen.hidden),
-        };
+        let mut rows = rows(seen.user.as_ref(), seen.status.as_ref(), seen.hidden);
+        if seen.accounts {
+            // Below who is signed in.
+            rows.insert(1.min(rows.len()), accounts_row());
+        }
+        let page = Page { info: PAGE, rows };
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         settings.show(page);
         drop(seen);

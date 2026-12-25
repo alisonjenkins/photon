@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use photon_api::RoomId;
 use photon_api::navigation::{RoomFilter, RoomSection, RoomSort};
 use serde::{Deserialize, Serialize};
 
@@ -34,12 +35,14 @@ enum SavedSort {
 }
 
 /// [`RoomSection`] as its file names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum SavedSection {
     Invites,
     Favourites,
     Rooms,
+    /// The rooms of the space with this id.
+    Space(String),
     LowPriority,
 }
 
@@ -82,6 +85,7 @@ pub fn kept_in(settings: &SettingsService) -> Arrangement {
         SavedSection::Invites => RoomSection::Invites,
         SavedSection::Favourites => RoomSection::Favourites,
         SavedSection::Rooms => RoomSection::Rooms,
+        SavedSection::Space(id) => RoomSection::Space(RoomId::new(id)),
         SavedSection::LowPriority => RoomSection::LowPriority,
     };
     Arrangement {
@@ -121,6 +125,7 @@ impl<P> Core<P> {
             RoomSection::Invites => SavedSection::Invites,
             RoomSection::Favourites => SavedSection::Favourites,
             RoomSection::Rooms => SavedSection::Rooms,
+            RoomSection::Space(id) => SavedSection::Space(id.to_string()),
             RoomSection::LowPriority => SavedSection::LowPriority,
         };
         self.keep_choice(|kept| kept.folded = folded.iter().map(section).collect());

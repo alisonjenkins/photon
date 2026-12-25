@@ -61,7 +61,9 @@ use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
+use crate::accounts::AccountsMsg;
 use crate::alerts::Alerts;
+use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
 use crate::call_topic::CallTopicMsg;
@@ -162,7 +164,9 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod accounts;
 mod addresses;
+mod app_lock;
 mod asked;
 mod attach;
 mod camera_effects;
@@ -228,6 +232,7 @@ mod send_files;
 mod send_later;
 mod server_page;
 mod sessions;
+mod share_sound;
 mod share_part;
 mod shortcuts;
 mod side;
@@ -254,6 +259,7 @@ mod watch;
 mod woken;
 mod zoom;
 
+pub use commands::COMPOSER_IN_USE;
 pub use fullscreen::input_event;
 pub use fullscreen::window_key;
 pub use jump::MESSAGE_NOT_FOUND;
@@ -275,10 +281,14 @@ use zoom::zoom_key_pressed;
 #[derive(Debug, Clone, PartialEq)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub enum Message {
+    /// Something about the accounts signed in on this device.
+    Accounts(AccountsMsg),
     /// Join the call that rings in a room.
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
+    /// Something on the lock, or on the card that changes its PIN.
+    AppLock(AppLockMsg),
     /// The chat's last call did not take place; call the other person now, for the same.
     CallBack(CallKind),
     /// Something in the call bar.
@@ -859,8 +869,10 @@ impl<C: PhotonCore> Shell<C> {
     #[allow(clippy::too_many_lines, reason = "one line for each message")]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let done = match message {
+            Message::Accounts(message) => self.accounts(message),
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
+            Message::AppLock(message) => self.app_lock(message),
             Message::CallBack(kind) => self.call_back(kind),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -1177,6 +1189,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(trust);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
+        tasks.push(self.follow_app_lock());
         tasks.push(self.go_on_copying());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
@@ -1248,6 +1261,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             CallBarMsg::Menu(menu) => {
                 self.gui.call_area().toggle_bar_menu(menu);
+                self.list_share_sounds(menu);
                 return Task::none();
             }
             CallBarMsg::Profile(profile) => {
@@ -1258,6 +1272,11 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::SharePart => return self.share_part(SharePartMsg::Open),
             CallBarMsg::ToggleShare => self.gui.call_area().close_bar_menu(),
             CallBarMsg::RaiseHand(raised) => return self.raise_hand(raised),
+            CallBarMsg::ShareSound(place) => {
+                self.gui.call_area().close_bar_menu();
+                self.share_sound(place);
+                return Task::none();
+            }
             CallBarMsg::React(emoji) => {
                 self.gui.call_area().close_bar_menu();
                 return self.react_in_call(emoji);
@@ -1280,6 +1299,7 @@ impl<C: PhotonCore> Shell<C> {
                 return self.set_push_to_talk(on);
             }
             CallBarMsg::ToggleMicrophone
+            | CallBarMsg::DismissMuteAsk
             | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
             | CallBarMsg::NextShareAudio
@@ -1303,6 +1323,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.core
                     .set_microphone_muted(call, !vm.mute.microphone_muted);
             }
+            CallBarMsg::DismissMuteAsk => self.core.dismiss_mute_asks(call),
             CallBarMsg::ToggleDeafen => self.core.set_deafened(call, !vm.mute.deafened),
             CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
             CallBarMsg::ToggleShare => {
@@ -1344,6 +1365,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::RaiseHand(_)
             | CallBarMsg::Record(_)
             | CallBarMsg::ForgetRecording
+            | CallBarMsg::ShareSound(_)
             | CallBarMsg::React(_)
             | CallBarMsg::PlaySound(_)
             | CallBarMsg::Profile(_)
@@ -1464,6 +1486,10 @@ impl<C: PhotonCore> Shell<C> {
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
                 }
+                Event::Open(Surface::Accounts) => {
+                    tracing::info!("opening the card of accounts");
+                    tasks.push(self.accounts(AccountsMsg::Open));
+                }
                 Event::Open(Surface::IgnoredPeople) => {
                     tracing::info!("opening the card of ignored people");
                     tasks.push(self.ignore(IgnoreMsg::Open));
@@ -1475,6 +1501,10 @@ impl<C: PhotonCore> Shell<C> {
                 Event::Open(Surface::LinkDevice) => {
                     tracing::info!("opening the card that links a device");
                     tasks.push(self.link_device(LinkMsg::Start));
+                }
+                Event::Open(Surface::Pin(change)) => {
+                    tracing::info!(?change, "opening the card for the PIN");
+                    tasks.push(self.app_lock(AppLockMsg::Ask(change)));
                 }
                 Event::Open(Surface::Sessions) => {
                     tracing::info!("opening the list of sessions");
@@ -1502,6 +1532,21 @@ impl<C: PhotonCore> Shell<C> {
             }
         }
         Task::batch(tasks)
+    }
+
+    /// Close what is open of the profile card, or on it; `None` when nothing is.
+    fn dismiss_profile(&mut self) -> Option<Task<Message>> {
+        let profile = self.gui.profile_area();
+        if profile.ignore.is_open() {
+            Some(self.ignore(IgnoreMsg::Close))
+        } else if profile.is_editing() {
+            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
+            Some(Task::none())
+        } else if profile.moderation.is_asking() {
+            Some(self.moderate(ModerationMsg::Drop))
+        } else {
+            profile.is_open().then(|| self.profile_changed(true))
+        }
     }
 
     /// Close the top card, if one is open.
@@ -1560,6 +1605,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
+        } else if self.gui.app_lock.is_open() {
+            return self.app_lock(AppLockMsg::Close);
         } else if self.gui.identity_reset.is_open() {
             return self.identity_reset(IdentityResetMsg::Cancel);
         } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
@@ -1574,14 +1621,10 @@ impl<C: PhotonCore> Shell<C> {
             return self.link_device(LinkMsg::Close);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
-        } else if self.gui.profile_area().ignore.is_open() {
-            return self.ignore(IgnoreMsg::Close);
-        } else if self.gui.profile_area().is_editing() {
-            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
-        } else if self.gui.profile_area().moderation.is_asking() {
-            return self.moderate(ModerationMsg::Drop);
-        } else if self.gui.profile_area().is_open() {
-            return self.profile_changed(true);
+        } else if self.gui.accounts.is_open() {
+            return self.accounts(AccountsMsg::Close);
+        } else if let Some(task) = self.dismiss_profile() {
+            return task;
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
@@ -1991,6 +2034,11 @@ impl<C: PhotonCore> Shell<C> {
             }
             StageMsg::CallWindow => return self.gui.call_area().toggle_call_window(),
             StageMsg::Focused(id) => return self.gui.call_area().free_call_window(id),
+            StageMsg::AskToMute(ref user) => {
+                if let Some(call) = &self.joined {
+                    self.core.ask_to_mute(call, user);
+                }
+            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {
@@ -2362,6 +2410,10 @@ impl<C: PhotonCore> Shell<C> {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
+        if self.is_covered() {
+            // Over the sky, not the user's own picture, which may be nobody else's business.
+            return iced::widget::stack![crate::backdrop::sky(), self.cover()].boxed();
+        }
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
             .spacing(GAP)
             .padding(GAP);
@@ -2400,6 +2452,9 @@ impl<C: PhotonCore> Shell<C> {
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
     /// timer: draining them leaves a waker that wakes the UI when the next batch arrives.
     pub fn subscription(&self) -> Subscription<Message> {
+        if self.is_covered() {
+            return self.covered_subscription();
+        }
         // A focused text field keeps the keys it uses; Tab reaches the shell only when
         // no widget took it, which is when focus should move.
         let drag = if self.gui.panels().dragging() {

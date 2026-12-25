@@ -11,6 +11,7 @@ use photon_api::navigation::Visit;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::app_lock::AppLockMsg;
 use crate::call_bar::CallBarMsg;
 use crate::composer;
 use crate::device_picker::DevicePickerMsg;
@@ -22,6 +23,7 @@ use crate::settings::SettingsMsg;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::SEARCH_FIELD;
 use crate::shortcuts::ShortcutsMsg;
+use crate::room_menu::RoomMenuMsg;
 use crate::sign_out::SignOutMsg;
 use crate::switcher::SwitcherMsg;
 use crate::watch::WatchMsg;
@@ -49,6 +51,9 @@ impl<C: PhotonCore> Shell<C> {
         {
             return self.sign_out(SignOutMsg::Confirm);
         }
+        if self.is_covered() {
+            return Task::none();
+        }
         if let Some(done) = self.message_key(pressed) {
             return done;
         }
@@ -61,6 +66,10 @@ impl<C: PhotonCore> Shell<C> {
         }
         if action == Action::SignOut {
             return self.sign_out(SignOutMsg::Toggle);
+        }
+        // With a card open too: it is under the lock then.
+        if action == Action::LockApp && matches!(self.session, Held::SignedIn(_)) {
+            return self.app_lock(AppLockMsg::Lock);
         }
         if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
             return Task::none();
@@ -102,10 +111,12 @@ impl<C: PhotonCore> Shell<C> {
             Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
             Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
             Action::NextMention => Message::StepRoom(RoomStep::NextMention),
+            Action::MarkRoomRead => Message::RoomMenu(RoomMenuMsg::MarkOpenRead),
             Action::RoomBack => Message::VisitRoom(Visit::Back),
             Action::RoomForward => Message::VisitRoom(Visit::Forward),
             Action::SaveDiagnostics => Message::SaveDiagnostics,
             Action::SearchMessages => Message::Search(SearchMsg::Open),
+            Action::LockApp => Message::AppLock(AppLockMsg::Lock),
             Action::PickMessage
             | Action::ShortcutsHelp
             | Action::Upload

@@ -78,12 +78,12 @@ const fn send(message: SharePartMsg) -> Message {
 }
 
 /// How much of `call`'s share goes out; `None` with no share, or one that cannot be cut: a
-/// stream another app sends goes out as it comes.
+/// stream another app sends goes out as it comes, and a sound has no picture.
 fn cut_of(call: &CallVm) -> Option<ShareCut> {
     let share = call.local_share.as_ref()?;
     match share.video {
         SharedVideo::Monitor { .. } | SharedVideo::Window { .. } => Some(share.cut),
-        SharedVideo::Stream { .. } => None,
+        SharedVideo::SoundOnly | SharedVideo::Stream { .. } => None,
     }
 }
 
