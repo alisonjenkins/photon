@@ -4,6 +4,7 @@
 //! They are the room's own setting, so everyone in it sees the same ones. A mention of a group
 //! notifies each person in it, in every Matrix client.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::RoomId;
@@ -45,10 +46,10 @@ pub enum GroupsFailure {
 impl std::fmt::Display for GroupsFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Name => write!(
-                f,
-                "Give the group a name of up to {GROUP_NAME_CHARS} characters, other than \"room\"."
-            ),
+            Self::Name => f.write_str(&tr!(
+                "Give the group a name of up to {most} characters, other than \"room\".",
+                most = GROUP_NAME_CHARS
+            )),
             Self::Server(failure) => failure.fmt(f),
         }
     }

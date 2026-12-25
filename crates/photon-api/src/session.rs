@@ -169,11 +169,11 @@ impl fmt::Display for SessionFailure {
                 problem,
             } => write!(
                 f,
-                "Photon did not connect to {homeserver}, because {problem}."
+                "{}", tr!("Photon did not connect to {homeserver}, because {problem}.", homeserver = homeserver, problem = problem)
             ),
             Self::Proxy { reason } => write!(
                 f,
-                "Photon did not connect, because {reason}. Check Settings, then Network."
+                "{}", tr!("Photon did not connect, because {reason}. Check Settings, then Network.", reason = reason)
             ),
             Self::HomeserverThroughProxy { homeserver, proxy } => write!(
                 f,

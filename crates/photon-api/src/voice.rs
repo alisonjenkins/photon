@@ -443,7 +443,7 @@ impl fmt::Display for Upstream {
             Self::EasyEffects => f.write_str("Easy Effects"),
             Self::FilterChain { name } | Self::Named { name } => f.write_str(name),
             Self::NoiseTorch => f.write_str("NoiseTorch"),
-            Self::OsVoiceIsolation => f.write_str("the system's voice isolation"),
+            Self::OsVoiceIsolation => f.write_str(tr!("the system's voice isolation")),
             Self::OsVoiceFocus => f.write_str("Windows Voice Focus"),
         }
     }

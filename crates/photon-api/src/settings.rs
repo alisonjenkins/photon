@@ -3,6 +3,7 @@
 //! A page is data: a list of [`Row`]s the GUI draws and the [`Edit`] it sends back. No GUI
 //! toolkit appears here, so every GUI shows the same pages the core publishes.
 
+use photon_text::tr;
 use std::fmt;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -248,7 +249,7 @@ pub struct Background {
 
 impl std::fmt::Debug for Background {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Background")
+        f.debug_struct(tr!("Background"))
             .field("width", &self.width)
             .field("height", &self.height)
             .finish_non_exhaustive()

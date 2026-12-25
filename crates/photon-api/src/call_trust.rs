@@ -1,6 +1,7 @@
 //! Whether the people in the running call are who they say (spec 021 B18): what this account's
 //! keys know about each person and the device they joined from.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -25,23 +26,23 @@ pub enum CallTrust {
 impl CallTrust {
     /// The words for it on the person's card.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Verified => "Verified",
-            Self::Unverified => "You have not verified them",
-            Self::UnknownDevice => "Their device could not be checked",
-            Self::UnsignedDevice => "They have not verified this device",
-            Self::IdentityChanged => "Their identity changed since you verified them",
+            Self::Verified => tr!("Verified"),
+            Self::Unverified => tr!("You have not verified them"),
+            Self::UnknownDevice => tr!("Their device could not be checked"),
+            Self::UnsignedDevice => tr!("They have not verified this device"),
+            Self::IdentityChanged => tr!("Their identity changed since you verified them"),
         }
     }
 
     /// The badge on the person's tile. Only what needs a look gets one.
     #[must_use]
-    pub const fn badge(self) -> Option<&'static str> {
+    pub fn badge(self) -> Option<&'static str> {
         match self {
             Self::Verified | Self::Unverified | Self::UnknownDevice => None,
-            Self::UnsignedDevice => Some("Unverified device"),
-            Self::IdentityChanged => Some("Identity changed"),
+            Self::UnsignedDevice => Some(tr!("Unverified device")),
+            Self::IdentityChanged => Some(tr!("Identity changed")),
         }
     }
 

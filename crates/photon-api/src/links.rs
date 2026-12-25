@@ -5,6 +5,7 @@
 //! so every GUI underlines the same text. Only `http`, `https`, `mailto` and `matrix` links
 //! are ever found or opened; anything else stays plain text.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -68,8 +69,8 @@ impl fmt::Debug for LinkGo {
                 .field("room", room)
                 .field("event", event)
                 .finish(),
-            Self::Call(room) => f.debug_tuple("Call").field(room).finish(),
-            Self::Join(_) => f.write_str("Join"),
+            Self::Call(room) => f.debug_tuple(tr!("Call")).field(room).finish(),
+            Self::Join(_) => f.write_str(tr!("Join")),
             Self::Person(_) => f.write_str("Person"),
             Self::Write(_) => f.write_str("Write"),
             Self::Outside(_) => f.write_str("Outside"),

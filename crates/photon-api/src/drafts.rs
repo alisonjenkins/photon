@@ -7,6 +7,7 @@
 //! A picture or file can wait on a draft too ([`DraftAttachment`]), such as a pasted
 //! screenshot: [`DraftsApi::outgoing`] hands it over to send first, then the text.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -80,10 +81,10 @@ impl DraftAttachment {
     #[must_use]
     pub fn label(&self) -> String {
         let size = u64::try_from(self.bytes.len()).unwrap_or(u64::MAX);
-        format!(
-            "{} \u{b7} {} \u{b7} Enter to send, Esc to remove",
-            self.filename,
-            format_size(size)
+        tr!(
+            "{name} · {size} · Enter to send, Esc to remove",
+            name = self.filename,
+            size = format_size(size)
         )
     }
 }

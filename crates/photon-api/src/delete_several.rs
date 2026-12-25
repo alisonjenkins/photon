@@ -1,5 +1,6 @@
 //! Deleting several messages of the open room at once.
 
+use photon_text::tr;
 use std::fmt;
 
 use crate::ids::EventId;
@@ -18,12 +19,12 @@ pub enum SomeNotDeleted {
 
 impl SomeNotDeleted {
     #[must_use]
-    pub const fn text(self) -> &'static str {
+    pub fn text(self) -> &'static str {
         match self {
             Self::Edits => {
-                "The messages are deleted, but edits of some may still be on the server."
+                tr!("The messages are deleted, but edits of some may still be on the server.")
             }
-            Self::Messages => "Some of the messages could not be deleted. The log has details.",
+            Self::Messages => tr!("Some of the messages could not be deleted. The log has details."),
         }
     }
 }

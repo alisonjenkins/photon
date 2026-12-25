@@ -176,7 +176,7 @@ fn name<'a>(
     folders: &'a [SpaceFolder],
 ) -> Element<'a, Message> {
     let id = folder.id;
-    let name = text_input(UNNAMED, &*folder.name)
+    let name = text_input(tr(UNNAMED), &*folder.name)
         .id(NAME_FIELD)
         .on_input(move |name| change(FolderChange::Rename(id, name)))
         .width(Fill);

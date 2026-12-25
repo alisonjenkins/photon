@@ -3,6 +3,7 @@
 //! One card at a time: the person picks how far back and which format, starts it, and can stop
 //! it. The file goes to the Downloads folder, not encrypted.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -31,12 +32,12 @@ impl ExportRange {
     pub const ALL: [Self; 4] = [Self::Week, Self::Month, Self::Year, Self::Everything];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Week => "Last 7 days",
-            Self::Month => "Last 30 days",
-            Self::Year => "Last 365 days",
-            Self::Everything => "Everything",
+            Self::Week => tr!("Last 7 days"),
+            Self::Month => tr!("Last 30 days"),
+            Self::Year => tr!("Last 365 days"),
+            Self::Everything => tr!("Everything"),
         }
     }
 
@@ -67,11 +68,11 @@ impl ExportFormat {
     pub const ALL: [Self; 3] = [Self::Html, Self::Text, Self::Json];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Html => "Web page",
-            Self::Text => "Plain text",
-            Self::Json => "JSON",
+            Self::Html => tr!("Web page"),
+            Self::Text => tr!("Plain text"),
+            Self::Json => tr!("JSON"),
         }
     }
 }
@@ -114,10 +115,10 @@ pub enum ExportFailed {
 impl fmt::Display for ExportFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NoDownloads => "Saving files isn't available here yet.",
-            Self::History => "The room's history could not be read. The log has details.",
-            Self::Write => "The file could not be written. The log has details.",
-            Self::Empty => "Nobody wrote anything here in that time.",
+            Self::NoDownloads => tr!("Saving files isn't available here yet."),
+            Self::History => tr!("The room's history could not be read. The log has details."),
+            Self::Write => tr!("The file could not be written. The log has details."),
+            Self::Empty => tr!("Nobody wrote anything here in that time."),
         })
     }
 }

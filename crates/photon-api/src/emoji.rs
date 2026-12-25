@@ -4,6 +4,7 @@
 //! Every glyph, name and shortcode is a `&'static str` from the core's emoji table, so a list
 //! of results copies no text.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 /// What a run of results is.
@@ -41,19 +42,19 @@ impl EmojiSection {
 
     /// The header over the section.
     #[must_use]
-    pub const fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
-            Self::Recent => "Recently used",
-            Self::Smileys => "Smileys & emotion",
-            Self::People => "People & body",
-            Self::Animals => "Animals & nature",
-            Self::Food => "Food & drink",
-            Self::Travel => "Travel & places",
-            Self::Activities => "Activities",
-            Self::Objects => "Objects",
-            Self::Symbols => "Symbols",
-            Self::Flags => "Flags",
-            Self::Matches => "Matches",
+            Self::Recent => tr!("Recently used"),
+            Self::Smileys => tr!("Smileys & emotion"),
+            Self::People => tr!("People & body"),
+            Self::Animals => tr!("Animals & nature"),
+            Self::Food => tr!("Food & drink"),
+            Self::Travel => tr!("Travel & places"),
+            Self::Activities => tr!("Activities"),
+            Self::Objects => tr!("Objects"),
+            Self::Symbols => tr!("Symbols"),
+            Self::Flags => tr!("Flags"),
+            Self::Matches => tr!("Matches"),
         }
     }
 

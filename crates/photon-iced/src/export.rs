@@ -98,7 +98,7 @@ impl ExportArea {
             ExportState::Choosing | ExportState::Failed(_) => {
                 lines = lines
                     .push(choices(card))
-                    .push(text(NOT_ENCRYPTED).style(look::quiet_text).boxed());
+                    .push(text(tr(NOT_ENCRYPTED)).style(look::quiet_text).boxed());
                 if let ExportState::Failed(why) = card.state {
                     lines = lines.push(text(why.to_string()).style(text::danger).boxed());
                 }

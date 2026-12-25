@@ -11,6 +11,7 @@
 //! Secrets: a passphrase crosses as a [`Password`], which is move-only, wiped on drop and
 //! redacted in `Debug`. Nothing here keeps or logs one.
 
+use photon_text::tr;
 use std::fmt;
 
 use crate::Observable;
@@ -30,11 +31,11 @@ pub enum VaultError {
 impl fmt::Display for VaultError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::WrongPassphrase => "That passphrase does not open the saved sign-in. Try again.",
-            Self::AlreadyExists => "A saved sign-in already exists. Enter its passphrase.",
-            Self::Missing => "There is no saved sign-in. Choose a passphrase to create one.",
-            Self::Damaged => "The saved sign-in is damaged. Forget it to start again.",
-            Self::Storage => "The browser would not let Photon reach its storage.",
+            Self::WrongPassphrase => tr!("That passphrase does not open the saved sign-in. Try again."),
+            Self::AlreadyExists => tr!("A saved sign-in already exists. Enter its passphrase."),
+            Self::Missing => tr!("There is no saved sign-in. Choose a passphrase to create one."),
+            Self::Damaged => tr!("The saved sign-in is damaged. Forget it to start again."),
+            Self::Storage => tr!("The browser would not let Photon reach its storage."),
         })
     }
 }
@@ -83,8 +84,8 @@ pub enum GateError {
 impl fmt::Display for GateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => f.write_str("Enter a passphrase."),
-            Self::Mismatch => f.write_str("The two passphrases are not the same."),
+            Self::Empty => f.write_str(tr!("Enter a passphrase.")),
+            Self::Mismatch => f.write_str(tr!("The two passphrases are not the same.")),
             Self::Vault(error) => error.fmt(f),
         }
     }

@@ -1,5 +1,6 @@
 //! Why a verification ended without success, and what to do next, in words for the user.
 
+use photon_text::tr;
 use crate::encryption::VerificationSession;
 
 /// Why a verification was cancelled.
@@ -30,41 +31,41 @@ pub fn cancelled_words(
 ) -> [String; 2] {
     let is_self = session.is_self;
     let who = if is_self {
-        "Your other session"
+        tr!("Your other session")
     } else {
         &session.other_user_id
     };
-    let again = "Start again when both sides are at hand.";
+    let again = tr!("Start again when both sides are at hand.");
     let (happened, next) = match reason {
-        CancelReason::Pressed if by_us => ("You cancelled the verification.".to_owned(), again),
-        CancelReason::Pressed => (format!("{who} cancelled the verification."), again),
+        CancelReason::Pressed if by_us => (tr!("You cancelled the verification.").to_owned(), again),
+        CancelReason::Pressed => (tr!("{who} cancelled the verification.", who = who), again),
         CancelReason::Timeout => (
-            "The verification took too long, so it ended.".to_owned(),
+            tr!("The verification took too long, so it ended.").to_owned(),
             if is_self {
-                "Open the app on your other session first, then start again."
+                tr!("Open the app on your other session first, then start again.")
             } else {
-                "Agree on a time with them, then start again."
+                tr!("Agree on a time with them, then start again.")
             },
         ),
         CancelReason::AnsweredElsewhere => (
-            "Another of your sessions answered this verification.".to_owned(),
-            "Finish it there. There is nothing to do here.",
+            tr!("Another of your sessions answered this verification.").to_owned(),
+            tr!("Finish it there. There is nothing to do here."),
         ),
         CancelReason::Mismatch if is_self => (
-            "The two sessions did not match, so nothing was verified.".to_owned(),
-            "Start again and compare with care. If they differ again, sign the other session out: it may not be yours.",
+            tr!("The two sessions did not match, so nothing was verified.").to_owned(),
+            tr!("Start again and compare with care. If they differ again, sign the other session out: it may not be yours."),
         ),
         CancelReason::Mismatch => (
-            format!("The two sides did not match, so {who} is not verified."),
-            "Start again and compare in person or on a call. If they differ again, someone may be reading your messages: share nothing secret.",
+            tr!("The two sides did not match, so {who} is not verified.", who = who),
+            tr!("Start again and compare in person or on a call. If they differ again, someone may be reading your messages: share nothing secret."),
         ),
         CancelReason::Unsupported => (
-            format!("{who} cannot verify by comparing emoji."),
-            "Update the app there, or use another one, then start again.",
+            tr!("{who} cannot verify by comparing emoji.", who = who),
+            tr!("Update the app there, or use another one, then start again."),
         ),
         CancelReason::OutOfStep => (
-            "The two sides lost track of each other, so nothing was verified.".to_owned(),
-            "Start again. If it keeps happening, restart the app on both sides first.",
+            tr!("The two sides lost track of each other, so nothing was verified.").to_owned(),
+            tr!("Start again. If it keeps happening, restart the app on both sides first."),
         ),
     };
     [happened, next.to_owned()]

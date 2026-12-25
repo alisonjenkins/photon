@@ -3,6 +3,7 @@
 //! The list goes with the account to each of its devices. Its messages are named there by their
 //! ids only, so the homeserver does not learn what they say.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -43,15 +44,15 @@ impl SavedVm {
     #[must_use]
     pub fn status(&self) -> Option<&'static str> {
         if self.loading && self.rows.is_none() {
-            return Some("Reading your saved messages…");
+            return Some(tr!("Reading your saved messages…"));
         }
         if self.failed {
-            return Some("Your saved messages could not be read.");
+            return Some(tr!("Your saved messages could not be read."));
         }
         self.rows
             .as_ref()
             .is_some_and(|rows| rows.is_empty())
-            .then_some("Nothing is saved. A message's menu has Save for later.")
+            .then_some(tr!("Nothing is saved. A message's menu has Save for later."))
     }
 }
 
@@ -82,9 +83,9 @@ impl fmt::Display for SaveFailed {
         match self {
             Self::Full { most } => write!(
                 f,
-                "You have {most} saved messages, which is all that fit. Remove one first."
+                "{}", tr!("You have {most} saved messages, which is all that fit. Remove one first.", most = most)
             ),
-            Self::Refused => f.write_str("Your saved messages could not be changed."),
+            Self::Refused => f.write_str(tr!("Your saved messages could not be changed.")),
         }
     }
 }

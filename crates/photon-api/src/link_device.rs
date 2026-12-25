@@ -4,6 +4,7 @@
 //! digits, which the user types here; the homeserver's web page then asks to allow the new
 //! device, and it gets the account's keys, so it starts out verified.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -39,17 +40,17 @@ impl fmt::Display for LinkFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NotOffered => {
-                "Your server does not sign devices in with a QR code. Sign in on the other device with your account instead."
+                tr!("Your server does not sign devices in with a QR code. Sign in on the other device with your account instead.")
             }
             Self::NotVerified => {
-                "Verify this session first: only then can it give the other device your keys."
+                tr!("Verify this session first: only then can it give the other device your keys.")
             }
             Self::WrongDigits => {
-                "Those are not the digits the other device showed, so nothing was linked. Try again with a new code."
+                tr!("Those are not the digits the other device showed, so nothing was linked. Try again with a new code.")
             }
-            Self::Expired => "The code ran out. Try again with a new one.",
-            Self::Refused => "The other device gave up, or was not allowed in.",
-            Self::Other => "The device could not be linked. The log has details.",
+            Self::Expired => tr!("The code ran out. Try again with a new one."),
+            Self::Refused => tr!("The other device gave up, or was not allowed in."),
+            Self::Other => tr!("The device could not be linked. The log has details."),
         })
     }
 }

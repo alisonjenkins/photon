@@ -3,6 +3,7 @@
 //! A hand stays up until its owner lowers it or leaves the call. An emoji shows on its
 //! sender's tile for a few seconds, and says nothing in the room's timeline.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::calls::{Call, Joined};
@@ -60,9 +61,9 @@ pub enum ReactionFailure {
 impl std::fmt::Display for ReactionFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::HandNotRaised => "Your hand was not raised. Try again.",
-            Self::HandNotLowered => "Your hand is still up. Try again.",
-            Self::EmojiNotSent => "Your reaction was not sent. Try again.",
+            Self::HandNotRaised => tr!("Your hand was not raised. Try again."),
+            Self::HandNotLowered => tr!("Your hand is still up. Try again."),
+            Self::EmojiNotSent => tr!("Your reaction was not sent. Try again."),
         })
     }
 }

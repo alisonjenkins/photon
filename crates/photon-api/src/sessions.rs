@@ -5,6 +5,7 @@
 //! Where the homeserver has sessions signed out on its own web page,
 //! [`SessionsApi::end_session`] gives that page for the GUI to open.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -27,12 +28,12 @@ pub enum SessionTrust {
 impl SessionTrust {
     /// What the list says.
     #[must_use]
-    pub const fn text(self) -> &'static str {
+    pub fn text(self) -> &'static str {
         match self {
-            Self::Verified => "Verified",
-            Self::Unverified => "Not verified",
-            Self::Unknown => "Verify this session first to check it",
-            Self::NoKeys => "Does not support encryption",
+            Self::Verified => tr!("Verified"),
+            Self::Unverified => tr!("Not verified"),
+            Self::Unknown => tr!("Verify this session first to check it"),
+            Self::NoKeys => tr!("Does not support encryption"),
         }
     }
 }
@@ -92,15 +93,15 @@ impl fmt::Display for SessionsNotice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::OnWebsite => {
-                "Finish signing out in your browser, then press Refresh."
+                tr!("Finish signing out in your browser, then press Refresh.")
             }
-            Self::ReadFailed => "Your sessions could not be read. The log has details.",
-            Self::RenameFailed => "The session could not be renamed. The log has details.",
-            Self::SignOutFailed => "Signing out did not work. The log has details.",
+            Self::ReadFailed => tr!("Your sessions could not be read. The log has details."),
+            Self::RenameFailed => tr!("The session could not be renamed. The log has details."),
+            Self::SignOutFailed => tr!("Signing out did not work. The log has details."),
             Self::SignOutNotOffered => {
-                "Your server does not let Photon sign other sessions out. Use the server's own account page."
+                tr!("Your server does not let Photon sign other sessions out. Use the server's own account page.")
             }
-            Self::WrongPassword => "That password is wrong.",
+            Self::WrongPassword => tr!("That password is wrong."),
         })
     }
 }

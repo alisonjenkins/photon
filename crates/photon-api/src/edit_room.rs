@@ -1,5 +1,6 @@
 //! Changing a room's name, topic and picture and who gets in, from its open panel.
 
+use photon_text::tr;
 use std::fmt;
 
 use crate::RoomId;
@@ -75,17 +76,17 @@ impl RoomEdit {
     /// What to tell the user before an edit that lets strangers in or deletes messages; `None`
     /// for any other.
     #[must_use]
-    pub const fn warning(&self) -> Option<&'static str> {
+    pub fn warning(&self) -> Option<&'static str> {
         match self {
             Self::Joins(JoinChoice::Anyone) => {
-                Some("Anyone who finds this room will be able to join it.")
+                Some(tr!("Anyone who finds this room will be able to join it."))
             }
             Self::Reads(WhoReads::Anyone) => Some(
-                "Anyone will be able to read messages sent from now on, without joining.",
+                tr!("Anyone will be able to read messages sent from now on, without joining."),
             ),
             Self::Keeps(KeepFor::Always) => None,
             Self::Keeps(_) => Some(
-                "The homeserver will delete every message older than this for everyone, also those already sent. You cannot undo that. Other homeservers and people's devices may keep their copies.",
+                tr!("The homeserver will delete every message older than this for everyone, also those already sent. You cannot undo that. Other homeservers and people's devices may keep their copies."),
             ),
             _ => None,
         }
@@ -96,9 +97,9 @@ impl RoomEdit {
 impl fmt::Debug for RoomEdit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Name(_) => "Name",
-            Self::Topic(_) => "Topic",
-            Self::Picture(_) => "Picture",
+            Self::Name(_) => tr!("Name"),
+            Self::Topic(_) => tr!("Topic"),
+            Self::Picture(_) => tr!("Picture"),
             Self::NoPicture => "NoPicture",
             Self::Joins(_) => "Joins",
             Self::JoinsFrom(_) => "JoinsFrom",
@@ -124,10 +125,10 @@ pub enum RoomEditFailure {
 impl fmt::Display for RoomEditFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NotAllowed => "You are not allowed to change that in this room.",
-            Self::NotAPicture => "Choose a PNG, JPEG, GIF or WebP picture.",
-            Self::DetailsNotRemoved => crate::timeline::DETAILS_NOT_REMOVED,
-            Self::Failed => "The change could not be saved. The log has details.",
+            Self::NotAllowed => tr!("You are not allowed to change that in this room."),
+            Self::NotAPicture => tr!("Choose a PNG, JPEG, GIF or WebP picture."),
+            Self::DetailsNotRemoved => tr(crate::timeline::DETAILS_NOT_REMOVED),
+            Self::Failed => tr!("The change could not be saved. The log has details."),
         })
     }
 }

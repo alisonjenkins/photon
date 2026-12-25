@@ -2799,6 +2799,42 @@ msgstr "Wenn die Seite dort einen Code zeigt, muss es dieser sein:"
 msgid "Signed in. Your phone is sending your keys…"
 msgstr "Angemeldet. Dein Telefon sendet deine Schlüssel…"
 
+msgid "Photon did not connect to {server}, because {problem}."
+msgstr "Photon hat sich nicht mit {server} verbunden: {problem}."
+
+msgid "Photon did not connect, because {reason}. Check Settings, then Network."
+msgstr "Photon hat sich nicht verbunden: {reason}. Sieh in den Einstellungen unter „Netzwerk“ nach."
+
+msgid "Your server does not sign devices in with a QR code."
+msgstr "Dein Server meldet keine Geräte mit einem QR-Code an."
+
+msgid "Those are not the digits your phone showed, so nobody was signed in. Try again with a new code."
+msgstr "Das sind nicht die Ziffern, die dein Telefon gezeigt hat, deshalb wurde niemand angemeldet. Versuche es mit einem neuen Code."
+
+msgid "Your phone gave up, or the sign-in was not allowed there."
+msgstr "Dein Telefon hat aufgegeben, oder die Anmeldung wurde dort nicht erlaubt."
+
+msgid "Photon did not connect to {homeserver}, because {problem}."
+msgstr "Photon hat sich nicht mit {homeserver} verbunden: {problem}."
+
+msgid "That passphrase does not open the saved sign-in. Try again."
+msgstr "Diese Passphrase öffnet die gespeicherte Anmeldung nicht. Versuche es noch einmal."
+
+msgid "A saved sign-in already exists. Enter its passphrase."
+msgstr "Es gibt schon eine gespeicherte Anmeldung. Gib ihre Passphrase ein."
+
+msgid "There is no saved sign-in. Choose a passphrase to create one."
+msgstr "Es gibt keine gespeicherte Anmeldung. Wähle eine Passphrase, um eine anzulegen."
+
+msgid "The saved sign-in is damaged. Forget it to start again."
+msgstr "Die gespeicherte Anmeldung ist beschädigt. Vergiss sie, um neu anzufangen."
+
+msgid "The browser would not let Photon reach its storage."
+msgstr "Der Browser hat Photon nicht an seinen Speicher gelassen."
+
+msgid "Enter a passphrase."
+msgstr "Gib eine Passphrase ein."
+
 # ---- Writing a message ----
 
 msgid "The message you were editing was deleted. Sending posts this as a new message."
@@ -3326,9 +3362,6 @@ msgstr "und {count} weitere"
 msgid "10 minutes"
 msgstr "10 Minuten"
 
-msgid "1 day"
-msgstr "1 Tag"
-
 msgid "1 week"
 msgstr "1 Woche"
 
@@ -3577,7 +3610,79 @@ msgstr "Dein Bild wird gespeichert…"
 msgid "Clear the status"
 msgstr "Status löschen"
 
+msgid "When I change it"
+msgstr "Wenn ich es ändere"
+
+msgid "✓ When I change it"
+msgstr "✓ Wenn ich es ändere"
+
+msgid "In 30 minutes"
+msgstr "In 30 Minuten"
+
+msgid "✓ In 30 minutes"
+msgstr "✓ In 30 Minuten"
+
+msgid "In 1 hour"
+msgstr "In 1 Stunde"
+
+msgid "✓ In 1 hour"
+msgstr "✓ In 1 Stunde"
+
+msgid "In 4 hours"
+msgstr "In 4 Stunden"
+
+msgid "✓ In 4 hours"
+msgstr "✓ In 4 Stunden"
+
+msgid "After today"
+msgstr "Nach heute"
+
+msgid "✓ After today"
+msgstr "✓ Nach heute"
+
+msgid "After this week"
+msgstr "Nach dieser Woche"
+
+msgid "✓ After this week"
+msgstr "✓ Nach dieser Woche"
+
+msgid "On the day I'm back"
+msgstr "An dem Tag, an dem ich zurück bin"
+
+msgid "✓ On the day I'm back"
+msgstr "✓ An dem Tag, an dem ich zurück bin"
+
 # ---- Texts about a number ----
+
+msgid "Too many wrong PINs. Wait a minute, then try again."
+msgid_plural "Too many wrong PINs. Try again in {n} minutes."
+msgstr[0] "Zu viele falsche PINs. Warte eine Minute und versuche es dann noch einmal."
+msgstr[1] "Zu viele falsche PINs. Versuche es in {n} Minuten noch einmal."
+
+msgid "The call lost its connection and did not come back after one try."
+msgid_plural "The call lost its connection and did not come back after {n} tries."
+msgstr[0] "Der Anruf hat die Verbindung verloren und kam nach einem Versuch nicht zurück."
+msgstr[1] "Der Anruf hat die Verbindung verloren und kam nach {n} Versuchen nicht zurück."
+
+msgid "↑  1 new message"
+msgid_plural "↑  {n} new messages"
+msgstr[0] "↑  1 neue Nachricht"
+msgstr[1] "↑  {n} neue Nachrichten"
+
+msgid "1 message waits to be sent later."
+msgid_plural "{n} messages wait to be sent later."
+msgstr[0] "1 Nachricht wartet darauf, später gesendet zu werden."
+msgstr[1] "{n} Nachrichten warten darauf, später gesendet zu werden."
+
+msgid "1 message was not sent at its time."
+msgid_plural "{n} messages were not sent at their time."
+msgstr[0] "1 Nachricht wurde nicht zu ihrer Zeit gesendet."
+msgstr[1] "{n} Nachrichten wurden nicht zu ihrer Zeit gesendet."
+
+msgid "1 day"
+msgid_plural "{n} days"
+msgstr[0] "1 Tag"
+msgstr[1] "{n} Tage"
 
 msgid "1 person is still in the call you were in."
 msgid_plural "{n} people are still in the call you were in."
@@ -4197,6 +4302,39 @@ msgstr "Festlegen"
 msgid "A room you are not in"
 msgstr "Ein Raum, in dem du nicht bist"
 
+msgid "Photon was not running at this time, so it was not sent."
+msgstr "Photon lief zu dieser Zeit nicht, deshalb wurde sie nicht gesendet."
+
+msgid "It could not be sent."
+msgstr "Sie konnte nicht gesendet werden."
+
+msgid "Photon closed while sending it. Look in the room to see if it was sent."
+msgstr "Photon wurde beim Senden geschlossen. Sieh im Raum nach, ob sie gesendet wurde."
+
+msgid "Write a message first."
+msgstr "Schreib zuerst eine Nachricht."
+
+msgid "A file cannot be sent later. Send it now, or remove it."
+msgstr "Eine Datei kann nicht später gesendet werden. Sende sie jetzt oder entferne sie."
+
+msgid "A command cannot be sent later."
+msgstr "Ein Befehl kann nicht später gesendet werden."
+
+msgid "Write a time such as 17:30, or a day and a time such as 2026-12-25 09:00."
+msgstr "Gib eine Zeit wie 17:30 ein oder einen Tag mit Zeit wie 2026-12-25 09:00."
+
+msgid "That time has passed."
+msgstr "Diese Zeit ist vorbei."
+
+msgid "Pick a time within a year."
+msgstr "Wähle eine Zeit innerhalb eines Jahres."
+
+msgid "Too many messages wait already."
+msgstr "Es warten schon zu viele Nachrichten."
+
+msgid "The message could not be kept, so it is back in the composer."
+msgstr "Die Nachricht konnte nicht aufbewahrt werden, deshalb steht sie wieder im Schreibfeld."
+
 # ---- Selecting messages ----
 
 msgid "Select messages"
@@ -4280,6 +4418,15 @@ msgstr "Los"
 
 msgid "That message could not be loaded."
 msgstr "Diese Nachricht konnte nicht geladen werden."
+
+msgid "Something else was opened first."
+msgstr "Inzwischen wurde etwas anderes geöffnet."
+
+msgid "Type a day as year, month and day, such as 2026-12-01."
+msgstr "Gib einen Tag als Jahr, Monat und Tag ein, etwa 2026-12-01."
+
+msgid "No message could be found there."
+msgstr "Dort wurde keine Nachricht gefunden."
 
 # ---- Pinned messages ----
 
@@ -4633,6 +4780,75 @@ msgstr "Verbindung verloren"
 msgid "{name} · screen"
 msgstr "{name} · Bildschirm"
 
+msgid "Your hand was not raised. Try again."
+msgstr "Deine Hand wurde nicht gehoben. Versuche es noch einmal."
+
+msgid "Your hand is still up. Try again."
+msgstr "Deine Hand ist noch oben. Versuche es noch einmal."
+
+msgid "Your reaction was not sent. Try again."
+msgstr "Deine Reaktion wurde nicht gesendet. Versuche es noch einmal."
+
+msgid "You have not verified them"
+msgstr "Du hast diese Person nicht bestätigt"
+
+msgid "Their device could not be checked"
+msgstr "Das Gerät der Person konnte nicht geprüft werden"
+
+msgid "They have not verified this device"
+msgstr "Die Person hat dieses Gerät nicht bestätigt"
+
+msgid "Their identity changed since you verified them"
+msgstr "Die Identität hat sich geändert, seit du die Person bestätigt hast"
+
+msgid "Unverified device"
+msgstr "Unbestätigtes Gerät"
+
+msgid "Identity changed"
+msgstr "Identität geändert"
+
+msgid "The room was not told you are joining. Try again."
+msgstr "Dem Raum wurde nicht mitgeteilt, dass du beitrittst. Versuche es noch einmal."
+
+msgid "This room does not let you join calls. An admin can change that in Room info, under What each role may do."
+msgstr "Dieser Raum lässt dich Anrufen nicht beitreten. Ein Admin kann das in den Rauminfos unter „Was jede Rolle darf“ ändern."
+
+msgid "The call service refused to let you in."
+msgstr "Der Anrufdienst hat dich nicht eingelassen."
+
+msgid "The call server could not be reached. Check your connection."
+msgstr "Der Anrufserver ist nicht erreichbar. Prüfe deine Verbindung."
+
+msgid "You are already in a call. Leave it first."
+msgstr "Du bist schon in einem Anruf. Verlasse ihn zuerst."
+
+msgid "Calls are not available in this build."
+msgstr "Anrufe gibt es in dieser Version nicht."
+
+msgid "Ring them into the call"
+msgstr "In den Anruf holen"
+
+msgid "Ringing them…"
+msgstr "Es klingelt dort…"
+
+msgid "They were not rung. Try again?"
+msgstr "Es hat nicht geklingelt. Noch einmal versuchen?"
+
+msgid "Incoming voice call"
+msgstr "Eingehender Sprachanruf"
+
+msgid "Incoming video call"
+msgstr "Eingehender Videoanruf"
+
+msgid "Ringing {name}…"
+msgstr "Es klingelt bei {name}…"
+
+msgid "{name} declined the call."
+msgstr "{name} hat den Anruf abgelehnt."
+
+msgid "{name} did not answer."
+msgstr "{name} hat nicht geantwortet."
+
 # ---- Groups to mention ----
 
 msgid "Add to a group"
@@ -4702,6 +4918,12 @@ msgstr "Dieser Start zeichnet keine Diagnose auf, die sich speichern ließe"
 msgid "This device has no place to save diagnostics"
 msgstr "Auf diesem Gerät gibt es keinen Ort, um eine Diagnose zu speichern"
 
+msgid "Can't reach the homeserver. Reconnecting…"
+msgstr "Der Homeserver ist nicht erreichbar. Die Verbindung wird wieder aufgebaut…"
+
+msgid "Sync stopped: {message}. Retrying…"
+msgstr "Der Abgleich hat aufgehört: {message}. Neuer Versuch…"
+
 # ---- Planned calls ----
 
 msgid "Your answer was not sent. The log has details."
@@ -4728,6 +4950,9 @@ msgstr "Die Zeit für diesen Anruf ist vorbei."
 msgid "What is it about?"
 msgstr "Worum geht es?"
 
+msgid "The call could not be planned. The log has details."
+msgstr "Der Anruf konnte nicht geplant werden. Einzelheiten stehen im Protokoll."
+
 # ---- Several accounts ----
 
 msgid "Add an account"
@@ -4744,6 +4969,9 @@ msgstr "In Benutzung"
 
 msgid "Or go on with an account you are signed in to"
 msgstr "Oder mach mit einem Konto weiter, bei dem du angemeldet bist"
+
+msgid "Leave your call before you switch to another account."
+msgstr "Verlasse deinen Anruf, bevor du zu einem anderen Konto wechselst."
 
 # ---- A room's addresses ----
 
@@ -4776,6 +5004,24 @@ msgstr "Dieser Raum steht nicht in der öffentlichen Raumliste."
 
 msgid "Put it in the list"
 msgstr "In die Liste aufnehmen"
+
+msgid "An address is one word, without spaces or colons."
+msgstr "Eine Adresse ist ein Wort ohne Leerzeichen und Doppelpunkte."
+
+msgid "You can only add addresses on your own server."
+msgstr "Du kannst nur Adressen auf deinem eigenen Server hinzufügen."
+
+msgid "A room already has that address."
+msgstr "Ein Raum hat diese Adresse schon."
+
+msgid "Your homeserver does not allow that."
+msgstr "Dein Homeserver erlaubt das nicht."
+
+msgid "The room's addresses could not be loaded. The log has details."
+msgstr "Die Adressen des Raums konnten nicht geladen werden. Einzelheiten stehen im Protokoll."
+
+msgid "You are not allowed to change that in this room."
+msgstr "Du darfst das in diesem Raum nicht ändern."
 
 # ---- The PIN lock ----
 
@@ -4830,6 +5076,15 @@ msgstr "Ausschalten"
 msgid "One moment…"
 msgstr "Einen Moment…"
 
+msgid "That PIN is wrong."
+msgstr "Diese PIN ist falsch."
+
+msgid "The two PINs are not the same."
+msgstr "Die beiden PINs sind nicht gleich."
+
+msgid "Your PIN could not be read from your keyring. Unlock the keyring, then try again."
+msgstr "Deine PIN konnte nicht aus deinem Schlüsselbund gelesen werden. Entsperre den Schlüsselbund und versuche es noch einmal."
+
 # ---- Breakout rooms ----
 
 msgid "Breakout rooms"
@@ -4849,6 +5104,9 @@ msgstr "Ohne Zeitlimit"
 
 msgid "For {minutes} min"
 msgstr "Für {minutes} Min."
+
+msgid "Main room"
+msgstr "Hauptraum"
 
 # ---- Before joining a call ----
 
@@ -4919,6 +5177,21 @@ msgstr "Deine Identität wird zurückgesetzt…"
 msgid "Reset your identity?"
 msgstr "Deine Identität zurücksetzen?"
 
+msgid "That password is wrong."
+msgstr "Dieses Passwort ist falsch."
+
+msgid "The reset was not approved in time. Nothing was changed."
+msgstr "Das Zurücksetzen wurde nicht rechtzeitig erlaubt. Es wurde nichts geändert."
+
+msgid "Your server does not let Photon reset your identity. Nothing was changed."
+msgstr "Dein Server lässt Photon deine Identität nicht zurücksetzen. Es wurde nichts geändert."
+
+msgid "Your identity could not be reset. The log has details."
+msgstr "Deine Identität konnte nicht zurückgesetzt werden. Einzelheiten stehen im Protokoll."
+
+msgid "Your identity was reset, but a new recovery key could not be made. Set up the key backup to get one."
+msgstr "Deine Identität wurde zurückgesetzt, aber es konnte kein neuer Wiederherstellungsschlüssel erstellt werden. Richte die Schlüsselsicherung ein, um einen zu bekommen."
+
 # ---- Checking the recovery key ----
 
 msgid "Check recovery key…"
@@ -4947,6 +5220,15 @@ msgstr "Gib deinen Wiederherstellungsschlüssel oder deine Passphrase von dort e
 
 msgid "Checking the key…"
 msgstr "Der Schlüssel wird geprüft…"
+
+msgid "That is your recovery key. Keep it where it is."
+msgstr "Das ist dein Wiederherstellungsschlüssel. Lass ihn, wo er ist."
+
+msgid "That is not your recovery key. If you no longer have it, change it to get a new one."
+msgstr "Das ist nicht dein Wiederherstellungsschlüssel. Wenn du ihn nicht mehr hast, ändere ihn, um einen neuen zu bekommen."
+
+msgid "The key could not be checked. The log has details."
+msgstr "Der Schlüssel konnte nicht geprüft werden. Einzelheiten stehen im Protokoll."
 
 # ---- Keys to encrypted messages ----
 
@@ -4985,6 +5267,60 @@ msgstr "Die Passphrase der Datei"
 
 msgid "Saves the keys to the encrypted messages in “{name}” in a file that Element and other Matrix apps can import. Anyone with the file and its passphrase can read those messages."
 msgstr "Speichert die Schlüssel zu den verschlüsselten Nachrichten in „{name}“ in einer Datei, die Element und andere Matrix-Apps importieren können. Wer die Datei und ihre Passphrase hat, kann diese Nachrichten lesen."
+
+msgid "Changing your recovery key…"
+msgstr "Dein Wiederherstellungsschlüssel wird geändert…"
+
+msgid "Exporting your room keys…"
+msgstr "Deine Raumschlüssel werden exportiert…"
+
+msgid "Importing room keys…"
+msgstr "Raumschlüssel werden importiert…"
+
+msgid "Saved {name} to Downloads. Keep its passphrase safe."
+msgstr "{name} ist unter Downloads gespeichert. Bewahre die Passphrase dazu sicher auf."
+
+msgid "That file holds no room keys."
+msgstr "Diese Datei enthält keine Raumschlüssel."
+
+msgid "This session already had every key in that file."
+msgstr "Diese Sitzung hatte schon alle Schlüssel aus dieser Datei."
+
+msgid "Imported {new} of {total} room keys. The messages they open appear soon."
+msgstr "{new} von {total} Raumschlüsseln importiert. Die Nachrichten, die sie öffnen, erscheinen bald."
+
+msgid "Type the passphrase the file was saved with."
+msgstr "Gib die Passphrase ein, mit der die Datei gespeichert wurde."
+
+msgid "That file is not an export of room keys."
+msgstr "Diese Datei ist kein Export von Raumschlüsseln."
+
+msgid "That passphrase does not open the file."
+msgstr "Diese Passphrase öffnet die Datei nicht."
+
+msgid "The room keys could not be imported. The log has details."
+msgstr "Die Raumschlüssel konnten nicht importiert werden. Einzelheiten stehen im Protokoll."
+
+msgid "The recovery key could not be changed. The log has details."
+msgstr "Der Wiederherstellungsschlüssel konnte nicht geändert werden. Einzelheiten stehen im Protokoll."
+
+msgid "This session has no recovery key to change. Set up or restore the key backup first."
+msgstr "Diese Sitzung hat keinen Wiederherstellungsschlüssel, der sich ändern ließe. Richte zuerst die Schlüsselsicherung ein oder stelle sie wieder her."
+
+msgid "Choose a passphrase to protect the file."
+msgstr "Wähle eine Passphrase, die die Datei schützt."
+
+msgid "The two passphrases are not the same."
+msgstr "Die beiden Passphrasen sind nicht gleich."
+
+msgid "This version of Photon cannot save files."
+msgstr "Diese Version von Photon kann keine Dateien speichern."
+
+msgid "This session has no keys of that room, so nothing was saved."
+msgstr "Diese Sitzung hat keine Schlüssel dieses Raums, deshalb wurde nichts gespeichert."
+
+msgid "The room keys could not be exported. The log has details."
+msgstr "Die Raumschlüssel konnten nicht exportiert werden. Einzelheiten stehen im Protokoll."
 
 # ---- Linking another device ----
 
@@ -5029,6 +5365,24 @@ msgstr "Seite noch einmal öffnen"
 
 msgid "Go on"
 msgstr "Weiter"
+
+msgid "Your server does not sign devices in with a QR code. Sign in on the other device with your account instead."
+msgstr "Dein Server meldet keine Geräte mit einem QR-Code an. Melde dich auf dem anderen Gerät stattdessen mit deinem Konto an."
+
+msgid "Verify this session first: only then can it give the other device your keys."
+msgstr "Bestätige zuerst diese Sitzung: Erst dann kann sie dem anderen Gerät deine Schlüssel geben."
+
+msgid "Those are not the digits the other device showed, so nothing was linked. Try again with a new code."
+msgstr "Das sind nicht die Ziffern, die das andere Gerät gezeigt hat, deshalb wurde nichts verbunden. Versuche es mit einem neuen Code."
+
+msgid "The code ran out. Try again with a new one."
+msgstr "Der Code ist abgelaufen. Versuche es mit einem neuen."
+
+msgid "The other device gave up, or was not allowed in."
+msgstr "Das andere Gerät hat aufgegeben oder wurde nicht eingelassen."
+
+msgid "The device could not be linked. The log has details."
+msgstr "Das Gerät konnte nicht verbunden werden. Einzelheiten stehen im Protokoll."
 
 # ---- The call bar ----
 
@@ -5166,6 +5520,15 @@ msgstr "Aufnahme beenden"
 msgid "Start recording"
 msgstr "Aufnahme starten"
 
+msgid "The call is not recorded, as the room could not be told of it. Try again."
+msgstr "Der Anruf wird nicht aufgenommen, weil der Raum nicht informiert werden konnte. Versuche es noch einmal."
+
+msgid "The recording stopped: {reason}"
+msgstr "Die Aufnahme hat aufgehört: {reason}"
+
+msgid "The recording is in Downloads: {file}"
+msgstr "Die Aufnahme ist unter Downloads: {file}"
+
 # ---- Controlling a shared screen ----
 
 msgid "Ask to control"
@@ -5211,6 +5574,33 @@ msgstr "Alle behalten"
 
 msgid "Your server wants your password for this."
 msgstr "Dein Server will dafür dein Passwort."
+
+msgid "Verified"
+msgstr "Bestätigt"
+
+msgid "Not verified"
+msgstr "Nicht bestätigt"
+
+msgid "Verify this session first to check it"
+msgstr "Bestätige zuerst diese Sitzung, um sie zu prüfen"
+
+msgid "Does not support encryption"
+msgstr "Unterstützt keine Verschlüsselung"
+
+msgid "Finish signing out in your browser, then press Refresh."
+msgstr "Schließ das Abmelden in deinem Browser ab und drücke dann „Aktualisieren“."
+
+msgid "Your sessions could not be read. The log has details."
+msgstr "Deine Sitzungen konnten nicht gelesen werden. Einzelheiten stehen im Protokoll."
+
+msgid "The session could not be renamed. The log has details."
+msgstr "Die Sitzung konnte nicht umbenannt werden. Einzelheiten stehen im Protokoll."
+
+msgid "Signing out did not work. The log has details."
+msgstr "Das Abmelden hat nicht geklappt. Einzelheiten stehen im Protokoll."
+
+msgid "Your server does not let Photon sign other sessions out. Use the server's own account page."
+msgstr "Dein Server lässt Photon andere Sitzungen nicht abmelden. Benutze die Kontoseite des Servers."
 
 # ---- Sharing your screen ----
 
@@ -5297,6 +5687,12 @@ msgstr "Diese Kamera ist aus."
 
 msgid "This screen is no longer shared."
 msgstr "Dieser Bildschirm wird nicht mehr geteilt."
+
+msgid "Your share has sent nothing to save yet."
+msgstr "Von deiner Übertragung gibt es noch nichts zu speichern."
+
+msgid "The clip could not be written to your Downloads."
+msgstr "Der Clip konnte nicht in deine Downloads geschrieben werden."
 
 # ---- Signing out ----
 
@@ -5568,6 +5964,57 @@ msgstr "Es fehlt noch die Bestätigung durch {who}."
 msgid "{who} is verified."
 msgstr "{who} ist bestätigt."
 
+msgid "Your other session"
+msgstr "Deine andere Sitzung"
+
+msgid "Start again when both sides are at hand."
+msgstr "Beginne neu, wenn beide Seiten bereit sind."
+
+msgid "You cancelled the verification."
+msgstr "Du hast die Bestätigung abgebrochen."
+
+msgid "{who} cancelled the verification."
+msgstr "{who} hat die Bestätigung abgebrochen."
+
+msgid "The verification took too long, so it ended."
+msgstr "Die Bestätigung hat zu lange gedauert und wurde deshalb beendet."
+
+msgid "Open the app on your other session first, then start again."
+msgstr "Öffne zuerst die App in deiner anderen Sitzung und beginne dann neu."
+
+msgid "Agree on a time with them, then start again."
+msgstr "Macht eine Zeit aus und beginne dann neu."
+
+msgid "Another of your sessions answered this verification."
+msgstr "Eine andere deiner Sitzungen hat diese Bestätigung angenommen."
+
+msgid "Finish it there. There is nothing to do here."
+msgstr "Schließ sie dort ab. Hier gibt es nichts zu tun."
+
+msgid "The two sessions did not match, so nothing was verified."
+msgstr "Die beiden Sitzungen stimmten nicht überein, deshalb wurde nichts bestätigt."
+
+msgid "Start again and compare with care. If they differ again, sign the other session out: it may not be yours."
+msgstr "Beginne neu und vergleiche sorgfältig. Wenn sie sich wieder unterscheiden, melde die andere Sitzung ab: Vielleicht ist es nicht deine."
+
+msgid "The two sides did not match, so {who} is not verified."
+msgstr "Die beiden Seiten stimmten nicht überein, deshalb ist {who} nicht bestätigt."
+
+msgid "Start again and compare in person or on a call. If they differ again, someone may be reading your messages: share nothing secret."
+msgstr "Beginne neu und vergleicht persönlich oder in einem Anruf. Wenn sie sich wieder unterscheiden, liest vielleicht jemand deine Nachrichten mit: Teile nichts Geheimes."
+
+msgid "{who} cannot verify by comparing emoji."
+msgstr "{who} kann nicht durch Vergleichen von Emojis bestätigen."
+
+msgid "Update the app there, or use another one, then start again."
+msgstr "Aktualisiere dort die App oder nimm eine andere und beginne dann neu."
+
+msgid "The two sides lost track of each other, so nothing was verified."
+msgstr "Die beiden Seiten haben einander verloren, deshalb wurde nichts bestätigt."
+
+msgid "Start again. If it keeps happening, restart the app on both sides first."
+msgstr "Beginne neu. Wenn es immer wieder passiert, starte zuerst die App auf beiden Seiten neu."
+
 # ---- Ignoring people ----
 
 msgid "You are not ignoring anyone."
@@ -5661,3 +6108,641 @@ msgstr "Gespeicherte Anmeldung vergessen"
 
 msgid "Thread · Photon"
 msgstr "Thread · Photon"
+
+# ---- Commands ----
+
+msgid "/ban @person"
+msgstr "/ban @person"
+
+msgid "/invite @person"
+msgstr "/invite @person"
+
+msgid "/join #room:server"
+msgstr "/join #raum:server"
+
+msgid "/me action"
+msgstr "/me aktion"
+
+msgid "/plain message"
+msgstr "/plain nachricht"
+
+msgid "/remove @person"
+msgstr "/remove @person"
+
+msgid "/shrug message"
+msgstr "/shrug nachricht"
+
+msgid "/silent message"
+msgstr "/silent nachricht"
+
+msgid "/unban @person"
+msgstr "/unban @person"
+
+msgid "Ban someone from this room"
+msgstr "Jemanden aus diesem Raum verbannen"
+
+msgid "Invite someone to this room"
+msgstr "Jemanden in diesen Raum einladen"
+
+msgid "Join a room by its address"
+msgstr "Einem Raum über seine Adresse beitreten"
+
+msgid "Leave this room"
+msgstr "Diesen Raum verlassen"
+
+msgid "Say what you are doing"
+msgstr "Sagen, was du gerade tust"
+
+msgid "Send without formatting"
+msgstr "Ohne Formatierung senden"
+
+msgid "Ask people to join the game you are playing"
+msgstr "Zu dem Spiel einladen, das du gerade spielst"
+
+msgid "Remove someone from this room"
+msgstr "Jemanden aus diesem Raum entfernen"
+
+msgid "Send without notifying anyone"
+msgstr "Senden, ohne jemanden zu benachrichtigen"
+
+msgid "Lift someone's ban from this room"
+msgstr "Verbannung aus diesem Raum aufheben"
+
+msgid "No game started with Steam is running on this computer."
+msgstr "Auf diesem Computer läuft kein mit Steam gestartetes Spiel."
+
+msgid "{word} is not a command."
+msgstr "{word} ist kein Befehl."
+
+# ---- The connection of a call ----
+
+msgid "Measuring the connection…"
+msgstr "Verbindung wird gemessen…"
+
+msgid "Nothing arrives from them now."
+msgstr "Von dieser Person kommt gerade nichts an."
+
+msgid "This copy of Photon can't measure the connection."
+msgstr "Diese Version von Photon kann die Verbindung nicht messen."
+
+msgid "You send nothing now."
+msgstr "Du sendest gerade nichts."
+
+msgid "Screen"
+msgstr "Bildschirm"
+
+msgid "Screen sound"
+msgstr "Ton des Bildschirms"
+
+msgid "{label}: nothing arrives"
+msgstr "{label}: Es kommt nichts an"
+
+# ---- Deleting messages ----
+
+msgid "The messages are deleted, but edits of some may still be on the server."
+msgstr "Die Nachrichten sind gelöscht, aber Bearbeitungen von einigen sind vielleicht noch auf dem Server."
+
+msgid "Some of the messages could not be deleted. The log has details."
+msgstr "Einige der Nachrichten konnten nicht gelöscht werden. Einzelheiten stehen im Protokoll."
+
+# ---- Files straight to someone ----
+
+msgid "It goes from one computer to the other, so each of you can see the other's internet address."
+msgstr "Sie geht direkt von einem Computer zum anderen, deshalb könnt ihr beide die Internetadresse des anderen sehen."
+
+msgid "Photon knows no device of theirs that it can send this to."
+msgstr "Photon kennt kein Gerät der Person, an das es das senden kann."
+
+msgid "They cancelled it."
+msgstr "Die Person hat abgebrochen."
+
+msgid "They don't answer. They may have closed Photon."
+msgstr "Die Person antwortet nicht. Vielleicht hat sie Photon geschlossen."
+
+msgid "The two computers couldn't connect to each other. A router or firewall may be in the way."
+msgstr "Die beiden Computer konnten sich nicht verbinden. Vielleicht steht ein Router oder eine Firewall im Weg."
+
+msgid "The file couldn't be read."
+msgstr "Die Datei konnte nicht gelesen werden."
+
+msgid "The file couldn't be saved. The disk may be full."
+msgstr "Die Datei konnte nicht gespeichert werden. Vielleicht ist der Speicher voll."
+
+msgid "Somebody"
+msgstr "Jemand"
+
+msgid "{who} wants to send you {file} ({size})"
+msgstr "{who} möchte dir {file} senden ({size})"
+
+msgid "Waiting for them to accept {file} ({size})"
+msgstr "Warten auf Zustimmung für {file} ({size})"
+
+msgid "Connecting for {file} ({size})…"
+msgstr "Verbindung für {file} wird aufgebaut ({size})…"
+
+msgid "{file} arrived."
+msgstr "{file} ist angekommen."
+
+msgid "{file} did not arrive. {why}"
+msgstr "{file} ist nicht angekommen. {why}"
+
+msgid "{file} was not sent. {why}"
+msgstr "{file} wurde nicht gesendet. {why}"
+
+# ---- Room settings ----
+
+msgid "Anyone who finds this room will be able to join it."
+msgstr "Alle, die diesen Raum finden, können dann beitreten."
+
+msgid "Anyone will be able to read messages sent from now on, without joining."
+msgstr "Alle können dann ohne Beitritt die Nachrichten lesen, die ab jetzt gesendet werden."
+
+msgid "The homeserver will delete every message older than this for everyone, also those already sent. You cannot undo that. Other homeservers and people's devices may keep their copies."
+msgstr "Der Homeserver löscht dann jede ältere Nachricht für alle, auch schon gesendete. Das kannst du nicht rückgängig machen. Andere Homeserver und die Geräte der Leute behalten vielleicht ihre Kopien."
+
+# ---- Emoji ----
+
+msgid "Recently used"
+msgstr "Zuletzt benutzt"
+
+msgid "Smileys & emotion"
+msgstr "Smileys & Gefühle"
+
+msgid "People & body"
+msgstr "Menschen & Körper"
+
+msgid "Animals & nature"
+msgstr "Tiere & Natur"
+
+msgid "Food & drink"
+msgstr "Essen & Trinken"
+
+msgid "Travel & places"
+msgstr "Reisen & Orte"
+
+msgid "Activities"
+msgstr "Aktivitäten"
+
+msgid "Objects"
+msgstr "Gegenstände"
+
+msgid "Symbols"
+msgstr "Symbole"
+
+msgid "Flags"
+msgstr "Flaggen"
+
+msgid "Matches"
+msgstr "Treffer"
+
+# ---- Encryption ----
+
+msgid "Key backup: off. If you lose this device, you lose its older encrypted messages."
+msgstr "Schlüsselsicherung: aus. Wenn du dieses Gerät verlierst, verlierst du seine älteren verschlüsselten Nachrichten."
+
+msgid "your message keys"
+msgstr "deine Nachrichtenschlüssel"
+
+msgid "{name}'s identity has changed since you verified them. Messages to them wait until you verify them again or withdraw that."
+msgstr "Die Identität von {name} hat sich geändert, seit du die Person bestätigt hast. Nachrichten an sie warten, bis du sie neu bestätigst oder die Bestätigung zurückziehst."
+
+msgid "{name}'s identity has changed."
+msgstr "Die Identität von {name} hat sich geändert."
+
+msgid "The recovery key or passphrase is not valid."
+msgstr "Der Wiederherstellungsschlüssel oder die Passphrase ist nicht gültig."
+
+msgid "Enter your recovery key or passphrase first."
+msgstr "Gib zuerst deinen Wiederherstellungsschlüssel oder deine Passphrase ein."
+
+msgid "This account has no recovery key set up yet."
+msgstr "Dieses Konto hat noch keinen Wiederherstellungsschlüssel."
+
+msgid "A key backup already exists on your server. Restore from its recovery key instead."
+msgstr "Auf deinem Server gibt es schon eine Schlüsselsicherung. Stelle sie stattdessen mit ihrem Wiederherstellungsschlüssel wieder her."
+
+msgid "There is no verification to do that on."
+msgstr "Es läuft keine Bestätigung, bei der das ginge."
+
+msgid "Only a direct message with one other person can verify them."
+msgstr "Nur in einer Direktnachricht mit einer einzigen anderen Person kannst du sie bestätigen."
+
+msgid "Wait for the current step to finish."
+msgstr "Warte, bis der laufende Schritt fertig ist."
+
+# ---- Saving a chat ----
+
+msgid "The file is not encrypted: anyone who can open it can read the chat. Pictures and files are named in it, not included."
+msgstr "Die Datei ist nicht verschlüsselt: Wer sie öffnen kann, kann den Chat lesen. Bilder und Dateien stehen nur mit Namen darin."
+
+msgid "Last 7 days"
+msgstr "Letzte 7 Tage"
+
+msgid "Last 30 days"
+msgstr "Letzte 30 Tage"
+
+msgid "Last 365 days"
+msgstr "Letzte 365 Tage"
+
+msgid "Web page"
+msgstr "Webseite"
+
+msgid "Plain text"
+msgstr "Reiner Text"
+
+msgid "JSON"
+msgstr "JSON"
+
+msgid "Saving files isn't available here yet."
+msgstr "Dateien speichern geht hier noch nicht."
+
+msgid "The room's history could not be read. The log has details."
+msgstr "Der Verlauf des Raums konnte nicht gelesen werden. Einzelheiten stehen im Protokoll."
+
+msgid "The file could not be written. The log has details."
+msgstr "Die Datei konnte nicht geschrieben werden. Einzelheiten stehen im Protokoll."
+
+msgid "Nobody wrote anything here in that time."
+msgstr "In dieser Zeit hat hier niemand etwas geschrieben."
+
+# ---- Messages ----
+
+msgid "Hidden, as it has a word you chose to hide."
+msgstr "Verborgen, weil ein Wort darin ist, das du verbergen willst."
+
+msgid "A message with a word you chose to hide"
+msgstr "Eine Nachricht mit einem Wort, das du verbergen willst"
+
+msgid "This message can't be shown"
+msgstr "Diese Nachricht kann nicht gezeigt werden"
+
+msgid "Reading aloud needs Speech Dispatcher, which was not found on this computer."
+msgstr "Zum Vorlesen wird Speech Dispatcher gebraucht, das auf diesem Computer nicht gefunden wurde."
+
+msgid "The message could not be read aloud. The log has details."
+msgstr "Die Nachricht konnte nicht vorgelesen werden. Einzelheiten stehen im Protokoll."
+
+msgid "Hidden by streamer mode"
+msgstr "Vom Streamer-Modus verborgen"
+
+msgid "The message is deleted, but its edits may still be on the server."
+msgstr "Die Nachricht ist gelöscht, aber ihre Bearbeitungen sind vielleicht noch auf dem Server."
+
+msgid "Open a room first."
+msgstr "Öffne zuerst einen Raum."
+
+msgid "Not sent: Photon could not remove the location from this photo or video. To send it as it is, turn that off in Settings, Privacy."
+msgstr "Nicht gesendet: Photon konnte den Ort nicht aus diesem Foto oder Video entfernen. Um es unverändert zu senden, schalte das in den Einstellungen unter „Privatsphäre“ aus."
+
+msgid "Sending a file failed. The log has details."
+msgstr "Das Senden der Datei ist fehlgeschlagen. Einzelheiten stehen im Protokoll."
+
+msgid "Editing the message failed. The log has details."
+msgstr "Das Bearbeiten der Nachricht ist fehlgeschlagen. Einzelheiten stehen im Protokoll."
+
+msgid "Updating the thread failed. The log has details."
+msgstr "Das Aktualisieren des Threads ist fehlgeschlagen. Einzelheiten stehen im Protokoll."
+
+msgid "uploading {percent}%"
+msgstr "wird hochgeladen: {percent} %"
+
+msgid "not sent"
+msgstr "nicht gesendet"
+
+msgid "The homeserver can't be reached. Photon keeps trying."
+msgstr "Der Homeserver ist nicht erreichbar. Photon versucht es weiter."
+
+msgid "Your sign-in has expired."
+msgstr "Deine Anmeldung ist abgelaufen."
+
+msgid "You don't have permission to send this here."
+msgstr "Du darfst das hier nicht senden."
+
+msgid "It is too large for the homeserver."
+msgstr "Sie ist zu groß für den Homeserver."
+
+msgid "Someone here has a device they haven't verified."
+msgstr "Jemand hier hat ein Gerät, das die Person nicht bestätigt hat."
+
+msgid "The identity of someone you verified has changed."
+msgstr "Die Identität einer Person, die du bestätigt hast, hat sich geändert."
+
+msgid "Verify this device first."
+msgstr "Bestätige zuerst dieses Gerät."
+
+msgid "The file is no longer on this device."
+msgstr "Die Datei ist nicht mehr auf diesem Gerät."
+
+msgid "The log has details."
+msgstr "Einzelheiten stehen im Protokoll."
+
+msgid "Sender not confirmed"
+msgstr "Absender nicht gesichert"
+
+msgid "Unknown device"
+msgstr "Unbekanntes Gerät"
+
+msgid "Unverified sender"
+msgstr "Unbestätigter Absender"
+
+msgid "Sender mismatch"
+msgstr "Falscher Absender"
+
+msgid "Not encrypted"
+msgstr "Nicht verschlüsselt"
+
+msgid "The key for this message came from a backup or another device, so who sent it can't be confirmed."
+msgstr "Der Schlüssel zu dieser Nachricht kam aus einer Sicherung oder von einem anderen Gerät, deshalb ist nicht gesichert, wer sie gesendet hat."
+
+msgid "This message came from a device that is unknown or has been deleted."
+msgstr "Diese Nachricht kam von einem Gerät, das unbekannt ist oder gelöscht wurde."
+
+msgid "This message came from a device its owner has not verified."
+msgstr "Diese Nachricht kam von einem Gerät, das sein Besitzer nicht bestätigt hat."
+
+msgid "You have not verified the person who sent this message."
+msgstr "Du hast die Person, die diese Nachricht gesendet hat, nicht bestätigt."
+
+msgid "The sender's identity has changed since you verified them."
+msgstr "Die Identität der Person hat sich geändert, seit du sie bestätigt hast."
+
+msgid "The device this message came from does not belong to the person it names."
+msgstr "Das Gerät, von dem diese Nachricht kam, gehört nicht der Person, die sie nennt."
+
+msgid "This message was not encrypted, though the room is. The homeserver could read it."
+msgstr "Diese Nachricht war nicht verschlüsselt, obwohl der Raum es ist. Der Homeserver konnte sie lesen."
+
+msgid "Call again"
+msgstr "Noch einmal anrufen"
+
+msgid "Call back"
+msgstr "Zurückrufen"
+
+msgid "Updating the timeline failed. The log has details."
+msgstr "Das Aktualisieren des Verlaufs ist fehlgeschlagen. Einzelheiten stehen im Protokoll."
+
+msgid "Your key backup does not have this message's key. Your other sessions were asked; the message opens if one of them sends it."
+msgstr "Deine Schlüsselsicherung hat den Schlüssel zu dieser Nachricht nicht. Deine anderen Sitzungen wurden gefragt; die Nachricht öffnet sich, wenn eine von ihnen ihn sendet."
+
+msgid "The key could not be asked for. The log has details."
+msgstr "Der Schlüssel konnte nicht angefordert werden. Einzelheiten stehen im Protokoll."
+
+# ---- Deleting old messages ----
+
+msgid "After 1 year"
+msgstr "Nach 1 Jahr"
+
+msgid "After 90 days"
+msgstr "Nach 90 Tagen"
+
+msgid "After 30 days"
+msgstr "Nach 30 Tagen"
+
+msgid "After 7 days"
+msgstr "Nach 7 Tagen"
+
+msgid "After 1 day"
+msgstr "Nach 1 Tag"
+
+msgid "Old messages: kept"
+msgstr "Alte Nachrichten bleiben"
+
+msgid "Your homeserver sets its own limits for this."
+msgstr "Dein Homeserver setzt dafür eigene Grenzen."
+
+msgid "less than an hour"
+msgstr "weniger als eine Stunde"
+
+msgid "1 year"
+msgstr "1 Jahr"
+
+# ---- Keys on a message ----
+
+msgid "↑↓ move"
+msgstr "↑↓ bewegen"
+
+msgid "R reply"
+msgstr "R antworten"
+
+msgid "E edit"
+msgstr "E bearbeiten"
+
+msgid "T thread"
+msgstr "T Thread"
+
+msgid "A react"
+msgstr "A reagieren"
+
+msgid "S select"
+msgstr "S auswählen"
+
+msgid "D delete"
+msgstr "D löschen"
+
+msgid "Enter more"
+msgstr "Eingabe mehr"
+
+msgid "Esc back"
+msgstr "Esc zurück"
+
+# ---- Editing a picture ----
+
+msgid "Red"
+msgstr "Rot"
+
+msgid "Yellow"
+msgstr "Gelb"
+
+msgid "White"
+msgstr "Weiß"
+
+msgid "This picture can't be edited. It may be too large, or of a kind Photon can't read."
+msgstr "Dieses Bild kann nicht bearbeitet werden. Vielleicht ist es zu groß oder von einer Art, die Photon nicht lesen kann."
+
+# ---- Notifications ----
+
+msgid "Every notification"
+msgstr "Jede Benachrichtigung"
+
+# ---- Saved messages ----
+
+msgid "Reading your saved messages…"
+msgstr "Deine gemerkten Nachrichten werden gelesen…"
+
+msgid "Your saved messages could not be read."
+msgstr "Deine gemerkten Nachrichten konnten nicht gelesen werden."
+
+msgid "Nothing is saved. A message's menu has Save for later."
+msgstr "Nichts gemerkt. Im Menü einer Nachricht steht „Für später merken“."
+
+msgid "You have {most} saved messages, which is all that fit. Remove one first."
+msgstr "Du hast {most} gemerkte Nachrichten, mehr passen nicht. Entferne zuerst eine."
+
+msgid "Your saved messages could not be changed."
+msgstr "Deine gemerkten Nachrichten konnten nicht geändert werden."
+
+# ---- The server's own page ----
+
+msgid "Your server has no web page for this. Ask the people who run it for help."
+msgstr "Dein Server hat dafür keine Webseite. Bitte die Leute um Hilfe, die ihn betreiben."
+
+msgid "Your server could not be asked for its page. The log has details."
+msgstr "Dein Server konnte nicht nach seiner Seite gefragt werden. Einzelheiten stehen im Protokoll."
+
+# ---- Sounds ----
+
+msgid "Ta-da"
+msgstr "Tusch"
+
+msgid "Right answer"
+msgstr "Richtige Antwort"
+
+msgid "Buzzer"
+msgstr "Buzzer"
+
+msgid "Sad trombone"
+msgstr "Traurige Posaune"
+
+msgid "Air horn"
+msgstr "Drucklufthupe"
+
+msgid "Suspense"
+msgstr "Spannung"
+
+msgid "Your sound 1"
+msgstr "Dein Ton 1"
+
+msgid "Your sound 2"
+msgstr "Dein Ton 2"
+
+msgid "Your sound 3"
+msgstr "Dein Ton 3"
+
+msgid "Your sound 4"
+msgstr "Dein Ton 4"
+
+# ---- Spaces ----
+
+msgid "Folder"
+msgstr "Ordner"
+
+# ---- Voice settings ----
+
+msgid "the system's voice isolation"
+msgstr "die Stimmisolierung des Systems"
+
+# ---- Numbers and names in the core ----
+
+msgid "Use at least {most} characters."
+msgstr "Nimm mindestens {most} Zeichen."
+
+msgid "Group {number}"
+msgstr "Gruppe {number}"
+
+msgid "Write it as {usage}"
+msgstr "Schreib es so: {usage}"
+
+msgid "You are not allowed to use /{command} in this room."
+msgstr "Du darfst /{command} in diesem Raum nicht benutzen."
+
+msgid ", {fps} fps"
+msgstr ", {fps} Bilder/s"
+
+msgid ", {lost}% lost"
+msgstr ", {lost} % verloren"
+
+msgid ", {jitter} ms jitter"
+msgstr ", {jitter} ms Schwankung"
+
+msgid "Picture: {width} × {height}"
+msgstr "Bild: {width} × {height}"
+
+msgid "Call server: {ms} ms there and back"
+msgstr "Anrufserver: {ms} ms hin und zurück"
+
+msgid "Receiving {file}: {there} of {size}"
+msgstr "{file} wird empfangen: {there} von {size}"
+
+msgid "Sending {file}: {there} of {size}"
+msgstr "{file} wird gesendet: {there} von {size}"
+
+msgid "{name} · {size} · Enter to send, Esc to remove"
+msgstr "{name} · {size} · Eingabe zum Senden, Esc zum Entfernen"
+
+msgid "Give the group a name of up to {most} characters, other than \\\"room\\\"."
+msgstr "Gib der Gruppe einen Namen mit höchstens {most} Zeichen, aber nicht „room“."
+
+msgid "New sign-in to your account: “{name}”. Was this you?"
+msgstr "Neue Anmeldung bei deinem Konto: „{name}“. Warst du das?"
+
+msgid "New sign-ins to your account: “{name}” and one more. Were both you?"
+msgstr "Neue Anmeldungen bei deinem Konto: „{name}“ und eine weitere. Warst du das beide Male?"
+
+msgid "New sign-ins to your account: “{name}” and {more} more. Were they all you?"
+msgstr "Neue Anmeldungen bei deinem Konto: „{name}“ und {more} weitere. Warst das immer du?"
+
+msgid "Opened {name}."
+msgstr "{name} wurde geöffnet."
+
+msgid "Saving {name}… {percent}% of {total}"
+msgstr "{name} wird gespeichert… {percent} % von {total}"
+
+msgid "Saving {name}…"
+msgstr "{name} wird gespeichert…"
+
+msgid "Couldn't download {name}: {cause}"
+msgstr "{name} konnte nicht heruntergeladen werden: {cause}"
+
+msgid "Couldn't save {name}: {cause}"
+msgstr "{name} konnte nicht gespeichert werden: {cause}"
+
+msgid "Saved {saved} to Downloads. Photon doesn't open this kind of file."
+msgstr "{saved} ist unter Downloads gespeichert. Diese Art von Datei öffnet Photon nicht."
+
+msgid "Saved {saved} to Downloads, but couldn't open it: {cause}"
+msgstr "{saved} ist unter Downloads gespeichert, konnte aber nicht geöffnet werden: {cause}"
+
+msgid "{saved} is in Downloads, but the folder couldn't be opened: {cause}"
+msgstr "{saved} ist unter Downloads, aber der Ordner konnte nicht geöffnet werden: {cause}"
+
+msgid "{one} is typing…"
+msgstr "{one} schreibt…"
+
+msgid "{one} and {two} are typing…"
+msgstr "{one} und {two} schreiben…"
+
+msgid "{one}, {two} and {three} are typing…"
+msgstr "{one}, {two} und {three} schreiben…"
+
+msgid "{one}, {two} and {more} others are typing…"
+msgstr "{one}, {two} und {more} andere schreiben…"
+
+msgid "Old messages: deleted after {age}"
+msgstr "Alte Nachrichten bleiben {age}"
+
+msgid "Key backup: your server holds 1 message key, but this device needs your recovery key to open it."
+msgstr "Schlüsselsicherung: Dein Server hat 1 Nachrichtenschlüssel, aber dieses Gerät braucht deinen Wiederherstellungsschlüssel, um ihn zu öffnen."
+
+msgid "Key backup: your server holds {keys}, but this device needs your recovery key to open them."
+msgstr "Schlüsselsicherung: Dein Server hat {keys}, aber dieses Gerät braucht deinen Wiederherstellungsschlüssel, um sie zu öffnen."
+
+msgid "Key backup: on, {keys} still to save."
+msgstr "Schlüsselsicherung: an, noch zu sichern: {keys}."
+
+msgid "Key backup: on. Your server holds 1 message key, and only your recovery key opens it."
+msgstr "Schlüsselsicherung: an. Dein Server hat 1 Nachrichtenschlüssel, und nur dein Wiederherstellungsschlüssel öffnet ihn."
+
+msgid "Key backup: on. Your server holds {keys}, and only your recovery key opens them."
+msgstr "Schlüsselsicherung: an. Dein Server hat {keys}, und nur dein Wiederherstellungsschlüssel öffnet sie."
+
+msgid "Key backup: downloading {keys}. Older messages open once they are here."
+msgstr "Schlüsselsicherung wird heruntergeladen: {keys}. Ältere Nachrichten öffnen sich, sobald sie da sind."
+
+msgid "1 message key"
+msgstr "1 Nachrichtenschlüssel"
+
+msgid "{count} message keys"
+msgstr "{count} Nachrichtenschlüssel"
+
+msgid "Add ¯\\_(ツ)_/¯ to your message"
+msgstr "¯\\_(ツ)_/¯ an deine Nachricht hängen"

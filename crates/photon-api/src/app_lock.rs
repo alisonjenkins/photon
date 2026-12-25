@@ -4,6 +4,8 @@
 //! field for the PIN. The lock keeps someone at the unlocked computer from reading along. It
 //! does not protect the files on disk, which are encrypted under a key of their own.
 
+use photon_text::tr;
+use photon_text::trn;
 use std::fmt;
 
 use crate::observable::Observable;
@@ -30,17 +32,20 @@ pub enum PinProblem {
 impl fmt::Display for PinProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Wrong => f.write_str("That PIN is wrong."),
-            Self::TooMany(1) => f.write_str("Too many wrong PINs. Wait a minute, then try again."),
-            Self::TooMany(minutes) => {
-                write!(f, "Too many wrong PINs. Try again in {minutes} minutes.")
+            Self::Wrong => f.write_str(tr!("That PIN is wrong.")),
+            Self::TooMany(minutes) => f.write_str(&trn!(
+                *minutes,
+                tr!("Too many wrong PINs. Wait a minute, then try again."),
+                "Too many wrong PINs. Try again in {n} minutes."
+            )),
+            Self::TooShort => {
+                f.write_str(&tr!("Use at least {most} characters.", most = SHORTEST_PIN))
             }
-            Self::TooShort => write!(f, "Use at least {SHORTEST_PIN} characters."),
-            Self::NotSame => f.write_str("The two PINs are not the same."),
+            Self::NotSame => f.write_str(tr!("The two PINs are not the same.")),
             Self::NotRead => f.write_str(
-                "Your PIN could not be read from your keyring. Unlock the keyring, then try again.",
+                tr!("Your PIN could not be read from your keyring. Unlock the keyring, then try again."),
             ),
-            Self::NotSaved => f.write_str("The change could not be saved. The log has details."),
+            Self::NotSaved => f.write_str(tr!("The change could not be saved. The log has details.")),
         }
     }
 }

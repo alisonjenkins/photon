@@ -3,6 +3,7 @@
 //! They are not part of what a room tells its members as it changes, so they are read when the
 //! user asks for them, and again after each change.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -64,13 +65,13 @@ pub enum AddressFailure {
 impl fmt::Display for AddressFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NotAllowed => "You are not allowed to change that in this room.",
-            Self::BadAddress => "An address is one word, without spaces or colons.",
-            Self::OtherServer => "You can only add addresses on your own server.",
-            Self::Taken => "A room already has that address.",
-            Self::Refused => "Your homeserver does not allow that.",
-            Self::NotRead => "The room's addresses could not be loaded. The log has details.",
-            Self::Failed => "The change could not be saved. The log has details.",
+            Self::NotAllowed => tr!("You are not allowed to change that in this room."),
+            Self::BadAddress => tr!("An address is one word, without spaces or colons."),
+            Self::OtherServer => tr!("You can only add addresses on your own server."),
+            Self::Taken => tr!("A room already has that address."),
+            Self::Refused => tr!("Your homeserver does not allow that."),
+            Self::NotRead => tr!("The room's addresses could not be loaded. The log has details."),
+            Self::Failed => tr!("The change could not be saved. The log has details."),
         })
     }
 }

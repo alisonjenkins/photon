@@ -3,6 +3,7 @@
 //!
 //! What is typed never enters the view-model.
 
+use photon_text::tr;
 use std::fmt;
 
 use crate::encryption::RecoveryKey;
@@ -26,13 +27,13 @@ pub enum KeyCheckResult {
 impl fmt::Display for KeyCheckResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Right => "That is your recovery key. Keep it where it is.",
+            Self::Right => tr!("That is your recovery key. Keep it where it is."),
             Self::Wrong => {
-                "That is not your recovery key. If you no longer have it, change it to get a new one."
+                tr!("That is not your recovery key. If you no longer have it, change it to get a new one.")
             }
-            Self::Missing => "Enter your recovery key or passphrase first.",
-            Self::NoRecovery => "This account has no recovery key set up yet.",
-            Self::Failed => "The key could not be checked. The log has details.",
+            Self::Missing => tr!("Enter your recovery key or passphrase first."),
+            Self::NoRecovery => tr!("This account has no recovery key set up yet."),
+            Self::Failed => tr!("The key could not be checked. The log has details."),
         })
     }
 }

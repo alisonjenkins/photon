@@ -60,7 +60,7 @@ fn card(file: &DirectFileVm) -> Element<'_, Message> {
         .push(small(file.line()).boxed());
     if file.state == DirectFileState::Offered {
         lines = lines.push(
-            small(SEE_EACH_OTHER.to_owned())
+            small(tr(SEE_EACH_OTHER).to_owned())
                 .style(look::faint_text)
                 .boxed(),
         );

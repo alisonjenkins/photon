@@ -75,7 +75,7 @@ impl AlertSound {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "Every notification",
+            Self::All => tr!("Every notification"),
             Self::Mentions => tr!("Mentions"),
             Self::Never => tr!("Never"),
         }

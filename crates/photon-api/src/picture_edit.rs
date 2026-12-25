@@ -5,6 +5,7 @@
 //! it was attached, so taking one back is asking again without it. Places in an edit are pixels
 //! of the picture as it was when the edit was made.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -84,13 +85,13 @@ impl Ink {
     ];
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Red => "Red",
-            Self::Yellow => "Yellow",
-            Self::Green => "Green",
-            Self::Blue => "Blue",
-            Self::White => "White",
+            Self::Red => tr!("Red"),
+            Self::Yellow => tr!("Yellow"),
+            Self::Green => tr!("Green"),
+            Self::Blue => tr!("Blue"),
+            Self::White => tr!("White"),
         }
     }
 
@@ -121,7 +122,7 @@ pub struct NotEditable;
 impl fmt::Display for NotEditable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(
-            "This picture can't be edited. It may be too large, or of a kind Photon can't read.",
+            tr!("This picture can't be edited. It may be too large, or of a kind Photon can't read."),
         )
     }
 }

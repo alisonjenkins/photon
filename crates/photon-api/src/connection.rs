@@ -3,6 +3,8 @@
 //! The figures are only read while a GUI shows them: it names the person with
 //! [`ConnectionApi::watch_connection`], and draws [`ConnectionVm::lines`].
 
+use photon_text::tr;
+use photon_text::decimal;
 use std::fmt::Write as _;
 
 use crate::UserId;
@@ -27,12 +29,12 @@ pub enum Carries {
 }
 
 impl Carries {
-    const fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
-            Self::Voice => "Voice",
-            Self::Camera => "Camera",
-            Self::Screen => "Screen",
-            Self::ScreenSound => "Screen sound",
+            Self::Voice => tr!("Voice"),
+            Self::Camera => tr!("Camera"),
+            Self::Screen => tr!("Screen"),
+            Self::ScreenSound => tr!("Screen sound"),
         }
     }
 
@@ -59,18 +61,18 @@ impl TrackConnection {
     pub fn line(&self) -> String {
         let label = self.carries.label();
         if self.kbps == 0 {
-            return format!("{label}: nothing arrives");
+            return tr!("{label}: nothing arrives", label = label);
         }
         // Writing to a string cannot fail.
         let mut line = format!("{label}: {} kb/s", self.kbps);
         if let Some(fps) = self.fps.filter(|_| self.carries.is_picture()) {
-            let _ = write!(line, ", {fps} fps");
+            let _ = line.write_str(&tr!(", {fps} fps", fps = fps));
         }
         if let Some(lost) = self.lost_percent {
-            let _ = write!(line, ", {lost:.1}% lost");
+            let _ = line.write_str(&tr!(", {lost}% lost", lost = decimal(&format!("{lost:.1}"))));
         }
         if let Some(jitter) = self.jitter_ms {
-            let _ = write!(line, ", {jitter:.0} ms jitter");
+            let _ = line.write_str(&tr!(", {jitter} ms jitter", jitter = format!("{jitter:.0}")));
         }
         line
     }
@@ -79,7 +81,7 @@ impl TrackConnection {
 /// The line for a tile whose picture is this large, as it arrives.
 #[must_use]
 pub fn picture_line((width, height): (u32, u32)) -> String {
-    format!("Picture: {width} \u{d7} {height}")
+    tr!("Picture: {width} × {height}", width = width, height = height)
 }
 
 /// How the watched person reaches this device, or how the user reaches the call server.
@@ -102,11 +104,11 @@ impl ConnectionVm {
     pub fn lines(&self) -> Vec<String> {
         if self.tracks.is_empty() {
             let nothing = if self.unmeasured {
-                NOT_MEASURED
+                tr(NOT_MEASURED)
             } else if self.own {
-                NOTHING_SENT
+                tr(NOTHING_SENT)
             } else {
-                NOTHING
+                tr(NOTHING)
             };
             return vec![nothing.to_owned()];
         }
@@ -115,7 +117,7 @@ impl ConnectionVm {
             .map(TrackConnection::line)
             .chain(
                 self.round_trip_ms
-                    .map(|ms| format!("Call server: {ms:.0} ms there and back")),
+                    .map(|ms| tr!("Call server: {ms} ms there and back", ms = format!("{ms:.0}"))),
             )
             .collect()
     }

@@ -1,5 +1,7 @@
 //! Timeline, receipts, typing, unread and notifications (steps 7 and 8).
 
+use photon_text::tr;
+use photon_text::trn;
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
@@ -38,8 +40,11 @@ pub enum TimelineError {
 impl fmt::Display for TimelineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoRoomOpen => f.write_str("Open a room first."),
-            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+            Self::NoRoomOpen => f.write_str(tr!("Open a room first.")),
+            Self::Failed { operation } => f.write_str(&tr!(
+                "{operation} failed. The log has details.",
+                operation = tr(operation)
+            )),
             Self::EditsLeft => f.write_str(EDITS_LEFT),
         }
     }
@@ -65,8 +70,8 @@ pub enum SendFileFailed {
 impl fmt::Display for SendFileFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoRoomOpen => f.write_str("Open a room first."),
-            Self::Failed => f.write_str("Sending a file failed. The log has details."),
+            Self::NoRoomOpen => f.write_str(tr!("Open a room first.")),
+            Self::Failed => f.write_str(tr!("Sending a file failed. The log has details.")),
             Self::DetailsNotRemoved => f.write_str(DETAILS_NOT_REMOVED),
         }
     }
@@ -86,8 +91,8 @@ pub enum EditFailed {
 impl fmt::Display for EditFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoRoomOpen => f.write_str("Open a room first."),
-            Self::Failed => f.write_str("Editing the message failed. The log has details."),
+            Self::NoRoomOpen => f.write_str(tr!("Open a room first.")),
+            Self::Failed => f.write_str(tr!("Editing the message failed. The log has details.")),
         }
     }
 }
@@ -108,9 +113,9 @@ pub enum ThreadFailed {
 impl fmt::Display for ThreadFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoRoomOpen => f.write_str("Open a room first."),
-            Self::Failed => f.write_str("Opening the thread failed. The log has details."),
-            Self::OutOfSync => f.write_str("Updating the thread failed. The log has details."),
+            Self::NoRoomOpen => f.write_str(tr!("Open a room first.")),
+            Self::Failed => f.write_str(tr!("Opening the thread failed. The log has details.")),
+            Self::OutOfSync => f.write_str(tr!("Updating the thread failed. The log has details.")),
         }
     }
 }
@@ -413,8 +418,8 @@ impl SendStatus {
     pub fn label(&self) -> Cow<'static, str> {
         match self {
             Self::Sending => "sending".into(),
-            Self::Uploading(percent) => format!("uploading {percent}%").into(),
-            Self::NotSent(_) => "not sent".into(),
+            Self::Uploading(percent) => tr!("uploading {percent}%", percent = percent).into(),
+            Self::NotSent(_) => tr!("not sent").into(),
         }
     }
 }
@@ -455,17 +460,17 @@ pub enum NotSentReason {
 impl NotSentReason {
     /// The sentence that says why. Every GUI words it the same way.
     #[must_use]
-    pub const fn why(self) -> &'static str {
+    pub fn why(self) -> &'static str {
         match self {
-            Self::Unreachable => "The homeserver can't be reached. Photon keeps trying.",
-            Self::SignInExpired => "Your sign-in has expired.",
-            Self::Refused => "You don't have permission to send this here.",
-            Self::TooLarge => "It is too large for the homeserver.",
-            Self::UnverifiedDevices => "Someone here has a device they haven't verified.",
-            Self::IdentityChanged => "The identity of someone you verified has changed.",
-            Self::VerifyThisDevice => "Verify this device first.",
-            Self::FileMissing => "The file is no longer on this device.",
-            Self::Other => "The log has details.",
+            Self::Unreachable => tr!("The homeserver can't be reached. Photon keeps trying."),
+            Self::SignInExpired => tr!("Your sign-in has expired."),
+            Self::Refused => tr!("You don't have permission to send this here."),
+            Self::TooLarge => tr!("It is too large for the homeserver."),
+            Self::UnverifiedDevices => tr!("Someone here has a device they haven't verified."),
+            Self::IdentityChanged => tr!("The identity of someone you verified has changed."),
+            Self::VerifyThisDevice => tr!("Verify this device first."),
+            Self::FileMissing => tr!("The file is no longer on this device."),
+            Self::Other => tr!("The log has details."),
         }
     }
 }
@@ -492,41 +497,41 @@ pub enum TrustIssue {
 impl TrustIssue {
     /// The few words beside the message. Every GUI words it the same way.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::KeySource => "Sender not confirmed",
-            Self::UnknownDevice => "Unknown device",
-            Self::UnsignedDevice => "Unverified device",
-            Self::UnverifiedSender => "Unverified sender",
-            Self::IdentityChanged => "Identity changed",
-            Self::WrongSender => "Sender mismatch",
-            Self::NotEncrypted => "Not encrypted",
+            Self::KeySource => tr!("Sender not confirmed"),
+            Self::UnknownDevice => tr!("Unknown device"),
+            Self::UnsignedDevice => tr!("Unverified device"),
+            Self::UnverifiedSender => tr!("Unverified sender"),
+            Self::IdentityChanged => tr!("Identity changed"),
+            Self::WrongSender => tr!("Sender mismatch"),
+            Self::NotEncrypted => tr!("Not encrypted"),
         }
     }
 
     /// The sentence that explains it.
     #[must_use]
-    pub const fn why(self) -> &'static str {
+    pub fn why(self) -> &'static str {
         match self {
             Self::KeySource => {
-                "The key for this message came from a backup or another device, so who sent it \
-                 can't be confirmed."
+                tr!("The key for this message came from a backup or another device, so who sent it \
+                 can't be confirmed.")
             }
             Self::UnknownDevice => {
-                "This message came from a device that is unknown or has been deleted."
+                tr!("This message came from a device that is unknown or has been deleted.")
             }
             Self::UnsignedDevice => {
-                "This message came from a device its owner has not verified."
+                tr!("This message came from a device its owner has not verified.")
             }
-            Self::UnverifiedSender => "You have not verified the person who sent this message.",
+            Self::UnverifiedSender => tr!("You have not verified the person who sent this message."),
             Self::IdentityChanged => {
-                "The sender's identity has changed since you verified them."
+                tr!("The sender's identity has changed since you verified them.")
             }
             Self::WrongSender => {
-                "The device this message came from does not belong to the person it names."
+                tr!("The device this message came from does not belong to the person it names.")
             }
             Self::NotEncrypted => {
-                "This message was not encrypted, though the room is. The homeserver could read it."
+                tr!("This message was not encrypted, though the room is. The homeserver could read it.")
             }
         }
     }
@@ -662,8 +667,8 @@ pub struct CallBack {
 impl CallBack {
     /// The words on its button.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        if self.again { "Call again" } else { "Call back" }
+    pub fn label(self) -> &'static str {
+        if self.again { tr!("Call again") } else { tr!("Call back") }
     }
 }
 
@@ -758,7 +763,7 @@ pub enum TimelineFailure {
 impl fmt::Display for TimelineFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OutOfSync => f.write_str("Updating the timeline failed. The log has details."),
+            Self::OutOfSync => f.write_str(tr!("Updating the timeline failed. The log has details.")),
         }
     }
 }
@@ -852,8 +857,7 @@ pub enum Folded<'a, R> {
 pub fn new_messages_pill(count: usize) -> Option<String> {
     match count {
         0 => None,
-        1 => Some("↑  1 new message".to_owned()),
-        n => Some(format!("↑  {n} new messages")),
+        count => Some(trn!(count, tr!("↑  1 new message"), "↑  {n} new messages")),
     }
 }
 
@@ -865,19 +869,23 @@ pub fn new_messages_pill(count: usize) -> Option<String> {
 pub fn typing_line<S: AsRef<str>>(names: &[S]) -> Option<String> {
     match names {
         [] => None,
-        [one] => Some(format!("{} is typing…", one.as_ref())),
-        [one, two] => Some(format!("{} and {} are typing…", one.as_ref(), two.as_ref())),
-        [one, two, three] => Some(format!(
-            "{}, {} and {} are typing…",
-            one.as_ref(),
-            two.as_ref(),
-            three.as_ref()
+        [one] => Some(tr!("{one} is typing…", one = one.as_ref())),
+        [one, two] => Some(tr!(
+            "{one} and {two} are typing…",
+            one = one.as_ref(),
+            two = two.as_ref()
         )),
-        [one, two, rest @ ..] => Some(format!(
-            "{}, {} and {} others are typing…",
-            one.as_ref(),
-            two.as_ref(),
-            rest.len()
+        [one, two, three] => Some(tr!(
+            "{one}, {two} and {three} are typing…",
+            one = one.as_ref(),
+            two = two.as_ref(),
+            three = three.as_ref()
+        )),
+        [one, two, rest @ ..] => Some(tr!(
+            "{one}, {two} and {more} others are typing…",
+            one = one.as_ref(),
+            two = two.as_ref(),
+            more = rest.len()
         )),
     }
 }

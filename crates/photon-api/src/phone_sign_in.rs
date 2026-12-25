@@ -5,6 +5,7 @@
 //! sign-in and sends the account's keys, so this session starts out verified.
 //! [`crate::session::SessionApi::cancel_sign_in`] gives it up.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -28,12 +29,12 @@ pub enum PhoneSignInFailure {
 impl fmt::Display for PhoneSignInFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NotOffered => "Your server does not sign devices in with a QR code.",
+            Self::NotOffered => tr!("Your server does not sign devices in with a QR code."),
             Self::WrongDigits => {
-                "Those are not the digits your phone showed, so nobody was signed in. Try again with a new code."
+                tr!("Those are not the digits your phone showed, so nobody was signed in. Try again with a new code.")
             }
-            Self::Expired => "The code ran out. Try again with a new one.",
-            Self::Refused => "Your phone gave up, or the sign-in was not allowed there.",
+            Self::Expired => tr!("The code ran out. Try again with a new one."),
+            Self::Refused => tr!("Your phone gave up, or the sign-in was not allowed there."),
         })
     }
 }

@@ -3,6 +3,7 @@
 //! Everyone in the room is told in the chat first: nothing is recorded until the homeserver
 //! took that message.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::Observable;
@@ -37,9 +38,9 @@ impl std::fmt::Display for RecordingFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::RoomNotTold => f.write_str(
-                "The call is not recorded, as the room could not be told of it. Try again.",
+                tr!("The call is not recorded, as the room could not be told of it. Try again."),
             ),
-            Self::File { reason } => write!(f, "The recording stopped: {reason}"),
+            Self::File { reason } => write!(f, "{}", tr!("The recording stopped: {reason}", reason = reason)),
         }
     }
 }
@@ -58,7 +59,7 @@ impl RecordingVm {
     pub fn outcome(&self) -> Option<String> {
         match &self.recording {
             Recording::Off | Recording::Starting | Recording::On => None,
-            Recording::Saved { file } => Some(format!("The recording is in Downloads: {file}")),
+            Recording::Saved { file } => Some(tr!("The recording is in Downloads: {file}", file = file)),
             Recording::Failed(failure) => Some(failure.to_string()),
         }
     }

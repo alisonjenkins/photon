@@ -4,6 +4,7 @@
 //! Neither secret enters the view-model. A new recovery key comes back from
 //! [`KeysApi::change_recovery_key`] and the caller shows it once.
 
+use photon_text::tr;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,9 +25,9 @@ pub enum KeysBusy {
 impl fmt::Display for KeysBusy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::ChangingRecoveryKey => "Changing your recovery key…",
-            Self::Exporting => "Exporting your room keys…",
-            Self::Importing => "Importing room keys…",
+            Self::ChangingRecoveryKey => tr!("Changing your recovery key…"),
+            Self::Exporting => tr!("Exporting your room keys…"),
+            Self::Importing => tr!("Importing room keys…"),
         })
     }
 }
@@ -73,31 +74,31 @@ impl fmt::Display for KeysNotice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Exported { name } => {
-                return write!(f, "Saved {name} to Downloads. Keep its passphrase safe.");
+                return write!(f, "{}", tr!("Saved {name} to Downloads. Keep its passphrase safe.", name = name));
             }
-            Self::Imported { total: 0, .. } => "That file holds no room keys.",
+            Self::Imported { total: 0, .. } => tr!("That file holds no room keys."),
             Self::Imported { new: 0, .. } => {
-                "This session already had every key in that file."
+                tr!("This session already had every key in that file.")
             }
             Self::Imported { new, total } => {
                 return write!(
                     f,
-                    "Imported {new} of {total} room keys. The messages they open appear soon."
+                    "{}", tr!("Imported {new} of {total} room keys. The messages they open appear soon.", new = new, total = total)
                 );
             }
-            Self::FilePassphraseMissing => "Type the passphrase the file was saved with.",
-            Self::NotAnExport => "That file is not an export of room keys.",
-            Self::WrongPassphrase => "That passphrase does not open the file.",
-            Self::ImportFailed => "The room keys could not be imported. The log has details.",
-            Self::ChangeFailed => "The recovery key could not be changed. The log has details.",
+            Self::FilePassphraseMissing => tr!("Type the passphrase the file was saved with."),
+            Self::NotAnExport => tr!("That file is not an export of room keys."),
+            Self::WrongPassphrase => tr!("That passphrase does not open the file."),
+            Self::ImportFailed => tr!("The room keys could not be imported. The log has details."),
+            Self::ChangeFailed => tr!("The recovery key could not be changed. The log has details."),
             Self::NoRecovery => {
-                "This session has no recovery key to change. Set up or restore the key backup first."
+                tr!("This session has no recovery key to change. Set up or restore the key backup first.")
             }
-            Self::PassphraseMissing => "Choose a passphrase to protect the file.",
-            Self::PassphrasesDiffer => "The two passphrases are not the same.",
-            Self::NoFolder => "This version of Photon cannot save files.",
-            Self::NothingToExport => "This session has no keys of that room, so nothing was saved.",
-            Self::ExportFailed => "The room keys could not be exported. The log has details.",
+            Self::PassphraseMissing => tr!("Choose a passphrase to protect the file."),
+            Self::PassphrasesDiffer => tr!("The two passphrases are not the same."),
+            Self::NoFolder => tr!("This version of Photon cannot save files."),
+            Self::NothingToExport => tr!("This session has no keys of that room, so nothing was saved."),
+            Self::ExportFailed => tr!("The room keys could not be exported. The log has details."),
         })
     }
 }

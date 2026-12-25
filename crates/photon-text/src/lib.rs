@@ -96,6 +96,23 @@ pub fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
     filled
 }
 
+/// `number`, as Rust writes it, with the decimal mark of the language: "2.4 MB" is "2,4 MB" in
+/// German.
+#[must_use]
+pub fn decimal(number: &str) -> String {
+    let mark = SPOKEN.get().map_or('.', Catalogue::decimal_mark);
+    number.replace('.', mark.encode_utf8(&mut [0; 4]))
+}
+
+/// What stands between every three digits of a large number.
+#[must_use]
+pub fn thousands_mark() -> char {
+    match SPOKEN.get().map_or('.', Catalogue::decimal_mark) {
+        '.' => ',',
+        _ => '.',
+    }
+}
+
 /// A text in the user's language, from its English.
 ///
 /// `tr!("Leave room")` is a `&'static str`. With values, `tr!("Leave {room}?", room = name)`
@@ -168,5 +185,7 @@ mod tests {
             ),
             "2 replies in Garden"
         );
+        assert_eq!(decimal("2.4 MB"), "2.4 MB");
+        assert_eq!(thousands_mark(), ',');
     }
 }

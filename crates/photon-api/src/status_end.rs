@@ -1,5 +1,6 @@
 //! A status that goes away by itself, at a time or on the day its writer is back (B113).
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::observable::Observable;
@@ -38,23 +39,23 @@ impl StatusEnd {
 
     /// The end's name, as a picker's button shows it: marked when it is the one picked.
     #[must_use]
-    pub const fn picker_label(&self, picked: bool) -> &'static str {
+    pub fn picker_label(&self, picked: bool) -> &'static str {
         match (self, picked) {
             (Self::Kept, _) => "",
-            (Self::Never, false) => "When I change it",
-            (Self::Never, true) => "✓ When I change it",
-            (Self::HalfHour, false) => "In 30 minutes",
-            (Self::HalfHour, true) => "✓ In 30 minutes",
-            (Self::Hour, false) => "In 1 hour",
-            (Self::Hour, true) => "✓ In 1 hour",
-            (Self::FourHours, false) => "In 4 hours",
-            (Self::FourHours, true) => "✓ In 4 hours",
-            (Self::Today, false) => "After today",
-            (Self::Today, true) => "✓ After today",
-            (Self::ThisWeek, false) => "After this week",
-            (Self::ThisWeek, true) => "✓ After this week",
-            (Self::BackOn(_), false) => "On the day I'm back",
-            (Self::BackOn(_), true) => "✓ On the day I'm back",
+            (Self::Never, false) => tr!("When I change it"),
+            (Self::Never, true) => tr!("✓ When I change it"),
+            (Self::HalfHour, false) => tr!("In 30 minutes"),
+            (Self::HalfHour, true) => tr!("✓ In 30 minutes"),
+            (Self::Hour, false) => tr!("In 1 hour"),
+            (Self::Hour, true) => tr!("✓ In 1 hour"),
+            (Self::FourHours, false) => tr!("In 4 hours"),
+            (Self::FourHours, true) => tr!("✓ In 4 hours"),
+            (Self::Today, false) => tr!("After today"),
+            (Self::Today, true) => tr!("✓ After today"),
+            (Self::ThisWeek, false) => tr!("After this week"),
+            (Self::ThisWeek, true) => tr!("✓ After this week"),
+            (Self::BackOn(_), false) => tr!("On the day I'm back"),
+            (Self::BackOn(_), true) => tr!("✓ On the day I'm back"),
         }
     }
 }

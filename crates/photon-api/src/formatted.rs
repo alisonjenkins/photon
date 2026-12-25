@@ -4,6 +4,7 @@
 //! anything else in the HTML is plain text by the time it is here, and every link is one
 //! Photon opens. No GUI ever sees HTML.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -183,7 +184,7 @@ impl fmt::Debug for RunLink {
 
 impl fmt::Debug for Spoiler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Spoiler")
+        f.debug_struct(tr!("Spoiler"))
             .field("index", &self.index)
             .finish_non_exhaustive()
     }

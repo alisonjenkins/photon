@@ -1,5 +1,6 @@
 //! Folders that keep several spaces together on the rail.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -50,7 +51,7 @@ impl SpaceFolder {
     #[must_use]
     pub fn title(&self) -> &str {
         match self.name.trim() {
-            "" => UNNAMED,
+            "" => tr(UNNAMED),
             name => name,
         }
     }
@@ -73,7 +74,7 @@ pub enum FolderChange {
 impl fmt::Debug for FolderChange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Add => f.write_str("Add"),
+            Self::Add => f.write_str(tr!("Add")),
             Self::Rename(id, _) => write!(f, "Rename({id:?})"),
             Self::Remove(id) => write!(f, "Remove({id:?})"),
             Self::Put(space, id) => write!(f, "Put({space:?}, {id:?})"),

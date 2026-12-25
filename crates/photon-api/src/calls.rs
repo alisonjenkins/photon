@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use photon_text::tr;
+use photon_text::trn;
 
 pub use photon_types::LinkQuality;
 
@@ -110,22 +111,23 @@ impl fmt::Display for CallFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MembershipNotSent => {
-                f.write_str("The room was not told you are joining. Try again.")
+                f.write_str(tr!("The room was not told you are joining. Try again."))
             }
             Self::NotAllowed => f.write_str(
-                "This room does not let you join calls. An admin can change that in Room info, \
-                 under What each role may do.",
+                tr!("This room does not let you join calls. An admin can change that in Room info, \
+                 under What each role may do."),
             ),
-            Self::TokenRefused => f.write_str("The call service refused to let you in."),
+            Self::TokenRefused => f.write_str(tr!("The call service refused to let you in.")),
             Self::MediaServerUnreachable => {
-                f.write_str("The call server could not be reached. Check your connection.")
+                f.write_str(tr!("The call server could not be reached. Check your connection."))
             }
-            Self::ReconnectGaveUp { attempts } => write!(
-                f,
-                "The call lost its connection and did not come back after {attempts} tries."
-            ),
-            Self::Busy => f.write_str("You are already in a call. Leave it first."),
-            Self::Unavailable => f.write_str("Calls are not available in this build."),
+            Self::ReconnectGaveUp { attempts } => f.write_str(&trn!(
+                *attempts,
+                tr!("The call lost its connection and did not come back after one try."),
+                "The call lost its connection and did not come back after {n} tries."
+            )),
+            Self::Busy => f.write_str(tr!("You are already in a call. Leave it first.")),
+            Self::Unavailable => f.write_str(tr!("Calls are not available in this build.")),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! The breakout rooms of a call (spec 021 B25): its people in groups for a while, each of which
 //! hears its own people alone.
 
+use photon_text::tr;
 use crate::calls::Call;
 use crate::calls::Joined;
 use crate::ids::UserId;
@@ -55,8 +56,8 @@ impl BreakoutVm {
 #[must_use]
 pub fn group_name(group: Option<usize>) -> String {
     group.map_or_else(
-        || "Main room".to_owned(),
-        |group| format!("Group {}", group.saturating_add(1)),
+        || tr!("Main room").to_owned(),
+        |group| tr!("Group {number}", number = group.saturating_add(1)),
     )
 }
 

@@ -1,5 +1,6 @@
 //! Finding where a day starts in a room, to go there with [`JumpApi`](crate::jump::JumpApi).
 
+use photon_text::tr;
 use std::fmt;
 
 use crate::ids::EventId;
@@ -34,8 +35,8 @@ pub enum DayNotFound {
 impl fmt::Display for DayNotFound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NotADay => "Type a day as year, month and day, such as 2026-12-01.",
-            Self::NoMessage => "No message could be found there.",
+            Self::NotADay => tr!("Type a day as year, month and day, such as 2026-12-01."),
+            Self::NoMessage => tr!("No message could be found there."),
         })
     }
 }

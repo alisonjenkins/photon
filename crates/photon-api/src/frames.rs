@@ -58,7 +58,7 @@ pub enum PixelFormat {
 impl PixelFormat {
     /// How many planes a picture in this format has.
     #[must_use]
-    pub const fn plane_count(self) -> usize {
+    pub fn plane_count(self) -> usize {
         match self {
             Self::I420 => 3,
             Self::Nv12 => 2,

@@ -3,6 +3,7 @@
 //! What goes out is kept in memory while the user shares, for as long as they picked in the
 //! settings, and written to a file only when they ask.
 
+use photon_text::tr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,8 +34,8 @@ pub enum ClipFailed {
 impl std::fmt::Display for ClipFailed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::NothingYet => "Your share has sent nothing to save yet.",
-            Self::Write => "The clip could not be written to your Downloads.",
+            Self::NothingYet => tr!("Your share has sent nothing to save yet."),
+            Self::Write => tr!("The clip could not be written to your Downloads."),
         })
     }
 }

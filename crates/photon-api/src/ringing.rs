@@ -4,6 +4,7 @@
 //! call stops ringing by itself: answered or declined here or on another device, given up by
 //! the caller, or out of time. The GUI shows a card for each, over whatever else is open.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -19,10 +20,10 @@ pub enum CallKind {
 impl CallKind {
     /// The line under the caller's name.
     #[must_use]
-    pub const fn incoming(self) -> &'static str {
+    pub fn incoming(self) -> &'static str {
         match self {
-            Self::Voice => "Incoming voice call",
-            Self::Video => "Incoming video call",
+            Self::Voice => tr!("Incoming voice call"),
+            Self::Video => tr!("Incoming video call"),
         }
     }
 }
@@ -82,9 +83,9 @@ impl OutgoingCallVm {
     pub fn line(&self) -> String {
         let name = &self.name;
         match self.state {
-            OutgoingState::Ringing => format!("Ringing {name}\u{2026}"),
-            OutgoingState::Declined => format!("{name} declined the call."),
-            OutgoingState::NoAnswer => format!("{name} did not answer."),
+            OutgoingState::Ringing => tr!("Ringing {name}\u{2026}", name = name),
+            OutgoingState::Declined => tr!("{name} declined the call.", name = name),
+            OutgoingState::NoAnswer => tr!("{name} did not answer.", name = name),
         }
     }
 }

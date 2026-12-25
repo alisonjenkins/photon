@@ -2,6 +2,7 @@
 //!
 //! [`Action::PickMessage`]: crate::keymap::Action::PickMessage
 
+use photon_text::tr;
 use crate::keymap::Key;
 use crate::timeline::TimelineRow;
 
@@ -68,20 +69,20 @@ impl MessageKey {
 #[must_use]
 pub fn message_keys_line(row: &TimelineRow) -> String {
     let keys = [
-        (MessageKey::Older, "↑↓ move"),
-        (MessageKey::Reply, "R reply"),
-        (MessageKey::Edit, "E edit"),
-        (MessageKey::Thread, "T thread"),
-        (MessageKey::React, "A react"),
-        (MessageKey::Select, "S select"),
-        (MessageKey::Delete, "D delete"),
-        (MessageKey::More, "Enter more"),
+        (MessageKey::Older, tr!("↑↓ move")),
+        (MessageKey::Reply, tr!("R reply")),
+        (MessageKey::Edit, tr!("E edit")),
+        (MessageKey::Thread, tr!("T thread")),
+        (MessageKey::React, tr!("A react")),
+        (MessageKey::Select, tr!("S select")),
+        (MessageKey::Delete, tr!("D delete")),
+        (MessageKey::More, tr!("Enter more")),
     ];
     let mut words: Vec<&str> = keys
         .into_iter()
         .filter(|(key, _)| key.works_on(row))
         .map(|(_, words)| words)
         .collect();
-    words.push("Esc back");
+    words.push(tr!("Esc back"));
     words.join("  ·  ")
 }

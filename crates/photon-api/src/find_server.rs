@@ -78,11 +78,11 @@ impl fmt::Display for FindServerFailure {
                 "{}", tr!("No Matrix server answers at {server} through {proxy}. Check the name, and that the proxy is running.", server = server, proxy = proxy)
             ),
             Self::Certificate { server, problem } => {
-                write!(f, "Photon did not connect to {server}, because {problem}.")
+                write!(f, "{}", tr!("Photon did not connect to {server}, because {problem}.", server = server, problem = problem))
             }
             Self::Proxy { reason } => write!(
                 f,
-                "Photon did not connect, because {reason}. Check Settings, then Network."
+                "{}", tr!("Photon did not connect, because {reason}. Check Settings, then Network.", reason = reason)
             ),
             Self::NotSecure { server } => {
                 write!(

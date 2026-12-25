@@ -7,6 +7,7 @@
 //!
 //! [`TimelineVm::past`]: crate::timeline::TimelineVm::past
 
+use photon_text::tr;
 use std::fmt;
 
 use crate::ids::EventId;
@@ -56,8 +57,8 @@ pub enum JumpFailed {
 impl fmt::Display for JumpFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound => f.write_str("That message could not be loaded."),
-            Self::Superseded => f.write_str("Something else was opened first."),
+            Self::NotFound => f.write_str(tr!("That message could not be loaded.")),
+            Self::Superseded => f.write_str(tr!("Something else was opened first.")),
         }
     }
 }

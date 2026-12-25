@@ -32,6 +32,15 @@ impl Language {
         }
     }
 
+    /// What stands before the decimals of a number.
+    #[must_use]
+    pub const fn decimal_mark(self) -> char {
+        match self {
+            Self::English => '.',
+            Self::German => ',',
+        }
+    }
+
     /// The language with this code.
     #[must_use]
     pub fn of_code(code: &str) -> Option<Self> {

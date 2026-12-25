@@ -7,6 +7,7 @@
 //! A message that starts with `!` is for a bot. It is sent like any other; the commands bots have
 //! named in the room are only offered.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -70,37 +71,37 @@ impl Command {
 
     /// How it is written, with what goes after it.
     #[must_use]
-    pub const fn usage(self) -> &'static str {
+    pub fn usage(self) -> &'static str {
         match self {
-            Self::Ban => "/ban @person",
-            Self::Invite => "/invite @person",
-            Self::Join => "/join #room:server",
+            Self::Ban => tr!("/ban @person"),
+            Self::Invite => tr!("/invite @person"),
+            Self::Join => tr!("/join #room:server"),
             Self::Leave => "/leave",
-            Self::Me => "/me action",
-            Self::Plain => "/plain message",
+            Self::Me => tr!("/me action"),
+            Self::Plain => tr!("/plain message"),
             Self::Play => "/play",
-            Self::Remove => "/remove @person",
-            Self::Shrug => "/shrug message",
-            Self::Silent => "/silent message",
-            Self::Unban => "/unban @person",
+            Self::Remove => tr!("/remove @person"),
+            Self::Shrug => tr!("/shrug message"),
+            Self::Silent => tr!("/silent message"),
+            Self::Unban => tr!("/unban @person"),
         }
     }
 
     /// What it does.
     #[must_use]
-    pub const fn about(self) -> &'static str {
+    pub fn about(self) -> &'static str {
         match self {
-            Self::Ban => "Ban someone from this room",
-            Self::Invite => "Invite someone to this room",
-            Self::Join => "Join a room by its address",
-            Self::Leave => "Leave this room",
-            Self::Me => "Say what you are doing",
-            Self::Plain => "Send without formatting",
-            Self::Play => "Ask people to join the game you are playing",
-            Self::Remove => "Remove someone from this room",
-            Self::Shrug => "Add \u{af}\\_(\u{30c4})_/\u{af} to your message",
-            Self::Silent => "Send without notifying anyone",
-            Self::Unban => "Lift someone's ban from this room",
+            Self::Ban => tr!("Ban someone from this room"),
+            Self::Invite => tr!("Invite someone to this room"),
+            Self::Join => tr!("Join a room by its address"),
+            Self::Leave => tr!("Leave this room"),
+            Self::Me => tr!("Say what you are doing"),
+            Self::Plain => tr!("Send without formatting"),
+            Self::Play => tr!("Ask people to join the game you are playing"),
+            Self::Remove => tr!("Remove someone from this room"),
+            Self::Shrug => tr!("Add ¯\\_(ツ)_/¯ to your message"),
+            Self::Silent => tr!("Send without notifying anyone"),
+            Self::Unban => tr!("Lift someone's ban from this room"),
         }
     }
 
@@ -146,15 +147,15 @@ impl CommandRead {
     pub fn problem(&self) -> Option<String> {
         match self {
             Self::Act(_) => None,
-            Self::Incomplete(command) => Some(format!("Write it as {}", command.usage())),
+            Self::Incomplete(command) => Some(tr!("Write it as {usage}", usage = command.usage())),
             Self::NoGame => {
-                Some("No game started with Steam is running on this computer.".to_owned())
+                Some(tr!("No game started with Steam is running on this computer.").to_owned())
             }
-            Self::NotAllowed(command) => Some(format!(
-                "You are not allowed to use /{} in this room.",
-                command.names().first().copied().unwrap_or_default()
+            Self::NotAllowed(command) => Some(tr!(
+                "You are not allowed to use /{command} in this room.",
+                command = command.names().first().copied().unwrap_or_default()
             )),
-            Self::Unknown(word) => Some(format!("{word} is not a command.")),
+            Self::Unknown(word) => Some(tr!("{word} is not a command.", word = word)),
         }
     }
 }

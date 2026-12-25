@@ -56,6 +56,12 @@ impl Catalogue {
         let forms = &self.texts.get(one)?.0;
         forms.get(self.language.form(n)).map(String::as_str)
     }
+
+    /// What stands before the decimals of a number.
+    #[must_use]
+    pub const fn decimal_mark(&self) -> char {
+        self.language.decimal_mark()
+    }
 }
 
 #[cfg(test)]
