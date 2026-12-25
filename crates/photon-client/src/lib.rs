@@ -45,6 +45,7 @@ mod error;
 mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
+mod forum;
 mod forward;
 mod friends;
 mod find_server;
@@ -213,6 +214,7 @@ pub use polls::Poll;
 pub use polls::PollAnswer;
 pub use polls::map_poll;
 pub use polls::poll_content;
+pub use forum::{ForumError, RoomForum, forum_event_type, room_forum, set_forum};
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
