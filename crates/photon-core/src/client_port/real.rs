@@ -789,6 +789,7 @@ fn map_invite(operation: &'static str, error: InviteError) -> ClientPortError {
 #[allow(clippy::expect_used)]
 mod tests {
     use futures_util::FutureExt as _;
+    use crate::client_port::SessionPort as _;
     use super::*;
     use photon_client::AuthKind;
 

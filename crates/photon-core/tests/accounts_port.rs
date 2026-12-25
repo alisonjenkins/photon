@@ -256,7 +256,7 @@ async fn a_switch_while_the_others_are_opened_ends_at_the_right_account() {
     let port = computer.start();
     port.restore_session().await.expect("restored");
 
-    let (_, alice) = tokio::join!(port.follow_other_accounts(), switch_to(&port, ALICE));
+    let ((), alice) = tokio::join!(port.follow_other_accounts(), switch_to(&port, ALICE));
     port.follow_other_accounts().await;
 
     assert_eq!(switch_to(&port, WORK).await.user_id, WORK);
