@@ -64,6 +64,7 @@ pub(super) struct Shown {
     keys: Seen,
     leave: Seen,
     link_device: Seen,
+    link_previews: Seen,
     mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
@@ -77,6 +78,7 @@ pub(super) struct Shown {
     phone_sign_in: Seen,
     pins: Seen,
     profile: Seen,
+    recording: Seen,
     removed: Seen,
     report: Seen,
     ringing: Seen,
@@ -96,6 +98,7 @@ pub(super) struct Shown {
     source: Seen,
     space_folders: Seen,
     status_end: Seen,
+    text_file: Seen,
     thread_list: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
@@ -160,6 +163,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_key_check();
         self.show_keys();
         self.show_leave();
+        self.show_link_previews();
         self.show_link_device();
         self.show_report();
         self.show_mark_all_read();
@@ -176,6 +180,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_removed();
         self.show_call_reactions();
         self.show_call_trust();
+        self.show_recording();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -190,6 +195,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sign_out();
         self.show_edits();
         self.show_source();
+        self.show_text_file();
         self.show_space_folders();
         self.show_streamer();
         self.show_switcher();
@@ -384,6 +390,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_text_file(&mut self) {
+        let card = self.core.text_file();
+        let version = card.version();
+        if self.shown.text_file.moved(version) {
+            self.gui.text_file.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed a text file");
+        }
+    }
+
     fn show_join(&mut self) {
         let card = self.core.joining();
         let version = card.version();
@@ -552,6 +567,13 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_link_previews(&mut self) {
+        let previews = self.core.link_previews();
+        if self.shown.link_previews.moved(previews.version()) {
+            self.gui.timeline_area().previews = previews.snapshot().as_ref().clone();
+        }
+    }
+
     fn show_phone_sign_in(&mut self) {
         let step = self.core.phone_sign_in();
         let version = step.version();
@@ -606,6 +628,15 @@ impl<C: PhotonCore> Shell<C> {
         let trust = self.core.call_trust();
         if self.shown.call_trust.moved(trust.version()) {
             self.gui.call().show_call_trust(&trust.snapshot());
+        }
+    }
+
+    fn show_recording(&mut self) {
+        let recording = self.core.recording();
+        let version = recording.version();
+        if self.shown.recording.moved(version) {
+            self.gui.call_area().show_recording(&recording.snapshot());
+            tracing::debug!(version, "showed the call's recording");
         }
     }
 
