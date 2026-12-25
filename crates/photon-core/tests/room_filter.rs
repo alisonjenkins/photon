@@ -323,3 +323,13 @@ fn a_space_shows_the_rooms_of_the_spaces_inside_it_under_their_names() {
     core.fold_section(RoomSection::Space(RoomId::new(INNER)), true);
     assert_eq!(headings(), [named("Rooms", 1), named("Inner", 0), named("Second", 1)]);
 }
+
+#[test]
+fn the_next_mention_is_found_in_any_space_and_through_any_filter() {
+    let (core, _) = started(&rooms());
+    core.filter_rooms(RoomFilter::People);
+    assert_eq!(
+        core.step_room(RoomStep::NextMention),
+        Some(RoomId::new(CLUB_ROOM))
+    );
+}

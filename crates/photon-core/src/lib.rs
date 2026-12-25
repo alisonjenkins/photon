@@ -45,6 +45,7 @@ mod keys;
 mod leave;
 mod link_device;
 mod link_disguise;
+mod link_previews;
 mod low_light;
 pub mod links;
 pub mod local_time;
@@ -70,6 +71,7 @@ pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
+mod picture_edit;
 pub mod polls;
 mod presence;
 pub mod present;
@@ -80,6 +82,7 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod proxy;
 mod qr;
 pub mod quiet_hours;
 pub mod rail;
@@ -99,6 +102,7 @@ pub mod room_switcher;
 pub mod background;
 mod call_reactions;
 mod call_trust;
+mod recording;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -126,6 +130,7 @@ mod status_end;
 mod streamer;
 pub mod strings;
 pub mod sync;
+mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
@@ -241,6 +246,7 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
+    text_file: Arc<text_file::TextFileShared>,
     space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
@@ -255,11 +261,14 @@ pub struct Core<P> {
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
+    link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
+    #[cfg(not(target_arch = "wasm32"))]
+    network_page: Arc<settings::sections::network::NetworkPage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -314,6 +323,9 @@ impl<P> Core<P> {
             keymap::platform_style(),
             Arc::clone(&settings),
         ));
+        #[cfg(not(target_arch = "wasm32"))]
+        let network_page =
+            Arc::new(settings::sections::network::NetworkPage::new(Arc::clone(&settings)));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
         let call_log = Arc::new(call_log::CallLog::new(
@@ -357,6 +369,7 @@ impl<P> Core<P> {
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
+            text_file: Arc::new(text_file::TextFileShared::new()),
             space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
@@ -413,11 +426,14 @@ impl<P> Core<P> {
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
+            link_previews: Arc::new(link_previews::LinkPreviewsShared::new()),
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
             status_end,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
+            #[cfg(not(target_arch = "wasm32"))]
+            network_page,
             #[cfg(target_os = "linux")]
             obs_page,
         };
@@ -466,6 +482,8 @@ impl<P> Core<P> {
         self.own_sounds.use_settings(Arc::clone(&settings));
         self.status_end.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.network_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
@@ -572,6 +590,11 @@ impl<P> Core<P> {
         &self.speakers
     }
 
+    /// Record calls with `recorder`, and offer to.
+    pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
+        self.calls.recording().use_recorder(recorder);
+    }
+
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
@@ -609,6 +632,14 @@ impl<P> Core<P> {
         desktop: Arc<dyn photon_platform::do_not_disturb::DoNotDisturb>,
     ) {
         self.events.use_desktop(desktop);
+    }
+
+    /// The network page. A frontend that offers the choice shows it with
+    /// [`settings::sections::network::NetworkPage::start`].
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub const fn network_page(&self) -> &Arc<settings::sections::network::NetworkPage> {
+        &self.network_page
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

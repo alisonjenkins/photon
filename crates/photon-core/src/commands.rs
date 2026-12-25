@@ -56,7 +56,7 @@ pub fn read(message: &OutgoingMessage, room: &RoomId, moderates: bool) -> Option
     let someone = || person(rest, at, &message.mentions);
     let act = match command {
         Command::Shrug => return None,
-        Command::Me | Command::Plain => {
+        Command::Me | Command::Plain | Command::Silent => {
             return rest.is_empty().then_some(CommandRead::Incomplete(command));
         }
         Command::Leave => Some(CommandAct::Leave(room.clone())),
@@ -87,7 +87,7 @@ fn person(rest: &str, at: usize, mentions: &[MentionSpan]) -> Option<UserId> {
     })
 }
 
-/// `message` as its `/me`, `/plain` or `/shrug` says to send it. `//me` sends `/me` itself.
+/// `message` as its `/me`, `/plain`, `/shrug` or `/silent` says to send it. `//me` sends `/me` itself.
 pub fn written(mut message: OutgoingMessage) -> OutgoingMessage {
     if let Some(escaped) = message.body.strip_prefix('/')
         && split(escaped).is_some_and(|(word, _)| named(word).is_some())
@@ -104,6 +104,7 @@ pub fn written(mut message: OutgoingMessage) -> OutgoingMessage {
         Command::Me => message.style = MessageStyle::Action,
         // Markdown would take the backslash out of the shrug.
         Command::Plain | Command::Shrug => message.style = MessageStyle::Plain,
+        Command::Silent => message.style = MessageStyle::Silent,
         _ => return message,
     }
     cut(&mut message, at);
@@ -202,6 +203,7 @@ mod tests {
             ("/ban bob", Command::Ban),
             ("/ban @bob:example.org @al:example.org", Command::Ban),
             ("/me ", Command::Me),
+            ("/silent", Command::Silent),
         ] {
             assert_eq!(
                 read_text(text),
@@ -242,6 +244,7 @@ mod tests {
         let is = |body: &str, style| (body.to_owned(), style);
         assert_eq!(sent("/me waves"), is("waves", MessageStyle::Action));
         assert_eq!(sent("/plain *a*"), is("*a*", MessageStyle::Plain));
+        assert_eq!(sent("/silent *a*"), is("*a*", MessageStyle::Silent));
         assert_eq!(sent("/shrug"), is(SHRUG, MessageStyle::Plain));
         assert_eq!(
             sent("/shrug why"),
