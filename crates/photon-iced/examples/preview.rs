@@ -32,6 +32,7 @@
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_LOOK=1` draws in the second look on the appearance page, and so on.
+//! `PREVIEW_MESSAGE_SIZE=5` draws messages at the sixth size on the appearance page.
 //! `PREVIEW_OWN_MESSAGES=1` makes this account's own messages stand out, and has one of them.
 //! `PREVIEW_CALL_LOCK=1` joins a locked call where people wait to be let in, and `=out` waits.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
@@ -926,6 +927,11 @@ fn run() -> iced::Result {
         eprintln!("the preview camera did not start: {error}");
     }
     // The place of a look in the list on the appearance page.
+    if let Some(at) = std::env::var("PREVIEW_MESSAGE_SIZE").ok().and_then(|at| at.parse().ok())
+        && let Err(error) = core.edit_setting("appearance", "message-size", Edit::Choose(at))
+    {
+        eprintln!("no such size: {error}");
+    }
     if std::env::var_os("PREVIEW_OWN_MESSAGES").is_some()
         && let Err(error) = core.edit_setting("appearance", "own-messages", Edit::Toggle(true))
     {

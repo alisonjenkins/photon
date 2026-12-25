@@ -293,7 +293,9 @@ impl<C: PhotonCore> Shell<C> {
             return;
         }
         self.colour();
-        self.gui.timeline_area().show_compact(appearance.compact);
+        let messages = self.gui.timeline_area();
+        messages.show_compact(appearance.compact);
+        messages.show_message_size(appearance.message_size);
         let window = &mut self.gui.thread_window;
         window.timeline.show_compact(appearance.compact);
         window.composer.enter_sends(appearance.enter_sends);

@@ -42,7 +42,7 @@ fn view(height: f32, open: bool) -> Element<'static, Msg> {
         .boxed();
     let toggle = focusable_button(text("toggle"), Msg::Toggle).boxed();
     let below = focusable_button(text("below").height(200), Msg::Below).width(200);
-    column![long_message(words, toggle, open), below].boxed()
+    column![long_message(words, toggle, open, 1.0), below].boxed()
 }
 
 /// What a press at `y` says.

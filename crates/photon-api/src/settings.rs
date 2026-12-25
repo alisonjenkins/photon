@@ -268,6 +268,8 @@ pub struct Appearance {
     pub accent: crate::accent::Accent,
     /// The size of text, and of everything laid out around it, in percent of the usual.
     pub text_size: u16,
+    /// The size of the words of messages, in percent of what [`Self::text_size`] makes them.
+    pub message_size: u16,
     /// Messages take as little room as they can: no pictures of people, and the name on the
     /// message's own line.
     pub compact: bool,
@@ -285,6 +287,7 @@ impl Default for Appearance {
             look: crate::looks::LookChoice::default(),
             accent: crate::accent::Accent::default(),
             text_size: 100,
+            message_size: 100,
             compact: false,
             name_colours: true,
             own_messages: false,
