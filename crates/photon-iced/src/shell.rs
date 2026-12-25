@@ -348,6 +348,8 @@ pub enum Message {
     Composer(ComposerMsg),
     /// Copy a link to the call this device is in.
     CopyCallLink,
+    /// Copy what someone is called on a game service, from their profile card.
+    CopyGameName(Arc<str>),
     /// The core published something new.
     CoreChanged,
     /// Make a new account on the homeserver's own page.
@@ -966,6 +968,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Command(message) => self.command(message),
             Message::Composer(message) => self.compose(message),
             Message::CopyCallLink => self.copy_call_link(),
+            Message::CopyGameName(name) => iced::clipboard::write(name.to_string()).discard(),
             Message::CoreChanged => self.core_changed(),
             Message::CreateAccount => self.submit_sso(true),
             Message::DeclineCall(room) => self.decline_call(&room),
