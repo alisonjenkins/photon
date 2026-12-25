@@ -152,15 +152,16 @@ fn a_tile_somebody_drew_on_still_takes_a_click() {
 }
 
 #[test]
-fn a_line_drawn_on_the_users_own_share_goes_to_the_call() {
+fn a_line_drawn_on_a_share_goes_to_the_call() {
     let (mut shell, port) =
         shell_with_port(client().with_room(room("!general:example.org", "General"), Vec::new()));
     support::sign_in(&mut shell);
     click(&mut shell, "General");
     click(&mut shell, "Video call");
     settle_shows(&mut shell, "Share screen");
-    port.set_call_sharers(vec![share().user]);
-    support::settle_until(&mut shell, |_| true);
+    port.set_call_sharers(&[share().user.as_str()]);
+    // The share is offered once the call has heard of it.
+    settle_shows(&mut shell, "Watch");
     let line = vec![At::new(0.25, 0.5), At::new(0.75, 0.5)];
     send(&mut shell, Message::Stage(StageMsg::Mark(share(), line)));
     let asked = |command: &FakeCallCommand| match command {
