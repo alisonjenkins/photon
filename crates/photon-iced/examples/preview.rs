@@ -637,14 +637,11 @@ fn client() -> FakeClient {
     };
     let groups = std::env::var_os("PREVIEW_GROUPS").is_some();
     let general = RoomSummary {
-        powers: photon_client::RoomPowers {
-            moderate: groups,
-            ..photon_client::RoomPowers::default()
-        },
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
         powers: photon_client::RoomPowers {
             edit_room: std::env::var_os("PREVIEW_DELETE").is_some(),
+            moderate: groups,
             ..photon_client::RoomPowers::default()
         },
         ..room("!general:example.org", "General", 0)
