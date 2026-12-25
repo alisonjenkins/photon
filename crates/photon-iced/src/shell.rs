@@ -1584,12 +1584,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.app_lock(AppLockMsg::Close);
         } else if self.gui.identity_reset.is_open() {
             return self.identity_reset(IdentityResetMsg::Cancel);
-        } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
-            return self.keys(KeysMsg::Cancel);
-        } else if self.gui.encryption_area().is_open() && self.gui.key_check.asks() {
-            return self.key_check(KeyCheckMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
-            return self.encryption(EncryptionMsg::Toggle);
+            return self.dismiss_encryption();
         } else if self.gui.room_info.is_space() {
             return self.room_info(RoomInfoMsg::Close);
         } else if self.gui.link_device.is_open() {
@@ -1626,6 +1622,17 @@ impl<C: PhotonCore> Shell<C> {
             return self.close_side();
         }
         Task::none()
+    }
+
+    /// Close what the encryption panel asks, or the panel.
+    fn dismiss_encryption(&mut self) -> Task<Message> {
+        if self.gui.keys.asks() {
+            self.keys(KeysMsg::Cancel)
+        } else if self.gui.key_check.asks() {
+            self.key_check(KeyCheckMsg::Cancel)
+        } else {
+            self.encryption(EncryptionMsg::Toggle)
+        }
     }
 
     /// Hand a composer message to the composer, and what it changes to the core.
