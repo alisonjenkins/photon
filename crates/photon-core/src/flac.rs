@@ -168,7 +168,7 @@ pub fn read(file: &[u8]) -> Option<(ClipSound, Duration)> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::indexing_slicing)]
+#[allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
     use super::*;
 
