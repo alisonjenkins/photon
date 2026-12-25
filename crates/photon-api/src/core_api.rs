@@ -50,6 +50,7 @@ use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
+use crate::notice_reply::NoticeReplyApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
@@ -113,6 +114,7 @@ pub trait PhotonCore:
     + SessionApi
     + RoomsApi
     + NavigationApi
+    + NoticeReplyApi
     + TimelineApi
     + UnreadFromApi
     + DraftsApi
@@ -208,6 +210,7 @@ impl<T> PhotonCore for T where
         + SessionApi
         + RoomsApi
         + NavigationApi
+        + NoticeReplyApi
         + TimelineApi
         + UnreadFromApi
         + DraftsApi

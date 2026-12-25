@@ -7,6 +7,7 @@ use futures_util::future::Either;
 use futures_util::future::select;
 use photon_api::DraftId;
 use photon_api::Observable;
+use photon_api::RoomId;
 use photon_api::scheduled::NotScheduled;
 use photon_api::scheduled::ScheduledApi;
 use photon_api::scheduled::ScheduledId;
@@ -95,7 +96,7 @@ async fn send<P: ScheduledPort + Sync>(
 }
 
 /// Where a message goes when it is not to be sent after all.
-struct Composer {
+pub(super) struct Composer {
     drafts: Arc<DraftStore>,
     kept: Arc<KeptDraftsShared>,
     mentions: Arc<MentionsShared>,
@@ -103,6 +104,12 @@ struct Composer {
 }
 
 impl Composer {
+    /// Add `text` to what is written for `room`.
+    pub(super) fn put_text(&self, room: RoomId, text: &str) {
+        self.drafts.add_line(&DraftId::Composer(room), text);
+        self.kept.mark(self.drafts.rooms());
+    }
+
     /// Put `message` back in the draft it came from.
     fn put_back(&self, message: &KeptDraft) -> DraftId {
         let id = message.id();
@@ -119,7 +126,7 @@ impl Composer {
 }
 
 impl<P> Core<P> {
-    fn composer(&self) -> Composer {
+    pub(super) fn composer(&self) -> Composer {
         Composer {
             drafts: Arc::clone(&self.drafts),
             kept: Arc::clone(&self.kept_drafts),

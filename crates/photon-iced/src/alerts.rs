@@ -10,7 +10,7 @@
 //! A click on a notification goes to the message it was about: the wiring gives the notifier
 //! the handler [`Alerts::on_click`] makes, the notifier calls it with the room id from any
 //! thread, and the shell opens the room at that message on its next wake. Its "Mark as read"
-//! button comes back the same way, and leaves the window as it is.
+//! button and what is written in its reply field come back the same way, and leave the window as it is.
 //!
 //! [`Shell::with_alerts`]: crate::shell::Shell::with_alerts
 
@@ -27,6 +27,9 @@ pub use photon_native::sounds::SoundPlayer;
 
 /// Stands where a room's id does in a notice about a new sign-in. No room has such an id.
 const NEW_SESSION: &str = "new-session";
+
+/// What a notice says when an answer written in one did not go.
+pub const REPLY_NOT_SENT: &str = "Your reply was not sent";
 
 /// A notice the user pressed something on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,8 +75,9 @@ impl Alerts {
         self
     }
 
-    /// Show `notice`, or log it when there is no notifier.
-    pub fn notify(&self, notice: &NotificationVm) {
+    /// Show `notice`, or log it when there is no notifier. `can_reply` says whether one about
+    /// messages may be answered where it is.
+    pub fn notify(&self, notice: &NotificationVm, can_reply: bool) {
         let Some(notifier) = &self.notifier else {
             tracing::debug!(room = %notice.room, "no notifier; notice dropped");
             return;
@@ -86,15 +90,30 @@ impl Alerts {
                 notice.room.as_str().to_owned(),
                 (notice.room.clone(), notice.kind),
             );
+        let about_messages = matches!(
+            notice.kind,
+            NotificationKind::Mention | NotificationKind::Messages(_)
+        );
         notifier.show(Notice {
             room_id: notice.room.as_str().to_owned(),
             title: notice.title.clone(),
             body: notice.body.clone(),
-            can_mark_read: matches!(
-                notice.kind,
-                NotificationKind::Mention | NotificationKind::Messages(_)
-            ),
+            can_mark_read: about_messages,
+            can_reply: about_messages && can_reply,
         });
+    }
+
+    /// Say that what was written in a notice of `room` was not sent. A click goes to the room.
+    pub fn notify_not_sent(&self, room: &RoomId) {
+        if let Some(notifier) = &self.notifier {
+            notifier.show(Notice {
+                room_id: room.as_str().to_owned(),
+                title: REPLY_NOT_SENT.to_owned(),
+                body: "It is in the message box of its room.".to_owned(),
+                can_mark_read: false,
+                can_reply: false,
+            });
+        }
     }
 
     /// Show `words` about a new sign-in to the account, or log that there is no notifier.
@@ -108,6 +127,7 @@ impl Alerts {
             title: "New sign-in".to_owned(),
             body: words,
             can_mark_read: false,
+            can_reply: false,
         });
     }
 

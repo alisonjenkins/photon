@@ -235,6 +235,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ),
     ("NavigationApi", "switcher", User(&[OpenSwitcher])),
     ("NavigationApi", "visit_room", User(&[RoomBack, RoomForward])),
+    ("NoticeReplyApi", "reply_to_notice", User(&[Reply])),
     ("PeopleApi", "find_people", User(&[FindPeople])),
     ("PeopleApi", "forget_people", Gui(CLOSES)),
     ("PeopleApi", "people", Gui(SHOWN)),

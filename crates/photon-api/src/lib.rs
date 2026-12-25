@@ -60,6 +60,7 @@ pub mod message_keys;
 pub mod moderation;
 pub mod navigation;
 pub mod new_sessions;
+pub mod notice_reply;
 pub mod observable;
 pub mod parity;
 pub mod parts;

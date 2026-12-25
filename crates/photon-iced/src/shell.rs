@@ -1504,7 +1504,7 @@ impl<C: PhotonCore> Shell<C> {
                 Event::Quit => tasks.push(self.quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::NewSession(words) => self.alerts.notify_new_session(words),
-                Event::Notify(notice) => self.alerts.notify(&notice),
+                Event::Notify(notice) => self.alerts.notify(&notice, !self.is_covered()),
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
                 Event::SignInFailed(_) | Event::Toast(_) => {
                     tracing::trace!("core event iced does not act on yet");
