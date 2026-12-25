@@ -207,7 +207,9 @@ pub struct Dropped {
     pub home: Option<FolderId>,
 }
 
-/// What becomes of the rail once `part` is dropped `at` `onto`. A space dropped next to one in a
+/// What becomes of the rail once `part` is dropped `at` `onto`.
+///
+/// A space dropped next to one in a
 /// folder joins that folder there, one dropped into a folder comes last in it, and a folder
 /// goes next to a whole other one. `None` when either is not there, or both are the same.
 #[must_use]
