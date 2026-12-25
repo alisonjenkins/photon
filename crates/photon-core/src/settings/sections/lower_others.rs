@@ -73,7 +73,7 @@ struct State {
 }
 
 impl State {
-    fn level(&self) -> OthersLevel {
+    const fn level(&self) -> OthersLevel {
         match self.by.leaves() {
             Some(percent) if self.in_call && self.spoken => OthersLevel::Lowered(percent),
             Some(_) if self.in_call => OthersLevel::Full,
