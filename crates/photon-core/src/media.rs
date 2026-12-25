@@ -82,6 +82,22 @@ impl std::fmt::Debug for MediaShared {
 }
 
 impl MediaShared {
+    /// What pauses all that plays, and lets go of the camera, screen and microphone a message is
+    /// recorded with. What was recorded waits to be sent. Told that a video is watched with
+    /// others, it lets that go on, as the call does.
+    pub(crate) fn rest(&self) -> impl Fn(bool) + Send + Sync + use<> {
+        let (videos, voice) = (Arc::clone(&self.videos.hand), Arc::clone(&self.voice));
+        let (recorder, films) = (Arc::clone(&self.recorder), Arc::clone(&self.films));
+        move |watched| {
+            if !watched {
+                videos.pause();
+            }
+            voice.hand.pause();
+            recorder.stop();
+            films.stop();
+        }
+    }
+
     /// Stop the video or voice message in hand, and hold none.
     pub(crate) fn stop_playing(&self) {
         self.videos.hand.stop();
@@ -236,6 +252,7 @@ impl<P> Core<P> {
             .media_for(key.as_str())
             .or_else(|| self.thread.media_for(key.as_str()))
             .or_else(|| self.kept_thread.media_for(key.as_str()))
+            .or_else(|| self.kept_room.media_for(key.as_str()))
             .or_else(|| self.room_files.media_for(key.as_str()))
             .or_else(|| self.calls.together().media_for(key.as_str()))
             .unwrap_or_else(|| Media::plain(key.as_str()))

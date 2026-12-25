@@ -16,6 +16,7 @@ use photon_platform::captions::{CaptionNews, Captioner, ModelPart, PartWriter, T
 use photon_speech::{Listener, ModelBytes, RATE, SpeechModel, Thinner, files};
 use photon_types::AudioFrame;
 
+use crate::model_file;
 use crate::model_file::Part;
 use crate::model_file::is_here;
 use crate::voice_writer::SpeechWriter;
@@ -84,6 +85,14 @@ impl Captioner for SpeechCaptioner {
         let known = files::ALL.iter().find(|file| file.name == part.name);
         let file = known.ok_or_else(|| format!("{} is no part of the model", part.name))?;
         Ok(Box::new(Part::new(&self.dir, file.name, file.bytes, file.sha256)?))
+    }
+
+    fn kept_bytes(&self) -> u64 {
+        model_file::kept_bytes(&self.dir)
+    }
+
+    fn forget(&self) -> Result<(), String> {
+        model_file::forget(&self.dir)
     }
 
     fn listen(&self, tell: TellCaptions) {

@@ -23,6 +23,8 @@ const OTHERS: usize = 10;
 impl<P> Core<P> {
     /// Offer to translate messages with `translator`.
     pub fn use_translator(&self, translator: Arc<dyn Translator>) {
+        self.fetched_models
+            .use_translator(Arc::clone(&translator), Arc::clone(&self.settings));
         self.translations.use_translator(translator, Arc::clone(&self.settings));
     }
 

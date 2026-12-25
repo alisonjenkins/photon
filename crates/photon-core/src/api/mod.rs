@@ -75,6 +75,7 @@ mod ringing;
 mod room_files;
 mod room_info;
 mod room_menu;
+mod room_window;
 mod room_notify;
 mod reminders;
 mod scheduled;

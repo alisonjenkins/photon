@@ -14,6 +14,14 @@ pub struct KnownLanguage {
     pub name: Arc<str>,
 }
 
+/// The models that are on this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeptLanguages {
+    /// The languages they are for besides English, by their names in English.
+    pub names: Vec<Arc<str>>,
+    pub bytes: u64,
+}
+
 /// Translates text, with models it keeps on this computer.
 pub trait Translator: Send + Sync {
     /// The languages it translates from, in the order of their names.
@@ -37,6 +45,15 @@ pub trait Translator: Send + Sync {
     /// # Errors
     /// The reason, in words for the user, when it cannot be kept here.
     fn begin(&self, part: &ModelPart) -> Result<Box<dyn PartWriter>, String>;
+
+    /// The models that are here.
+    fn kept(&self) -> KeptLanguages;
+
+    /// Deletes them all.
+    ///
+    /// # Errors
+    /// The reason, in words for the user, when some are still here.
+    fn forget(&self) -> Result<(), String>;
 
     /// `text` in the language `into`. Takes a while, so not on the thread that draws. It gives up
     /// soon after `wanted` says no.

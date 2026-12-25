@@ -28,6 +28,9 @@ use photon_api::verification_ended::cancelled_words;
 pub type Words = fn(MessageId) -> &'static str;
 
 use crate::focusable_button::focusable_button;
+use crate::identity_reset::OPEN;
+use crate::identity_reset::START_OVER;
+use crate::identity_reset::opener;
 use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::shell::{Handoff, Message};
@@ -300,13 +303,16 @@ impl EncryptionArea {
 
     /// The way out for someone who cannot restore: only then is it any use.
     fn reset_opener(&self) -> Option<Element<'_, Message>> {
-        let stuck = self
-            .vm
-            .status
-            .as_ref()
-            .is_some_and(|status| status.recovery == RecoveryStatus::Incomplete);
-        (stuck && self.new_key.is_none() && self.vm.recovery.busy.is_none())
-            .then(crate::identity_reset::opener)
+        if self.new_key.is_some() || self.vm.recovery.busy.is_some() {
+            return None;
+        }
+        let recovery = self.vm.status.as_ref().map(|status| status.recovery);
+        if recovery == Some(RecoveryStatus::Incomplete) {
+            Some(opener(OPEN))
+        } else {
+            let alone = self.vm.needs_another_session();
+            alone.then(|| opener(START_OVER))
+        }
     }
 
     fn verification(&self) -> Element<'_, Message> {
@@ -629,7 +635,11 @@ pub fn recovery_view(say: Words, vm: &EncryptionVm, showing_key: bool) -> Recove
             actions: vec![RecoveryAction::CopyKey, RecoveryAction::KeyWrittenDown],
         };
     }
-    let actions = if vm.recovery.busy.is_some() {
+    let verify_first = vm.needs_another_session();
+    if verify_first {
+        lines.push(say(MessageId::VerifyBeforeSetUp).to_owned());
+    }
+    let actions = if vm.recovery.busy.is_some() || verify_first {
         Vec::new()
     } else {
         match vm.status.as_ref().map(|status| status.recovery) {

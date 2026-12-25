@@ -104,7 +104,7 @@ fn somebody_in_a_room_sees_its_people_alone() {
     settle_shows(&mut shell, "Group 1");
     settle_shows(
         &mut shell,
-        "You are in a breakout room now. Only its people hear you.",
+        "You are in a breakout room now. Those who use another app than Photon can still hear you.",
     );
     assert!(shows(&shell, "amy") && !shows(&shell, "bob"));
     assert!(!shows(&shell, END));

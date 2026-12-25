@@ -112,6 +112,7 @@ use crate::transfers;
 use crate::trust;
 use crate::thread_list::ThreadListMsg;
 use crate::thread_window;
+use crate::thread_window::OwnWindow;
 use crate::typing::typing_view;
 use crate::unreadable;
 use crate::unsent;
@@ -396,6 +397,8 @@ enum Place {
     Room,
     /// In the thread open over them.
     Thread,
+    /// Among those of the room that has a window of its own.
+    RoomWindow,
     /// In the thread that has a window of its own.
     Window,
 }
@@ -863,10 +866,10 @@ impl TimelineArea {
         }
     }
 
-    /// Whether the open thread has the message `event`.
+    /// Whether the messages on show have `event`.
     #[must_use]
-    pub fn thread_has(&self, event: &EventId) -> bool {
-        let mut rows = self.thread.rows.iter();
+    pub fn has(&self, event: &EventId) -> bool {
+        let mut rows = self.shown_rows().iter();
         rows.any(|row| row.event_id.as_ref() == Some(event))
     }
 
@@ -1122,6 +1125,30 @@ impl TimelineArea {
             .boxed()
     }
 
+    /// The room by itself, for a window of its own. What plays, and how messages look, is as in
+    /// `main`, the main window's timeline.
+    #[must_use]
+    pub fn room_alone<'a>(
+        &'a self,
+        main: &'a Self,
+        pictures: &'a Pictures,
+        say: Words,
+    ) -> Element<'a, Message> {
+        let vm = &self.timeline;
+        let lines = Column::<Element<'_, Message>>::new()
+            .spacing(4)
+            .extend(self.older_line());
+        let look = main.look(pictures, say);
+        let lines = self
+            .push_rows(lines, &vm.rows, &self.lines, Place::RoomWindow, look)
+            .extend(vm.failure.map(|failure| text(failure.to_string()).boxed()));
+        let rows = scrollable(lines)
+            .id("room_window.rows")
+            .height(iced::Length::Fill)
+            .anchor_bottom();
+        column![rows, typing_view(&vm.typing, None)].boxed()
+    }
+
     /// The room shown.
     #[must_use]
     pub const fn room(&self) -> Option<&RoomId> {
@@ -1139,9 +1166,16 @@ impl TimelineArea {
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
+        // An older part of the room stays here: the window shows the newest messages.
+        let own_window = thread_window::opener(OwnWindow::Room).filter(|_| vm.past.is_none());
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(
-                self.openers(),
+                row![self.openers()]
+                    .extend(own_window)
+                    .spacing(4)
+                    // It goes below them in a narrow window.
+                    .wrap()
+                    .boxed(),
             )
             .spacing(4);
         if let Some(line) = self.older_line() {
@@ -1228,7 +1262,7 @@ impl TimelineArea {
                 focusable_button(text(CLOSE_THREAD).size(look::size::SMALL), back)
                     .style(look::ghost)
             ]
-            .extend(self.can_move().then(thread_window::opener).flatten())
+            .extend(self.can_move().then(|| thread_window::opener(OwnWindow::Thread)).flatten())
             .spacing(8)
         ]
         .spacing(6);
@@ -1265,7 +1299,8 @@ impl TimelineArea {
             })
             .collect();
         // The row to scroll to is found by the mark; the "New messages" line has it otherwise.
-        let target = self.landing.target(place != Place::Room).and_then(|target| {
+        let in_thread = matches!(place, Place::Thread | Place::Window);
+        let target = self.landing.target(in_thread).and_then(|target| {
             let is_target = |row: &TimelineRow| row.event_id.as_ref() == Some(target);
             rows.iter().position(is_target)
         });
@@ -2611,7 +2646,7 @@ impl RowParts for RowLines<'_> {
                 more,
             ));
             // What is written under a thread answers all of it.
-            if self.place == Place::Room {
+            if matches!(self.place, Place::Room | Place::RoomWindow) {
                 let reply = Message::Timeline(TimelineMsg::Reply {
                     event: event.clone(),
                     sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
@@ -2731,7 +2766,7 @@ impl<'a> RowLines<'a> {
             ));
         }
         let in_room = self.place == Place::Room;
-        if in_room {
+        if in_room || self.place == Place::RoomWindow {
             menu = menu.push(menu_line(
                 REPLY_IN_THREAD,
                 Message::Timeline(TimelineMsg::OpenThread(event.clone())),
@@ -2744,8 +2779,8 @@ impl<'a> RowLines<'a> {
         if in_room {
             menu = menu.push(menu_line(UNREAD_FROM, Message::UnreadFrom(event.clone())));
         }
-        // The window's thread may be of another room than the one whose pins are known.
-        if self.place != Place::Window
+        // A window of its own may show another room than the one whose pins are known.
+        if !matches!(self.place, Place::RoomWindow | Place::Window)
             && let Some((label, press)) = self.look.pins.offer(event)
         {
             menu = menu.push(menu_line(label, press));

@@ -557,6 +557,20 @@ impl ComposerArea {
         })
     }
 
+    /// The message being answered, and a way to stop answering it.
+    fn reply_line(&self) -> Option<Element<'_, Message>> {
+        let reply = self.reply()?;
+        let cancel = Message::Composer(ComposerMsg::CancelReply);
+        let line = row![
+            text(reply.label.to_string())
+                .size(look::size::SMALL)
+                .style(look::quiet_text),
+            focusable_button(text("Cancel reply").size(look::size::SMALL), cancel)
+                .style(look::ghost)
+        ];
+        Some(line.spacing(8).boxed())
+    }
+
     /// The field, known as `id`, and the Attach button, for a window that writes no other way.
     /// `suggesting` says a suggestion list is open above it and takes its keys.
     #[must_use]
@@ -565,6 +579,7 @@ impl ComposerArea {
         let field = row![self.field(id, suggesting, hint), attach];
         Column::new()
             .extend(self.editing_line())
+            .extend(self.reply_line())
             .extend(self.attachment().map(|file| attachment_line(file, false)))
             .push(field.spacing(8).align_y(iced::Center).boxed())
             .extend(self.how_it_went())
@@ -587,20 +602,7 @@ impl ComposerArea {
         }
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         lines = lines.extend(self.editing_line());
-        if let Some(reply) = self.reply() {
-            let cancel = Message::Composer(ComposerMsg::CancelReply);
-            lines = lines.push(
-                row![
-                    text(reply.label.to_string())
-                        .size(look::size::SMALL)
-                        .style(look::quiet_text),
-                    focusable_button(text("Cancel reply").size(look::size::SMALL), cancel)
-                        .style(look::ghost)
-                ]
-                .spacing(8)
-                .boxed(),
-            );
-        }
+        lines = lines.extend(self.reply_line());
         if let Some(attachment) = self.attachment() {
             lines = lines.push(attachment_line(attachment, true));
         }

@@ -30,6 +30,7 @@ use support::block_on;
 use support::fake_client;
 use support::fake_core;
 use support::fresh_signed_in;
+use support::lock_photon;
 use support::message_from_other;
 use support::room_summary;
 
@@ -288,4 +289,14 @@ fn the_next_voice_message_plays_once_one_was_heard() {
     player.tell(1, VoiceProgress::Ended);
     support::settle();
     assert_eq!((player.count(), now(&core)), (2, None));
+}
+
+#[test]
+fn locking_photon_pauses_it() {
+    let (core, _client, player) = opened();
+    play(&core, HELLO, None);
+    player.tell(0, VoiceProgress::At(ms(400)));
+    lock_photon(&core);
+    assert!(player.stopped(0));
+    assert_eq!(now(&core), Some((VoiceState::Paused, ms(400))));
 }

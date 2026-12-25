@@ -46,6 +46,8 @@ pub enum DirectFileFailed {
     NoConnection,
     /// The file could not be read, or changed meanwhile.
     NotRead,
+    /// The place in a photo or video could not be taken out, so it was not offered.
+    DetailsNotRemoved,
     /// The file could not be written, such as when the disk is full.
     NotWritten,
 }
@@ -60,6 +62,7 @@ impl fmt::Display for DirectFileFailed {
                 "The two computers couldn't connect to each other. A router or firewall may be in the way."
             }
             Self::NotRead => "The file couldn't be read.",
+            Self::DetailsNotRemoved => crate::timeline::DETAILS_NOT_REMOVED,
             Self::NotWritten => "The file couldn't be saved. The disk may be full.",
         })
     }

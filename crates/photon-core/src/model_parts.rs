@@ -7,6 +7,7 @@ use std::sync::PoisonError;
 use photon_platform::captions::ModelPart;
 use photon_platform::captions::PartWriter;
 
+use crate::client_port::ClientPortError;
 use crate::client_port::FileFetcher;
 
 /// Told how many percent of the model are here; `false` once it is not wanted any more.
@@ -78,13 +79,37 @@ pub async fn fetch_parts(
             fetch.take(bytes)
         };
         let got = get(part.url.clone(), Box::new(take)).await;
-        Fetch::finish(&fetch, got.map_err(|error| error.to_string()))
-            .inspect_err(|_| tracing::warn!(part = %part.name, "a part of a model did not come"))?;
+        Fetch::finish(&fetch, got.map_err(|error| why(&error))).inspect_err(|reason| {
+            tracing::warn!(part = %part.name, %reason, "a part of a model did not come");
+        })?;
         here = here.saturating_add(part.bytes);
     }
     Ok(())
 }
 
+/// Why a file did not come, in words for the user: what the server or the network did, which
+/// the error itself leaves to its source.
+fn why(error: &ClientPortError) -> String {
+    let source = std::error::Error::source(error);
+    source.map_or_else(|| error.to_string(), |source| format!("the download failed: {source}"))
+}
+
 pub fn bytes_of(parts: &[ModelPart]) -> u64 {
     parts.iter().map(|part| part.bytes).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_is_said_what_the_server_did() {
+        let error = ClientPortError::Failed {
+            operation: "Fetching a file",
+            source: "the server answered 429".into(),
+        };
+        assert_eq!(why(&error), "the download failed: the server answered 429");
+        let error = ClientPortError::NotSignedIn;
+        assert_eq!(why(&error), error.to_string());
+    }
 }

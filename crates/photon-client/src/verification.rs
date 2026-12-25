@@ -3,9 +3,12 @@
 //! A [`VerificationHandle`] is one flow. [`VerificationHandle::states`] is what the UI shows;
 //! the methods are what the user can do about it.
 
+use std::collections::BTreeMap;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use futures_util::future::{Either, select};
+use futures_util::stream::SelectAll;
 use futures_util::{Stream, StreamExt, stream};
 use matrix_sdk::Client;
 use matrix_sdk::executor::spawn;
@@ -14,8 +17,13 @@ use matrix_sdk::encryption::verification::{
 };
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{MessageType, OriginalSyncRoomMessageEvent};
-use matrix_sdk::ruma::{OwnedDeviceId, OwnedUserId, RoomId};
+use matrix_sdk::ruma::api::client::to_device::send_event_to_device;
+use matrix_sdk::ruma::events::ToDeviceEventType;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::to_device::DeviceIdOrAllDevices;
+use matrix_sdk::ruma::{OwnedDeviceId, OwnedUserId, RoomId, TransactionId};
 use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 
 /// Requests the other side starts, as they arrive.
 pub type IncomingRequests = mpsc::UnboundedReceiver<VerificationHandle>;
@@ -159,6 +167,8 @@ fn boxed<T>(s: impl Stream<Item = T> + 'static) -> Boxed<T> {
 pub struct VerificationHandle {
     request: VerificationRequest,
     session_id: CorrelationId,
+    /// Gone with the last clone, which ends [`keep_up`].
+    _in_use: Arc<oneshot::Sender<()>>,
 }
 
 /// The one other person in the direct message `room_id`, the one to verify from it.
@@ -183,15 +193,19 @@ pub fn direct_target(client: &Client, room_id: &str) -> Result<OwnedUserId, Veri
 }
 
 impl VerificationHandle {
-    /// A handle on `request`, which joins the comparison if the other side starts it.
-    fn over(request: VerificationRequest, session_id: &CorrelationId) -> Self {
-        drop(spawn(join_comparisons(
-            boxed(request.changes()),
+    /// A handle on `request`, which keeps up with what the other side does while it is held.
+    fn over(client: &Client, request: VerificationRequest, session_id: &CorrelationId) -> Self {
+        let (in_use, dropped) = oneshot::channel();
+        drop(spawn(keep_up(
+            client.clone(),
+            request.clone(),
+            dropped,
             session_id.clone(),
         )));
         Self {
             request,
             session_id: session_id.clone(),
+            _in_use: Arc::new(in_use),
         }
     }
 
@@ -226,7 +240,7 @@ impl VerificationHandle {
             .request_verification()
             .await
             .map_err(|source| VerificationError::Request { target, source })?;
-        Ok(Self::over(request, session_id))
+        Ok(Self::over(client, request, session_id))
     }
 
     /// Ask `user_id` to verify. For our own user id this is self-verification: every other
@@ -273,7 +287,7 @@ impl VerificationHandle {
             .request_verification()
             .await
             .map_err(|source| VerificationError::RequestUser { target, source })?;
-        Ok(Self::over(request, session_id))
+        Ok(Self::over(client, request, session_id))
     }
 
     /// Pick up a request the other side started.
@@ -296,7 +310,7 @@ impl VerificationHandle {
             .encryption()
             .get_verification_request(&user, flow_id)
             .await
-            .map(|request| Self::over(request, session_id))
+            .map(|request| Self::over(client, request, session_id))
             .ok_or_else(unknown)
     }
 
@@ -498,27 +512,83 @@ const fn wrong_state(action: &'static str, state: &VerificationRequestState) -> 
     VerificationError::WrongState { action, state }
 }
 
-/// Accept each emoji comparison the other side starts in the flow whose `changes` these are,
-/// until it ends.
+/// What [`keep_up`] follows.
+enum Step {
+    Request(VerificationRequestState),
+    /// The emoji or the QR code came a step further.
+    Moved,
+}
+
+/// Do our part of the flow in `request` that needs no word from the user, until it ends or its
+/// handle is `dropped`: accept each emoji comparison the other side starts, and send the answers
+/// the SDK has waiting.
 ///
 /// Both people agreed to verify before a comparison can start, so there is nothing to ask again.
-async fn join_comparisons(
-    mut changes: Boxed<VerificationRequestState>,
+async fn keep_up(
+    client: Client,
+    request: VerificationRequest,
+    mut dropped: oneshot::Receiver<()>,
     session_id: CorrelationId,
 ) {
-    while let Some(state) = changes.next().await {
-        match state {
-            VerificationRequestState::Transitioned {
-                verification: Verification::SasV1(sas),
-            } if matches!(sas.state(), SasState::Started { .. }) => {
-                tracing::info!(%session_id, "joining the comparison the other side started");
-                if let Err(error) = sas.accept().await {
-                    tracing::warn!(%session_id, %error, "the comparison could not be joined");
+    // Between two sessions of one account the messages come with the sync that sends the answers.
+    let in_room = request.room_id().is_some();
+    let mut steps = SelectAll::new();
+    steps.push(boxed(request.changes().map(Step::Request)));
+    while let Either::Left((Some(step), _)) = select(steps.next(), &mut dropped).await {
+        match step {
+            Step::Request(VerificationRequestState::Transitioned { verification }) => {
+                if in_room {
+                    match &verification {
+                        Verification::SasV1(sas) => {
+                            steps.push(boxed(sas.changes().map(|_| Step::Moved)));
+                        }
+                        Verification::QrV1(qr) => {
+                            steps.push(boxed(qr.changes().map(|_| Step::Moved)));
+                        }
+                        _ => {}
+                    }
+                }
+                if let Verification::SasV1(sas) = verification
+                    && matches!(sas.state(), SasState::Started { .. })
+                {
+                    tracing::info!(%session_id, "joining the comparison the other side started");
+                    if let Err(error) = sas.accept().await {
+                        tracing::warn!(%session_id, %error, "the comparison could not be joined");
+                    }
                 }
             }
-            VerificationRequestState::Done | VerificationRequestState::Cancelled(_) => return,
-            _ => {}
+            Step::Request(
+                VerificationRequestState::Done | VerificationRequestState::Cancelled(_),
+            ) => break,
+            Step::Moved => send_answers(&client, &session_id).await,
+            Step::Request(_) => {}
         }
+    }
+    // The handle goes as the flow ends, with our last word perhaps still waiting.
+    if in_room {
+        send_answers(&client, &session_id).await;
+    }
+}
+
+/// Have the SDK send the answers it keeps waiting.
+///
+/// It sends them with the sync that brings encryption messages, which may be asleep for half a
+/// minute, while the messages of a verification in a room come with another. It has no call to
+/// send them at once, so wake that sync: with an empty message from this device to itself.
+async fn send_answers(client: &Client, session_id: &CorrelationId) {
+    let empty = Raw::new(&serde_json::json!({})).map(Raw::cast_unchecked);
+    let (Some(user), Some(device), Ok(empty)) = (client.user_id(), client.device_id(), empty)
+    else {
+        return;
+    };
+    let to_us = BTreeMap::from([(DeviceIdOrAllDevices::DeviceId(device.to_owned()), empty)]);
+    let request = send_event_to_device::v3::Request::new_raw(
+        ToDeviceEventType::Dummy,
+        TransactionId::new(),
+        BTreeMap::from([(user.to_owned(), to_us)]),
+    );
+    if let Err(error) = client.send(request).await {
+        tracing::debug!(%session_id, %error, "the answers wait for the next sync");
     }
 }
 

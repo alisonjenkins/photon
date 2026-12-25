@@ -18,17 +18,32 @@ use crate::client_port::OutgoingFile;
 
 impl MessagesPort for FakePort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
-        let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
-        let diffs = open.diffs.pop_front()?;
-        let (room_id, around) = (open.room_id.clone()?, open.around.clone());
-        let unread_from = open.unread_from.take();
-        drop(open);
-        Some(TimelineUpdate {
-            room_id,
-            around,
-            unread_from,
-            diffs,
-        })
+        self.timeline.lock().unwrap_or_else(PoisonError::into_inner).next()
+    }
+
+    fn keep_room(&self) -> bool {
+        let open = std::mem::take(&mut *self.timeline.lock().unwrap_or_else(PoisonError::into_inner));
+        let keeps = open.room_id.is_some();
+        if keeps {
+            *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = OpenThread::default();
+            *self.kept_room.lock().unwrap_or_else(PoisonError::into_inner) = open;
+        }
+        keeps
+    }
+
+    fn poll_kept_room(&self) -> Option<TimelineUpdate> {
+        self.kept_room.lock().unwrap_or_else(PoisonError::into_inner).next()
+    }
+
+    fn load_older_in_kept_room(&self) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        let kept = self.kept_room.lock().unwrap_or_else(PoisonError::into_inner);
+        let room_id = kept.room_id.clone().unwrap_or_default();
+        drop(kept);
+        self.page_back(&self.kept_room, room_id)
+    }
+
+    fn let_go_of_room(&self) {
+        *self.kept_room.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline::default();
     }
 
     fn send_text(
@@ -37,7 +52,7 @@ impl MessagesPort for FakePort {
         body: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let rooms = self.open_rooms();
         Box::pin(async move {
             client
                 .send_message(&room_id, &body)
@@ -48,7 +63,7 @@ impl MessagesPort for FakePort {
                 .open_timeline(&room_id)
                 .await
                 .map_err(|error| map_error("Sending the message", error))?;
-            push_own_echo(&timeline, &room_id, items.last().cloned());
+            push_own_echo(&rooms, &room_id, items.last().cloned());
             Ok(())
         })
     }
@@ -61,7 +76,7 @@ impl MessagesPort for FakePort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Replying to a message";
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let rooms = self.open_rooms();
         Box::pin(async move {
             client
                 .send_reply(&room_id, &in_reply_to, &body)
@@ -71,7 +86,7 @@ impl MessagesPort for FakePort {
                 .open_timeline(&room_id)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            push_own_echo(&timeline, &room_id, items.last().cloned());
+            push_own_echo(&rooms, &room_id, items.last().cloned());
             Ok(())
         })
     }
@@ -174,7 +189,7 @@ impl MessagesPort for FakePort {
             details,
         } = file;
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let rooms = self.open_rooms();
         let port = self.clone();
         Box::pin(async move {
             let caption = caption.as_deref();
@@ -212,7 +227,7 @@ impl MessagesPort for FakePort {
                 .open_timeline(&room_id)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            push_own_echo(&timeline, &room_id, items.last().cloned());
+            push_own_echo(&rooms, &room_id, items.last().cloned());
             Ok(())
         })
     }
@@ -296,7 +311,7 @@ impl MessagesPort for FakePort {
         const OPERATION: &str = "Starting a poll";
         self.log_request("create_poll");
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let rooms = self.open_rooms();
         Box::pin(async move {
             client
                 .create_poll(&room_id, &poll)
@@ -306,7 +321,7 @@ impl MessagesPort for FakePort {
                 .open_timeline(&room_id)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            push_own_echo(&timeline, &room_id, items.last().cloned());
+            push_own_echo(&rooms, &room_id, items.last().cloned());
             Ok(())
         })
     }
@@ -320,7 +335,7 @@ impl MessagesPort for FakePort {
         const OPERATION: &str = "Planning a call";
         self.log_request("plan_call");
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let rooms = self.open_rooms();
         Box::pin(async move {
             client
                 .plan_call(&room_id, &plan)
@@ -330,7 +345,7 @@ impl MessagesPort for FakePort {
                 .open_timeline(&room_id)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            push_own_echo(&timeline, &room_id, items.last().cloned());
+            push_own_echo(&rooms, &room_id, items.last().cloned());
             Ok(())
         })
     }
@@ -344,7 +359,7 @@ impl MessagesPort for FakePort {
         const OPERATION: &str = "Forwarding a message";
         self.log_request("forward_message");
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let rooms = self.open_rooms();
         Box::pin(async move {
             client
                 .forward(&room_id, &event_id, &to)
@@ -354,7 +369,7 @@ impl MessagesPort for FakePort {
                 .open_timeline(&to)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            push_own_echo(&timeline, &to, items.last().cloned());
+            push_own_echo(&rooms, &to, items.last().cloned());
             Ok(())
         })
     }

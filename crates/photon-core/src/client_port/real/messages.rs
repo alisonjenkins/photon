@@ -22,18 +22,47 @@ use crate::client_port::OutgoingFile;
 
 impl MessagesPort for RealPort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
-        let mut live = self.inner.live();
-        let open = live.as_mut()?.timeline.as_mut()?;
-        let diffs = open.handle.updates.try_next()?;
-        let (room_id, around) = (open.room_id.clone(), open.around.clone());
-        let unread_from = open.handle.unread_from.take();
-        drop(live);
-        Some(TimelineUpdate {
-            room_id,
-            around,
-            unread_from,
-            diffs,
+        self.inner.live().as_mut()?.timeline.as_mut()?.next()
+    }
+
+    fn keep_room(&self) -> bool {
+        self.inner.live().as_mut().is_some_and(|live| {
+            let open = live.timeline.take();
+            let keeps = open.is_some();
+            if keeps {
+                live.kept_room = open;
+                live.thread = None;
+            }
+            keeps
         })
+    }
+
+    fn poll_kept_room(&self) -> Option<TimelineUpdate> {
+        self.inner.live().as_mut()?.kept_room.as_mut()?.next()
+    }
+
+    fn poll_kept_typing(&self) -> Option<TypingUpdate> {
+        self.inner.live().as_mut()?.kept_room.as_mut()?.typing()
+    }
+
+    fn load_older_in_kept_room(&self) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        let live = self.inner.live();
+        let kept = live.as_ref().and_then(|live| live.kept_room.as_ref());
+        let kept = kept.map(|open| (open.room_id.clone(), open.handle.pager()));
+        drop(live);
+        Box::pin(async move {
+            let (room_id, pager) = kept.ok_or(ClientPortError::NotSignedIn)?;
+            pager
+                .paginate_back(HISTORY_PAGE)
+                .await
+                .map_err(|error| map_timeline("Loading older messages", &room_id, &error))
+        })
+    }
+
+    fn let_go_of_room(&self) {
+        if let Some(live) = self.inner.live().as_mut() {
+            live.kept_room = None;
+        }
     }
 
     fn send_text(
@@ -43,17 +72,7 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone());
-            let sender = sender.ok_or_else(|| ClientPortError::UnknownRoom {
-                room_id: room_id.clone(),
-            })?;
+            let sender = room_sender(inner.live().as_ref(), &room_id)?;
             sender
                 .send_text(&body)
                 .await
@@ -69,17 +88,7 @@ impl MessagesPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone());
-            let sender = sender.ok_or_else(|| ClientPortError::UnknownRoom {
-                room_id: room_id.clone(),
-            })?;
+            let sender = room_sender(inner.live().as_ref(), &room_id)?;
             sender
                 .send_reply(&body, &in_reply_to)
                 .await

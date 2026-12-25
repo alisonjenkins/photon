@@ -39,6 +39,7 @@ mod events;
 mod explore;
 mod export;
 pub mod export_file;
+mod fetched_models;
 pub mod file_uri;
 mod find_server;
 mod flac;
@@ -253,6 +254,8 @@ pub struct Core<P> {
     backup: Arc<settings::sections::backup::BackupPage>,
     spelling: spelling::Spelling,
     translations: Arc<translations::Translations>,
+    /// What was fetched for those and for captions.
+    fetched_models: fetched_models::FetchedModels,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
@@ -266,6 +269,8 @@ pub struct Core<P> {
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
+    /// The room that stays open whichever other one is.
+    kept_room: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
     /// The thread that stays open whichever room is.
     kept_thread: Arc<thread::ThreadShared>,
@@ -420,6 +425,7 @@ impl<P> Core<P> {
             backup: Arc::default(),
             spelling: spelling::Spelling::default(),
             translations: Arc::default(),
+            fetched_models: fetched_models::FetchedModels::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
             session: Arc::new(SessionShared::new(
@@ -448,6 +454,7 @@ impl<P> Core<P> {
             space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
+            kept_room: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             kept_thread: Arc::new(thread::ThreadShared::new()),
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
@@ -539,17 +546,20 @@ impl<P> Core<P> {
     }
 
     /// What goes on outside the windows the lock covers stops with it: a message read aloud,
-    /// the list of the people in the call, and somebody else's use of the mouse and keyboard.
+    /// the voice message or video that plays, what is being recorded for a chat, the list of the
+    /// people in the call, and somebody else's use of the mouse and keyboard.
     fn go_quiet_while_locked(&self) {
         let read_aloud = Arc::clone(&self.read_aloud);
         let page = Arc::clone(&self.calls_page);
         let calls = Arc::clone(&self.calls);
+        let rest = self.media.rest();
         self.events.lock().tell(Box::new(move |locked| {
             page.locked(locked);
             if locked {
                 // The card that takes it back is behind the lock.
                 calls.take_back_control();
                 read_aloud.stop();
+                rest(calls.together().keeps());
             }
         }));
     }
@@ -574,6 +584,7 @@ impl<P> Core<P> {
         self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
+        self.kept_room.hide(appearance_page::hidden(&settings));
         settings.keep::<HiddenWords>();
         self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
@@ -606,6 +617,7 @@ impl<P> Core<P> {
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
         self.kept_thread.use_time(&prefs);
+        self.kept_room.use_time(&prefs);
         self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);

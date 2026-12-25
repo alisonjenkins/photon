@@ -24,6 +24,8 @@ use photon_api::events::EventsApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi;
 use photon_api::timeline::NotificationKind;
 use photon_client::DirectPeer;
 use photon_client::HeardDirectWord;
@@ -212,18 +214,28 @@ impl World {
 
     /// Amy offers a file of `bytes` bytes, and Bob hears of it.
     fn offered(&self, bytes: usize) -> (PathBuf, Vec<u8>) {
-        let content: Vec<u8> = (0..=250_u8).cycle().take(bytes).collect();
+        self.offered_with((0..=250_u8).cycle().take(bytes).collect())
+    }
+
+    /// As [`Self::offered`], for a file of `content`.
+    fn offered_with(&self, content: Vec<u8>) -> (PathBuf, Vec<u8>) {
+        let path = self.sent(&content);
+        self.until("Bob hears of it", |world| world.bob.state().is_some());
+        (path, content)
+    }
+
+    /// Amy sends a file of `content`.
+    fn sent(&self, content: &[u8]) -> PathBuf {
         let path = self.amy.folder.path().join("game.zip");
-        std::fs::write(&path, &content).expect("a file to send");
+        std::fs::write(&path, content).expect("a file to send");
         self.runtime.spawn(self.amy.core.send_direct(
             &self.amy.session,
             &RoomId::new(CHAT),
             path.clone(),
             "game.zip".to_owned(),
-            u64::try_from(bytes).expect("it fits"),
+            u64::try_from(content.len()).expect("it fits"),
         ));
-        self.until("Bob hears of it", |world| world.bob.state().is_some());
-        (path, content)
+        path
     }
 
     fn bob_accepts(&self) {
@@ -265,6 +277,61 @@ fn a_file_goes_from_one_to_the_other() {
     assert_eq!(mine.expect("it is still there"), "mine");
     assert_eq!(world.bob.downloads().len(), 2, "no part is left");
     world.end(&world.bob);
+    assert!(world.bob.files().is_empty());
+}
+
+/// A video of three parts, the last of which says where it was made.
+fn video_with_place() -> Vec<u8> {
+    let part = |kind: &[u8; 4], body: &[u8]| {
+        let len = u32::try_from(body.len().saturating_add(8)).expect("a short part");
+        [&len.to_be_bytes()[..], kind, body].concat()
+    };
+    let place = part(b"udta", b"+48.8584+002.2945/");
+    [
+        part(b"ftyp", b"mp42\0\0\0\0"),
+        part(b"mdat", &vec![7; 3_000_000]),
+        part(b"moov", &place),
+    ]
+    .concat()
+}
+
+/// What Bob got of a file of `content`.
+fn arrived(world: &World, content: Vec<u8>) -> Vec<u8> {
+    world.offered_with(content);
+    world.bob_accepts();
+    world.until("it arrives", |world| world.bob.files().iter().all(DirectFileVm::is_over));
+    let Some(DirectFileState::Done(Some(saved))) = world.bob.state() else {
+        panic!("{:?}", world.bob.files());
+    };
+    std::fs::read(saved.path()).expect("it is there")
+}
+
+#[test]
+fn a_video_goes_without_its_place_unless_told_otherwise() {
+    let video = video_with_place();
+    let tells = |file: &[u8]| file.windows(8).any(|at| at == b"+48.8584");
+    let got = arrived(&World::new(usize::MAX), video.clone());
+    assert_eq!(got.len(), video.len());
+    assert!(got.get(..3_000_000) == video.get(..3_000_000), "its pictures are whole");
+    assert!(!tells(&got));
+
+    let world = World::new(usize::MAX);
+    world
+        .amy
+        .core
+        .edit_setting("privacy", "strip_photo_details", Edit::Toggle(false))
+        .expect("the page takes it");
+    assert!(arrived(&world, video.clone()) == video, "as it was");
+}
+
+#[test]
+fn a_video_whose_place_cannot_be_found_is_not_offered() {
+    let world = World::new(usize::MAX);
+    let mut video = video_with_place();
+    video.pop();
+    world.sent(&video);
+    let failed = DirectFileState::Failed(DirectFileFailed::DetailsNotRemoved);
+    world.until("Amy is told", |world| world.amy.state().as_ref() == Some(&failed));
     assert!(world.bob.files().is_empty());
 }
 

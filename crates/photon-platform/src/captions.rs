@@ -51,6 +51,15 @@ pub trait Captioner: Send + Sync {
     /// The reason, in words for the user, when it cannot be kept here.
     fn begin(&self, part: &ModelPart) -> Result<Box<dyn PartWriter>, String>;
 
+    /// How many bytes of the model are on this computer.
+    fn kept_bytes(&self) -> u64;
+
+    /// Deletes the model from this computer. What listens now goes on.
+    ///
+    /// # Errors
+    /// The reason, in words for the user, when it is still here.
+    fn forget(&self) -> Result<(), String>;
+
     /// Writes down the call from now on, telling `tell`, until [`Self::stop`]. Returns at
     /// once; the model is read on a thread of its own.
     fn listen(&self, tell: TellCaptions);

@@ -16,17 +16,7 @@ impl ReceiptsPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = inner
-                .live()
-                .as_ref()
-                .ok_or(ClientPortError::NotSignedIn)?
-                .timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone());
-            let sender = sender.ok_or_else(|| ClientPortError::UnknownRoom {
-                room_id: room_id.clone(),
-            })?;
+            let sender = room_sender(inner.live().as_ref(), &room_id)?;
             sender
                 .mark_read(private)
                 .await
