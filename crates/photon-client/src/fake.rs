@@ -131,6 +131,7 @@ pub enum Operation {
     VotePoll,
     EndPoll,
     CreatePoll,
+    PlanCall,
     Forward,
     React,
     Edit,
@@ -2338,6 +2339,20 @@ impl FakeClient {
             ended: false,
         });
         self.append_own(room_id, Operation::CreatePoll, content, None, None)
+    }
+
+    /// Plan the call `plan` in `room_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn plan_call(
+        &self,
+        room_id: &str,
+        plan: &crate::PlannedCall,
+    ) -> Result<(), FakeError> {
+        let content = ItemContent::PlannedCall(plan.clone());
+        self.append_own(room_id, Operation::PlanCall, content, None, None)
     }
 
     /// Send a read receipt for `room_id`: its unread counts go back to zero.

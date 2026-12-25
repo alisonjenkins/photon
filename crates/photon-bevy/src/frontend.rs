@@ -389,6 +389,8 @@ impl Frontend for BevyFrontend {
             | UserAction::EndPoll
             | UserAction::CreatePoll
             | UserAction::PickMessage
+            | UserAction::PlanCall
+            | UserAction::AnswerPlannedCall
             | UserAction::TakeScreenshot
             | UserAction::SearchMessages
             | UserAction::ShowMentions

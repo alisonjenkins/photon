@@ -70,6 +70,15 @@ impl Clock {
         self.at(unix_ms).strftime("%A %-d %B %Y").to_string()
     }
 
+    /// The zone's name, such as `Europe/London`, or how far it is from UTC at `unix_ms`.
+    #[must_use]
+    pub fn zone_name(&self, unix_ms: u64) -> String {
+        self.zone.iana_name().map_or_else(
+            || self.at(unix_ms).strftime("UTC%:z").to_string(),
+            ToOwned::to_owned,
+        )
+    }
+
     /// The date at a timestamp in milliseconds since the Unix epoch.
     #[must_use]
     pub fn date(&self, unix_ms: u64) -> Date {

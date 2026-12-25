@@ -23,6 +23,8 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::planned_calls::PLAN;
+use crate::planned_calls::PlannedCallMsg;
 use crate::shell::Message;
 use crate::tile_chrome::fallback_name;
 
@@ -367,6 +369,12 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
     row![
         way("Video call", CallBarMsg::Start(CallKind::Video)).style(look::primary),
         way("Voice call", CallBarMsg::Start(CallKind::Voice)),
+        focusable_button(
+            text(PLAN).size(look::size::BODY),
+            Message::PlannedCall(PlannedCallMsg::Open),
+        )
+        .padding([8, 16])
+        .style(look::ghost),
     ]
     .spacing(8)
     .boxed()
