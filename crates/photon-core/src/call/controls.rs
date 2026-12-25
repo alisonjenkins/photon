@@ -13,6 +13,7 @@
 //! pipeline when a share ended.
 
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_matrixrtc::share_mark::ShareMark;
 use photon_platform::call_media::{
     CallMediaBackend, CameraView, MediaWriter, ParticipantId, TrackKind, TransportStats,
 };
@@ -84,10 +85,17 @@ pub enum CallControlRequest {
         user_id: String,
         percent: u16,
     },
+    /// Show everybody in the call what the user drew on a shared screen.
+    MarkShare(ShareMark),
     /// Show and hear `user_id`'s screen share, or stop. A share is hidden until watched.
     WatchShare {
         user_id: String,
         watched: bool,
+    },
+    /// Show `user_id`'s screen share without its sound for a moment, or stop.
+    PreviewShare {
+        user_id: String,
+        on: bool,
     },
     /// Receive the paused `track` of `user_id` again, on each of their devices.
     RetryPaused {
@@ -97,6 +105,12 @@ pub enum CallControlRequest {
     /// How much of each remote camera is needed, from how the GUI's tiles stand on screen. A
     /// camera not named is needed in full.
     SetCameraViews(Vec<(ParticipantId, CameraView)>),
+    /// Ask `user_id` to mute their microphone. The call owner sends it.
+    AskToMute {
+        user_id: String,
+    },
+    /// Let go of the asks to mute without muting. The call owner keeps them.
+    DismissMuteAsks,
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
     /// that lost the SFU tries again on the new network at once. The call owner handles it.
     NetworkChanged,
@@ -1044,16 +1058,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 self.cut_share(change);
                 Ok(())
             }
-            CallControlRequest::StartStreamShare => {
-                let started = self.share.start_stream().await;
-                self.share
-                    .set_error(started.as_ref().err().map(|error| error_chain(error)));
-                if started.is_ok() {
-                    // A stream already connected on standby goes live now, not a tick later.
-                    self.share.start_stream_if_ready(session).await;
-                }
-                started.map_err(ControlsError::Share)
-            }
+            CallControlRequest::StartStreamShare => self.start_stream_share(session).await,
             CallControlRequest::SetShareAudio(scope) => {
                 let switched = self.share.set_audio(session, scope).await;
                 self.share
@@ -1089,6 +1094,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 session.watch_share(&user_id, watched).await;
                 Ok(())
             }
+            CallControlRequest::PreviewShare { user_id, on } => {
+                session.preview_share(&user_id, on, now).await;
+                Ok(())
+            }
             CallControlRequest::RetryPaused { user_id, track } => {
                 session.retry_paused(&user_id, track);
                 Ok(())
@@ -1099,10 +1108,36 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             // The call owner runs these (`CallSession::network_changed`, `TopicControl::set`);
             // there is nothing for the controls themselves to do.
-            CallControlRequest::NetworkChanged | CallControlRequest::SetTopic(_) => Ok(()),
+            CallControlRequest::NetworkChanged
+            | CallControlRequest::MarkShare(_)
+            | CallControlRequest::SetTopic(_)
+            // The owner's as well: they are between people, not about this device's media.
+            | CallControlRequest::AskToMute { .. }
+            | CallControlRequest::DismissMuteAsks => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
         .map(|()| None)
+    }
+
+    /// Takes in a stream another app sends as this device's share.
+    async fn start_stream_share<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareControl<M, G, S>,
+    {
+        let started = self.share.start_stream().await;
+        self.share
+            .set_error(started.as_ref().err().map(|error| error_chain(error)));
+        if started.is_ok() {
+            // A stream already connected on standby goes live now, not a tick later.
+            self.share.start_stream_if_ready(session).await;
+        }
+        started.map_err(ControlsError::Share)
     }
 
     async fn start_microphone<M, G, S>(

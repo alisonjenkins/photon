@@ -60,6 +60,8 @@ impl<P: SavedPort + Clone + Send + 'static> SavedApi for Core<P> {
         };
         let port = self.port.clone();
         let shared = Arc::clone(&self.saved);
+        let reminders = Arc::clone(&self.reminders);
+        let session = reminders.session();
         Box::pin(
             async move {
                 let _turn = shared.turn.lock().await;
@@ -71,6 +73,7 @@ impl<P: SavedPort + Clone + Send + 'static> SavedApi for Core<P> {
                 match port.set_saved(id, saved).await {
                     Ok(refs) => {
                         shared.changed(generation, &refs);
+                        reminders.keep_saved(session, &refs);
                         Ok(())
                     }
                     Err(error) => {

@@ -6,6 +6,7 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::accounts::AccountsApi;
 use crate::app_lock::AppLockApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
@@ -43,12 +44,14 @@ use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::link_previews::LinkPreviewsApi;
 use crate::link_device::LinkDeviceApi;
+use crate::reminders::RemindersApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
+use crate::mute_ask::MuteAskApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
@@ -93,6 +96,7 @@ use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
 use crate::voice_recording::VoiceRecordingApi;
 
@@ -160,6 +164,7 @@ pub trait PhotonCore:
     + SessionsApi
     + ProfilesApi
     + MembersApi
+    + MuteAskApi
     + IgnoreApi
     + InviteBlockApi
     + ModerationApi
@@ -171,6 +176,7 @@ pub trait PhotonCore:
     + UnreadableApi
     + VaultApi
     + VoiceApi
+    + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
     + JumpApi
@@ -179,6 +185,7 @@ pub trait PhotonCore:
     + LeaveApi
     + LinkPreviewsApi
     + LinkDeviceApi
+    + RemindersApi
     + ReportApi
     + LinksApi
     + EmojiApi
@@ -196,6 +203,7 @@ pub trait PhotonCore:
     + RecordingApi
     + RingingApi
     + AccountNotifyApi
+    + AccountsApi
     + AppLockApi
     + CallLogApi
     + CallReactionsApi
@@ -255,6 +263,7 @@ impl<T> PhotonCore for T where
         + SessionsApi
         + ProfilesApi
         + MembersApi
+        + MuteAskApi
         + IgnoreApi
         + InviteBlockApi
         + ModerationApi
@@ -266,6 +275,7 @@ impl<T> PhotonCore for T where
         + UnreadableApi
         + VaultApi
     + VoiceApi
+    + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
         + JumpApi
@@ -274,6 +284,7 @@ impl<T> PhotonCore for T where
         + LeaveApi
         + LinkPreviewsApi
         + LinkDeviceApi
+        + RemindersApi
         + ReportApi
         + LinksApi
         + EmojiApi
@@ -291,6 +302,7 @@ impl<T> PhotonCore for T where
         + RecordingApi
         + RingingApi
         + AccountNotifyApi
+        + AccountsApi
         + AppLockApi
         + CallLogApi
         + CallReactionsApi

@@ -33,6 +33,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod reminders;
 mod scheduled;
 mod saved;
 mod search;
@@ -52,6 +53,7 @@ pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
 pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
+pub use reminders::RemindersPort;
 pub use scheduled::ScheduledPort;
 pub use saved::SavedPort;
 pub use search::IndexState;
@@ -325,7 +327,7 @@ pub struct OutgoingText {
 /// Everything the UI asks of the Matrix client.
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
-/// [`DraftsPort`], [`MessagesPort`], [`SavedPort`], [`ScheduledPort`], [`SearchPort`], [`TypingPort`],
+/// [`DraftsPort`], [`MessagesPort`], [`RemindersPort`], [`SavedPort`], [`ScheduledPort`], [`SearchPort`], [`TypingPort`],
 /// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
 /// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
@@ -340,6 +342,7 @@ pub trait ClientPort:
     + SessionPort
     + RoomsPort
     + MessagesPort
+    + RemindersPort
     + ScheduledPort
     + SavedPort
     + SearchPort
@@ -362,6 +365,7 @@ impl<T> ClientPort for T where
         + SessionPort
         + RoomsPort
         + MessagesPort
+        + RemindersPort
         + ScheduledPort
         + SavedPort
         + SearchPort

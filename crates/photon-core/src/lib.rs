@@ -6,6 +6,7 @@
 //! `PhotonCore`, which each migration step fills in.
 
 mod account_notify;
+mod accounts;
 mod addresses;
 mod api;
 pub mod app_lock;
@@ -20,6 +21,7 @@ pub mod camera_effect;
 pub mod camera_upstream;
 pub mod chat_log;
 pub mod client_port;
+mod clip_in_hand;
 mod commands;
 pub mod device_check;
 pub mod download_name;
@@ -61,6 +63,7 @@ mod members;
 mod mentions;
 mod moderation;
 mod moving;
+mod mp4;
 mod navigation;
 mod new_sessions;
 pub mod network;
@@ -79,6 +82,7 @@ pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
+pub mod places;
 mod picture_edit;
 pub mod polls;
 mod presence;
@@ -110,6 +114,7 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 pub mod background;
+mod bot_commands;
 mod call_reactions;
 mod call_trust;
 mod recording;
@@ -119,6 +124,7 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod reminders;
 mod scheduled;
 mod saved;
 mod search;
@@ -151,9 +157,9 @@ mod unread;
 pub mod unreadable;
 mod vault;
 pub mod verify_user;
+mod videos;
 mod visits;
 pub mod voice;
-mod voice_messages;
 mod voice_recording;
 pub mod watch_calm;
 
@@ -251,11 +257,13 @@ pub struct Core<P> {
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
+    reminders: Arc<reminders::RemindersShared>,
     scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
     account_notify: Arc<account_notify::AccountNotifyShared>,
+    accounts: Arc<accounts::AccountsShared>,
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
@@ -422,12 +430,14 @@ impl<P> Core<P> {
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
+            reminders: Arc::new(reminders::RemindersShared::new()),
             scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
             account_notify,
+            accounts: Arc::new(accounts::AccountsShared::new()),
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
@@ -462,8 +472,10 @@ impl<P> Core<P> {
     /// Streamer mode hides the user's own details on the pages that show them.
     fn hide_details_while_streaming(&self) {
         let (account, sessions) = (Arc::clone(&self.account), Arc::clone(&self.sessions));
+        let accounts = Arc::clone(&self.accounts);
         self.events.streamer().tell(Box::new(move |hidden| {
             account.hide(hidden);
+            accounts.hide(hidden);
             sessions.hide(hidden);
         }));
     }
@@ -517,6 +529,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);

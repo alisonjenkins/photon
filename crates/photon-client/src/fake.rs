@@ -19,12 +19,14 @@ use matrix_sdk::ruma::events::room::MediaSource;
 mod server_page;
 mod devices;
 pub use devices::SignOutBy;
+mod accounts;
 mod link_device;
 pub use link_device::{LINK_DIGITS, LINK_PAGE};
 mod identity_reset;
 pub use identity_reset::ResetBy;
 mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
+mod reminders;
 mod search;
 mod find_server;
 
@@ -287,6 +289,7 @@ struct State {
     server: crate::FoundServer,
     session: Option<FakeSession>,
     saved: Option<FakeSession>,
+    accounts: accounts::Accounts,
     /// What was last kept of the drafts; it goes with the session.
     kept_drafts: Option<String>,
     /// What was last kept of the messages to send later; it goes with the session.
@@ -358,6 +361,7 @@ struct State {
     /// How the homeserver has an identity reset proven.
     identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
+    reminders: Vec<crate::Reminder>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -466,6 +470,7 @@ impl FakeClient {
                 server: find_server::everything(),
                 session: None,
                 saved: None,
+                accounts: accounts::Accounts::default(),
                 kept_drafts: None,
                 kept_scheduled: None,
                 rooms: Vec::new(),
@@ -520,6 +525,7 @@ impl FakeClient {
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 threads_read: HashMap::new(),
+                reminders: Vec::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -1385,6 +1391,8 @@ impl FakeClient {
         state.saved_later.retain(|kept| kept != id);
         if saved {
             state.saved_later.push(id.clone());
+        } else {
+            state.reminders.retain(|reminder| reminder.id != *id);
         }
         Ok(state.saved_later.iter().rev().cloned().collect())
     }
