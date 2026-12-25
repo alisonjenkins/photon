@@ -3,7 +3,8 @@
 //!
 //! It lists each file with its size and a way to leave it out, and takes a caption, which goes
 //! with the first. Send reads and sends them one after another, in the order shown, so only one
-//! is in memory at a time. Large pictures can be made smaller on the way. When one cannot be sent, it and the ones after it stay on the card.
+//! is in memory at a time. Large pictures and videos can be made smaller on the way. When one
+//! cannot be sent, it and the ones after it stay on the card.
 
 use std::path::PathBuf;
 
@@ -12,6 +13,7 @@ use iced::Element;
 use iced::Fill;
 use iced::Fit;
 use iced::Widget as _;
+use iced::task::Handle;
 use iced::widget::Column;
 use iced::widget::container;
 use iced::widget::row;
@@ -43,8 +45,10 @@ pub const SEND_FILES: &str = "Send";
 pub const CANCEL_FILES: &str = "Cancel";
 /// The button that leaves one file out.
 pub const LEAVE_OUT: &str = "Remove";
-/// The choice to send large pictures with fewer pixels.
-pub const MAKE_SMALLER: &str = "Make large pictures smaller";
+/// The choice to send large pictures and videos with fewer pixels.
+pub const MAKE_SMALLER: &str = "Make large pictures and videos smaller";
+/// What the card says while that is done.
+pub const MAKING_SMALLER: &str = "Making it smaller…";
 /// What the card says when another room was opened under it.
 pub const ROOM_CHANGED: &str = "Another room is open now, so the files were not sent.";
 
@@ -72,9 +76,11 @@ pub enum SendFilesMsg {
     Remove(usize),
     /// Send them.
     Send,
-    /// The file read is a picture, now as small as it gets.
+    /// So much of a hundred is done of making the file read smaller.
+    Shrinking(u8),
+    /// The file read is a picture or a video, now as small as it gets.
     Shrunk(ChosenFile),
-    /// Make large pictures smaller, or send them as they are.
+    /// Make large pictures and videos smaller, or send them as they are.
     Smaller(bool),
     /// The next file was sent, or not.
     Sent {
@@ -129,7 +135,9 @@ pub struct SendFilesArea {
     /// Why some files are not here, or were not sent.
     problems: Vec<String>,
     sending: bool,
-    /// Large pictures are made smaller. Kept for the next files.
+    /// How far making the first file smaller is, and what ends that when the card closes.
+    shrinking: Option<(u8, Handle)>,
+    /// Large pictures and videos are made smaller. Kept for the next files.
     smaller: bool,
 }
 
@@ -183,6 +191,18 @@ impl SendFilesArea {
         self.smaller = smaller;
     }
 
+    /// The first file is being made smaller by the task `ends` ends.
+    pub fn shrinking(&mut self, ends: Handle) {
+        self.shrinking = Some((0, ends.abort_on_drop()));
+    }
+
+    /// `done` of a hundred is done of that.
+    pub const fn shrunk_so_far(&mut self, done: u8) {
+        if let Some((so_far, _)) = &mut self.shrinking {
+            *so_far = done;
+        }
+    }
+
     /// Whether `file` is to be made smaller before it goes.
     #[must_use]
     pub fn shrinks(&self, file: &ChosenFile) -> bool {
@@ -219,7 +239,8 @@ impl SendFilesArea {
     /// Where the file just read goes, and the caption to send with it. `None` when nothing is
     /// being sent any more.
     #[must_use]
-    pub fn next_goes(&self) -> Option<(Place, Option<String>)> {
+    pub fn next_goes(&mut self) -> Option<(Place, Option<String>)> {
+        self.shrinking = None;
         let place = self.place.clone().filter(|_| self.sending)?;
         let caption = Some(self.caption.clone()).filter(|caption| !caption.trim().is_empty());
         Some((place, caption))
@@ -275,7 +296,11 @@ impl SendFilesArea {
         )
         .style(look::secondary);
         if self.sending {
-            lines = lines.push(text("Sending…").boxed()).push(cancel.boxed());
+            let doing = self.shrinking.as_ref().map_or_else(
+                || "Sending…".to_owned(),
+                |(done, _)| format!("{MAKING_SMALLER} {done}%"),
+            );
+            lines = lines.push(text(doing).boxed()).push(cancel.boxed());
         } else if self.files.is_empty() {
             lines = lines.push(cancel.boxed());
         } else {

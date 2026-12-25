@@ -467,7 +467,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ShowMediaApi", "set_show_media", User(&[EditSetting])),
     ("ShowMediaApi", "show_media", Gui(SHOWN)),
     ("ShowMediaApi", "show_picture", User(&[ViewPicture])),
-    ("SmallerApi", "smaller_picture", User(&[AttachFile])),
+    ("SmallerApi", "smaller_file", User(&[AttachFile])),
     ("SoundsApi", "play_to_call", User(&[PlayCallSound])),
     ("SourceApi", "close_source", Gui(CLOSES)),
     ("SourceApi", "open_source", User(&[ViewSource])),

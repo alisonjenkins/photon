@@ -15,6 +15,8 @@ use photon_platform::video_player::SoundCodec;
 use photon_platform::video_player::Turn;
 use photon_platform::video_player::VideoClip;
 
+use crate::share_clip::mp4::Colours;
+
 mod fragments;
 
 /// The most pictures or packets of sound read of one track: over four hours at 60 a second.
@@ -209,6 +211,28 @@ pub fn said(file: &[u8]) -> MediaDetails {
         length: length.max(last()),
         poster: None,
     }
+}
+
+/// What the numbers of the pictures in `file` mean, if it says so.
+pub fn colours(file: &[u8]) -> Option<Colours> {
+    let movie = Bytes(file).find(*b"moov")?;
+    let said = |track: Bytes<'_>| {
+        let table = track.at(&[b"mdia", b"minf", b"stbl"])?;
+        let (_, mut entry) = format_of(table)?;
+        entry.take(78)?;
+        let mut held = entry.find(*b"colr")?;
+        let kind = held.array::<4>()?;
+        let [a, b, c, d, e, f] = held.array()?;
+        // QuickTime's own has no word on the range, which is then the narrow one.
+        let full = match &kind {
+            b"nclx" => held.u8()? & 0x80,
+            b"nclc" => 0,
+            _ => return None,
+        };
+        Some(Colours([a, b, c, d, e, f, full]))
+    };
+    let mut tracks = movie.boxes().filter(|(name, _)| *name == *b"trak");
+    tracks.find_map(|(_, track)| said(track).filter(|_| size_of(track).is_some()))
 }
 
 /// When a track starts, and how much of its front is left out: its edit list, of which only
@@ -475,6 +499,7 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
     let mut pictures = None;
     let mut sound = None;
     let mut unknown = false;
+    let mut unheard = false;
     let tracks = movie.boxes().filter(|(name, _)| name == b"trak");
     for (_, track) in tracks.take(MOST_TRACKS) {
         let parts = track.find(*b"mdia").and_then(|media| {
@@ -510,7 +535,8 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
                     packets: packets.into(),
                     codec,
                 });
-            if sound.is_none() {
+            unheard = sound.is_none();
+            if unheard {
                 tracing::info!("the sound of a video is in a format this can't play");
             }
         }
@@ -531,6 +557,7 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
         codec,
         turn,
         sound,
+        unheard,
         length: length.unwrap_or_default(),
         file,
     })

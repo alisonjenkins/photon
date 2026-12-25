@@ -118,7 +118,39 @@ pub struct VideoClip {
     pub turn: Turn,
     /// `None` when it has none, or none this can play.
     pub sound: Option<ClipSound>,
+    /// It has sound, but of a kind this can't play.
+    pub unheard: bool,
     pub length: Duration,
+}
+
+/// How the pictures of a video made smaller are to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SmallerPictures {
+    /// The most pixels to a side.
+    pub side: u32,
+    /// The most of them a second.
+    pub a_second: u32,
+    /// How many bits a second they take together, in thousands.
+    pub kbps: u32,
+}
+
+/// The pictures of a video, encoded again to take less room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmallVideo {
+    /// Upright, width first.
+    pub size: (u32, u32),
+    /// In the order they are shown, the first of them one to start at.
+    pub pictures: Vec<SmallPicture>,
+}
+
+/// One picture of a [`SmallVideo`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmallPicture {
+    pub at: Duration,
+    /// Whether decoding can start here.
+    pub key: bool,
+    /// H.264 with start codes (annex B).
+    pub data: Vec<u8>,
 }
 
 impl VideoClip {
@@ -228,6 +260,18 @@ pub trait VideoPlayer: Send + Sync {
     fn still(&self, _clip: &VideoClip) -> Option<VideoFrame> {
         None
     }
+
+    /// The pictures of `clip` made as small as `wanted`, standing upright. Takes long, so
+    /// `tell` hears how much of a hundred is done and says whether to go on. `None` when it
+    /// said no, when a picture is damaged, or when this player only plays.
+    fn smaller(
+        &self,
+        _clip: &VideoClip,
+        _wanted: SmallerPictures,
+        _tell: &(dyn Fn(u8) -> bool + Sync),
+    ) -> Option<SmallVideo> {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -260,6 +304,7 @@ mod tests {
                     channels: 2,
                 },
             }),
+            unheard: false,
             length: Duration::from_secs(1),
         }
     }

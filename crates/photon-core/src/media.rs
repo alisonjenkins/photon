@@ -177,6 +177,26 @@ pub(crate) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Sen
     Some(work())
 }
 
+/// As [`off_thread`], for work that takes minutes: it takes no turn from the pictures.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::unused_async,
+        reason = "the page has no threads to move work to"
+    )
+)]
+pub(crate) async fn off_thread_for_long<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            return tokio::task::spawn_blocking(work).await.ok();
+        }
+    }
+    Some(work())
+}
+
 fn decode(
     bytes: &[u8],
     size: PictureSize,

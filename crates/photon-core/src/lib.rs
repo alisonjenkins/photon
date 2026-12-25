@@ -178,6 +178,7 @@ mod unread;
 pub mod unreadable;
 mod vault;
 pub mod verify_user;
+mod video_smaller;
 mod videos;
 mod visits;
 pub mod voice;

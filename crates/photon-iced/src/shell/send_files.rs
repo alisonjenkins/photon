@@ -1,9 +1,13 @@
 //! Files to send: putting them on the card, and sending them one after another.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 
 use iced::Subscription;
 use iced::Task;
+use iced::futures::channel::mpsc::channel;
 use photon_api::DraftId;
 use photon_api::PhotonCore;
 use photon_api::timeline::FileToSend;
@@ -69,6 +73,10 @@ impl<C: PhotonCore> Shell<C> {
             SendFilesMsg::Send => {
                 let first = self.files_at(at).start();
                 first.map_or_else(Task::none, |path| read_file(at, path))
+            }
+            SendFilesMsg::Shrinking(done) => {
+                self.files_at(at).shrunk_so_far(done);
+                Task::none()
             }
             SendFilesMsg::Smaller(on) => {
                 self.files_at(at).make_smaller(on);
@@ -152,15 +160,25 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
-    /// Make the picture just read smaller, and go on.
-    fn shrink_file(&self, at: At, file: ChosenFile) -> Task<Message> {
+    /// Make the picture or video just read smaller, and go on.
+    fn shrink_file(&mut self, at: At, file: ChosenFile) -> Task<Message> {
         let ChosenFile { filename, bytes } = file;
-        Task::perform(
-            self.core.smaller_picture(filename, bytes),
+        let (told, hears) = channel(1);
+        let told = Mutex::new(told);
+        let tell = Arc::new(move |done| {
+            // A full channel holds news that is as good.
+            let _ = told.lock().unwrap_or_else(PoisonError::into_inner).try_send(done);
+        });
+        let work = Task::perform(
+            self.core.smaller_file(filename, bytes, tell),
             move |(filename, bytes)| {
                 at.files(SendFilesMsg::Shrunk(ChosenFile { filename, bytes }))
             },
-        )
+        );
+        let news = Task::run(hears, move |done| at.files(SendFilesMsg::Shrinking(done)));
+        let (task, ends) = Task::batch([work, news]).abortable();
+        self.files_at(at).shrinking(ends);
+        task
     }
 
     /// Send the file just read where the card said it goes.

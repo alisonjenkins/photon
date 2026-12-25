@@ -4,9 +4,9 @@
 //! memory alone. It is written to a file only when they ask, and let go of when the share ends.
 //! Nobody's voice is in it: only the picture and the sound that the user shares.
 
-mod h264;
-mod moments;
-mod mp4;
+pub(crate) mod h264;
+pub(crate) mod moments;
+pub(crate) mod mp4;
 mod weave;
 mod webm;
 

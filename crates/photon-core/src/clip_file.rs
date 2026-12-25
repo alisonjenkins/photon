@@ -92,6 +92,7 @@ fn sound_alone(file: impl Into<Arc<Vec<u8>>>, sound: ClipSound, length: Duration
         codec: PictureCodec::None,
         turn: Turn::None,
         sound: Some(sound),
+        unheard: false,
         length,
     }
 }

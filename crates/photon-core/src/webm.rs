@@ -138,6 +138,7 @@ struct Reading {
     cluster: u64,
     pictures: Option<(u64, PictureCodec, Vec<Piece>)>,
     sound: Option<(u64, Vec<Piece>)>,
+    unheard: bool,
     /// It has pictures of a kind this does not play.
     unknown: bool,
 }
@@ -169,7 +170,10 @@ impl Reading {
             (Some(2), b"A_OPUS") if self.sound.is_none() => {
                 self.sound = Some((number, Vec::new()));
             }
-            (Some(2), _) => tracing::info!("the sound of a video is in a format this can't play"),
+            (Some(2), _) => {
+                self.unheard = true;
+                tracing::info!("the sound of a video is in a format this can't play");
+            }
             _ => {}
         }
     }
@@ -245,6 +249,7 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
         cluster: 0,
         pictures: None,
         sound: None,
+        unheard: false,
         unknown: false,
     };
     reading.read(&file);
@@ -260,6 +265,7 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
     if let Some(first) = pictures.first_mut() {
         first.key = true;
     }
+    let unheard = reading.unheard && sound.is_none();
     let packets = sound.iter().flatten();
     let length = pictures.iter().chain(packets).map(|piece| piece.at).max();
     Ok(VideoClip {
@@ -270,6 +276,7 @@ pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
             packets: packets.into(),
             codec: SoundCodec::Opus,
         }),
+        unheard,
         length: length.unwrap_or_default(),
         file,
     })

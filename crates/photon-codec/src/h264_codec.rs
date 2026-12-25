@@ -248,25 +248,36 @@ impl H264Encoder {
         bitrate_kbps: u32,
         max_framerate: u32,
     ) -> Result<Self, CodecError> {
-        use openh264::encoder::{
-            BitRate, EncoderConfig, FrameRate, Profile, RateControlMode, UsageType,
-        };
+        use openh264::encoder::{BitRate, FrameRate, Profile, UsageType};
+        Self::with(width, height, |config| {
+            config
+                .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
+                .max_frame_rate(FrameRate::from_hz(f32::from(
+                    u16::try_from(max_framerate.max(1)).unwrap_or(u16::MAX),
+                )))
+                .usage_type(UsageType::CameraVideoRealTime)
+                // What every browser and Element Call decode, and what the VAAPI path sends.
+                .profile(Profile::Baseline)
+                .skip_frames(true)
+        })
+    }
+
+    /// An encoder for `width` x `height`, set up by `configure`.
+    fn with(
+        width: u32,
+        height: u32,
+        configure: impl FnOnce(
+            openh264::encoder::EncoderConfig,
+        ) -> openh264::encoder::EncoderConfig,
+    ) -> Result<Self, CodecError> {
+        use openh264::encoder::{EncoderConfig, RateControlMode};
         if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
             return Err(CodecError::new(
                 Codec::H264Software,
                 CodecErrorKind::GeometryMismatch { width, height },
             ));
         }
-        let config = EncoderConfig::new()
-            .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
-            .max_frame_rate(FrameRate::from_hz(f32::from(
-                u16::try_from(max_framerate.max(1)).unwrap_or(u16::MAX),
-            )))
-            .usage_type(UsageType::CameraVideoRealTime)
-            .rate_control_mode(RateControlMode::Bitrate)
-            // What every browser and Element Call decode, and what the VAAPI path sends.
-            .profile(Profile::Baseline)
-            .skip_frames(true);
+        let config = configure(EncoderConfig::new().rate_control_mode(RateControlMode::Bitrate));
         let inner = openh264::encoder::Encoder::with_api_config(
             openh264::OpenH264API::from_source(),
             config,
@@ -278,6 +289,30 @@ impl H264Encoder {
             height,
             keyframe_wanted: true,
             pts: 0,
+        })
+    }
+
+    /// An encoder for a file: it takes its time for better pictures, and leaves none out.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn for_file(
+        width: u32,
+        height: u32,
+        bitrate_kbps: u32,
+        max_framerate: u32,
+    ) -> Result<Self, CodecError> {
+        Self::with(width, height, |config| {
+            use openh264::encoder::{BitRate, FrameRate, Profile, UsageType};
+            config
+                .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
+                .max_frame_rate(FrameRate::from_hz(f32::from(
+                    u16::try_from(max_framerate.max(1)).unwrap_or(u16::MAX),
+                )))
+                .usage_type(UsageType::CameraVideoNonRealTime)
+                .profile(Profile::High)
+                .skip_frames(false)
         })
     }
 

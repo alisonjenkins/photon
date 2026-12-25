@@ -37,6 +37,8 @@ const UPRIGHT: [u32; 9] = [0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x4000_0000];
 /// `at` in units of which `scale` make a second.
 fn units(at: Duration, scale: u32) -> u32 {
     let nanos = at.as_nanos().saturating_mul(u128::from(scale));
+    // The nearest, as a time may stand for a number of units that it is not a round part of.
+    let nanos = nanos.saturating_add(500_000_000);
     u32::try_from(nanos.div_euclid(1_000_000_000)).unwrap_or(u32::MAX)
 }
 
@@ -147,15 +149,30 @@ impl Track<'_> {
     }
 }
 
-/// What the numbers of a picture mean: the colours of a screen (sRGB), turned as BT.601 says,
-/// over the full range. Players take the narrower range of television unless they are told, and
-/// show the picture too dark.
-fn colours() -> Vec<u8> {
-    boxed(*b"colr", &[b"nclx", &[0, 1, 0, 13, 0, 6, 0x80]])
+/// What the numbers of a picture mean, as the file says it: the colours, how bright they are,
+/// how they were turned into those numbers, and whether those take the full range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colours(pub [u8; 7]);
+
+impl Colours {
+    /// The colours of a screen (sRGB), turned as BT.601 says, over the full range. Players take
+    /// the narrower range of television unless they are told, and show the picture too dark.
+    const SCREEN: Self = Self([0, 1, 0, 13, 0, 6, 0x80]);
+
+    /// What players take a video of this size to be that says nothing: BT.709 for a large one,
+    /// else BT.601.
+    pub fn guessed((width, height): (u32, u32)) -> Self {
+        let large = width.max(height) >= 1280 || width.min(height) >= 720;
+        Self(if large { [0, 1, 0, 1, 0, 1, 0] } else { [0, 6, 0, 6, 0, 6, 0] })
+    }
+
+    fn write(self) -> Vec<u8> {
+        boxed(*b"colr", &[b"nclx", &self.0])
+    }
 }
 
 /// How the pictures are packed.
-fn h264_entry(size: (u32, u32), parameters: &Parameters) -> Vec<u8> {
+fn h264_entry(size: (u32, u32), parameters: &Parameters, colours: Colours) -> Vec<u8> {
     let short = |of: usize| u16::try_from(of).unwrap_or(u16::MAX).to_be_bytes();
     let pixels = |of: u32| u16::try_from(of).unwrap_or(u16::MAX).to_be_bytes();
     // The profile, what it is limited to, and the level, as the sequence says them.
@@ -187,7 +204,70 @@ fn h264_entry(size: (u32, u32), parameters: &Parameters) -> Vec<u8> {
             &[0; 32],
             &[0, 24, 0xff, 0xff],
             &configuration,
-            &colours(),
+            &colours.write(),
+        ],
+    )
+}
+
+/// How the sound is packed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundEntry {
+    /// For two channels, in packets of [`PACKET`].
+    Opus,
+    /// AAC-LC.
+    Aac {
+        /// Which of the standard rates it has, and which that is.
+        rate_index: u8,
+        rate: u32,
+        channels: u8,
+        /// How long a packet lasts.
+        packet: Duration,
+    },
+}
+
+impl SoundEntry {
+    fn write(self) -> Vec<u8> {
+        match self {
+            Self::Opus => opus_entry(),
+            Self::Aac {
+                rate_index,
+                rate,
+                channels,
+                ..
+            } => aac_entry(rate_index, rate, channels),
+        }
+    }
+
+    /// The units of time a second, and how long a packet lasts.
+    const fn times(self) -> (u32, Duration) {
+        match self {
+            Self::Opus => (SOUND_SCALE, PACKET),
+            Self::Aac { rate, packet, .. } => (rate, packet),
+        }
+    }
+}
+
+/// How AAC-LC is packed (ISO 14496-14).
+fn aac_entry(rate_index: u8, rate: u32, channels: u8) -> Vec<u8> {
+    let about = [(2 << 3) | (rate_index >> 1), (rate_index << 7) | (channels << 3)];
+    // A part: its kind, how long it is, and what it holds. None here is long.
+    let part = |kind: u8, held: &[u8]| {
+        let length = u8::try_from(held.len()).unwrap_or(0x7f);
+        [&[kind, length], held].concat()
+    };
+    // AAC, a stream of sound, and that nothing is said of how fast it comes.
+    let config = [&[0x40, 0x15][..], &[0; 11], &part(5, &about)].concat();
+    let stream = [&[0, 0, 0][..], &part(4, &config), &part(6, &[2])].concat();
+    let details = boxed(*b"esds", &[&[0; 4], &part(3, &stream)]);
+    let whole = u16::try_from(rate).unwrap_or(0);
+    boxed(
+        *b"mp4a",
+        &[
+            &[0, 0, 0, 0, 0, 0, 0, 1],
+            &[0; 8],
+            &[0, channels, 0, 16, 0, 0, 0, 0],
+            &words(&[u32::from(whole).saturating_mul(0x1_0000)]),
+            &details,
         ],
     )
 }
@@ -210,6 +290,16 @@ fn opus_entry() -> Vec<u8> {
 
 /// The file of `clip`, whose pictures `parameters` belong to.
 pub fn write(clip: &Clip, parameters: &Parameters) -> Vec<u8> {
+    write_with(clip, parameters, SoundEntry::Opus, Colours::SCREEN)
+}
+
+/// As [`write`], of a clip whose sound is packed as `sound` and whose pictures have `colours`.
+pub fn write_with(
+    clip: &Clip,
+    parameters: &Parameters,
+    sound: SoundEntry,
+    colours: Colours,
+) -> Vec<u8> {
     let pictures: Vec<Vec<u8>> = clip.pictures.iter().map(|piece| with_lengths(&piece.data)).collect();
     let mut tracks = vec![Track {
         id: 1,
@@ -217,22 +307,23 @@ pub fn write(clip: &Clip, parameters: &Parameters) -> Vec<u8> {
         size: clip.size,
         kind: b"vide",
         about: boxed(*b"vmhd", &[&words(&[1, 0, 0])]),
-        entry: h264_entry(clip.size, parameters),
+        entry: h264_entry(clip.size, parameters, colours),
         pieces: &clip.pictures,
         sizes: pictures.iter().map(|data| number(data.len())).collect(),
         end: clip.length,
     }];
     if let Some(last) = clip.sound.last() {
+        let (scale, packet) = sound.times();
         tracks.push(Track {
             id: 2,
-            scale: SOUND_SCALE,
+            scale,
             size: (0, 0),
             kind: b"soun",
             about: boxed(*b"smhd", &[&words(&[0, 0])]),
-            entry: opus_entry(),
+            entry: sound.write(),
             pieces: &clip.sound,
             sizes: clip.sound.iter().map(|piece| number(piece.data.len())).collect(),
-            end: last.at.saturating_add(PACKET),
+            end: last.at.saturating_add(packet),
         });
     }
 

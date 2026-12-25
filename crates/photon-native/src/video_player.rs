@@ -21,6 +21,8 @@ use photon_decoder::wire::TrackCodec;
 use photon_platform::FrameSlot;
 use photon_platform::video_player::PictureCodec;
 use photon_platform::video_player::Piece;
+use photon_platform::video_player::SmallVideo;
+use photon_platform::video_player::SmallerPictures;
 use photon_platform::video_player::SoundCodec;
 use photon_platform::video_player::Turn;
 use photon_platform::video_player::VideoClip;
@@ -38,6 +40,8 @@ use crate::voice_player::SandboxedVoicePlayer;
 use crate::voice_player::Speaker;
 use crate::voice_player::TELL_EVERY;
 use crate::voice_player::silence;
+
+mod smaller;
 
 /// How soon a wait notices that the video was stopped.
 const NOTICE: Duration = Duration::from_millis(40);
@@ -116,6 +120,16 @@ impl VideoPlayer for SandboxedVideoPlayer {
         let decoders = SandboxedDecoders::for_this_system();
         let picture = first_picture(clip, &mut decoders.file_pictures(pictures_codec(clip)))?;
         Some(i420_to_rgba(&turned(picture, clip.turn)))
+    }
+
+    fn smaller(
+        &self,
+        clip: &VideoClip,
+        wanted: SmallerPictures,
+        tell: &(dyn Fn(u8) -> bool + Sync),
+    ) -> Option<SmallVideo> {
+        let mut decoder = SandboxedDecoders::for_files().file_pictures(pictures_codec(clip));
+        smaller::smaller(clip, &mut decoder, wanted, tell)
     }
 }
 
@@ -664,6 +678,7 @@ mod tests {
                     channels: 2,
                 },
             }),
+            unheard: false,
             length: ms(20) * u32::try_from(greys.len()).expect("few"),
         }
     }
