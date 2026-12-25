@@ -173,14 +173,17 @@ fn a_thread_covers_the_same_messages() {
 
     // In a window of its own too, and in the next thread opened here.
     assert!(core.keep_thread());
-    let kept = || core.kept_thread().snapshot().rows[1].body.to_string();
-    assert_eq!(kept(), COVER);
+    let kept = || {
+        let thread = core.kept_thread().snapshot();
+        thread.rows.last().map(|row| row.body.to_string())
+    };
+    assert_eq!(kept().as_deref(), Some(COVER));
     block_on(core.open_thread(&session, &EventId::new("$root"))).expect("the thread opens");
     core.pump();
     assert_eq!(bodies(), ["the ending", COVER]);
     core.uncover(&EventId::new("$reply"));
     assert_eq!(bodies(), ["the ending", "that finale!"]);
-    assert_eq!(kept(), "that finale!");
+    assert_eq!(kept().as_deref(), Some("that finale!"));
 }
 
 #[test]
