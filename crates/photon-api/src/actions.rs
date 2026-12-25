@@ -50,6 +50,10 @@ user_actions! {
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
+    /// Use another account that is signed in on this device.
+    SwitchAccount,
+    /// Sign in to one more account.
+    AddAccount,
     /// Open the passphrase-protected store, or create it, before signing in.
     UnlockStore,
     /// Delete the saved sign-in because its passphrase is lost.

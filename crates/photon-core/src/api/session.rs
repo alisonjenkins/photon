@@ -24,6 +24,70 @@ use std::sync::Arc;
 use std::time::Duration;
 use tracing::Instrument;
 
+impl<P> Core<P> {
+    /// Put away all that is on show or in memory of the signed-in account. What is on disk of
+    /// it stays.
+    pub(crate) fn let_go_of_account(&self) {
+        self.forget_drafts();
+        self.keys.forget();
+        self.identity_reset.close();
+        self.key_check.forget();
+        self.leave.clear();
+        self.media.voice.stop();
+        self.link_previews.clear();
+        self.report.close();
+        self.moderation.close();
+        self.ignore.clear();
+        self.invite_block.clear();
+        self.people.forget();
+        self.thread_list.close();
+        self.pins.close();
+        self.forward.close();
+        self.text_file.close();
+        self.join.close();
+        self.room_files.close();
+        self.room_info.close();
+        self.edits.close();
+        self.mark_all_read.clear();
+        self.source.close();
+        self.account_notify.clear();
+        self.room_menu.close();
+        self.explore.close();
+        self.saved.clear();
+        self.export.close();
+        self.search.clear();
+        self.link_device.close();
+        self.sessions.close();
+        self.new_sessions.clear();
+        self.forget_presence();
+        // Signing out ends sync: the banner goes now, and a planned restart does nothing.
+        self.sync.reset();
+        self.reacted.clear();
+        self.removed.clear();
+        // No room is open once signed out, so no room's call is watched.
+        self.calls.follow_room(None);
+        self.ringing.clear();
+        self.cut_off.forget();
+        self.call_log.set_aside();
+        self.ringing.offer_cut_off(None);
+        self.outgoing.over();
+        drop(self.device_check.close());
+    }
+}
+
+impl<P: SessionPort> Core<P> {
+    /// The account leaves this device: what is kept of it here goes too.
+    fn forget_account(&self) {
+        // Kept by room, of whichever account: with another one signed in, it may be that one's.
+        if self.port.saved_accounts().len() <= 1 {
+            crate::room_alerts::forget(&self.settings);
+            self.events.snoozer().forget_rooms();
+        }
+        self.call_log.forget();
+        self.let_go_of_account();
+    }
+}
+
 impl<P: SessionPort> SessionApi for Core<P> {
     fn session(&self) -> &Observable<SessionVm> {
         self.session.vm()
@@ -96,55 +160,10 @@ impl<P: SessionPort> SessionApi for Core<P> {
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
-        self.forget_drafts();
-        self.keys.forget();
-        self.identity_reset.close();
-        self.key_check.forget();
-        self.leave.clear();
-        self.media.voice.stop();
-        self.link_previews.clear();
-        self.report.close();
-        self.moderation.close();
-        self.ignore.clear();
-        self.invite_block.clear();
-        self.people.forget();
-        self.thread_list.close();
-        self.pins.close();
-        self.forward.close();
-        self.text_file.close();
-        self.join.close();
-        self.room_files.close();
-        self.room_info.close();
-        self.edits.close();
-        self.mark_all_read.clear();
-        self.source.close();
-        self.account_notify.clear();
-        self.events.snoozer().forget_rooms();
-        crate::room_alerts::forget(&self.settings);
-        self.room_menu.close();
-        self.explore.close();
-        self.saved.clear();
-        self.export.close();
-        self.search.clear();
-        self.link_device.close();
-        self.sessions.close();
-        self.new_sessions.clear();
         // Before the account is let go: its status goes first.
         let sign_out = self.playing.sign_out();
-        self.forget_presence();
-        // Signing out ends sync: the banner goes now, and a planned restart does nothing.
-        self.sync.reset();
-        self.reacted.clear();
-        self.removed.clear();
+        self.forget_account();
         shared.show(SessionState::SigningOut, None);
-        // No room is open once signed out, so no room's call is watched.
-        self.calls.follow_room(None);
-        self.ringing.clear();
-        self.cut_off.forget();
-        self.call_log.forget();
-        self.ringing.offer_cut_off(None);
-        self.outgoing.over();
-        drop(self.device_check.close());
         let attempt = sign_out.unwrap_or_else(|| self.port.sign_out());
         Box::pin(
             async move {
@@ -163,50 +182,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
-                self.forget_drafts();
-                self.keys.forget();
-                self.identity_reset.close();
-                self.key_check.forget();
-                self.leave.clear();
-                self.media.voice.stop();
-                self.link_previews.clear();
-                self.report.close();
-                self.moderation.close();
-                self.ignore.clear();
-                self.invite_block.clear();
-                self.people.forget();
-                self.thread_list.close();
-                self.pins.close();
-                self.forward.close();
-                self.text_file.close();
-                self.join.close();
-                self.room_files.close();
-                self.room_info.close();
-                self.edits.close();
-                self.mark_all_read.clear();
-                self.source.close();
-                self.account_notify.clear();
-        self.events.snoozer().forget_rooms();
-        crate::room_alerts::forget(&self.settings);
-                self.room_menu.close();
-                self.explore.close();
-                self.saved.clear();
-                self.export.close();
-                self.search.clear();
-                self.link_device.close();
-                self.sessions.close();
-                self.new_sessions.clear();
-                self.calls.follow_room(None);
-                self.ringing.clear();
-                self.cut_off.forget();
-                self.call_log.forget();
-                self.ringing.offer_cut_off(None);
-                self.outgoing.over();
-                drop(self.device_check.close());
-                self.forget_presence();
-                self.sync.reset();
-                self.reacted.clear();
-                self.removed.clear();
+                self.forget_account();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;

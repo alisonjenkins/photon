@@ -72,6 +72,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignInWithPhone => Ok("sign_in_with_phone"),
         UserAction::SignOut => Ok("sign_out"),
+        UserAction::SwitchAccount | UserAction::AddAccount => Ok("set_account_aside"),
         UserAction::LeaveRoom => Ok("leave_room"),
         UserAction::ReportMessage => Ok("report_message"),
         UserAction::MarkAllRead | UserAction::MarkRoomRead => Ok("mark_room_read"),
